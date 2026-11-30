@@ -479,6 +479,36 @@ describe("MessageReader", () => {
     expect(screen.queryByRole("menuitem", { name: "Sent" })).toBeNull();
   });
 
+  it.each([
+    ["Ways to forward", "Forward as attachment"],
+    ["Move to…", "Work"],
+  ])(
+    "sizes the menu behind %s to its longest line rather than to its button",
+    async (button, item) => {
+      message.mockResolvedValue(DETAILS);
+      renderReader("42");
+      await screen.findByRole("heading", { level: 1 });
+
+      fireEvent.pointerDown(screen.getByRole("button", { name: button }), {
+        button: 0,
+        ctrlKey: false,
+      });
+      const menu = (
+        await screen.findByRole("menuitem", { name: item })
+      ).closest('[role="menu"]');
+      if (!(menu instanceof HTMLElement)) throw new Error("no menu around it");
+
+      // Nothing is laid out here, so the test holds what decides the width: not the button's,
+      // at which a line of the menu breaks in two, but the longest line's, up to the room beside it.
+      const sizing = menu.className.split(/\s+/);
+      expect(sizing).not.toContain("w-(--radix-dropdown-menu-trigger-width)");
+      expect(sizing).toContain("w-auto");
+      expect(sizing).toContain(
+        "max-w-(--radix-dropdown-menu-content-available-width)",
+      );
+    },
+  );
+
   it("files the message in the folder that was chosen", async () => {
     const onFiled = vi.fn();
     message.mockResolvedValue(DETAILS);
