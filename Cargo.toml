@@ -7,7 +7,7 @@ members = ["crates/lyonoyl-domain", "src-tauri"]
 # One version for the whole product, declared once. package.json and tauri.conf.json carry the
 # same number and a test refuses to pass when the three disagree.
 [workspace.package]
-version = "1.0.0"
+version = "1.0.1"
 # The licence the project ships under, declared once. The text is in LICENSE.
 license = "Apache-2.0"
 
