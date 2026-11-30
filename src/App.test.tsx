@@ -83,6 +83,8 @@ vi.mock("@/shared/ipc/client", async () => {
     forgetNotedDraft: vi.fn(),
     getSecretStoreState: vi.fn(),
     unlockSecrets: vi.fn(),
+    whatChanged: vi.fn(),
+    changesSeen: vi.fn(),
   };
 });
 
@@ -137,6 +139,8 @@ const noting = vi.mocked(client.noteDraft);
 const forgetting = vi.mocked(client.forgetNotedDraft);
 const secretStore = vi.mocked(client.getSecretStoreState);
 const unlocking = vi.mocked(client.unlockSecrets);
+const changes = vi.mocked(client.whatChanged);
+const changesRead = vi.mocked(client.changesSeen);
 const startingAgain = vi.mocked(
   (await import("@/app/StorageRecovery")).startTheWindowAgain,
 );
@@ -326,6 +330,10 @@ beforeEach(() => {
   secretStore.mockResolvedValue("system");
   unlocking.mockReset();
   unlocking.mockResolvedValue(undefined);
+  changes.mockReset();
+  changes.mockResolvedValue(null);
+  changesRead.mockReset();
+  changesRead.mockResolvedValue(undefined);
   startingAgain.mockReset();
 });
 
@@ -3410,6 +3418,62 @@ describe("reading, as the window does it", () => {
     await waitFor(() =>
       expect(window_.mock.calls.length).toBeGreaterThan(rows),
     );
+  });
+
+  describe("what changed, after an update", () => {
+    beforeEach(() => {
+      changes.mockResolvedValue({
+        version: "1.0.1",
+        notes: { en: "Small fixes and improvements" },
+      });
+      reading.mockImplementation(async (messageId: string) =>
+        details(messageId),
+      );
+    });
+
+    /// It took a column of its own between the sidebar and the list, which pushed the list and
+    /// the message aside, and its cross lay over its heading.
+    it("stands where a message is read, in place of the line asking for one, beside the list", async () => {
+      renderApp();
+
+      expect(
+        await screen.findByRole("heading", { name: "What changed in 1.0.1" }),
+      ).toBeTruthy();
+      expect(screen.getByText("Small fixes and improvements")).toBeTruthy();
+      expect(await screen.findByText("About m-1")).toBeTruthy();
+      expect(screen.queryByText("Select a message to read it")).toBeNull();
+    });
+
+    it("is closed by its cross, which marks it read and gives the pane back", async () => {
+      renderApp();
+
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Close the list of changes",
+        }),
+      );
+
+      expect(changesRead).toHaveBeenCalledTimes(1);
+      expect(
+        screen.queryByRole("heading", { name: "What changed in 1.0.1" }),
+      ).toBeNull();
+      expect(await screen.findByText("Select a message to read it")).toBeTruthy();
+    });
+
+    it("gives way to a message opened from the list, which does not mark it read", async () => {
+      renderApp();
+      await screen.findByRole("heading", { name: "What changed in 1.0.1" });
+
+      fireEvent.click(await screen.findByText("About m-1"));
+
+      expect(
+        await screen.findByRole("heading", { name: "About m-1" }),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("heading", { name: "What changed in 1.0.1" }),
+      ).toBeNull();
+      expect(changesRead).not.toHaveBeenCalled();
+    });
   });
 
   describe("taking back by key", () => {

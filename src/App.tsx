@@ -44,7 +44,6 @@ import { MenuUndo } from "@/app/MenuUndo";
 import { EmptyWorkspace } from "@/app/EmptyWorkspace";
 import { signedAs, withAccount } from "@/entities/account";
 import { useReadChanges } from "@/features/mailbox-tree/useReadChanges";
-import { WhatChanged } from "@/features/updates/WhatChanged";
 import type { WhatChangedDto } from "@/shared/ipc/generated/WhatChangedDto";
 import { FilingNotice } from "@/features/message-list/FilingNotice";
 import { Composer } from "@/features/composer/Composer";
@@ -191,7 +190,8 @@ function App() {
    * What changed in the version now running, where this copy updated itself and nobody has read it.
    *
    * Asked once, on the start after an update and never otherwise. It is not a screen somebody
-   * navigates to: it arrives because the application is not the one they were using yesterday.
+   * navigates to: it arrives because the application is not the one they were using yesterday, and
+   * it stands where a message is read until it is closed.
    */
   const [changed, setChanged] = useState<WhatChangedDto | null>(null);
   /** The last screen asked for, which is the one in front for as long as it stays open. */
@@ -894,25 +894,6 @@ function App() {
           </ScreenPane>
         )}
 
-        {changed !== null && (
-          <ScreenPane
-            key="what-changed"
-            inFront={true}
-            paneRef={{ current: null }}
-            closeLabel={t("update.changesClose")}
-            onClose={() => {
-              // Marked read on the way out rather than on the way in: somebody interrupted before
-              // reading a word gets it again, and somebody who closed it meant to close it.
-              changesSeen().catch(() => {
-                /* Shown once more next time, which is better than never. */
-              });
-              setChanged(null);
-            }}
-          >
-            <WhatChanged changed={changed} />
-          </ScreenPane>
-        )}
-
         {inSettings && preferences !== null && (
           <ScreenPane
             key="settings"
@@ -1135,6 +1116,15 @@ function App() {
               onFiled={filing.filedAway}
               nothingToChoose={holds === 0}
               showPictures={preferences?.showPictures ?? "whenAsked"}
+              changed={changed}
+              onChangesSeen={() => {
+                // Marked read on the way out rather than on the way in: somebody interrupted
+                // before reading a word gets it again, and somebody who closed it meant to.
+                changesSeen().catch(() => {
+                  /* Shown once more next time, which is better than never. */
+                });
+                setChanged(null);
+              }}
             />
           </>
         )}

@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "@/shared/i18n";
 import type { SupportedLanguage } from "@/shared/i18n";
@@ -9,6 +9,7 @@ function show(
   version: string,
   notes: string | Record<string, string>,
   language: SupportedLanguage = "en",
+  onClose: () => void = () => {},
 ) {
   render(
     <I18nProvider initial={language}>
@@ -17,6 +18,7 @@ function show(
           version,
           notes: typeof notes === "string" ? { en: notes } : notes,
         }}
+        onClose={onClose}
       />
     </I18nProvider>,
   );
@@ -92,5 +94,31 @@ describe("what changed", () => {
     expect(screen.getByText(/<img src=x onerror=alert\(1\)>/)).toBeTruthy();
     expect(document.querySelector("img")).toBeNull();
     expect(document.querySelector("b")).toBeNull();
+  });
+
+  it("is closed by its own cross", () => {
+    const closed = vi.fn();
+    show("1.0.1", "Small fixes and improvements", "en", closed);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Close the list of changes" }),
+    );
+
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  /// The cross was laid over the pane's corner, which is where the heading's first letter is.
+  it("puts its cross in the heading's line rather than over the heading", () => {
+    show("1.0.1", "Small fixes and improvements");
+
+    const heading = screen.getByRole("heading", {
+      name: "What changed in 1.0.1",
+    });
+    const cross = screen.getByRole("button", {
+      name: "Close the list of changes",
+    });
+
+    expect(heading.contains(cross)).toBe(false);
+    expect(heading.parentElement?.contains(cross)).toBe(true);
   });
 });
