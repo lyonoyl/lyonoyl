@@ -584,7 +584,12 @@ export function MessageReader({
                   <TooltipContent>{t("reading.forwardWays")}</TooltipContent>
                 </Tooltip>
 
-                <DropdownMenuContent align="end">
+                <DropdownMenuContent
+                  align="end"
+                  // As wide as its longest line rather than as the chevron, at whose width a line
+                  // of it has no room.
+                  className="w-auto max-w-(--radix-dropdown-menu-content-available-width)"
+                >
                   <DropdownMenuItem onSelect={() => forward(false)}>
                     {t("reading.forward")}
                   </DropdownMenuItem>
@@ -633,7 +638,12 @@ export function MessageReader({
                     <TooltipContent>{t("reading.moveTo")}</TooltipContent>
                   </Tooltip>
 
-                  <DropdownMenuContent align="end">
+                  <DropdownMenuContent
+                    align="end"
+                    // As wide as its longest line rather than as the button, at whose width a
+                    // folder's name has no room.
+                    className="w-auto max-w-(--radix-dropdown-menu-content-available-width)"
+                  >
                     {elsewhere !== null && elsewhere.length === 0 ? (
                       <DropdownMenuItem disabled>
                         {t("reading.moveNowhere")}
