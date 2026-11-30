@@ -183,9 +183,10 @@ pub(super) fn swap_it_in(_beside: &Path, _staged: &Staged) -> Result<(), UpdateE
     Err(UpdateError::NotOursToReplace)
 }
 
-/// The application bundle the running process is inside.
+/// The application bundle the running process is inside: the one an update replaces, and the one
+/// a restart opens again.
 #[cfg(target_os = "macos")]
-fn the_bundle_this_is_running_from() -> Result<PathBuf, UpdateError> {
+pub(crate) fn the_bundle_this_is_running_from() -> Result<PathBuf, UpdateError> {
     let running = std::env::current_exe().map_err(|_| UpdateError::NotOursToReplace)?;
 
     // `…/Lyonoyl Mail.app/Contents/MacOS/lyonoyl`, so the bundle is three levels up. A binary that

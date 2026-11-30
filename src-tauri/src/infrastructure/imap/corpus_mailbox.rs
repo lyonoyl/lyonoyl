@@ -288,9 +288,13 @@ async fn signed_in(address: &str) -> Session {
         .connect_retrying(&account.endpoint)
         .await
         .expect("the development mail server answers");
+    // The longer of the two silences the product allows a server. Every test fills and changes its
+    // mailboxes on the one development server at once, and on a machine busy with other work a
+    // reply can take longer than the first allows, which fails a sign-in or an action that nothing
+    // here is checking.
     let client = async_imap::Client::new(Deadline::over(
         ReadOnly::acting(stream),
-        Silence::of(policy.read_timeout()),
+        Silence::of(policy.patient_read_timeout()),
     ));
 
     open_session(client, &account)

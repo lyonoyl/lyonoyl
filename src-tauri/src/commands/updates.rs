@@ -222,10 +222,12 @@ pub async fn changes_seen(app: tauri::AppHandle) -> Result<(), CommandError> {
 /// page, would go on running the version they were told they had left — and the screen that says
 /// what changed, which compares the note against the version running, could never appear.
 ///
-/// Nothing comes back, because nothing here returns: the process is replaced.
+/// Nothing the window can use comes back: this process ends, and the application is started again
+/// once it has, under the Dock icon it already has.
 #[tauri::command]
 pub async fn restart_into_the_new_version(app: tauri::AppHandle) -> Result<(), CommandError> {
-    app.restart()
+    crate::infrastructure::relaunch::restart(&app);
+    Ok(())
 }
 
 /// The updater this asks, as the composition root builds it.

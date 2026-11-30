@@ -74,8 +74,10 @@ pub async fn set_aside_local_storage(
 /// files could not be moved needs to read why — which they cannot do through a window that has
 /// already been replaced.
 ///
-/// Nothing comes back, because nothing here returns: the process is replaced.
+/// Nothing the window can use comes back: this process ends, and the application is started again
+/// once it has, under the Dock icon it already has.
 #[tauri::command]
 pub async fn restart_after_setting_aside(app: AppHandle) -> Result<(), CommandError> {
-    app.restart()
+    crate::infrastructure::relaunch::restart(&app);
+    Ok(())
 }

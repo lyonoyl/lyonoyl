@@ -5,9 +5,11 @@ import type { Filed } from "@/features/message-list/FilingNotice";
 import { LEAVING_MS } from "@/features/message-list/MessageRow";
 import { MessageReader } from "@/features/message-reader/MessageReader";
 import { SentHereReader } from "@/features/message-reader/SentHereReader";
+import { WhatChanged } from "@/features/updates/WhatChanged";
 import type { FolderIdDto } from "@/shared/ipc/generated/FolderIdDto";
 import type { SentHereDto } from "@/shared/ipc/generated/SentHereDto";
 import type { ShowPicturesDto } from "@/shared/ipc/generated/ShowPicturesDto";
+import type { WhatChangedDto } from "@/shared/ipc/generated/WhatChangedDto";
 
 /**
  * The place a message is read in, and the message leaving it.
@@ -18,6 +20,9 @@ import type { ShowPicturesDto } from "@/shared/ipc/generated/ShowPicturesDto";
  * next message — or says there is none — underneath. Kept whole, the message leaves as it was
  * drawn, with nothing read again for the sake of a movement, and it leaves with its row in the
  * list, in the same time.
+ *
+ * After an update, what changed stands here in place of the line asking for a message, until it is
+ * closed, and gives way to any message opened meanwhile.
  */
 export function ReadingPane({
   sentHere,
@@ -33,6 +38,8 @@ export function ReadingPane({
   onFiled,
   nothingToChoose,
   showPictures,
+  changed,
+  onChangesSeen,
 }: {
   /** A message sent from this device, shown in the reader's place before it is read back. */
   sentHere: SentHereDto | null;
@@ -50,6 +57,10 @@ export function ReadingPane({
   onFiled: (what: Filed) => void;
   nothingToChoose: boolean;
   showPictures: ShowPicturesDto;
+  /** What changed in the version now running, until it is closed; `null` on every other start. */
+  changed: WhatChangedDto | null;
+  /** Closes what changed for good. */
+  onChangesSeen: () => void;
 }) {
   const key = useRef(0);
   const [leaving, setLeaving] = useState<{
@@ -145,26 +156,30 @@ export function ReadingPane({
               </div>,
             ]),
         <div key={key.current} className="flex min-h-0 flex-1 flex-col">
-          <MessageReader
-            // Nothing while the message leaving is still the one chosen: the list chooses the next
-            // a moment later, and reading the one on its way out again, underneath itself, would
-            // be work for a picture nobody sees.
-            messageId={
-              leaving !== null && leaving.messageId === opened?.messageId
-                ? null
-                : (opened?.messageId ?? null)
-            }
-            folderId={opened?.folderId ?? null}
-            onReply={onReply}
-            askedToAnswer={answerAsked}
-            askedToAnswerAll={answerAllAsked}
-            onForward={onForward}
-            askedToForward={forwardAsked}
-            askedToThrowAway={throwAwayAsked}
-            onFiled={onFiled}
-            nothingToChoose={nothingToChoose}
-            showPictures={showPictures}
-          />
+          {changed !== null && opened === null ? (
+            <WhatChanged changed={changed} onClose={onChangesSeen} />
+          ) : (
+            <MessageReader
+              // Nothing while the message leaving is still the one chosen: the list chooses the
+              // next a moment later, and reading the one on its way out again, underneath itself,
+              // would be work for a picture nobody sees.
+              messageId={
+                leaving !== null && leaving.messageId === opened?.messageId
+                  ? null
+                  : (opened?.messageId ?? null)
+              }
+              folderId={opened?.folderId ?? null}
+              onReply={onReply}
+              askedToAnswer={answerAsked}
+              askedToAnswerAll={answerAllAsked}
+              onForward={onForward}
+              askedToForward={forwardAsked}
+              askedToThrowAway={throwAwayAsked}
+              onFiled={onFiled}
+              nothingToChoose={nothingToChoose}
+              showPictures={showPictures}
+            />
+          )}
         </div>,
       ]}
     </section>

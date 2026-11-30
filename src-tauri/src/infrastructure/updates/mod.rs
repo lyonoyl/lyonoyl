@@ -18,6 +18,9 @@ mod the_manifest;
 mod the_seal;
 mod what_it_keeps;
 
+#[cfg(target_os = "macos")]
+pub(crate) use staging::the_bundle_this_is_running_from;
+
 /// A release asked about before it is published, by the code every copy runs. macOS only, because
 /// that is the only system a release is made for.
 #[cfg(all(test, target_os = "macos"))]
