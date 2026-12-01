@@ -101,6 +101,16 @@
   "activity.waiting": {
     "other": "{count} thay đổi chưa được áp dụng trên máy chủ"
   },
+  "chosen.archive": "Lưu trữ",
+  "chosen.delete": "Chuyển vào thùng rác",
+  "chosen.deleteForGood": "Xóa vĩnh viễn…",
+  "chosen.markRead": "Đánh dấu là đã đọc",
+  "chosen.markUnread": "Đánh dấu là chưa đọc",
+  "chosen.moveNowhere": "Không có thư mục nào khác để chuyển tới",
+  "chosen.moveTo": "Di chuyển tới…",
+  "chosen.title": {
+    "other": "Đã chọn {count} thư"
+  },
   "compose.addCopies": "Thêm người nhận bản sao",
   "compose.addSignature": "Thêm chữ ký…",
   "compose.answering": "Vào {when}, {who} đã viết:",
@@ -164,6 +174,7 @@
   "error.invalidUsername": "Hãy nhập tên người dùng mà máy chủ yêu cầu",
   "error.masterPasswordRejected": "Mật khẩu chính đó không mở được tệp",
   "error.messageNotReadNow": "Lyonoyl Mail đang bận. Hãy thử lại sau một lát",
+  "error.noArchive": "Lyonoyl Mail không xác định được đâu là thư mục lưu trữ, nên không lưu trữ thư nào",
   "error.noNumbersLeftForAnAccount": "Không thể thêm tài khoản nào nữa trên thiết bị này. Hãy xóa một tài khoản bạn không còn dùng",
   "error.noPlaceToSave": "Hệ thống này không có cách nào để hỏi nên lưu tệp ở đâu",
   "error.offline": "Không kết nối được tới máy chủ thư",
@@ -188,6 +199,12 @@
   "folder.unread": {
     "other": "{count} thư chưa đọc"
   },
+  "forGood.asks": {
+    "other": "Xóa vĩnh viễn {count} thư?"
+  },
+  "forGood.cancel": "Hủy",
+  "forGood.delete": "Xóa vĩnh viễn",
+  "forGood.noWayBack": "Không thể hoàn tác thao tác này",
   "group.add": "Thêm nhóm",
   "group.addCancel": "Hủy",
   "group.addName": "Tên nhóm",
@@ -216,6 +233,7 @@
   "group.renameTitle": "Đổi tên nhóm",
   "keys.answer": "Trả lời thư đang xem",
   "keys.answerAll": "Trả lời tất cả mọi người trong thư đang xem",
+  "keys.choose": "Mở rộng vùng chọn lên trên hoặc xuống dưới",
   "keys.close": "Đóng",
   "keys.compose": "Soạn thư mới",
   "keys.conversation": "Mở rộng hoặc thu gọn cuộc hội thoại",
@@ -223,18 +241,23 @@
   "keys.leave": "Đóng màn hình đang mở",
   "keys.markRead": "Đánh dấu đã đọc hoặc chưa đọc",
   "keys.move": "Di chuyển trong danh sách",
+  "keys.nameAlt": "Alt",
   "keys.nameControl": "Ctrl",
   "keys.nameDelete": "Delete",
   "keys.nameEnter": "Enter",
   "keys.nameEscape": "Esc",
   "keys.nameShift": "Shift",
+  "keys.nameSpace": "Phím cách",
   "keys.open": "Mở thư",
+  "keys.pick": "Chọn thêm hoặc bỏ chọn thư đang có khung viền",
   "keys.search": "Tìm kiếm",
+  "keys.selectAll": "Chọn tất cả thư trong danh sách",
   "keys.settings": "Mở cài đặt",
   "keys.showThese": "Hiện danh sách này",
-  "keys.takeBack": "Đưa thư bạn di chuyển gần đây nhất về chỗ cũ",
-  "keys.throwAway": "Chuyển thư vào thùng rác",
+  "keys.takeBack": "Đưa thư bạn vừa di chuyển về chỗ cũ",
+  "keys.throwAway": "Chuyển thư vào thùng rác, hoặc xóa vĩnh viễn nếu thư đã ở trong đó",
   "keys.title": "Phím tắt",
+  "keys.walk": "Di chuyển khung viền mà không mở thư",
   "link.body": "Liên kết này dẫn ra ngoài Lyonoyl Mail, tới một trang web do người gửi thư này chọn",
   "link.cancel": "Hủy",
   "link.failed": "Không mở được liên kết",
@@ -243,13 +266,28 @@
   "link.writtenAs": "Trong liên kết, tên này thực ra được viết là {written}",
   "list.accountNotAnswering": "Không tải được thư của {accounts}, nên thư không được hiển thị ở đây",
   "list.archived": "Đã lưu trữ",
+  "list.archivedSeveral": {
+    "other": "Đã lưu trữ {count} thư"
+  },
   "list.cannotBringBack": "Lyonoyl Mail không đưa được thư về chỗ cũ",
+  "list.cannotBringBackSeveral": {
+    "other": "Lyonoyl Mail không đưa được {count} thư về chỗ cũ"
+  },
+  "list.deleteForGood": "Xóa vĩnh viễn…",
   "list.deleted": "Đã chuyển vào thùng rác",
+  "list.deletedSeveral": {
+    "other": "Đã chuyển {count} thư vào thùng rác"
+  },
   "list.discardDraft": "Xóa",
   "list.draftsHere": "Trên thiết bị này",
   "list.draftsOnServer": "Trên máy chủ",
   "list.empty": "Thư mục này trống",
   "list.emptyingCannotBeUndone": "Không thể hoàn tác việc dọn sạch thùng rác",
+  "list.erased": "Đã xóa vĩnh viễn",
+  "list.erasedSeveral": {
+    "other": "Đã xóa vĩnh viễn {count} thư"
+  },
+  "list.erasingCannotBeUndone": "Không thể hoàn tác việc xóa vĩnh viễn",
   "list.inConversation": {
     "other": "{count} thư trong cuộc hội thoại này"
   },
@@ -259,8 +297,20 @@
   "list.markUnread": "Đánh dấu là chưa đọc",
   "list.markedRead": "Đã đánh dấu là đã đọc",
   "list.menuFor": "Thao tác với thư này",
+  "list.menuForChosen": "Thao tác với các thư đã chọn",
+  "list.moveNowhere": "Không có thư mục nào khác để chuyển tới",
+  "list.moveTo": "Di chuyển tới",
   "list.moved": "Đã di chuyển",
+  "list.movedBackSeveral": {
+    "other": "Đã đưa {count} thư về chỗ cũ"
+  },
   "list.movedBackTo": "Đã chuyển thư trở lại thư mục {folder}",
+  "list.movedBackToSeveral": {
+    "other": "Đã chuyển {count} thư trở lại thư mục {folder}"
+  },
+  "list.movedSeveral": {
+    "other": "Đã di chuyển {count} thư"
+  },
   "list.noSubject": "(không có tiêu đề)",
   "list.nothingUnread": "Không có thư chưa đọc nào ở đây",
   "list.stopped.folderIsNotThere": "Thư mục đích không còn nữa",
@@ -271,15 +321,22 @@
   "list.undo": "Hoàn tác",
   "list.unknownSender": "Người gửi không xác định",
   "menu.about": "Giới thiệu về Lyonoyl Mail",
+  "menu.archive": "Lưu trữ",
   "menu.copy": "Sao chép",
   "menu.cut": "Cắt",
+  "menu.deleteForGood": "Xóa vĩnh viễn…",
   "menu.edit": "Sửa",
   "menu.file": "Tệp",
   "menu.fileClose": "Đóng Cửa sổ",
   "menu.help": "Trợ giúp",
   "menu.hide": "Ẩn Lyonoyl Mail",
   "menu.hideOthers": "Ẩn các mục khác",
+  "menu.markRead": "Đánh dấu là đã đọc",
+  "menu.markUnread": "Đánh dấu là chưa đọc",
+  "menu.message": "Thư",
   "menu.minimize": "Thu nhỏ",
+  "menu.moveTo": "Di chuyển đến",
+  "menu.moveToTrash": "Chuyển vào Thùng rác",
   "menu.paste": "Dán",
   "menu.quit": "Thoát Lyonoyl Mail",
   "menu.redo": "Làm lại",
@@ -332,6 +389,7 @@
   "reading.copy": "Bản sao",
   "reading.date": "Ngày nhận",
   "reading.delete": "Chuyển vào thùng rác",
+  "reading.deleteForGood": "Xóa vĩnh viễn…",
   "reading.fetchingPictures": "Đang tải hình ảnh…",
   "reading.fewerRecipients": "Thu gọn",
   "reading.folders": "Trong thư mục",

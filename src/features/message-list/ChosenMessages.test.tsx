@@ -1,0 +1,205 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import { I18nProvider } from "@/shared/i18n";
+import type { CommandError } from "@/shared/ipc/generated/CommandError";
+import type { FolderDto } from "@/shared/ipc/generated/FolderDto";
+
+import type { Choice, ChosenAction } from "./chosen";
+import { ChosenMessages } from "./ChosenMessages";
+
+function folder(
+  folderId: string,
+  name: string,
+  role: FolderDto["role"],
+): FolderDto {
+  return {
+    folderId,
+    name,
+    role,
+    total: 0,
+    unread: 0,
+    draftsHere: 0,
+    canReceive: true,
+  };
+}
+
+/** Where three messages of the inbox could go: the account's archive and one folder of its own. */
+const PLACES = [
+  folder("3", "Archive", "archive"),
+  folder("5", "Projects", "custom"),
+];
+
+const THREE = [
+  { messageId: "11", folderId: "1" },
+  { messageId: "12", folderId: "1" },
+  { messageId: "13", folderId: "1" },
+];
+
+function choosing(over: Partial<Choice> = {}): Choice {
+  return {
+    chosen: THREE,
+    unread: true,
+    read: false,
+    refused: null,
+    inTrash: false,
+    archive: true,
+    places: PLACES,
+    act: vi.fn((_: ChosenAction) => Promise.resolve()),
+    ...over,
+  };
+}
+
+function show(choice: Choice, askedToThrowAway = 0) {
+  const view = render(
+    <I18nProvider initial="en">
+      <ChosenMessages choice={choice} askedToThrowAway={askedToThrowAway} />
+    </I18nProvider>,
+  );
+  const again = (next: Choice, times = askedToThrowAway) =>
+    view.rerender(
+      <I18nProvider initial="en">
+        <ChosenMessages choice={next} askedToThrowAway={times} />
+      </I18nProvider>,
+    );
+  return { again };
+}
+
+function button(name: string) {
+  return screen.getByRole("button", { name }) as HTMLButtonElement;
+}
+
+function openMoveTo() {
+  fireEvent.pointerDown(button("Move to…"), { button: 0, ctrlKey: false });
+}
+
+const NO_ARCHIVE: CommandError = { code: "noArchive", message: "", path: null };
+
+describe("ChosenMessages", () => {
+  it("says how many messages are selected", () => {
+    show(choosing());
+
+    expect(
+      screen.getByRole("heading", { name: "3 messages selected" }),
+    ).toBeTruthy();
+  });
+
+  it.each([
+    ["Archive", { what: "archive" }],
+    ["Move to trash", { what: "throwAway" }],
+    ["Mark as read", { what: "markRead", read: true }],
+  ] as const)(
+    "asks the list to do what %s says to all of them",
+    (name, asked) => {
+      const choice = choosing();
+      show(choice);
+
+      fireEvent.click(button(name));
+
+      expect(choice.act).toHaveBeenCalledWith(asked);
+    },
+  );
+
+  it("offers to mark them unread once none of them is unread", () => {
+    const choice = choosing({ unread: false, read: true });
+    show(choice);
+
+    expect(screen.queryByRole("button", { name: "Mark as read" })).toBeNull();
+    fireEvent.click(button("Mark as unread"));
+    expect(choice.act).toHaveBeenCalledWith({ what: "markRead", read: false });
+  });
+
+  it("offers the folders the folders say they could go to, each by the name the sidebar gives it", async () => {
+    const choice = choosing();
+    show(choice);
+
+    openMoveTo();
+    // A folder with a role goes by the role's word, one of somebody's own by its name.
+    expect(
+      await screen.findByRole("menuitem", { name: "Archive" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Projects" }));
+
+    expect(choice.act).toHaveBeenCalledWith({ what: "moveTo", folderId: "5" });
+  });
+
+  it("says so when no other folder takes them", async () => {
+    show(choosing({ places: [] }));
+
+    openMoveTo();
+
+    expect(
+      await screen.findByRole("menuitem", {
+        name: "No other folder takes messages",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("offers no move for messages selected from more than one folder", () => {
+    // In a list that spans folders, or accounts, no one move takes all of them anywhere.
+    show(choosing({ places: null }));
+
+    expect(screen.queryByRole("button", { name: "Move to…" })).toBeNull();
+    expect(button("Archive")).toBeTruthy();
+  });
+
+  it("greys archiving out where it would file none of them", () => {
+    show(choosing({ archive: false }));
+
+    expect(button("Archive").disabled).toBe(true);
+    expect(button("Move to trash").disabled).toBe(false);
+  });
+
+  it("offers to delete them for good in the trash, which the list asks about first", () => {
+    const choice = choosing({ inTrash: true });
+    show(choice);
+
+    expect(screen.queryByRole("button", { name: "Move to trash" })).toBeNull();
+    fireEvent.click(button("Delete for good…"));
+
+    expect(choice.act).toHaveBeenCalledWith({ what: "throwAway" });
+  });
+
+  it("asks nothing more while a press is on its way, and opens again once it is answered", async () => {
+    let refuse: (reason: unknown) => void = () => {};
+    const choice = choosing({
+      act: vi.fn(() => new Promise<void>((_, rejected) => (refuse = rejected))),
+    });
+    show(choice);
+
+    fireEvent.click(button("Archive"));
+    expect(button("Move to trash").disabled).toBe(true);
+    fireEvent.click(button("Mark as read"));
+    expect(choice.act).toHaveBeenCalledTimes(1);
+
+    await act(async () => refuse(NO_ARCHIVE));
+
+    expect(button("Archive").disabled).toBe(false);
+  });
+
+  it("says what the core refused, in its own sentence, under the selection it was about", () => {
+    const { again } = show(choosing({ refused: NO_ARCHIVE }));
+
+    expect(screen.getByRole("alert")).toBe(
+      screen.getByText(
+        "Lyonoyl Mail cannot tell which folder is the archive, so it archived nothing",
+      ),
+    );
+
+    // A selection changed is a selection that was not refused.
+    again(choosing({ refused: null }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("throws all of them away on the key pressed with the focus elsewhere, once a press", () => {
+    const choice = choosing();
+    const { again } = show(choice, 4);
+    expect(choice.act).not.toHaveBeenCalled();
+
+    again(choice, 5);
+    again(choice, 5);
+
+    expect(choice.act).toHaveBeenCalledTimes(1);
+    expect(choice.act).toHaveBeenCalledWith({ what: "throwAway" });
+  });
+});

@@ -624,6 +624,10 @@ pub(crate) fn for_the_schedule(why: &UseCaseError) -> AccountSyncError {
         | UseCaseError::FileNotWritten
         | UseCaseError::FileNotOpened
         | UseCaseError::OperationRaced
+        | UseCaseError::NotOnThisDevice
+        | UseCaseError::FolderCannotReceive
+        | UseCaseError::NoArchive
+        | UseCaseError::NotInTheTrash
         | UseCaseError::MessageHasNoRecipients
         | UseCaseError::MessageIsTooLarge
         | UseCaseError::NotThisAccountsAddress

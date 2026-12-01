@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
 import type { TranslationKey, Translator } from "@/shared/i18n";
-import { chordName, keyNames } from "@/shared/platform";
+import { chordName, heldName, keyNames } from "@/shared/platform";
 import { Button } from "@/shared/ui/primitives/button";
 
 /**
@@ -14,7 +14,8 @@ export function Keys({ onClose, t }: { onClose: () => void; t: Translator }) {
   const close = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    close.current?.focus();
+    // The list is read from its top, where it starts, however far down the button is.
+    close.current?.focus({ preventScroll: true });
   }, []);
 
   const named = keyNames(t);
@@ -30,6 +31,16 @@ export function Keys({ onClose, t }: { onClose: () => void; t: Translator }) {
     { keys: ["/"], what: "keys.search" },
     { keys: ["u"], what: "keys.markRead" },
     { keys: ["↑ ↓"], what: "keys.move" },
+    {
+      keys: [`${heldName(named.shift, "↑")} ${heldName(named.shift, "↓")}`],
+      what: "keys.choose",
+    },
+    {
+      keys: [`${heldName(named.option, "↑")} ${heldName(named.option, "↓")}`],
+      what: "keys.walk",
+    },
+    { keys: [named.space], what: "keys.pick" },
+    { keys: [chordName(named, "A")], what: "keys.selectAll" },
     { keys: ["← →"], what: "keys.conversation" },
     { keys: [named.enter], what: "keys.open" },
     {
@@ -55,7 +66,9 @@ export function Keys({ onClose, t }: { onClose: () => void; t: Translator }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="keys-title"
-        className="flex w-full max-w-md flex-col gap-4 rounded-lg border border-border bg-background p-6 shadow-lg"
+        // Scrolled within the window rather than cut off by it: the list is taller than the smallest
+        // window the application allows.
+        className="flex max-h-full w-full max-w-md flex-col gap-4 overflow-y-auto rounded-lg border border-border bg-background p-6 shadow-lg"
       >
         <h1 id="keys-title" className="text-lg font-semibold tracking-tight">
           {t("keys.title")}

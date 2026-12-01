@@ -145,6 +145,26 @@ pub struct ViewWindow {
     pub not_answering: Vec<i64>,
 }
 
+/// How many messages on their way into a folder one statement asks about: well under what a
+/// statement may hold.
+const ARRIVING_AT_ONCE: usize = 500;
+
+/// The most messages one reading of a view's members names: the first of the view, in its order.
+///
+/// Read as one window, which every file answers in one ordered pass and which is counted once:
+/// read a window at a time, a view of a hundred thousand is counted again for every window, and a
+/// view across accounts reads everything above each window again. Bounded, because what one window
+/// holds is held whole at once.
+pub const MEMBERS_AT_MOST: u32 = 100_000;
+
+/// One member of a view: the message a row shows, the folder it is in, and whether it is unread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Member {
+    pub message: MessageId,
+    pub folder: FolderId,
+    pub unread: bool,
+}
+
 pub struct ListReadModel {
     /// The files the mail is kept in, one per account.
     ///
@@ -261,39 +281,51 @@ impl ListReadModel {
             return Ok(Vec::new());
         }
 
-        let places = std::iter::repeat_n("?", waiting.len())
-            .collect::<Vec<_>>()
-            .join(", ");
+        // In slices, as the overlay reads the queue: a statement holds at most so many values, and
+        // a press of forty thousand into one folder would be a list nobody could open.
+        let mut rows = Vec::with_capacity(waiting.len());
+        for slice in waiting.chunks(ARRIVING_AT_ONCE) {
+            let places = std::iter::repeat_n("?", slice.len())
+                .collect::<Vec<_>>()
+                .join(", ");
 
-        // Not the ones a pass has already brought in: between the instruction and the pass a
-        // message is in one of these lists, never in both, or it would be two rows for one
-        // message.
-        let mut statement = index
-            .prepare(&format!(
-                "SELECT m.id, m.subject, m.sender, m.preview, m.received_at,
-                        COALESCE((SELECT min(p.flags & 1) FROM message_placements p
-                                  WHERE p.message_id = m.id), 1) = 0,
-                        NULL, 1
-                 FROM messages m
-                 WHERE m.id IN ({places})
-                   AND NOT EXISTS (SELECT 1 FROM message_placements p
-                                   WHERE p.message_id = m.id AND p.folder_id = ?{destination})
-                 ORDER BY m.received_at DESC, m.id DESC",
-                places = places,
-                destination = waiting.len() + 1,
-            ))
-            .map_err(|_| ReadModelError::Unavailable)?;
+            // Not the ones a pass has already brought in: between the instruction and the pass a
+            // message is in one of these lists, never in both, or it would be two rows for one
+            // message.
+            let mut statement = index
+                .prepare(&format!(
+                    "SELECT m.id, m.subject, m.sender, m.preview, m.received_at,
+                            COALESCE((SELECT min(p.flags & 1) FROM message_placements p
+                                      WHERE p.message_id = m.id), 1) = 0,
+                            NULL, 1
+                     FROM messages m
+                     WHERE m.id IN ({places})
+                       AND NOT EXISTS (SELECT 1 FROM message_placements p
+                                       WHERE p.message_id = m.id AND p.folder_id = ?{destination})",
+                    places = places,
+                    destination = slice.len() + 1,
+                ))
+                .map_err(|_| ReadModelError::Unavailable)?;
 
-        let mut asked: Vec<i64> = waiting.clone();
-        asked.push(folder.get() as i64);
+            let mut asked: Vec<i64> = slice.to_vec();
+            asked.push(folder.get() as i64);
 
-        let rows = statement
-            .query_map(rusqlite::params_from_iter(&asked), |row| Ok(read_row(row)))
-            .map_err(|_| ReadModelError::Unavailable)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|_| ReadModelError::Unavailable)?
-            .into_iter()
-            .collect::<Result<Vec<ListRow>, _>>()?;
+            let read = statement
+                .query_map(rusqlite::params_from_iter(&asked), |row| Ok(read_row(row)))
+                .map_err(|_| ReadModelError::Unavailable)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|_| ReadModelError::Unavailable)?
+                .into_iter()
+                .collect::<Result<Vec<ListRow>, _>>()?;
+            rows.extend(read);
+        }
+        // Newest first across every slice, as one statement would have ordered them.
+        rows.sort_by(|one, other| {
+            other
+                .received_at
+                .cmp(&one.received_at)
+                .then(other.message_id.get().cmp(&one.message_id.get()))
+        });
 
         Ok(rows
             .into_iter()
@@ -407,6 +439,28 @@ impl ListReadModel {
             .map_err(|_| ReadModelError::Unavailable)?;
 
         Ok((rows, total, view_epoch))
+    }
+
+    /// Every member of a view, up to [`MEMBERS_AT_MOST`], in the order the view shows them: the
+    /// message of each row, the folder it is in, and whether it is unread.
+    ///
+    /// One window of the very kind the list reads, so the members are the rows the list draws, with
+    /// what a person has asked for laid over them as it is there, and read in one pass over each
+    /// file: one snapshot of it, so a pass changing the view in the middle cannot leave a message
+    /// out. A row in no folder this device knows is no member, since nothing is done to one.
+    pub fn members(&self, query: &ViewQuery) -> Result<Vec<Member>, ReadModelError> {
+        Ok(self
+            .get_view_window(query, 0, MEMBERS_AT_MOST)?
+            .rows
+            .into_iter()
+            .filter_map(|row| {
+                row.folder_id.map(|folder| Member {
+                    message: row.message_id,
+                    folder,
+                    unread: row.unread,
+                })
+            })
+            .collect())
     }
 
     /// Reads `limit` rows starting at `offset`, together with the total and the epoch.

@@ -18,7 +18,6 @@ import type { ViewScopeDto } from "@/shared/ipc/generated/ViewScopeDto";
  * only the pages that became visible. Rows already fetched are kept until the set changes.
  */
 
-/** Rows per request. Large enough that scrolling rarely waits, small enough to stay responsive. */
 /**
  * The messages of an open conversation, under the name the conversation keeps.
  *
@@ -28,6 +27,7 @@ import type { ViewScopeDto } from "@/shared/ipc/generated/ViewScopeDto";
  */
 export type OpenConversation = ListRowDto[];
 
+/** Rows per request. Large enough that scrolling rarely waits, small enough to stay responsive. */
 export const PAGE_SIZE = 100;
 
 export interface ViewQuery {
@@ -60,7 +60,10 @@ export interface MessageWindows {
   positionOfConversation: (conversationId: string) => number | null;
   /** Opens the conversation the row at `at` stands for, or closes it if it is already open. */
   toggleConversation: (conversationId: string, messageId: string) => void;
-  /** Asks for the pages covering `[start, end]`. Safe to call on every scroll frame. */
+  /**
+   * Asks for the pages covering the rows shown at `[start, end]`. Safe to call on every scroll
+   * frame.
+   */
   requestRange: (start: number, end: number) => void;
   /**
    * Shows a message as read, or unread, without asking the core again.
@@ -69,9 +72,10 @@ export interface MessageWindows {
    * a reload would show the same thing — this only spares the round trip, and spares it at the one
    * moment where a delay is felt: right under the finger that just clicked.
    *
-   * Called again with the previous value when the write turns out to have failed.
+   * Called again with the previous value when the write turns out to have failed. Every message of
+   * a press at once, which is one change to the rows rather than one for each.
    */
-  showRead: (messageId: string, read: boolean) => void;
+  showRead: (messageIds: readonly string[], read: boolean) => void;
   /**
    * The read state `showRead` last showed for this message has been written down, or turned out
    * not to be.
@@ -80,7 +84,7 @@ export interface MessageWindows {
    * says what the message was, and laid over the rows as it came it would put the dot back under
    * a message just opened. An answer asked for after this is the core's word, taken as it is.
    */
-  readWritten: (messageId: string) => void;
+  readWritten: (messageIds: readonly string[]) => void;
   /**
    * Whether every page covering these rows has come back and none is still on its way — which is
    * when a message not among them is not among them rather than not yet read.
@@ -96,16 +100,25 @@ export interface MessageWindows {
    * thing a person reads as "that did nothing".
    *
    * The position is remembered rather than the cache rewritten: pages are addressed by position,
-   * and rewriting one would move every row of every page after it.
+   * and rewriting one would move every row of every page after it. Every message of a press at once.
    */
-  showGone: (messageId: string) => void;
-  /** Puts one back, for a filing that turned out not to have happened. */
-  showBack: (messageId: string) => void;
+  showGone: (messageIds: readonly string[]) => void;
+  /** Puts them back, for a filing that turned out not to have happened. */
+  showBack: (messageIds: readonly string[]) => void;
+  /** Whether a message has been taken out of the list here, and not yet out of the index. */
+  isGone: (messageId: string) => boolean;
   /**
    * Where a message sits now, or `null` if no loaded page holds it. With a folder, only its copy in
    * that folder: one message can sit in several, and a filing moves the copy it was asked about.
    */
   positionOf: (messageId: string, folderId?: FolderIdDto) => number | null;
+  /**
+   * Where each of these messages sits now, read in one pass over what is held: a press is as many
+   * messages as there are rows, and asking after each one alone is a pass for each.
+   */
+  positionsOf: (
+    ones: readonly { messageId: string; folderId?: FolderIdDto }[],
+  ) => Map<string, number>;
 }
 
 export function useMessageWindows(query: ViewQuery): MessageWindows {
@@ -130,11 +143,18 @@ export function useMessageWindows(query: ViewQuery): MessageWindows {
   /**
    * Rows taken out of the list here and not yet out of the index, by the position they had.
    *
-   * Sorted, so working out which stored row a position now stands for is a walk along a list that
-   * almost always has one thing in it. Emptied when the server's answer changes shape, which is
-   * the moment its own answer stops counting them.
+   * Sorted, so working out which stored row a position now stands for is a search by halving,
+   * which a press of a hundred thousand rows needs as much as a press of one. Emptied when the
+   * server's answer changes shape, which is the moment its own answer stops counting them.
    */
   const gone = useRef<{ at: number; messageId: string }[]>([]);
+  /** The same rows by message, which answers whether one is among them without a walk. */
+  const goneIds = useRef(new Set<string>());
+  /** Sets the rows taken out, and the set beside them that answers by message. */
+  const keepGone = useCallback((next: { at: number; messageId: string }[]) => {
+    gone.current = next;
+    goneIds.current = new Set(next.map((one) => one.messageId));
+  }, []);
   const inFlight = useRef(new Set<number>());
   /** How many pages have been asked for, which orders an answer against a write. */
   const asks = useRef(0);
@@ -160,19 +180,32 @@ export function useMessageWindows(query: ViewQuery): MessageWindows {
    * and keeps its place here under its new position; a message the answer no longer holds at the
    * place it had is one the server has dealt with, and is forgotten. Anything outside the rows this
    * answer covers is not this answer's business.
+   *
+   * A message that comes back with the filing stopped is shown again: the row is where its reason
+   * and its Try again are, and kept out of the list it would be a filing that failed in silence.
    */
-  const settle = useCallback((page: number, rows: ListRowDto[]) => {
-    const from = page * PAGE_SIZE;
-    const to = from + rows.length;
+  const settle = useCallback(
+    (page: number, rows: ListRowDto[]) => {
+      const from = page * PAGE_SIZE;
+      const to = from + rows.length;
+      const held = new Map(rows.map((row, at) => [row.messageId, at]));
 
-    gone.current = gone.current
-      .flatMap((one) => {
-        const at = rows.findIndex((row) => row.messageId === one.messageId);
-        if (at !== -1) return [{ at: from + at, messageId: one.messageId }];
-        return one.at >= from && one.at < to ? [] : [one];
-      })
-      .sort((one, other) => one.at - other.at);
-  }, []);
+      keepGone(
+        gone.current
+          .flatMap((one) => {
+            const at = held.get(one.messageId);
+            if (at !== undefined) {
+              return rows[at].stopped === null
+                ? [{ at: from + at, messageId: one.messageId }]
+                : [];
+            }
+            return one.at >= from && one.at < to ? [] : [one];
+          })
+          .sort((one, other) => one.at - other.at),
+      );
+    },
+    [keepGone],
+  );
 
   /**
    * Rows as an answer to the ask numbered `ask` gives them, with what a person marked and the core
@@ -315,7 +348,7 @@ export function useMessageWindows(query: ViewQuery): MessageWindows {
     alreadyRead.current.clear();
     open.current.clear();
     setOpened(new Map());
-    gone.current = [];
+    keepGone([]);
     inFlight.current.clear();
     shownRead.current.clear();
     epoch.current = null;
@@ -323,17 +356,6 @@ export function useMessageWindows(query: ViewQuery): MessageWindows {
     setRevision((value) => value + 1);
     void loadPage(0);
   }, [loadPage]);
-
-  const requestRange = useCallback(
-    (start: number, end: number) => {
-      const firstPage = Math.max(0, Math.floor(start / PAGE_SIZE));
-      const lastPage = Math.floor(Math.max(start, end) / PAGE_SIZE);
-      for (let page = firstPage; page <= lastPage; page += 1) {
-        void loadPage(page);
-      }
-    },
-    [loadPage],
-  );
 
   /**
    * The stored position a shown position stands for.
@@ -343,13 +365,40 @@ export function useMessageWindows(query: ViewQuery): MessageWindows {
    * where it starts and rewriting one would move every page after it.
    */
   const storedAt = useCallback((shown: number) => {
-    let stored = shown;
-    for (const { at } of gone.current) {
-      if (at > stored) break;
-      stored += 1;
+    /** How many rows taken out are at or before a stored place. */
+    const takenUpTo = (stored: number) => {
+      let [low, high] = [0, gone.current.length];
+      while (low < high) {
+        const middle = (low + high) >> 1;
+        if (gone.current[middle].at <= stored) low = middle + 1;
+        else high = middle;
+      }
+      return low;
+    };
+    // The fewest rows taken out such that the stored place they move it to has no more than that
+    // many at or before it: where a walk along them, one row on for each, would stop.
+    let [low, high] = [0, gone.current.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (takenUpTo(shown + middle) <= middle) high = middle;
+      else low = middle + 1;
     }
-    return stored;
+    return shown + low;
   }, []);
+
+  // Pages are where rows are stored, and a row taken out here moves every row after it up a place
+  // without moving it out of its page: asked by where it is shown, a list a long press has closed
+  // up would ask for pages above the rows on the screen, and draw those as loading for ever.
+  const requestRange = useCallback(
+    (start: number, end: number) => {
+      const firstPage = Math.max(0, Math.floor(storedAt(start) / PAGE_SIZE));
+      const lastPage = Math.floor(storedAt(Math.max(start, end)) / PAGE_SIZE);
+      for (let page = firstPage; page <= lastPage; page += 1) {
+        void loadPage(page);
+      }
+    },
+    [loadPage, storedAt],
+  );
 
   const rowAt = useCallback(
     (index: number) => {
@@ -386,19 +435,35 @@ export function useMessageWindows(query: ViewQuery): MessageWindows {
     }
   }, [loadPage]);
 
-  /** Where the first row answering to `is` sits among the rows that are shown. */
-  const positionWhere = useCallback((is: (row: ListRowDto) => boolean) => {
-    for (const [page, rows] of pages.current) {
-      const at = rows.findIndex(is);
-      if (at === -1) continue;
-
-      const stored = page * PAGE_SIZE + at;
-      const removed = gone.current.filter((one) => one.at <= stored).length;
-      return stored - removed;
+  /** Where a stored row is shown: every row taken out at or before it moves it up a place. */
+  const shownAt = useCallback((stored: number) => {
+    let [low, high] = [0, gone.current.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (gone.current[middle].at <= stored) low = middle + 1;
+      else high = middle;
     }
-
-    return null;
+    return stored - low;
   }, []);
+
+  /**
+   * Where the first row answering to `is` sits among the rows that are shown: a row taken out is
+   * shown nowhere, and the place it would name is the row above it.
+   */
+  const positionWhere = useCallback(
+    (is: (row: ListRowDto) => boolean) => {
+      for (const [page, rows] of pages.current) {
+        const at = rows.findIndex(
+          (row) => !goneIds.current.has(row.messageId) && is(row),
+        );
+        if (at === -1) continue;
+        return shownAt(page * PAGE_SIZE + at);
+      }
+
+      return null;
+    },
+    [shownAt],
+  );
 
   /** Where a message sits among the rows that are shown, counting the ones already taken out. */
   const positionOf = useCallback(
@@ -433,67 +498,114 @@ export function useMessageWindows(query: ViewQuery): MessageWindows {
     [revision, positionWhere],
   );
 
-  const showGone = useCallback((messageId: string) => {
-    if (gone.current.some((one) => one.messageId === messageId)) return;
+  const positionsOf = useCallback(
+    (ones: readonly { messageId: string; folderId?: FolderIdDto }[]) => {
+      // `revision` is a dependency so that callers re-render when a page arrives.
+      void revision;
+      const wanted = new Map(ones.map((one) => [one.messageId, one.folderId]));
+      const found = new Map<string, number>();
+      for (const [page, rows] of pages.current) {
+        rows.forEach((row, at) => {
+          if (found.has(row.messageId) || !wanted.has(row.messageId)) return;
+          const folderId = wanted.get(row.messageId);
+          if (
+            folderId !== undefined &&
+            row.folderId !== null &&
+            row.folderId !== folderId
+          )
+            return;
+          found.set(row.messageId, shownAt(page * PAGE_SIZE + at));
+        });
+      }
+      return found;
+    },
+    [revision, shownAt],
+  );
 
-    for (const [page, rows] of pages.current) {
-      const at = rows.findIndex((row) => row.messageId === messageId);
-      if (at === -1) continue;
+  const showGone = useCallback(
+    (messageIds: readonly string[]) => {
+      const already = new Set(gone.current.map((one) => one.messageId));
+      const leaving = new Set(messageIds.filter((id) => !already.has(id)));
+      if (leaving.size === 0) return;
 
-      const stored = page * PAGE_SIZE + at;
-      gone.current = [...gone.current, { at: stored, messageId }].sort(
-        (one, other) => one.at - other.at,
+      const taken: { at: number; messageId: string }[] = [];
+      for (const [page, rows] of pages.current) {
+        rows.forEach((row, at) => {
+          if (!leaving.has(row.messageId)) return;
+          leaving.delete(row.messageId);
+          taken.push({ at: page * PAGE_SIZE + at, messageId: row.messageId });
+        });
+      }
+      if (taken.length === 0) return;
+
+      keepGone(
+        [...gone.current, ...taken].sort((one, other) => one.at - other.at),
       );
       setRevision((value) => value + 1);
-      return;
-    }
-  }, []);
+    },
+    [keepGone],
+  );
 
-  const showBack = useCallback((messageId: string) => {
-    const left = gone.current.filter((one) => one.messageId !== messageId);
-    if (left.length === gone.current.length) return;
+  const showBack = useCallback(
+    (messageIds: readonly string[]) => {
+      const coming = new Set(messageIds);
+      const left = gone.current.filter((one) => !coming.has(one.messageId));
+      if (left.length === gone.current.length) return;
 
-    gone.current = left;
-    setRevision((value) => value + 1);
-  }, []);
+      keepGone(left);
+      setRevision((value) => value + 1);
+    },
+    [keepGone],
+  );
 
-  const showRead = useCallback((messageId: string, read: boolean) => {
-    shownRead.current.set(messageId, { unread: !read, trustFrom: null });
+  const isGone = useCallback(
+    (messageId: string) => goneIds.current.has(messageId),
+    [],
+  );
 
-    for (const [page, rows] of pages.current) {
-      const at = rows.findIndex((row) => row.messageId === messageId);
-      if (at === -1) continue;
+  const showRead = useCallback(
+    (messageIds: readonly string[], read: boolean) => {
+      const marking = new Set(messageIds);
+      for (const messageId of marking) {
+        shownRead.current.set(messageId, { unread: !read, trustFrom: null });
+      }
 
-      const changed = [...rows];
-      changed[at] = { ...rows[at], unread: !read } as ListRowDto;
-      pages.current.set(page, changed);
-    }
+      const marked = (messages: ListRowDto[]) =>
+        messages.some((row) => marking.has(row.messageId))
+          ? messages.map((row) =>
+              marking.has(row.messageId) ? { ...row, unread: !read } : row,
+            )
+          : messages;
+      for (const [page, rows] of pages.current) {
+        const changed = marked(rows);
+        if (changed !== rows) pages.current.set(page, changed);
+      }
 
-    // And wherever it hangs under a conversation. A message opened inside one is drawn from what
-    // was read of that conversation, not from a page, and its dot goes there too or it stays
-    // until the conversation is read again.
-    const marked = (messages: ListRowDto[]) =>
-      messages.map((row) =>
-        row.messageId === messageId ? { ...row, unread: !read } : row,
-      );
-    for (const [conversation, messages] of alreadyRead.current) {
-      if (messages.some((row) => row.messageId === messageId))
+      // And wherever it hangs under a conversation. A message opened inside one is drawn from what
+      // was read of that conversation, not from a page, and its dot goes there too or it stays
+      // until the conversation is read again.
+      for (const [conversation, messages] of alreadyRead.current) {
         alreadyRead.current.set(conversation, marked(messages));
-    }
-    let opening = false;
-    for (const [conversation, messages] of open.current) {
-      if (!messages.some((row) => row.messageId === messageId)) continue;
-      open.current.set(conversation, marked(messages));
-      opening = true;
-    }
-    if (opening) setOpened(new Map(open.current));
+      }
+      let opening = false;
+      for (const [conversation, messages] of open.current) {
+        const changed = marked(messages);
+        if (changed === messages) continue;
+        open.current.set(conversation, changed);
+        opening = true;
+      }
+      if (opening) setOpened(new Map(open.current));
 
-    setRevision((value) => value + 1);
-  }, []);
+      setRevision((value) => value + 1);
+    },
+    [],
+  );
 
-  const readWritten = useCallback((messageId: string) => {
-    const shown = shownRead.current.get(messageId);
-    if (shown !== undefined) shown.trustFrom = asks.current + 1;
+  const readWritten = useCallback((messageIds: readonly string[]) => {
+    for (const messageId of messageIds) {
+      const shown = shownRead.current.get(messageId);
+      if (shown !== undefined) shown.trustFrom = asks.current + 1;
+    }
   }, []);
 
   const holdsAll = useCallback(
@@ -557,6 +669,8 @@ export function useMessageWindows(query: ViewQuery): MessageWindows {
     reread,
     showGone,
     showBack,
+    isGone,
     positionOf,
+    positionsOf,
   };
 }

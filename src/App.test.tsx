@@ -25,6 +25,7 @@ import {
 } from "vitest";
 
 import { I18nProvider } from "@/shared/i18n";
+import { systemHere } from "@/shared/platform";
 import type { AccountNodeDto } from "@/shared/ipc/generated/AccountNodeDto";
 import type { MailboxTreeDto } from "@/shared/ipc/generated/MailboxTreeDto";
 import type { MessageDetailsDto } from "@/shared/ipc/generated/MessageDetailsDto";
@@ -60,6 +61,8 @@ vi.mock("@/shared/ipc/client", async () => {
     forgetAttachment: vi.fn(),
     deleteMessage: vi.fn(),
     undoAction: vi.fn(),
+    archiveMessages: vi.fn(),
+    undoActions: vi.fn(),
     emptyFolder: vi.fn(),
     getAccountSettings: vi.fn(),
     getPaneWidths: vi.fn(),
@@ -119,6 +122,8 @@ const archiving = vi.mocked(client.archiveMessage);
 const answering = vi.mocked(client.answerAudience);
 const forwarding = vi.mocked(client.forwardMessage);
 const undoing = vi.mocked(client.undoAction);
+const archivingMany = vi.mocked(client.archiveMessages);
+const undoingMany = vi.mocked(client.undoActions);
 const emptying = vi.mocked(client.emptyFolder);
 const reading = vi.mocked(client.getMessage);
 const opening = vi.mocked(client.openingMessage);
@@ -3004,7 +3009,7 @@ describe("reading, as the window does it", () => {
 
   it("slides the message filed away out over the next one, which opens under it", async () => {
     reading.mockImplementation(async (messageId: string) => details(messageId));
-    archiving.mockResolvedValue(undefined as never);
+    archiving.mockResolvedValue(true);
     renderApp();
     fireEvent.click(await screen.findByText("About m-1"));
     await screen.findByRole("heading", { name: "About m-1" });
@@ -3069,7 +3074,7 @@ describe("reading, as the window does it", () => {
 
   it("leaves the reader as it is when a message other than the one being read is filed", async () => {
     reading.mockImplementation(async (messageId: string) => details(messageId));
-    archiving.mockResolvedValue(undefined as never);
+    archiving.mockResolvedValue(true);
     renderApp();
     fireEvent.click(await screen.findByText("About m-1"));
     await screen.findByRole("heading", { name: "About m-1" });
@@ -3087,7 +3092,7 @@ describe("reading, as the window does it", () => {
     // It keeps what it was asked when it left. Handed the window's count as it goes on, a key
     // pressed while it slides would answer a message somebody has just filed away.
     reading.mockImplementation(async (messageId: string) => details(messageId));
-    archiving.mockResolvedValue(undefined as never);
+    archiving.mockResolvedValue(true);
     answering.mockReturnValue(new Promise(() => {}));
     renderApp();
     fireEvent.click(await screen.findByText("About m-1"));
@@ -3129,7 +3134,7 @@ describe("reading, as the window does it", () => {
   it("does not pass the message on, on its way out", async () => {
     // What it was asked to pass on is frozen as it leaves, as what it was asked to answer is.
     reading.mockImplementation(async (messageId: string) => details(messageId));
-    archiving.mockResolvedValue(undefined as never);
+    archiving.mockResolvedValue(true);
     forwarding.mockReturnValue(new Promise(() => {}));
     renderApp();
     fireEvent.click(await screen.findByText("About m-1"));
@@ -3208,7 +3213,9 @@ describe("reading, as the window does it", () => {
       metaKey: true,
     });
 
-    await waitFor(() => expect(deleting).toHaveBeenCalledWith("m-1", "1"));
+    await waitFor(() =>
+      expect(deleting).toHaveBeenCalledWith("m-1", "1", false),
+    );
     expect(deleting).toHaveBeenCalledTimes(1);
   });
 
@@ -3252,7 +3259,7 @@ describe("reading, as the window does it", () => {
     // from the list rather than by the reader's own button, so the copy leaving is not one that
     // is already busy filing and would refuse anyway.
     reading.mockImplementation(async (messageId: string) => details(messageId));
-    archiving.mockResolvedValue(undefined as never);
+    archiving.mockResolvedValue(true);
     deleting.mockReturnValue(new Promise(() => {}));
     answering.mockReturnValue(new Promise(() => {}));
     renderApp();
@@ -3403,7 +3410,7 @@ describe("reading, as the window does it", () => {
     // Carried out and read back before Undo was pressed, the row has already gone from the list's
     // own answer, and showing it again has nothing to show: only a fresh answer, with the way back
     // laid over it, brings the message back.
-    deleting.mockResolvedValue(undefined);
+    deleting.mockResolvedValue(true);
     undoing.mockResolvedValue(true);
     renderApp();
 
@@ -3491,7 +3498,7 @@ describe("reading, as the window does it", () => {
       undoing.mockReset();
       undoing.mockResolvedValue(true);
       emptying.mockReset();
-      deleting.mockResolvedValue(undefined);
+      deleting.mockResolvedValue(true);
       reading.mockImplementation(async (messageId: string) =>
         details(messageId),
       );
@@ -4032,6 +4039,120 @@ describe("reading, as the window does it", () => {
         await screen.findByText("Emptying the trash cannot be undone"),
       ).toBeTruthy();
       expect(undoing).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("several messages selected in the list", () => {
+    /** What a click adds a row with on the system the tests run on: Cmd on macOS, Ctrl elsewhere. */
+    const ADDING =
+      systemHere() === "mac" ? { metaKey: true } : { ctrlKey: true };
+    const BOTH = [
+      { messageId: "m-1", folderId: "1" },
+      { messageId: "m-2", folderId: "1" },
+    ];
+
+    beforeEach(() => {
+      archivingMany.mockReset();
+      // A press answers with what it filed: here, every message it was given.
+      archivingMany.mockImplementation(async (chosen) => chosen);
+      undoingMany.mockReset();
+      undoingMany.mockImplementation(async (chosen) => chosen);
+    });
+
+    it("stands where a message is read, beside the list, and files them all with one press", async () => {
+      reading.mockImplementation(async (messageId: string) =>
+        details(messageId),
+      );
+      renderApp();
+      fireEvent.click(await screen.findByText("About m-1"));
+      await screen.findByRole("heading", { name: "About m-1" });
+
+      fireEvent.click(screen.getByText("About m-2"), ADDING);
+
+      expect(
+        await screen.findByRole("heading", { name: "2 messages selected" }),
+      ).toBeTruthy();
+      expect(screen.queryByRole("heading", { name: "About m-1" })).toBeNull();
+      expect(screen.getByRole("listbox")).toBeTruthy();
+
+      fireEvent.click(theReadersArchive());
+
+      await waitFor(() => expect(archivingMany).toHaveBeenCalledWith(BOTH));
+      expect(
+        await screen.findByText("2 messages moved to the archive"),
+      ).toBeTruthy();
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("heading", { name: "2 messages selected" }),
+        ).toBeNull(),
+      );
+      await waitFor(() => expect(screen.queryByText("About m-2")).toBeNull());
+    });
+
+    it("takes the whole press back with Cmd+Z, as one", async () => {
+      reading.mockImplementation(async (messageId: string) =>
+        details(messageId),
+      );
+      renderApp();
+      fireEvent.click(await screen.findByText("About m-1"));
+      await screen.findByRole("heading", { name: "About m-1" });
+      fireEvent.click(screen.getByText("About m-2"), ADDING);
+      await screen.findByRole("heading", { name: "2 messages selected" });
+      fireEvent.click(theReadersArchive());
+      await screen.findByText("2 messages moved to the archive");
+
+      fireEvent.keyDown(window, { key: "z", code: "KeyZ", metaKey: true });
+
+      await waitFor(() => expect(undoingMany).toHaveBeenCalledWith(BOTH));
+      expect(undoing).not.toHaveBeenCalled();
+      expect(await screen.findByText("About m-2")).toBeTruthy();
+    });
+
+    it("says how many of a press could not be put back, and shows the rest back in the list", async () => {
+      // The line is held by the window: forgotten as soon as anything comes back, the sentence
+      // about the one that did not would be drawn on nothing.
+      undoingMany.mockResolvedValue([BOTH[1]!]);
+      reading.mockImplementation(async (messageId: string) =>
+        details(messageId),
+      );
+      renderApp();
+      fireEvent.click(await screen.findByText("About m-1"));
+      await screen.findByRole("heading", { name: "About m-1" });
+      fireEvent.click(screen.getByText("About m-2"), ADDING);
+      await screen.findByRole("heading", { name: "2 messages selected" });
+      fireEvent.click(theReadersArchive());
+      await screen.findByText("2 messages moved to the archive");
+
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+      expect(
+        await screen.findByText("Lyonoyl Mail could not put 1 message back"),
+      ).toBeTruthy();
+      expect(await screen.findByText("About m-2")).toBeTruthy();
+    });
+
+    it("is gone once a screen stands over the list, and the list comes back with nothing selected", async () => {
+      reading.mockImplementation(async (messageId: string) =>
+        details(messageId),
+      );
+      renderApp();
+      fireEvent.click(await screen.findByText("About m-1"));
+      await screen.findByRole("heading", { name: "About m-1" });
+      fireEvent.click(screen.getByText("About m-2"), ADDING);
+      await screen.findByRole("heading", { name: "2 messages selected" });
+
+      fireEvent.keyDown(window, { key: ",", code: "Comma", metaKey: true });
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("heading", { name: "2 messages selected" }),
+        ).toBeNull(),
+      );
+      fireEvent.keyDown(window, { key: "Escape" });
+
+      await screen.findByText("About m-2");
+      expect(
+        screen.queryByRole("heading", { name: "2 messages selected" }),
+      ).toBeNull();
     });
   });
 });

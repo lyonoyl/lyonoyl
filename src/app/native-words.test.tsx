@@ -61,6 +61,13 @@ const ENGLISH_MENU = {
   zoom: "Zoom",
   windowClose: "Close Window",
   help: "Help",
+  message: "Message",
+  archive: "Archive",
+  moveTo: "Move to",
+  moveToTrash: "Move to Trash",
+  deleteForGood: "Delete for Good…",
+  markRead: "Mark as Read",
+  markUnread: "Mark as Unread",
 };
 
 describe("the words the core shows by itself", () => {
@@ -119,6 +126,13 @@ describe("the words the core shows by itself", () => {
         zoom: "Изменить масштаб",
         windowClose: "Закрыть окно",
         help: "Справка",
+        message: "Письмо",
+        archive: "Архивировать",
+        moveTo: "Переместить в",
+        moveToTrash: "Переместить в корзину",
+        deleteForGood: "Удалить навсегда…",
+        markRead: "Отметить как прочитанное",
+        markUnread: "Отметить как непрочитанное",
       }),
     );
     expect(notification).toHaveBeenCalledTimes(2);

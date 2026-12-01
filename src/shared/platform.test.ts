@@ -6,7 +6,13 @@ import {
   createTranslator,
 } from "@/shared/i18n";
 
-import { chordName, keyNames, secretStoreName, systemHere } from "./platform";
+import {
+  chordName,
+  keyNames,
+  secretStoreName,
+  heldName,
+  systemHere,
+} from "./platform";
 
 describe("the names of the keys a shortcut is held with", () => {
   it("are the symbols a Mac prints on its keys, in every language", () => {
@@ -17,6 +23,9 @@ describe("the names of the keys a shortcut is held with", () => {
       escape: "\u238b",
       command: "\u2318",
       shift: "\u21e7",
+      option: "\u2325",
+      // The one word among them: a Mac prints no symbol for it, and names it in its language.
+      space: "Пробел",
     });
   });
 
@@ -29,6 +38,8 @@ describe("the names of the keys a shortcut is held with", () => {
       escape: "Esc",
       command: "Ctrl",
       shift: "Shift",
+      option: "Alt",
+      space: "Space",
     });
     const asked: string[] = [];
     keyNames(
@@ -39,11 +50,13 @@ describe("the names of the keys a shortcut is held with", () => {
       "linux",
     );
     expect(asked.sort()).toEqual([
+      "keys.nameAlt",
       "keys.nameControl",
       "keys.nameDelete",
       "keys.nameEnter",
       "keys.nameEscape",
       "keys.nameShift",
+      "keys.nameSpace",
     ]);
   });
 
@@ -59,6 +72,16 @@ describe("the names of the keys a shortcut is held with", () => {
     expect(chordName(windows, windows.delete, false, "linux")).toBe(
       "Ctrl+Delete",
     );
+  });
+
+  it("write a key held with another as each system writes one", () => {
+    const mac = keyNames(createTranslator("en"), "mac");
+    expect(heldName(mac.shift, "\u2193", "mac")).toBe("\u21e7\u2193");
+    expect(heldName(mac.option, "\u2191", "mac")).toBe("\u2325\u2191");
+
+    const linux = keyNames(createTranslator("en"), "linux");
+    expect(heldName(linux.shift, "\u2193", "linux")).toBe("Shift+\u2193");
+    expect(heldName(linux.option, "\u2191", "windows")).toBe("Alt+\u2191");
   });
 });
 

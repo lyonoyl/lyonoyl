@@ -47,6 +47,7 @@ export function keyNames(
   t: (key: KeyName) => string,
   system: System = systemHere(),
 ): KeyNames {
+  // Space is a word on every system, a Mac's menus included: it has no symbol a person reads.
   return system === "mac"
     ? {
         enter: "\u21a9",
@@ -54,6 +55,8 @@ export function keyNames(
         escape: "\u238b",
         command: "\u2318",
         shift: "\u21e7",
+        option: "\u2325",
+        space: t("keys.nameSpace"),
       }
     : {
         enter: t("keys.nameEnter"),
@@ -61,6 +64,8 @@ export function keyNames(
         escape: t("keys.nameEscape"),
         command: t("keys.nameControl"),
         shift: t("keys.nameShift"),
+        option: t("keys.nameAlt"),
+        space: t("keys.nameSpace"),
       };
 }
 
@@ -79,12 +84,27 @@ export function chordName(
     : [named.command, ...(shift ? [named.shift] : []), key].join("+");
 }
 
+/**
+ * A key held with another, as each system writes it: `⇧↓` and `⌥↓` on a Mac, `Shift+↓` and
+ * `Alt+↓` everywhere else.
+ */
+export function heldName(
+  held: string,
+  key: string,
+  system: System = systemHere(),
+): string {
+  return system === "mac" ? `${held}${key}` : `${held}+${key}`;
+}
+
 type KeyNames = {
   enter: string;
   delete: string;
   escape: string;
   command: string;
   shift: string;
+  /** Option on a Mac, Alt everywhere else: the same key, printed and named differently. */
+  option: string;
+  space: string;
 };
 
 type KeyName =
@@ -92,4 +112,6 @@ type KeyName =
   | "keys.nameDelete"
   | "keys.nameEscape"
   | "keys.nameControl"
-  | "keys.nameShift";
+  | "keys.nameShift"
+  | "keys.nameAlt"
+  | "keys.nameSpace";

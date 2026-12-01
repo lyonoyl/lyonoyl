@@ -1,3 +1,5 @@
+import { systemHere, type System } from "@/shared/platform";
+
 /**
  * Whether a key belongs to whoever is typing rather than to the window.
  *
@@ -21,6 +23,22 @@ export function somebodyIsTyping(target: EventTarget | null): boolean {
   return !["button", "checkbox", "radio", "range", "reset", "submit"].includes(
     kind,
   );
+}
+
+/**
+ * Whether a click adds its row to what is selected, or takes it out: with Cmd on macOS and with
+ * Ctrl on Windows and Linux, the way a list is chosen from on each of them. On macOS a click with
+ * Ctrl is the other button's, which opens the row's menu, so there it adds nothing.
+ */
+export function addsToTheChoice(
+  click: { metaKey: boolean; ctrlKey: boolean; altKey: boolean },
+  system: System = systemHere(),
+): boolean {
+  if (click.altKey) return false;
+
+  return system === "mac"
+    ? click.metaKey && !click.ctrlKey
+    : click.ctrlKey && !click.metaKey;
 }
 
 /**
@@ -103,6 +121,28 @@ export function takesBack(event: {
   return /^[a-z]$/i.test(event.key)
     ? event.key.toLowerCase() === "z"
     : event.code === "KeyZ";
+}
+
+/**
+ * Whether this keystroke selects everything there is: `Cmd+A` on macOS and `Ctrl+A` on Windows and
+ * Linux, read by the letter where the layout writes Latin letters and by the key's place where it
+ * does not, as `takesBack` reads Z.
+ */
+export function selectsEverything(event: {
+  key: string;
+  code: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+}): boolean {
+  if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) {
+    return false;
+  }
+
+  return /^[a-z]$/i.test(event.key)
+    ? event.key.toLowerCase() === "a"
+    : event.code === "KeyA";
 }
 
 /**

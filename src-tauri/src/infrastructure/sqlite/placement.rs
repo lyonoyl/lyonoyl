@@ -135,6 +135,26 @@ impl Placements for SqlitePlacements {
             .and_then(|id| FolderId::new(id).ok()))
     }
 
+    fn role_of(
+        &self,
+        account: i64,
+        folder: FolderId,
+    ) -> Result<Option<FolderRole>, PlacementError> {
+        self.index
+            .get()
+            .map_err(|_| PlacementError::Unavailable)?
+            .query_row(
+                "SELECT role FROM folders WHERE id = ?1 AND account_id = ?2",
+                rusqlite::params![folder.get() as i64, account],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(|role| Some(FolderRole::from_stored(role)))
+            .or_else(|error| match error {
+                rusqlite::Error::QueryReturnedNoRows => Ok(None),
+                _ => Err(PlacementError::Unavailable),
+            })
+    }
+
     fn confirmed_flags(
         &self,
         folder: FolderId,
@@ -191,6 +211,25 @@ mod tests {
 
     fn folder() -> FolderId {
         FolderId::new(1).expect("non-zero")
+    }
+
+    #[test]
+    fn a_folder_is_only_what_it_is_for_inside_the_account_that_owns_it() {
+        let db = SeededIndex::with("folder-in-account", folder(), 0);
+
+        // Numbered the way a file numbers its own: account two's counter starts at `2 << 40`, so a
+        // folder of theirs carries a two in its top bits.
+        let theirs = (2u64 << 40) | 9;
+        db.add_folder_of_account(2, theirs as i64, "Archive", FolderRole::Archive);
+        let places = SqlitePlacements::new(db.pool.clone());
+        let theirs = FolderId::new(theirs).expect("non-zero");
+
+        // Asked about inside account 1, it is not there — which is the answer that matters.
+        assert_eq!(places.role_of(1, theirs).expect("readable"), None);
+        assert_eq!(
+            places.role_of(2, theirs).expect("readable"),
+            Some(FolderRole::Archive)
+        );
     }
 
     #[test]

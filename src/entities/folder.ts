@@ -82,8 +82,8 @@ export function folderBadge(
  */
 export interface ReadChange {
   folderId: FolderIdDto;
-  /** One fewer unread, or one more. */
-  unread: -1 | 1;
+  /** How many fewer unread, below nought, or how many more: one for a message, more for a press. */
+  unread: number;
   /**
    * Where the write stands among everything asked for, as the core answered it, or `null` until it
    * has. A read of the counts holds the change exactly when it says the queue had got this far:
@@ -144,4 +144,54 @@ export function folderName(
 ): string {
   const key = ROLE_NAMES[folder.role];
   return key ? t(key) : folder.name;
+}
+
+/** What a folder is for, as the tree says, or nothing for a folder no account here holds. */
+export function roleIn(
+  tree: { accounts: Pick<AccountNodeDto, "folders">[] },
+  folderId: FolderIdDto,
+): FolderDto["role"] | null {
+  for (const account of tree.accounts) {
+    const folder = account.folders.find((one) => one.folderId === folderId);
+    if (folder !== undefined) return folder.role;
+  }
+  return null;
+}
+
+/**
+ * Whether the account a folder is in keeps finished mail in a folder of its own, which is where
+ * archiving files a message. An account that marks none, as every Gmail account, has nowhere to
+ * archive to.
+ */
+export function keepsArchive(
+  tree: { accounts: Pick<AccountNodeDto, "folders">[] },
+  folderId: FolderIdDto,
+): boolean {
+  return (
+    tree.accounts
+      .find((account) =>
+        account.folders.some((folder) => folder.folderId === folderId),
+      )
+      ?.folders.some((folder) => folder.role === "archive") ?? false
+  );
+}
+
+/**
+ * Where a message in a folder can be moved: the other folders of its account that take messages,
+ * which the core decides and the tree carries as a flag. A folder of another account is never one:
+ * moving there would be a copy and a delete rather than a move, and nothing here does either.
+ */
+export function whereItCanGo(
+  tree: { accounts: Pick<AccountNodeDto, "folders">[] },
+  folderId: FolderIdDto,
+): FolderDto[] {
+  return (
+    tree.accounts
+      .find((account) =>
+        account.folders.some((folder) => folder.folderId === folderId),
+      )
+      ?.folders.filter(
+        (folder) => folder.canReceive && folder.folderId !== folderId,
+      ) ?? []
+  );
 }

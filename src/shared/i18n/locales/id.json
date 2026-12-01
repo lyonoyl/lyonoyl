@@ -101,6 +101,16 @@
   "activity.waiting": {
     "other": "{count} perubahan belum sampai ke server"
   },
+  "chosen.archive": "Arsipkan",
+  "chosen.delete": "Pindahkan ke sampah",
+  "chosen.deleteForGood": "Hapus selamanya…",
+  "chosen.markRead": "Tandai sudah dibaca",
+  "chosen.markUnread": "Tandai belum dibaca",
+  "chosen.moveNowhere": "Tidak ada folder lain yang dapat menerima pesan",
+  "chosen.moveTo": "Pindahkan ke…",
+  "chosen.title": {
+    "other": "{count} pesan dipilih"
+  },
   "compose.addCopies": "Tambahkan tembusan",
   "compose.addSignature": "Tambahkan tanda tangan…",
   "compose.answering": "Pada {when}, {who} menulis:",
@@ -164,6 +174,7 @@
   "error.invalidUsername": "Masukkan nama pengguna yang diminta server",
   "error.masterPasswordRejected": "Kata sandi utama tersebut tidak dapat membuka file",
   "error.messageNotReadNow": "Lyonoyl Mail sedang sibuk. Tunggu sebentar, lalu coba lagi",
+  "error.noArchive": "Lyonoyl Mail tidak dapat memastikan folder mana yang merupakan arsip, sehingga tidak mengarsipkan apa pun",
   "error.noNumbersLeftForAnAccount": "Tidak ada akun lain yang dapat ditambahkan di perangkat ini. Hapus akun yang tidak lagi Anda gunakan",
   "error.noPlaceToSave": "Sistem ini tidak dapat menanyakan lokasi penyimpanan file",
   "error.offline": "Server email tidak dapat dihubungi",
@@ -188,6 +199,12 @@
   "folder.unread": {
     "other": "{count} belum dibaca"
   },
+  "forGood.asks": {
+    "other": "Hapus {count} pesan ini selamanya?"
+  },
+  "forGood.cancel": "Batal",
+  "forGood.delete": "Hapus selamanya",
+  "forGood.noWayBack": "Tindakan ini tidak dapat diurungkan",
   "group.add": "Tambahkan grup",
   "group.addCancel": "Batal",
   "group.addName": "Nama grup",
@@ -216,6 +233,7 @@
   "group.renameTitle": "Ganti nama grup",
   "keys.answer": "Balas pesan yang sedang dibaca",
   "keys.answerAll": "Balas ke pengirim dan semua penerima pesan yang sedang dibaca",
+  "keys.choose": "Perluas pilihan ke atas atau ke bawah",
   "keys.close": "Tutup",
   "keys.compose": "Tulis pesan",
   "keys.conversation": "Luaskan atau ciutkan percakapan",
@@ -223,18 +241,23 @@
   "keys.leave": "Tutup layar yang terbuka",
   "keys.markRead": "Tandai sudah atau belum dibaca",
   "keys.move": "Berpindah dalam daftar",
+  "keys.nameAlt": "Alt",
   "keys.nameControl": "Ctrl",
   "keys.nameDelete": "Delete",
   "keys.nameEnter": "Enter",
   "keys.nameEscape": "Esc",
   "keys.nameShift": "Shift",
+  "keys.nameSpace": "Spasi",
   "keys.open": "Buka pesan",
+  "keys.pick": "Tambahkan pesan yang berbingkai ke pilihan, atau keluarkan dari pilihan",
   "keys.search": "Cari",
+  "keys.selectAll": "Pilih semua pesan dalam daftar",
   "keys.settings": "Buka pengaturan",
   "keys.showThese": "Tampilkan daftar ini",
-  "keys.takeBack": "Kembalikan pesan terakhir yang Anda pindahkan",
-  "keys.throwAway": "Pindahkan pesan ke sampah",
+  "keys.takeBack": "Kembalikan pesan yang terakhir kali Anda pindahkan",
+  "keys.throwAway": "Pindahkan pesan ke sampah, atau hapus selamanya jika sudah ada di sana",
   "keys.title": "Pintasan keyboard",
+  "keys.walk": "Geser bingkai tanpa membuka pesan",
   "link.body": "Tautan ini mengarah ke luar Lyonoyl Mail, ke situs yang dipilih oleh pengirim pesan ini",
   "link.cancel": "Batal",
   "link.failed": "Tautan tidak dapat dibuka",
@@ -243,13 +266,28 @@
   "link.writtenAs": "Di dalam tautannya sendiri, nama ini ditulis sebagai {written}",
   "list.accountNotAnswering": "Email di akun {accounts} tidak dapat dimuat, sehingga tidak ditampilkan di sini",
   "list.archived": "Dipindahkan ke arsip",
+  "list.archivedSeveral": {
+    "other": "{count} pesan dipindahkan ke arsip"
+  },
   "list.cannotBringBack": "Lyonoyl Mail tidak dapat mengembalikan pesan itu ke tempat semula",
+  "list.cannotBringBackSeveral": {
+    "other": "Lyonoyl Mail tidak dapat mengembalikan {count} pesan ke tempat semula"
+  },
+  "list.deleteForGood": "Hapus selamanya…",
   "list.deleted": "Dipindahkan ke sampah",
+  "list.deletedSeveral": {
+    "other": "{count} pesan dipindahkan ke sampah"
+  },
   "list.discardDraft": "Buang",
   "list.draftsHere": "Di perangkat ini",
   "list.draftsOnServer": "Di server",
   "list.empty": "Folder ini kosong",
   "list.emptyingCannotBeUndone": "Pengosongan sampah tidak dapat diurungkan",
+  "list.erased": "Dihapus selamanya",
+  "list.erasedSeveral": {
+    "other": "{count} pesan dihapus selamanya"
+  },
+  "list.erasingCannotBeUndone": "Pesan yang dihapus selamanya tidak dapat dikembalikan",
   "list.inConversation": {
     "other": "{count} pesan dalam percakapan ini"
   },
@@ -259,8 +297,20 @@
   "list.markUnread": "Tandai belum dibaca",
   "list.markedRead": "Ditandai sudah dibaca",
   "list.menuFor": "Tindakan untuk pesan ini",
+  "list.menuForChosen": "Tindakan untuk pesan yang dipilih",
+  "list.moveNowhere": "Tidak ada folder lain yang dapat menerima pesan",
+  "list.moveTo": "Pindahkan ke",
   "list.moved": "Dipindahkan",
+  "list.movedBackSeveral": {
+    "other": "{count} pesan dipindahkan kembali ke tempat semula"
+  },
   "list.movedBackTo": "Dipindahkan kembali ke folder {folder}",
+  "list.movedBackToSeveral": {
+    "other": "{count} pesan dipindahkan kembali ke folder {folder}"
+  },
+  "list.movedSeveral": {
+    "other": "{count} pesan dipindahkan"
+  },
   "list.noSubject": "(tanpa subjek)",
   "list.nothingUnread": "Tidak ada pesan yang belum dibaca di sini",
   "list.stopped.folderIsNotThere": "Folder tujuannya sudah tidak ada",
@@ -271,15 +321,22 @@
   "list.undo": "Urungkan",
   "list.unknownSender": "Pengirim tidak dikenal",
   "menu.about": "Mengenai Lyonoyl Mail",
+  "menu.archive": "Arsipkan",
   "menu.copy": "Salin",
   "menu.cut": "Potong",
+  "menu.deleteForGood": "Hapus Selamanya…",
   "menu.edit": "Edit",
   "menu.file": "File",
   "menu.fileClose": "Tutup Jendela",
   "menu.help": "Bantuan",
   "menu.hide": "Sembunyikan Lyonoyl Mail",
   "menu.hideOthers": "Sembunyikan Lainnya",
+  "menu.markRead": "Tandai sebagai Dibaca",
+  "menu.markUnread": "Tandai sebagai Belum Dibaca",
+  "menu.message": "Pesan",
   "menu.minimize": "Minikan",
+  "menu.moveTo": "Pindahkan ke",
+  "menu.moveToTrash": "Pindahkan ke Sampah",
   "menu.paste": "Tempel",
   "menu.quit": "Tutup Lyonoyl Mail",
   "menu.redo": "Ulangi",
@@ -332,6 +389,7 @@
   "reading.copy": "Tembusan",
   "reading.date": "Diterima",
   "reading.delete": "Pindahkan ke sampah",
+  "reading.deleteForGood": "Hapus selamanya…",
   "reading.fetchingPictures": "Mengambil gambar…",
   "reading.fewerRecipients": "Tampilkan lebih sedikit",
   "reading.folders": "Di folder",

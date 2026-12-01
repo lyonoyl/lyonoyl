@@ -1,19 +1,21 @@
-//! The words of the menu bar: every menu and every item in it, the settings item and the Edit
-//! menu's own Undo among them.
+//! The words of the menu bar: every menu and every item in it, the settings item, the Edit menu's
+//! own Undo and the Message menu among them.
 //!
 //! The window hands its words over when it starts and whenever the language changes, and the menu
 //! bar is made again in them: the core writes no words for a person, so until the window has spoken
 //! the menu bar is the one the framework starts with, in its own English, with no settings item at
 //! all. Windows and Linux have no menu bar, and the window's own keys do there what its items do.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use ts_rs::TS;
 
 use crate::commands::error::{CommandError, ErrorCode};
-use crate::infrastructure::menu_bar::MenuWords;
+use crate::infrastructure::menu_bar::{MenuWords, MessageOffered, Place};
 
-pub use crate::infrastructure::menu_bar::{SETTINGS, UNDO};
+pub use crate::infrastructure::menu_bar::{
+    ARCHIVE, DELETE_FOR_GOOD, MARK_READ, MARK_UNREAD, MOVE_INTO, MOVE_TO_TRASH, SETTINGS, UNDO,
+};
 
 /// The event the window hears when the settings item is chosen.
 pub const OPEN_SETTINGS: &str = "settings:open";
@@ -21,6 +23,47 @@ pub const OPEN_SETTINGS: &str = "settings:open";
 /// The event the window hears when Undo is chosen: with the pointer, or by the key wherever the
 /// window has left the key to the menu.
 pub const UNDO_ASKED: &str = "undo:asked";
+
+/// The event the window hears when an item of the Message menu is chosen, with which one.
+pub const MESSAGE_ASKED: &str = "message:asked";
+
+/// Which item of the Message menu was chosen, in the window's own words for what it does: a folder
+/// of Move To with the folder it moves into, as the window named it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "item", rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/shared/ipc/generated/")]
+pub enum MessageAskedDto {
+    Archive,
+    MoveTo { folder: String },
+    MoveToTrash,
+    DeleteForGood,
+    MarkRead,
+    MarkUnread,
+}
+
+/// What an item of the Message menu asks for, or nothing for an item of another menu.
+pub fn message_asked(id: &str) -> Option<MessageAskedDto> {
+    // A folder this build put there, from the ones the window handed over: a folder's number, or
+    // no item of Move To.
+    if let Some(folder) = id.strip_prefix(MOVE_INTO) {
+        return folder
+            .parse::<u64>()
+            .ok()
+            .filter(|number| *number != 0 && number.to_string() == folder)
+            .map(|number| MessageAskedDto::MoveTo {
+                folder: number.to_string(),
+            });
+    }
+
+    match id {
+        ARCHIVE => Some(MessageAskedDto::Archive),
+        MOVE_TO_TRASH => Some(MessageAskedDto::MoveToTrash),
+        DELETE_FOR_GOOD => Some(MessageAskedDto::DeleteForGood),
+        MARK_READ => Some(MessageAskedDto::MarkRead),
+        MARK_UNREAD => Some(MessageAskedDto::MarkUnread),
+        _ => None,
+    }
+}
 
 /// The longest word the item may carry. A menu item is a word or two; anything past this is a
 /// translation gone wrong, or not a translation.
@@ -54,6 +97,14 @@ pub struct MenuWordsDto {
     /// Close Window in the Window menu.
     pub window_close: String,
     pub help: String,
+    /// The Message menu, and its items.
+    pub message: String,
+    pub archive: String,
+    pub move_to: String,
+    pub move_to_trash: String,
+    pub delete_for_good: String,
+    pub mark_read: String,
+    pub mark_unread: String,
 }
 
 /// Hands over the words of the menu bar, which is made again in them.
@@ -113,7 +164,121 @@ fn checked(words: MenuWordsDto) -> Result<MenuWords, CommandError> {
         zoom: word(&words.zoom)?,
         window_close: word(&words.window_close)?,
         help: word(&words.help)?,
+        message: word(&words.message)?,
+        archive: word(&words.archive)?,
+        move_to: word(&words.move_to)?,
+        move_to_trash: word(&words.move_to_trash)?,
+        delete_for_good: word(&words.delete_for_good)?,
+        mark_read: word(&words.mark_read)?,
+        mark_unread: word(&words.mark_unread)?,
     })
+}
+
+/// Which items of the Message menu would do anything now, as the window sees it, and the folders
+/// Move To would take what it acts on into.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/shared/ipc/generated/")]
+pub struct MessageOfferedDto {
+    pub archive: bool,
+    pub move_to_trash: bool,
+    pub delete_for_good: bool,
+    pub mark_read: bool,
+    pub mark_unread: bool,
+    /// In the order the window lists them, each named as it names it; none greys Move To out.
+    pub places: Vec<PlaceDto>,
+}
+
+/// A folder Move To offers: the folder, and its name as the window shows it.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/shared/ipc/generated/")]
+pub struct PlaceDto {
+    pub folder_id: String,
+    pub name: String,
+}
+
+/// The most folders Move To lists. Past this it is not a list of somebody's folders.
+const AT_MOST_PLACES: usize = 10_000;
+
+/// The longest folder name Move To shows: the name is the server's, and longer than a menu word.
+const AT_MOST_IN_A_NAME: usize = 255;
+
+/// The folders Move To lists, checked rather than trusted.
+///
+/// A folder the window could not have named — not a folder's number — refuses the whole of it, as a
+/// word refused refuses the menu bar. A name is the server's own, and one that is no line of text is
+/// left out of the menu rather than shown broken: the folder is still in the row's menu and the
+/// pane's, where the window draws it.
+fn placed(places: Vec<PlaceDto>) -> Result<Vec<Place>, CommandError> {
+    if places.len() > AT_MOST_PLACES {
+        return Err(CommandError::new(
+            ErrorCode::InvalidRequest,
+            "That is more folders than a menu lists.",
+        ));
+    }
+
+    let mut kept = Vec::with_capacity(places.len());
+    for place in places {
+        let folder = place
+            .folder_id
+            .parse::<u64>()
+            .ok()
+            .filter(|number| *number != 0 && number.to_string() == place.folder_id)
+            .ok_or_else(|| {
+                CommandError::new(ErrorCode::InvalidRequest, "Folder identifier is invalid.")
+            })?;
+        let name = place.name.trim();
+        if name.is_empty()
+            || name.chars().count() > AT_MOST_IN_A_NAME
+            || name.chars().any(char::is_control)
+        {
+            continue;
+        }
+        kept.push(Place {
+            folder: folder.to_string(),
+            name: name.to_owned(),
+        });
+    }
+
+    Ok(kept)
+}
+
+/// Says which items of the Message menu choosing would do anything now, so that the rest are greyed
+/// out, as the system greys an item with nothing to act on.
+#[tauri::command]
+pub async fn set_menu_message_offered(
+    app: AppHandle,
+    offered: MessageOfferedDto,
+) -> Result<(), CommandError> {
+    let offered = MessageOffered {
+        archive: offered.archive,
+        move_to_trash: offered.move_to_trash,
+        delete_for_good: offered.delete_for_good,
+        mark_read: offered.mark_read,
+        mark_unread: offered.mark_unread,
+        places: placed(offered.places)?,
+    };
+
+    #[cfg(target_os = "macos")]
+    {
+        use crate::infrastructure::menu_bar;
+
+        let (answer, changed) = tokio::sync::oneshot::channel();
+        let menu = app.clone();
+        app.run_on_main_thread(move || {
+            let _ = answer.send(menu_bar::offer_message(&menu, offered));
+        })
+        .map_err(|_| unchanged())?;
+        changed
+            .await
+            .map_err(|_| unchanged())?
+            .map_err(|_| unchanged())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, offered);
+
+    Ok(())
 }
 
 /// Says whether choosing the menu's Undo does anything now, so that it is greyed out when it would
@@ -189,6 +354,13 @@ mod tests {
             zoom: "Zoom".into(),
             window_close: "Close Window (Window)".into(),
             help: "Help".into(),
+            message: "Message".into(),
+            archive: "Archive".into(),
+            move_to: "Move to".into(),
+            move_to_trash: "Move to Trash".into(),
+            delete_for_good: "Delete for Good…".into(),
+            mark_read: "Mark as Read".into(),
+            mark_unread: "Mark as Unread".into(),
         }
     }
 
@@ -224,8 +396,158 @@ mod tests {
                 zoom: "Zoom".into(),
                 window_close: "Close Window (Window)".into(),
                 help: "Help".into(),
+                message: "Message".into(),
+                archive: "Archive".into(),
+                move_to: "Move to".into(),
+                move_to_trash: "Move to Trash".into(),
+                delete_for_good: "Delete for Good…".into(),
+                mark_read: "Mark as Read".into(),
+                mark_unread: "Mark as Unread".into(),
             }
         );
+    }
+
+    #[test]
+    fn each_item_of_the_message_menu_asks_for_what_it_says_and_no_other_item_asks_for_any() {
+        assert_eq!(message_asked(ARCHIVE), Some(MessageAskedDto::Archive));
+        assert_eq!(
+            message_asked(MOVE_TO_TRASH),
+            Some(MessageAskedDto::MoveToTrash)
+        );
+        assert_eq!(
+            message_asked(DELETE_FOR_GOOD),
+            Some(MessageAskedDto::DeleteForGood)
+        );
+        assert_eq!(message_asked(MARK_READ), Some(MessageAskedDto::MarkRead));
+        assert_eq!(
+            message_asked(MARK_UNREAD),
+            Some(MessageAskedDto::MarkUnread)
+        );
+        for other in [UNDO, SETTINGS, "", "message-move-to"] {
+            assert_eq!(message_asked(other), None, "{other:?}");
+        }
+    }
+
+    #[test]
+    fn a_folder_of_move_to_asks_to_move_into_that_folder_and_nothing_else_is_one() {
+        assert_eq!(
+            message_asked("message-move-into:14"),
+            Some(MessageAskedDto::MoveTo {
+                folder: "14".into()
+            })
+        );
+        for not_one in [
+            "message-move-into:",
+            "message-move-into:0",
+            "message-move-into:+14",
+            "message-move-into:014",
+            "message-move-into:14 ",
+            "message-move-into:-14",
+            "message-move-into:18446744073709551616",
+            "message-move-into:fourteen",
+        ] {
+            assert_eq!(message_asked(not_one), None, "{not_one:?}");
+        }
+    }
+
+    #[test]
+    fn the_window_hears_which_item_was_chosen_in_its_own_words() {
+        assert_eq!(
+            serde_json::to_value([
+                MessageAskedDto::Archive,
+                MessageAskedDto::MoveTo {
+                    folder: "14".into(),
+                },
+                MessageAskedDto::MoveToTrash,
+                MessageAskedDto::DeleteForGood,
+                MessageAskedDto::MarkRead,
+                MessageAskedDto::MarkUnread,
+            ])
+            .expect("written"),
+            serde_json::json!([
+                { "item": "archive" },
+                { "item": "moveTo", "folder": "14" },
+                { "item": "moveToTrash" },
+                { "item": "deleteForGood" },
+                { "item": "markRead" },
+                { "item": "markUnread" },
+            ])
+        );
+    }
+
+    fn place(folder_id: &str, name: &str) -> PlaceDto {
+        PlaceDto {
+            folder_id: folder_id.into(),
+            name: name.into(),
+        }
+    }
+
+    #[test]
+    fn move_to_lists_the_folders_it_was_handed_in_their_order_and_names() {
+        assert_eq!(
+            placed(vec![
+                place("14", "Projects"),
+                place("9", "  Récépissés & reçus  "),
+                place("27", "受信箱"),
+            ])
+            .expect("every one a folder"),
+            vec![
+                Place {
+                    folder: "14".into(),
+                    name: "Projects".into()
+                },
+                Place {
+                    folder: "9".into(),
+                    name: "Récépissés & reçus".into()
+                },
+                Place {
+                    folder: "27".into(),
+                    name: "受信箱".into()
+                },
+            ]
+        );
+        assert_eq!(placed(Vec::new()).expect("none is a list"), Vec::new());
+    }
+
+    #[test]
+    fn a_name_that_is_no_line_of_text_leaves_its_folder_out_and_the_rest_in() {
+        let kept = placed(vec![
+            place("1", ""),
+            place("2", "   "),
+            place("3", "Two\nlines"),
+            place("4", "Bell\u{7}"),
+            place("5", &"n".repeat(AT_MOST_IN_A_NAME + 1)),
+            place("6", &"n".repeat(AT_MOST_IN_A_NAME)),
+            place("7", "Kept"),
+        ])
+        .expect("every one a folder");
+
+        assert_eq!(
+            kept.iter()
+                .map(|place| place.folder.as_str())
+                .collect::<Vec<_>>(),
+            ["6", "7"]
+        );
+    }
+
+    #[test]
+    fn a_folder_the_window_could_not_have_named_refuses_the_whole_list() {
+        for folder in ["", "0", "x", "+3", "03", "-3", "3.0"] {
+            assert_eq!(
+                placed(vec![place("7", "Kept"), place(folder, "Projects")])
+                    .expect_err("refused")
+                    .code,
+                ErrorCode::InvalidRequest,
+                "{folder:?}"
+            );
+        }
+        assert_eq!(
+            placed(vec![place("7", "Kept"); AT_MOST_PLACES + 1])
+                .expect_err("refused")
+                .code,
+            ErrorCode::InvalidRequest
+        );
+        assert!(placed(vec![place("7", "Kept"); AT_MOST_PLACES]).is_ok());
     }
 
     #[test]
@@ -241,6 +563,10 @@ mod tests {
             },
             MenuWordsDto {
                 zoom: "z".repeat(AT_MOST + 1),
+                ..every_word()
+            },
+            MenuWordsDto {
+                mark_unread: "Mark as\nUnread".into(),
                 ..every_word()
             },
         ] {

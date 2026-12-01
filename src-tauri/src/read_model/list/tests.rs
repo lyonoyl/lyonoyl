@@ -2219,3 +2219,80 @@ fn a_message_read_on_its_way_arrives_read() {
     assert_eq!(arrived.rows.len(), 1);
     assert!(!arrived.rows[0].unread);
 }
+
+#[test]
+fn every_member_of_a_view_is_named_past_what_one_window_of_the_list_holds_in_its_order() {
+    let folder = folder();
+    let db = SeededIndex::with("view-members", folder, 1_207);
+    let model = ListReadModel::spanning(vec![(1, db.pool.clone())], db.profile.clone());
+    let query = ViewQuery {
+        scope: ViewScope::Folder(folder),
+        unread_only: false,
+        as_conversations: true,
+    };
+
+    let members = model.members(&query).expect("readable");
+    let window = model.get_view_window(&query, 0, 500).expect("readable");
+
+    assert_eq!(members.len(), 1_207);
+    assert_eq!(members.len() as u32, window.total);
+    // The first ones are the rows the list shows first, folder and dot as it draws them.
+    for (member, row) in members.iter().zip(&window.rows) {
+        assert_eq!(member.message, row.message_id);
+        assert_eq!(member.folder, folder);
+        assert_eq!(member.unread, row.unread);
+    }
+    let named: std::collections::HashSet<_> = members.iter().map(|one| one.message).collect();
+    assert_eq!(named.len(), members.len(), "no message named twice");
+}
+
+#[test]
+fn a_view_of_nothing_has_no_members() {
+    let folder = folder();
+    let db = SeededIndex::with("view-members-none", folder, 0);
+    let model = ListReadModel::spanning(vec![(1, db.pool.clone())], db.profile.clone());
+
+    let members = model
+        .members(&ViewQuery {
+            scope: ViewScope::Folder(folder),
+            unread_only: false,
+            as_conversations: true,
+        })
+        .expect("readable");
+
+    assert!(members.is_empty());
+}
+
+#[test]
+fn the_members_of_a_view_across_two_accounts_are_its_rows_in_its_order_and_each_once() {
+    let mine = FolderId::new((1u64 << 40) | 1).expect("non-zero");
+    let theirs = FolderId::new((7u64 << 40) | 1).expect("non-zero");
+    let ours = SeededIndex::with("members-across-ours", mine, 6);
+    let others = SeededIndex::with("members-across-theirs", theirs, 4);
+    let list = ListReadModel::spanning(
+        vec![(1, ours.pool.clone()), (7, others.pool.clone())],
+        ours.profile.clone(),
+    );
+    let across = ViewQuery {
+        scope: ViewScope::Everything,
+        unread_only: false,
+        as_conversations: true,
+    };
+
+    let members = list.members(&across).expect("readable");
+    let window = list.get_view_window(&across, 0, 50).expect("readable");
+
+    let named: Vec<(MessageId, FolderId)> = members
+        .iter()
+        .map(|one| (one.message, one.folder))
+        .collect();
+    let drawn: Vec<(MessageId, FolderId)> = window
+        .rows
+        .iter()
+        .filter_map(|row| row.folder_id.map(|folder| (row.message_id, folder)))
+        .collect();
+    assert_eq!(named, drawn);
+    assert!(!named.is_empty());
+    let unique: std::collections::HashSet<_> = named.iter().collect();
+    assert_eq!(unique.len(), named.len(), "no message named twice");
+}

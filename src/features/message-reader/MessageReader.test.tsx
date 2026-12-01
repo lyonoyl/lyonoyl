@@ -156,12 +156,12 @@ beforeEach(() => {
   });
   lettingGo.mockReset();
   lettingGo.mockResolvedValue(undefined);
-  archiving.mockResolvedValue(undefined);
+  archiving.mockResolvedValue(true);
   // Reset rather than left standing: a call another test made is not one this test caused.
   deleting.mockReset();
-  deleting.mockResolvedValue(undefined);
+  deleting.mockResolvedValue(true);
   moving.mockReset();
-  moving.mockResolvedValue(undefined);
+  moving.mockResolvedValue(true);
   tree.mockReset();
   tree.mockResolvedValue(
     sidebar([
@@ -479,6 +479,26 @@ describe("MessageReader", () => {
     expect(screen.queryByRole("menuitem", { name: "Sent" })).toBeNull();
   });
 
+  it("says why when the folders cannot be read, rather than that there is nowhere to go", async () => {
+    tree.mockRejectedValueOnce({
+      code: "storageUnavailable",
+      message: "",
+      path: null,
+    });
+    message.mockResolvedValue(DETAILS);
+    renderReader("42");
+    await screen.findByRole("heading", { level: 1 });
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Move to…" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+
+    const said = await screen.findByRole("menuitem");
+    expect(said.textContent).not.toBe("");
+    expect(said.textContent).not.toBe("No other folder takes messages");
+  });
+
   it.each([
     ["Ways to forward", "Forward as attachment"],
     ["Move to…", "Work"],
@@ -556,7 +576,79 @@ describe("MessageReader", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Move to trash" }));
 
-    expect(deleting).toHaveBeenCalledWith("42", "1");
+    await waitFor(() =>
+      expect(deleting).toHaveBeenCalledWith("42", "1", false),
+    );
+  });
+
+  describe("in the trash", () => {
+    const IN_THE_TRASH: MessageDetailsDto = {
+      ...DETAILS,
+      placements: [{ folderId: "1", folderName: "Trash", folderRole: "trash" }],
+    };
+
+    function renderInTheTrash() {
+      const onFiled = vi.fn();
+      message.mockResolvedValue(IN_THE_TRASH);
+      render(
+        <I18nProvider initial="en">
+          <MessageReader messageId="42" folderId="1" onFiled={onFiled} />
+        </I18nProvider>,
+      );
+      return { onFiled };
+    }
+
+    it("offers to delete it for good, and keeps it when the answer is no", async () => {
+      const { onFiled } = renderInTheTrash();
+      await screen.findByText("Quarterly report");
+
+      expect(
+        screen.queryByRole("button", { name: "Move to trash" }),
+      ).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Delete for good…" }));
+      expect(
+        await screen.findByRole("alertdialog", {
+          name: "Delete this message for good?",
+        }),
+      ).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(deleting).not.toHaveBeenCalled();
+      expect(onFiled).not.toHaveBeenCalled();
+      // Asked, and answered: the button is the button again.
+      await waitFor(() =>
+        expect(
+          (
+            screen.getByRole("button", {
+              name: "Delete for good…",
+            }) as HTMLButtonElement
+          ).disabled,
+        ).toBe(false),
+      );
+    });
+
+    it("deletes it for good once that is the answer, and says it cannot come back", async () => {
+      deleting.mockResolvedValue(true);
+      const { onFiled } = renderInTheTrash();
+      await screen.findByText("Quarterly report");
+
+      fireEvent.click(screen.getByRole("button", { name: "Delete for good…" }));
+      // The dialog's own button: everything behind the question is out of reach while it is up.
+      await screen.findByRole("alertdialog");
+      fireEvent.click(screen.getByRole("button", { name: "Delete for good" }));
+
+      await waitFor(() =>
+        expect(deleting).toHaveBeenCalledWith("42", "1", true),
+      );
+      await waitFor(() =>
+        expect(onFiled).toHaveBeenCalledWith({
+          messageId: "42",
+          folderId: "1",
+          what: "erased",
+        }),
+      );
+    });
   });
 
   it("says so in the reader's language when there is nowhere to file it", async () => {
@@ -986,7 +1078,9 @@ describe("MessageReader", () => {
 
     rerender(reader(1));
 
-    await waitFor(() => expect(deleting).toHaveBeenCalledWith("42", "1"));
+    await waitFor(() =>
+      expect(deleting).toHaveBeenCalledWith("42", "1", false),
+    );
     expect(deleting).toHaveBeenCalledTimes(1);
   });
 

@@ -209,6 +209,14 @@ mod tests {
     }
 
     impl OperationLog for Queue {
+        fn record_folded(
+            &self,
+            _: &[crate::ports::op_log::Asking],
+            _: &crate::ports::op_log::Fold<'_>,
+        ) -> Result<crate::ports::op_log::Written, OperationLogError> {
+            unreachable!("nothing here writes a press")
+        }
+
         fn due(&self, _: &str, _: usize) -> Result<Vec<RecordedOperation>, OperationLogError> {
             unreachable!("taking something back asks no server")
         }
@@ -357,6 +365,15 @@ mod tests {
 
         fn name_of(&self, _: MessageId) -> Result<Option<String>, PlacementError> {
             unreachable!("nothing is sent here")
+        }
+
+        /// Not asked by what these tests drive: a press is what asks a folder's role.
+        fn role_of(
+            &self,
+            _: i64,
+            _: FolderId,
+        ) -> Result<Option<lyonoyl_domain::folder::FolderRole>, PlacementError> {
+            Ok(None)
         }
 
         fn folder_for(&self, _: i64, role: FolderRole) -> Result<Option<FolderId>, PlacementError> {

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   addedBy,
   itemAt,
+  nextAfterLeaving,
   placeOf,
   rowsOnScreen,
   type Unfolded,
@@ -164,5 +165,36 @@ describe("the rows on the screen", () => {
       first: 0,
       last: 1,
     });
+  });
+});
+
+describe("where the selection goes when rows leave from under it", () => {
+  it("goes the way the person was going, and the other way at an end", () => {
+    expect(nextAfterLeaving(2, 6, "down")).toBe(3);
+    expect(nextAfterLeaving(2, 6, "up")).toBe(1);
+    expect(nextAfterLeaving(5, 6, "down")).toBe(4);
+    expect(nextAfterLeaving(0, 6, "up")).toBe(1);
+  });
+
+  it("goes nowhere when the row was the only one", () => {
+    expect(nextAfterLeaving(0, 1, "down")).toBeNull();
+  });
+
+  it("steps over every row leaving with it, to the nearest one that stays", () => {
+    // Rows 2, 3 and 5 leave together, the selection on 3.
+    const leaving = new Set([2, 3, 5]);
+    expect(nextAfterLeaving(3, 8, "down", leaving)).toBe(4);
+    expect(nextAfterLeaving(3, 8, "up", leaving)).toBe(1);
+    expect(nextAfterLeaving(5, 8, "down", leaving)).toBe(6);
+  });
+
+  it("goes the other way when nothing stays the way the person was going", () => {
+    const leaving = new Set([3, 4, 5]);
+    expect(nextAfterLeaving(4, 6, "down", leaving)).toBe(2);
+    expect(nextAfterLeaving(2, 6, "up", new Set([0, 1, 2]))).toBe(3);
+  });
+
+  it("goes nowhere when every row leaves", () => {
+    expect(nextAfterLeaving(1, 3, "down", new Set([0, 1, 2]))).toBeNull();
   });
 });

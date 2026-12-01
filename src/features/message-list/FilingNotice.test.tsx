@@ -8,12 +8,8 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider, useI18n } from "@/shared/i18n";
-import {
-  FilingNotice,
-  NOTICE_MS,
-  type Filed,
-  type PutAway,
-} from "./FilingNotice";
+import type { Filed, Notice, PutAway } from "./filed";
+import { FilingNotice, NOTICE_MS } from "./FilingNotice";
 
 vi.mock("@/shared/ipc/client", async () => {
   const actual = await vi.importActual<typeof import("@/shared/ipc/client")>(
@@ -22,14 +18,16 @@ vi.mock("@/shared/ipc/client", async () => {
   return {
     ...actual,
     undoAction: vi.fn(),
+    undoActions: vi.fn(),
     markMessageRead: vi.fn(),
     getMailboxTree: vi.fn(),
   };
 });
 
-const { undoAction, markMessageRead, getMailboxTree } =
+const { undoAction, undoActions, markMessageRead, getMailboxTree } =
   await import("@/shared/ipc/client");
 const undoing = vi.mocked(undoAction);
+const undoingMany = vi.mocked(undoActions);
 const marking = vi.mocked(markMessageRead);
 const folders = vi.mocked(getMailboxTree);
 
@@ -77,7 +75,7 @@ function Harness({
   onTakenBack,
   onUnreadAgain,
 }: {
-  filed: Filed | null;
+  filed: Notice | null;
   onTakenBack: (id: string) => void;
   onUnreadAgain?: (id: string, folderId: string) => void;
 }) {
@@ -92,7 +90,7 @@ function Harness({
   );
 }
 
-function show(filed: Filed | null, onTakenBack = vi.fn()) {
+function show(filed: Notice | null, onTakenBack = vi.fn()) {
   const view = render(
     <I18nProvider initial="en">
       <Harness filed={filed} onTakenBack={onTakenBack} />
@@ -118,6 +116,7 @@ function seconds(many: number) {
 
 beforeEach(() => {
   undoing.mockReset();
+  undoingMany.mockReset();
   folders.mockReset();
   folders.mockResolvedValue(FOLDERS);
   vi.useRealTimers();
@@ -133,6 +132,24 @@ describe("the line under the list", () => {
     show(ARCHIVED);
     expect(screen.getByText("Moved to the archive")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+  });
+
+  it("says a message was deleted for good, and offers no way back to it", () => {
+    show({ ...ARCHIVED, what: "erased" });
+
+    expect(screen.getByText("Deleted for good")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("says what the core refused a press with, in its own sentence, and offers nothing", () => {
+    show({ refused: { code: "noArchive", message: "", path: null } });
+
+    expect(
+      screen.getByText(
+        "Lyonoyl Mail cannot tell which folder is the archive, so it archived nothing",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
   it("says which of the two happened", () => {
@@ -198,6 +215,22 @@ describe("the line under the list", () => {
     });
 
     expect(screen.queryByText("Moved to the archive")).toBeNull();
+  });
+
+  it("waits while its way back is answered, so what came back is still said", () => {
+    // A press of thousands is put back one message at a time, which takes the core longer than
+    // the clock has left.
+    vi.useFakeTimers();
+    undoingMany.mockReturnValue(new Promise(() => {}));
+    show({
+      ...ARCHIVED,
+      others: [{ messageId: "43", folderId: "1" }],
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    seconds(NOTICE_MS / 1000 + 2);
+
+    expect(screen.getByText("2 messages moved to the archive")).toBeTruthy();
   });
 
   it("says when it has gone, so the corner is free again", () => {
@@ -278,8 +311,8 @@ describe("the line under the list", () => {
 describe("FilingNotice, reaching Undo without a mouse", () => {
   it("stops the clock while somebody is standing on the offer", async () => {
     // Eight seconds is enough to notice a mistake and not enough to reach the offer by keyboard:
-    // the list is between them and Tab has to cross it. The offer used to be taken away from
-    // under the very person who had got to it.
+    // the list is between them and Tab has to cross it. A clock that went on running would take
+    // the offer away from under the very person who had got to it.
     vi.useFakeTimers();
     try {
       show({ messageId: "1", folderId: "1", what: "deleted" });
@@ -681,5 +714,165 @@ describe("FilingNotice, asked by the key", () => {
     expect(view.container.querySelector(".tabular-nums")?.textContent).toBe(
       String(NOTICE_MS / 1000),
     );
+  });
+});
+
+describe("FilingNotice, about several messages filed by one press", () => {
+  const OTHERS = [
+    { messageId: "43", folderId: "1" },
+    { messageId: "44", folderId: "1" },
+  ];
+  const PRESS: Filed = { ...ARCHIVED, others: OTHERS };
+  const ALL = [{ messageId: "42", folderId: "1" }, ...OTHERS];
+
+  function Press({
+    filed,
+    asked = 0,
+    onTakenBack,
+  }: {
+    filed: Filed | null;
+    asked?: number;
+    onTakenBack: (id: string, sayingWhere: boolean, back?: unknown) => void;
+  }) {
+    const { t } = useI18n();
+    return (
+      <FilingNotice
+        filed={filed}
+        takeBackAsked={asked}
+        onTakenBack={onTakenBack}
+        t={t}
+      />
+    );
+  }
+
+  function showPress(filed: Filed) {
+    const onTakenBack = vi.fn();
+    render(
+      <I18nProvider initial="en">
+        <Press filed={filed} onTakenBack={onTakenBack} />
+      </I18nProvider>,
+    );
+    return { onTakenBack };
+  }
+
+  /** The key pressed for the press once its line has gone, which raises the line again. */
+  function raiseByKey(filed: Filed) {
+    const onTakenBack = vi.fn();
+    const view = render(
+      <I18nProvider initial="en">
+        <Press filed={null} onTakenBack={onTakenBack} />
+      </I18nProvider>,
+    );
+    view.rerender(
+      <I18nProvider initial="en">
+        <Press filed={filed} asked={1} onTakenBack={onTakenBack} />
+      </I18nProvider>,
+    );
+    return { onTakenBack };
+  }
+
+  it.each([
+    ["archived", "3 messages moved to the archive"],
+    ["deleted", "3 messages moved to the trash"],
+    ["moved", "3 messages moved"],
+  ] as const)(
+    "says how many were %s, in words counted for them, and offers them back",
+    (what, said) => {
+      // Counted rather than the line for one: in several languages that line is singular.
+      showPress({ ...PRESS, what });
+
+      expect(screen.getByText(said)).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+    },
+  );
+
+  it("says how many were deleted for good, and offers nothing back", () => {
+    showPress({ ...PRESS, what: "erased" });
+
+    expect(screen.getByText("3 messages deleted for good")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("says by the key that a press deleted for good cannot be undone, and asks the core nothing", async () => {
+    const { onTakenBack } = raiseByKey({ ...PRESS, what: "erased" });
+
+    expect(
+      await screen.findByText("Deleting for good cannot be undone"),
+    ).toBeTruthy();
+    expect(undoingMany).not.toHaveBeenCalled();
+    expect(undoing).not.toHaveBeenCalled();
+    expect(onTakenBack).not.toHaveBeenCalled();
+  });
+
+  it("takes all of them back as one, and tells the list which are coming back", async () => {
+    undoingMany.mockResolvedValue(ALL);
+    const { onTakenBack } = showPress(PRESS);
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+    await waitFor(() =>
+      expect(onTakenBack).toHaveBeenCalledWith("42", false, ALL),
+    );
+    expect(undoingMany).toHaveBeenCalledWith(ALL);
+    expect(undoing).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.queryByText("Moved to the archive")).toBeNull(),
+    );
+  });
+
+  it("says how many could not be put back when the rest could", async () => {
+    undoingMany.mockResolvedValue([ALL[0]!, ALL[2]!]);
+    const { onTakenBack } = showPress(PRESS);
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+    expect(
+      await screen.findByText("Lyonoyl Mail could not put 1 message back"),
+    ).toBeTruthy();
+    // The line stays to say it: the two coming back are told to the list, and the line is kept.
+    expect(onTakenBack).toHaveBeenCalledWith("42", true, [ALL[0], ALL[2]]);
+  });
+
+  it("says none of them could be put back, and tells the list nothing", async () => {
+    undoingMany.mockResolvedValue([]);
+    const { onTakenBack } = showPress(PRESS);
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+    expect(
+      await screen.findByText("Lyonoyl Mail could not put 3 messages back"),
+    ).toBeTruthy();
+    expect(onTakenBack).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("says where they went back to when the key took back a press from one folder", async () => {
+    undoingMany.mockResolvedValue(ALL);
+    const { onTakenBack } = raiseByKey(PRESS);
+
+    expect(
+      await screen.findByText("3 messages moved back to Inbox"),
+    ).toBeTruthy();
+    expect(onTakenBack).toHaveBeenCalledWith("42", true, ALL);
+  });
+
+  it("names no folder when the key took back a press from several", async () => {
+    // Selected in a list that spans folders, they went back to more than one, and one name would
+    // be wrong about the rest.
+    const spread = [{ messageId: "43", folderId: "5" }];
+    undoingMany.mockResolvedValue([
+      { messageId: "42", folderId: "1" },
+      ...spread,
+    ]);
+    const { onTakenBack } = raiseByKey({ ...ARCHIVED, others: spread });
+
+    // How many came back, which is all the key's line has to say once it can name no one folder.
+    expect(await screen.findByText("2 messages moved back")).toBeTruthy();
+    expect(onTakenBack).toHaveBeenCalledWith("42", true, [
+      { messageId: "42", folderId: "1" },
+      ...spread,
+    ]);
+    expect(folders).not.toHaveBeenCalled();
+    expect(screen.queryByText(/moved back to/)).toBeNull();
   });
 });

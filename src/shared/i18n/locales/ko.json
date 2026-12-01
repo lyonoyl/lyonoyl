@@ -101,6 +101,16 @@
   "activity.waiting": {
     "other": "변경 사항 {count}개가 아직 서버에 반영되지 않았습니다"
   },
+  "chosen.archive": "보관",
+  "chosen.delete": "휴지통으로 이동",
+  "chosen.deleteForGood": "영구 삭제…",
+  "chosen.markRead": "읽음으로 표시",
+  "chosen.markUnread": "읽지 않음으로 표시",
+  "chosen.moveNowhere": "이동할 수 있는 다른 폴더가 없습니다",
+  "chosen.moveTo": "폴더로 이동…",
+  "chosen.title": {
+    "other": "메일 {count}개 선택됨"
+  },
   "compose.addCopies": "참조 및 숨은 참조 추가",
   "compose.addSignature": "서명 추가…",
   "compose.answering": "{when}, {who}님이 작성:",
@@ -164,6 +174,7 @@
   "error.invalidUsername": "서버에서 요구하는 사용자 이름을 입력하세요",
   "error.masterPasswordRejected": "입력한 마스터 비밀번호로 파일을 열지 못했습니다",
   "error.messageNotReadNow": "Lyonoyl Mail에서 처리 중인 작업이 많습니다. 잠시 후 다시 시도하세요",
+  "error.noArchive": "Lyonoyl Mail은 어느 폴더가 보관함인지 알 수 없어서 아무것도 보관하지 않았습니다",
   "error.noNumbersLeftForAnAccount": "이 기기에는 더 이상 계정을 추가할 수 없습니다. 쓰지 않는 계정을 제거하세요",
   "error.noPlaceToSave": "이 시스템에서는 파일을 저장할 위치를 물어볼 방법이 없습니다",
   "error.offline": "메일 서버에 연결할 수 없습니다",
@@ -188,6 +199,12 @@
   "folder.unread": {
     "other": "읽지 않은 메일 {count}개"
   },
+  "forGood.asks": {
+    "other": "메일 {count}개를 영구 삭제하시겠습니까?"
+  },
+  "forGood.cancel": "취소",
+  "forGood.delete": "영구 삭제",
+  "forGood.noWayBack": "이 작업은 되돌릴 수 없습니다",
   "group.add": "그룹 추가",
   "group.addCancel": "취소",
   "group.addName": "그룹 이름",
@@ -216,6 +233,7 @@
   "group.renameTitle": "그룹 이름 변경",
   "keys.answer": "읽고 있는 메일에 답장",
   "keys.answerAll": "읽고 있는 메일에 전체 답장",
+  "keys.choose": "선택 범위를 위 또는 아래로 넓히기",
   "keys.close": "닫기",
   "keys.compose": "새 메일 쓰기",
   "keys.conversation": "대화 펼치기 또는 접기",
@@ -223,18 +241,23 @@
   "keys.leave": "열려 있는 화면 닫기",
   "keys.markRead": "읽음 또는 읽지 않음으로 표시",
   "keys.move": "목록에서 이동",
+  "keys.nameAlt": "Alt",
   "keys.nameControl": "Ctrl",
   "keys.nameDelete": "Delete",
   "keys.nameEnter": "Enter",
   "keys.nameEscape": "Esc",
   "keys.nameShift": "Shift",
+  "keys.nameSpace": "스페이스바",
   "keys.open": "메일 열기",
+  "keys.pick": "테두리가 표시된 메일을 선택 항목에 추가하거나 빼기",
   "keys.search": "검색",
+  "keys.selectAll": "목록의 모든 메일 선택",
   "keys.settings": "설정 열기",
   "keys.showThese": "이 목록 보기",
   "keys.takeBack": "마지막으로 이동한 메일을 원래 폴더로 되돌리기",
-  "keys.throwAway": "메일을 휴지통으로 이동",
+  "keys.throwAway": "메일을 휴지통으로 이동하거나, 이미 휴지통에 있으면 영구 삭제",
   "keys.title": "키보드 단축키",
+  "keys.walk": "메일을 열지 않고 테두리만 옮기기",
   "link.body": "이 링크는 Lyonoyl Mail을 벗어나, 이 메일을 보낸 사람이 정한 사이트로 연결됩니다",
   "link.cancel": "취소",
   "link.failed": "링크를 열지 못했습니다",
@@ -243,13 +266,28 @@
   "link.writtenAs": "링크 원문에는 이 이름이 다음과 같이 적혀 있습니다: {written}",
   "list.accountNotAnswering": "{accounts} 계정의 메일을 불러올 수 없어 여기에 표시되지 않습니다",
   "list.archived": "보관함으로 이동했습니다",
+  "list.archivedSeveral": {
+    "other": "메일 {count}개를 보관함으로 이동했습니다"
+  },
   "list.cannotBringBack": "Lyonoyl Mail이 메일을 원래 폴더로 되돌리지 못했습니다",
+  "list.cannotBringBackSeveral": {
+    "other": "Lyonoyl Mail이 메일 {count}개를 원래 폴더로 되돌리지 못했습니다"
+  },
+  "list.deleteForGood": "영구 삭제…",
   "list.deleted": "휴지통으로 이동했습니다",
+  "list.deletedSeveral": {
+    "other": "메일 {count}개를 휴지통으로 이동했습니다"
+  },
   "list.discardDraft": "삭제",
   "list.draftsHere": "이 기기",
   "list.draftsOnServer": "서버",
   "list.empty": "이 폴더는 비어 있습니다",
   "list.emptyingCannotBeUndone": "휴지통 비우기는 되돌릴 수 없습니다",
+  "list.erased": "영구 삭제했습니다",
+  "list.erasedSeveral": {
+    "other": "메일 {count}개를 영구 삭제했습니다"
+  },
+  "list.erasingCannotBeUndone": "영구 삭제는 되돌릴 수 없습니다",
   "list.inConversation": {
     "other": "이 대화의 메일 {count}개"
   },
@@ -259,8 +297,20 @@
   "list.markUnread": "읽지 않음으로 표시",
   "list.markedRead": "읽음으로 표시했습니다",
   "list.menuFor": "이 메일에 대한 작업",
+  "list.menuForChosen": "선택한 메일에 대한 작업",
+  "list.moveNowhere": "이동할 수 있는 다른 폴더가 없습니다",
+  "list.moveTo": "폴더로 이동",
   "list.moved": "이동했습니다",
+  "list.movedBackSeveral": {
+    "other": "메일 {count}개를 원래 폴더로 되돌렸습니다"
+  },
   "list.movedBackTo": "{folder} 폴더로 다시 이동했습니다",
+  "list.movedBackToSeveral": {
+    "other": "메일 {count}개를 {folder} 폴더로 되돌렸습니다"
+  },
+  "list.movedSeveral": {
+    "other": "메일 {count}개를 이동했습니다"
+  },
   "list.noSubject": "(제목 없음)",
   "list.nothingUnread": "읽지 않은 메일이 없습니다",
   "list.stopped.folderIsNotThere": "이동하려던 폴더가 더 이상 없습니다",
@@ -271,15 +321,22 @@
   "list.undo": "실행 취소",
   "list.unknownSender": "알 수 없는 발신자",
   "menu.about": "Lyonoyl Mail에 관하여",
+  "menu.archive": "보관",
   "menu.copy": "복사",
   "menu.cut": "오려두기",
+  "menu.deleteForGood": "영구 삭제…",
   "menu.edit": "편집",
   "menu.file": "파일",
   "menu.fileClose": "윈도우 닫기",
   "menu.help": "도움말",
   "menu.hide": "Lyonoyl Mail 가리기",
   "menu.hideOthers": "기타 가리기",
+  "menu.markRead": "읽음으로 표시",
+  "menu.markUnread": "읽지 않음으로 표시",
+  "menu.message": "메시지",
   "menu.minimize": "최소화",
+  "menu.moveTo": "폴더로 이동",
+  "menu.moveToTrash": "휴지통으로 이동",
   "menu.paste": "붙여넣기",
   "menu.quit": "Lyonoyl Mail 종료",
   "menu.redo": "실행 복귀",
@@ -332,6 +389,7 @@
   "reading.copy": "참조",
   "reading.date": "받은 날짜",
   "reading.delete": "휴지통으로 이동",
+  "reading.deleteForGood": "영구 삭제…",
   "reading.fetchingPictures": "이미지 가져오는 중…",
   "reading.fewerRecipients": "접기",
   "reading.folders": "폴더",

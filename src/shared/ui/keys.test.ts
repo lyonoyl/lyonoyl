@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  addsToTheChoice,
   isPlainKey,
   mailChord,
   opensSettings,
+  selectsEverything,
   somebodyIsTyping,
   takesBack,
 } from "./keys";
@@ -205,5 +207,93 @@ describe("mailChord", () => {
     expect(mailChord(held("Backspace", { meta: true, shift: true }))).toBeNull();
     expect(mailChord(held("KeyC", { meta: true }))).toBeNull();
     expect(mailChord(held("Comma", { meta: true }))).toBeNull();
+  });
+});
+
+describe("addsToTheChoice", () => {
+  const click = (
+    held: Partial<Record<"metaKey" | "ctrlKey" | "altKey", boolean>>,
+  ) => ({
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    ...held,
+  });
+
+  it("adds with Cmd on macOS, where a click with Ctrl opens the row's menu instead", () => {
+    expect(addsToTheChoice(click({ metaKey: true }), "mac")).toBe(true);
+    expect(addsToTheChoice(click({ ctrlKey: true }), "mac")).toBe(false);
+    expect(
+      addsToTheChoice(click({ metaKey: true, ctrlKey: true }), "mac"),
+    ).toBe(false);
+  });
+
+  it("adds with Ctrl on Windows and Linux, and not with the system key", () => {
+    for (const system of ["windows", "linux"] as const) {
+      expect(addsToTheChoice(click({ ctrlKey: true }), system)).toBe(true);
+      expect(addsToTheChoice(click({ metaKey: true }), system)).toBe(false);
+    }
+  });
+
+  it("adds nothing with a plain click, nor with Option or Alt held", () => {
+    expect(addsToTheChoice(click({}), "mac")).toBe(false);
+    expect(addsToTheChoice(click({ metaKey: true, altKey: true }), "mac")).toBe(
+      false,
+    );
+    expect(
+      addsToTheChoice(click({ ctrlKey: true, altKey: true }), "windows"),
+    ).toBe(false);
+  });
+});
+
+describe("selectsEverything", () => {
+  const pressing = (
+    key: string,
+    code: string,
+    held: Partial<
+      Record<"metaKey" | "ctrlKey" | "altKey" | "shiftKey", boolean>
+    > = {},
+  ) => ({
+    key,
+    code,
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+    ...held,
+  });
+
+  it("selects everything with Cmd+A, and with Ctrl+A", () => {
+    expect(selectsEverything(pressing("a", "KeyA", { metaKey: true }))).toBe(
+      true,
+    );
+    expect(selectsEverything(pressing("a", "KeyA", { ctrlKey: true }))).toBe(
+      true,
+    );
+  });
+
+  it("reads the letter where the layout writes Latin letters, and the key's place elsewhere", () => {
+    // On a French keyboard A sits where Q sits on an American one.
+    expect(selectsEverything(pressing("a", "KeyQ", { metaKey: true }))).toBe(
+      true,
+    );
+    expect(selectsEverything(pressing("q", "KeyA", { metaKey: true }))).toBe(
+      false,
+    );
+    expect(selectsEverything(pressing("ф", "KeyA", { metaKey: true }))).toBe(
+      true,
+    );
+  });
+
+  it("is a plain letter A without the command key, and nothing with Shift or Option", () => {
+    expect(selectsEverything(pressing("a", "KeyA"))).toBe(false);
+    expect(
+      selectsEverything(
+        pressing("A", "KeyA", { metaKey: true, shiftKey: true }),
+      ),
+    ).toBe(false);
+    expect(
+      selectsEverything(pressing("a", "KeyA", { metaKey: true, altKey: true })),
+    ).toBe(false);
   });
 });

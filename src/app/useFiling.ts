@@ -1,7 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { Filed, PutAway } from "@/features/message-list/FilingNotice";
+import {
+  namedAndOthers,
+  type Filed,
+  type Notice,
+  type PutAway,
+} from "@/features/message-list/filed";
 import { onPutAwayFromANotice } from "@/shared/ipc/client";
+import type { ChosenDto } from "@/shared/ipc/generated/ChosenDto";
+import type { CommandError } from "@/shared/ipc/generated/CommandError";
 import type { FolderIdDto } from "@/shared/ipc/generated/FolderIdDto";
 
 /** What the list is told about a message filed somewhere else in the window, as `filed`. */
@@ -9,6 +16,8 @@ type ToldTheList = {
   messageId: string;
   state: "gone" | "back" | "unread";
   folderId?: FolderIdDto;
+  /** The others of a press of several, which go with it, or come back with it. */
+  others?: ChosenDto[];
 } | null;
 
 /**
@@ -30,13 +39,13 @@ export function useFiling(
   /** The message that has just been filed away, which the list and the reader are told. */
   const [filed, setFiled] = useState<Filed | null>(null);
   /**
-   * What the notice under the list is about: the message just filed, or what the key has asked for
-   * back since.
+   * What the notice under the list is about: the message just filed, what the key has asked for
+   * back since, or a press the core refused.
    *
    * Kept apart from `filed`. The key raising the notice again about a message filed a minute ago
    * must not tell the list to play that row out a second time.
    */
-  const [notice, setNotice] = useState<PutAway | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   /**
    * What the key takes back, for as long as the window is open: the last message somebody filed
    * away or threw out themselves, here or with a notification's button, or the trash emptied after
@@ -55,8 +64,14 @@ export function useFiling(
    * leave the second line saying the message could not be put back over a list that has it.
    */
   const inFlight = useRef<PutAway | null>(null);
-  /** The one just put back, which is a different thing to tell the list than a filing. */
-  const [back, setBack] = useState<string | null>(null);
+  /**
+   * The one just put back, which is a different thing to tell the list than a filing, and the
+   * others of its press coming back with it.
+   */
+  const [back, setBack] = useState<{
+    messageId: string;
+    others?: ChosenDto[];
+  } | null>(null);
   /** A message marked read by being opened and put back to unread from the notice. */
   const [unreadAgain, setUnreadAgain] = useState<{
     messageId: string;
@@ -72,26 +87,42 @@ export function useFiling(
     setBack(null);
     setFiled(what);
     setNotice(what);
-    // Not a message marked read by being opened, which nobody asked for: `PutAway` says why.
+    // Not a message marked read by being opened, which nobody asked for: `PutAway` says why. One
+    // thrown away for good is what the key would be asked for, and it says nothing brings it back.
     if (what.what !== "read") {
       putAway.current = what;
-      setCanTakeBack(true);
+      setCanTakeBack(what.what !== "erased");
     }
   }, []);
 
+  /** A press the core refused before writing anything, said where a filing is said. */
+  const refused = useCallback((error: CommandError) => {
+    setNotice({ refused: error });
+  }, []);
+
   const putBack = useCallback(
-    (messageId: string, sayingWhere = false) => {
+    (messageId: string, sayingMore = false, coming?: ChosenDto[]) => {
       // Back, by the notice's button or by the key: nothing is left for the key to take back, and
-      // nothing for the notice to say about it -- unless it is the line the key raised, which says
-      // where the message went back to and then goes by itself, as any line does.
-      const about = (one: PutAway | null) =>
-        one !== null && one !== "forGood" && one.messageId === messageId;
+      // nothing for the notice to say about it -- unless the line goes on to say where the message
+      // went back to, or how many of a press could not come, and then goes by itself, as any does.
+      const about = (one: Notice | null) =>
+        one !== null &&
+        one !== "forGood" &&
+        !("refused" in one) &&
+        one.messageId === messageId;
       if (about(putAway.current)) {
         putAway.current = null;
         setCanTakeBack(false);
       }
-      if (!sayingWhere) setNotice((was) => (about(was) ? null : was));
-      setBack(messageId);
+      if (!sayingMore) setNotice((was) => (about(was) ? null : was));
+      // A press of several comes back as the messages the core is bringing back, which need not be
+      // all of them, nor the one the press is named by.
+      const apart = coming === undefined ? null : namedAndOthers(coming);
+      setBack(
+        apart === null
+          ? { messageId }
+          : { messageId: apart.named.messageId, others: apart.others },
+      );
       // Read again as well as shown again: once the server has carried the filing out and a pass
       // has read it back, the list no longer holds the row it would show, and only its own answer
       // -- the way back laid over the index -- brings the message back into it.
@@ -131,9 +162,9 @@ export function useFiling(
   /**
    * Forgotten once the notice about it has gone from the screen.
    *
-   * What this holds is "there is a notice showing". Never cleared, it stayed true for the rest of
-   * the session after the first message anybody filed -- and anything else that wanted the same
-   * corner, like the offer to empty the trash, was never seen again.
+   * What this holds is "there is a notice showing". Never cleared, it would stay true for the rest
+   * of the session after the first message anybody filed -- and anything else that wants the same
+   * corner, like the offer to empty the trash, would never be seen again.
    */
   const forgetWhatWasFiled = useCallback(() => {
     setFiled(null);
@@ -169,20 +200,26 @@ export function useFiling(
     setTakeBackAsked((asked) => asked + 1);
   }, []);
 
-  const told: ToldTheList =
-    unreadAgain !== null
-      ? { ...unreadAgain, state: "unread" }
-      : back !== null
-        ? { messageId: back, state: "back" }
-        : // A message marked read has not gone anywhere. Telling the list it had would slide out
-          // the row somebody is reading.
-          filed === null || filed.what === "read"
-          ? null
-          : {
-              messageId: filed.messageId,
-              state: "gone",
-              folderId: filed.folderId,
-            };
+  // Made again only when one of them changes: the list answers what it is told once a new one
+  // comes, and one made again at every render of the window would be a new one every time.
+  const told = useMemo<ToldTheList>(
+    () =>
+      unreadAgain !== null
+        ? { ...unreadAgain, state: "unread" }
+        : back !== null
+          ? { messageId: back.messageId, state: "back", others: back.others }
+          : // A message marked read has not gone anywhere. Telling the list it had would slide
+            // out the row somebody is reading.
+            filed === null || filed.what === "read"
+            ? null
+            : {
+                messageId: filed.messageId,
+                state: "gone",
+                folderId: filed.folderId,
+                others: filed.others,
+              },
+    [unreadAgain, back, filed],
+  );
 
   return {
     filed,
@@ -192,6 +229,7 @@ export function useFiling(
     canTakeBack,
     told,
     filedAway,
+    refused,
     putBack,
     forgetWhatWasFiled,
     markUnreadAgain,

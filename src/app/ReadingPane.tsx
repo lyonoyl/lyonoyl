@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { Answer } from "@/entities/message";
-import type { Filed } from "@/features/message-list/FilingNotice";
-import { LEAVING_MS } from "@/features/message-list/MessageRow";
+import type { Choice } from "@/features/message-list/chosen";
+import { ChosenMessages } from "@/features/message-list/ChosenMessages";
+import type { Filed } from "@/features/message-list/filed";
+import { LEAVING_MS } from "@/features/message-list/rows";
 import { MessageReader } from "@/features/message-reader/MessageReader";
 import { SentHereReader } from "@/features/message-reader/SentHereReader";
 import { WhatChanged } from "@/features/updates/WhatChanged";
@@ -23,6 +25,9 @@ import type { WhatChangedDto } from "@/shared/ipc/generated/WhatChangedDto";
  *
  * After an update, what changed stands here in place of the line asking for a message, until it is
  * closed, and gives way to any message opened meanwhile.
+ *
+ * While several messages are selected in the list, nothing is read: what can be done to all of
+ * them stands here instead, over what changed as well.
  */
 export function ReadingPane({
   sentHere,
@@ -40,6 +45,7 @@ export function ReadingPane({
   showPictures,
   changed,
   onChangesSeen,
+  choice,
 }: {
   /** A message sent from this device, shown in the reader's place before it is read back. */
   sentHere: SentHereDto | null;
@@ -61,6 +67,8 @@ export function ReadingPane({
   changed: WhatChangedDto | null;
   /** Closes what changed for good. */
   onChangesSeen: () => void;
+  /** Several messages selected in the list, while they are. */
+  choice: Choice | null;
 }) {
   const key = useRef(0);
   const [leaving, setLeaving] = useState<{
@@ -116,7 +124,10 @@ export function ReadingPane({
     return () => window.clearTimeout(gone);
   }, [leaving]);
 
-  if (sentHere !== null) {
+  // Several selected stand here before a message sent from this device does: the list has stopped
+  // reading anything, and Delete pressed now throws away every one of them, which is what this
+  // pane has to say is selected.
+  if (sentHere !== null && choice === null) {
     return (
       <section className="flex min-h-0 flex-1 flex-col">
         <SentHereReader sent={sentHere} accountId={sentFrom} />
@@ -156,7 +167,9 @@ export function ReadingPane({
               </div>,
             ]),
         <div key={key.current} className="flex min-h-0 flex-1 flex-col">
-          {changed !== null && opened === null ? (
+          {choice !== null ? (
+            <ChosenMessages choice={choice} askedToThrowAway={throwAwayAsked} />
+          ) : changed !== null && opened === null ? (
             <WhatChanged changed={changed} onClose={onChangesSeen} />
           ) : (
             <MessageReader

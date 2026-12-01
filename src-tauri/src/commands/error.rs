@@ -89,6 +89,10 @@ pub enum ErrorCode {
     /// The folder chosen as a destination is one that means something else — where drafts are
     /// kept, or what has already been sent.
     FolderCannotReceive,
+    /// The account's server marks no folder as the one it keeps archived mail in, so nothing can be
+    /// archived there: every Gmail account, which marks its All Mail but no archive, and any server
+    /// that marks none.
+    NoArchive,
     /// There is no system dialog to ask in, so nobody can say where a file should go.
     NoPlaceToSave,
     /// Somewhere was chosen and the writing failed: a full disk, a read-only volume, a name the
@@ -161,6 +165,23 @@ impl From<UseCaseError> for CommandError {
             UseCaseError::OperationRaced => Self::new(
                 ErrorCode::Internal,
                 "The queue of pending actions could not be updated.",
+            ),
+            UseCaseError::NotOnThisDevice => Self::new(
+                ErrorCode::InvalidRequest,
+                "That folder is not on this device.",
+            ),
+            UseCaseError::FolderCannotReceive => Self::new(
+                ErrorCode::FolderCannotReceive,
+                "Messages cannot be filed in that folder.",
+            ),
+            UseCaseError::NoArchive => Self::new(
+                ErrorCode::NoArchive,
+                "This account marks no folder as its archive.",
+            ),
+            // The window offers it only in the trash; this is a window that asked for it anyway.
+            UseCaseError::NotInTheTrash => Self::new(
+                ErrorCode::InvalidRequest,
+                "Only what is in the trash is thrown away for good.",
             ),
             UseCaseError::MessageHasNoRecipients => Self::new(
                 ErrorCode::InvalidRequest,

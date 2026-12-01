@@ -163,4 +163,133 @@ describe("useMessageWindows", () => {
     await waitFor(() => expect(result.current.status).toBe("failed"));
     expect(result.current.error?.code).toBe("storageUnavailable");
   });
+
+  describe("a press of several", () => {
+    /** Rows numbered from one, a page of them at a time, the way the core answers. */
+    function rows(offset: number, total: number, stopped: string[] = []) {
+      return {
+        rows: Array.from(
+          { length: Math.max(0, Math.min(100, total - offset)) },
+          (_, position) => {
+            const messageId = `${offset + position + 1}`;
+            return {
+              ...windowOf("", total).rows[0]!,
+              messageId,
+              subject: `Subject ${offset + position}`,
+              stopped: stopped.includes(messageId)
+                ? ("nowhereToKeepDeletedMail" as const)
+                : null,
+            };
+          },
+        ),
+        total,
+        viewEpoch: "1",
+        notAnswering: [],
+      };
+    }
+
+    function windows() {
+      return renderHook(() =>
+        useMessageWindows({
+          scope: { kind: "folder", folderId: "1" },
+          unreadOnly: false,
+        }),
+      );
+    }
+
+    it("takes every message of a press out at once, and puts them back at once", async () => {
+      windowFor.mockImplementation(async (request) => rows(request.offset, 6));
+      const { result } = windows();
+      await waitFor(() => expect(result.current.total).toBe(6));
+
+      act(() => result.current.showGone(["2", "4"]));
+
+      expect(result.current.total).toBe(4);
+      expect(result.current.rowAt(1)?.messageId).toBe("3");
+      expect(result.current.isGone("4")).toBe(true);
+      expect(result.current.isGone("3")).toBe(false);
+
+      act(() => result.current.showBack(["2", "4"]));
+
+      expect(result.current.total).toBe(6);
+      expect(result.current.rowAt(1)?.messageId).toBe("2");
+    });
+
+    it("finds where each of a press's messages is shown in one look, and only the copy in its folder", async () => {
+      windowFor.mockImplementation(async (request) => rows(request.offset, 6));
+      const { result } = windows();
+      await waitFor(() => expect(result.current.total).toBe(6));
+      act(() => result.current.showGone(["1"]));
+
+      const found = result.current.positionsOf([
+        { messageId: "3", folderId: "1" },
+        { messageId: "5" },
+        { messageId: "6", folderId: "9" },
+        { messageId: "nowhere" },
+      ]);
+
+      expect([...found]).toEqual([
+        ["3", 1],
+        ["5", 3],
+      ]);
+    });
+
+    it("asks for the page a row is kept in once rows above it have been taken out", async () => {
+      // Shown at the top after a press of a hundred, the row is the hundred and first the core
+      // holds: asked for by where it is shown, its page would be the one already held, and it
+      // would stay a placeholder for ever.
+      windowFor.mockImplementation(async (request) =>
+        rows(request.offset, 250),
+      );
+      const { result } = windows();
+      await waitFor(() => expect(result.current.total).toBe(250));
+      act(() =>
+        result.current.showGone(
+          Array.from({ length: 100 }, (_, at) => `${at + 1}`),
+        ),
+      );
+      windowFor.mockClear();
+
+      act(() => result.current.requestRange(0, 10));
+
+      await waitFor(() =>
+        expect(result.current.rowAt(0)?.messageId).toBe("101"),
+      );
+      expect(windowFor.mock.calls.map(([asked]) => asked.offset)).toEqual([
+        100,
+      ]);
+    });
+
+    it("shows a message again once the filing it left with comes back stopped, with why", async () => {
+      // Kept out of the list, the row that says why and offers to try again is a filing that failed
+      // where nobody can see it.
+      windowFor.mockImplementation(async (request) => rows(request.offset, 3));
+      const { result } = windows();
+      await waitFor(() => expect(result.current.total).toBe(3));
+      act(() => result.current.showGone(["2"]));
+      expect(result.current.total).toBe(2);
+
+      windowFor.mockImplementation(async (request) =>
+        rows(request.offset, 3, ["2"]),
+      );
+      act(() => result.current.reread());
+
+      await waitFor(() => expect(result.current.total).toBe(3));
+      expect(result.current.rowAt(1)?.stopped).toBe("nowhereToKeepDeletedMail");
+      expect(result.current.isGone("2")).toBe(false);
+    });
+
+    it("keeps a message out while the filing it left with is still on its way", async () => {
+      windowFor.mockImplementation(async (request) => rows(request.offset, 3));
+      const { result } = windows();
+      await waitFor(() => expect(result.current.total).toBe(3));
+      act(() => result.current.showGone(["2"]));
+
+      act(() => result.current.reread());
+
+      await waitFor(() => expect(windowFor).toHaveBeenCalledTimes(2));
+      expect(result.current.total).toBe(2);
+      expect(result.current.isGone("2")).toBe(true);
+    });
+  });
 });

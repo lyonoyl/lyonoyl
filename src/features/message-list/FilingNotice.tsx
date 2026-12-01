@@ -9,31 +9,43 @@ import {
 } from "react";
 
 import { folderName } from "@/entities/folder";
-import { getMailboxTree, undoAction } from "@/shared/ipc/client";
-import type { Translator } from "@/shared/i18n";
+import { describeError, type Translator } from "@/shared/i18n";
+import { getMailboxTree, undoAction, undoActions } from "@/shared/ipc/client";
+import type { ChosenDto } from "@/shared/ipc/generated/ChosenDto";
 
-/** A message just filed away or thrown out, as the pane that did it describes it. */
-export interface Filed {
-  messageId: string;
-  folderId: FolderIdDto;
-  what: "archived" | "deleted" | "moved" | "read";
-}
-
-/**
- * What the key takes back: the last message somebody filed away or threw out themselves, or
- * `"forGood"` once the trash has been emptied after it, which nothing brings back.
- *
- * A message marked read by being opened is never one. Nobody asked for that, and the next message
- * opens and is marked the moment the one being read is thrown away: counted, it would stand between
- * the key and the message somebody wants back.
- */
-export type PutAway = Filed | "forGood";
+import { Countdown } from "./Countdown";
+import { filedTogether, isRefused, type Notice, type PutAway } from "./filed";
 
 /** How long it stays before it takes itself away, in milliseconds. */
 export const NOTICE_MS = 5000;
 
 /** How long it takes to arrive and to go, in milliseconds. */
 const MOVING_MS = 200;
+
+/** What one message filed is said as. */
+const ONE = {
+  archived: "list.archived",
+  deleted: "list.deleted",
+  erased: "list.erased",
+  moved: "list.moved",
+  read: "list.markedRead",
+} as const;
+
+/** What a press of several is said as, counted: in some languages the line for one is singular. */
+const SEVERAL = {
+  archived: "list.archivedSeveral",
+  deleted: "list.deletedSeveral",
+  erased: "list.erasedSeveral",
+  moved: "list.movedSeveral",
+} as const;
+
+/** Whether the line offers nothing, and so is done with once it is taken out of the tree. */
+function offersNothing(filed: Notice | null): boolean {
+  return (
+    filed === "forGood" ||
+    (filed !== null && (isRefused(filed) || filed.what === "erased"))
+  );
+}
 
 /**
  * What just happened to a message, said under the list it happened in.
@@ -53,8 +65,11 @@ export function FilingNotice({
   onUnreadAgain,
   t,
 }: {
-  /** What the line is about: the message just filed, or what the key has asked for back since. */
-  filed: PutAway | null;
+  /**
+   * What the line is about: the message just filed, what the key has asked for back since, or a
+   * press the core refused.
+   */
+  filed: Notice | null;
   /**
    * Bumped when the key asks for what this is about back, which is answered here exactly as the
    * button is. A line the key raised is not drawn until the answer has come: until then it would
@@ -70,9 +85,15 @@ export function FilingNotice({
   inFlight?: MutableRefObject<PutAway | null>;
   /**
    * Told when the message is back where it was, so the list can show it again, and whether this
-   * line goes on to say where it went back to — the line the key raised, which then goes by itself.
+   * line goes on to say more: where it went back to, on the line the key raised, or how many of a
+   * press could not be put back. A line that says more goes by itself, as any line does. A press of
+   * several is told by the message it is named by, with the ones coming back.
    */
-  onTakenBack: (messageId: string, sayingWhere: boolean) => void;
+  onTakenBack: (
+    messageId: string,
+    sayingMore: boolean,
+    back?: ChosenDto[],
+  ) => void;
   /**
    * Told once this is off the screen.
    *
@@ -99,15 +120,19 @@ export function FilingNotice({
     "offered" | "asking" | "tooLate" | "gone" | "back"
   >("offered");
   /** The folder the message went back to, as the sidebar names it, for a line that says so. */
-  const [backIn, setBackIn] = useState("");
+  const [backIn, setBackIn] = useState<string | null>(null);
+  /** How many of a press of several came back, for a line that says so. */
+  const [backCount, setBackCount] = useState(0);
+  /** How many of a press of several nothing could bring back, for a line that says so. */
+  const [notBack, setNotBack] = useState(0);
   /** Whole seconds left, which is what the ring drains by and what the circle says. */
   const [left, setLeft] = useState(NOTICE_MS / 1000);
   /**
    * On its way out, and still on screen while it goes.
    *
-   * Read from the clock rather than kept beside it. Kept, it was a second thing to set -- and
-   * setting it changed what the effect that had just scheduled the going depended on, so the
-   * cleanup cancelled the timer that same effect had started a moment before. It never went.
+   * Read from the clock rather than kept beside it. Kept, it would be a second thing to set -- and
+   * setting it changes what the effect that has just scheduled the going depends on, so the cleanup
+   * would cancel the timer that same effect started a moment before, and it would never go.
    */
   const leaving = left <= 0;
   /** Not on screen yet, so not counting down either. */
@@ -115,6 +140,11 @@ export function FilingNotice({
 
   /** Whether somebody is looking at this offer right now, by pointer or by focus. */
   const [held, setHeld] = useState(false);
+  /**
+   * Whether the way back asked for here is still being answered: the clock waits for it, or the
+   * line would go before it could say what came back.
+   */
+  const [answering, setAnswering] = useState(false);
 
   /**
    * The line being drawn, so an answer that comes once another line has taken its place is not
@@ -155,7 +185,7 @@ export function FilingNotice({
         answered === "asking" ||
         answered === "back" ||
         answered === "tooLate" ||
-        filed === "forGood"
+        offersNothing(filed)
       ) {
         onGone?.();
       }
@@ -172,11 +202,12 @@ export function FilingNotice({
   // between them and Tab has to cross it -- so without this the offer was taken away from under
   // the very person who had got to it.
   useEffect(() => {
-    if (filed === null || held || leaving || left <= 0 || quiet) return;
+    if (filed === null || held || answering || leaving || left <= 0 || quiet)
+      return;
 
     const tick = window.setTimeout(() => setLeft((was) => was - 1), 1000);
     return () => window.clearTimeout(tick);
-  }, [filed, held, leaving, left, quiet]);
+  }, [filed, held, answering, leaving, left, quiet]);
 
   // Out rather than away: taken out of the tree at once it would blink out, and what a person is
   // being told is that something can still be undone.
@@ -204,7 +235,12 @@ export function FilingNotice({
 
   const takeItBack = useCallback(
     (quietly = false) => {
-      if (filed === null || filed === "forGood" || asking.current === filed)
+      if (
+        filed === null ||
+        filed === "forGood" ||
+        isRefused(filed) ||
+        asking.current === filed
+      )
         return;
 
       // A message marked read by being opened is put back by marking it unread, which always works.
@@ -213,6 +249,11 @@ export function FilingNotice({
       if (filed.what === "read") {
         setAnswered("gone");
         onUnreadAgain?.(filed.messageId, filed.folderId);
+        return;
+      }
+      // Nothing brings back what was thrown away for good, and the line the key raised says so.
+      if (filed.what === "erased") {
+        setAnswered("tooLate");
         return;
       }
 
@@ -225,26 +266,55 @@ export function FilingNotice({
       // would be a second instruction about a message the first is already bringing home.
       const asked = filed;
       asking.current = asked;
+      setAnswering(true);
       if (quietly) setAnswered("asking");
+      // A press of several is taken back as one, and answered with the messages coming back: one
+      // of them may have nothing that can be done while the rest come home.
+      const together = filedTogether<ChosenDto>(
+        { messageId: asked.messageId, folderId: asked.folderId },
+        asked.others,
+      );
+      const several = together.length > 1;
+      const takingBack = several
+        ? undoActions(together)
+        : undoAction(asked.messageId, asked.folderId).then((back) =>
+            back ? together : [],
+          );
       // Raised by the key, the line is about a message that may be in a folder nobody is looking
       // at, and back there changes nothing on the screen: so it says where it went back to. The
-      // folder is named while the core answers; a name that cannot be had says nothing at all.
-      const named = quietly
-        ? nameOfFolder(asked.folderId, t)
-        : Promise.resolve(null);
-      Promise.all([undoAction(asked.messageId, asked.folderId), named])
-        .then(([takenBack, name]) => {
+      // folder is named while the core answers. A message whose folder's name cannot be had says
+      // nothing at all; a press says how many came back, and where, when that is one folder.
+      const named =
+        quietly && together.every((one) => one.folderId === asked.folderId)
+          ? nameOfFolder(asked.folderId, t)
+          : Promise.resolve(null);
+      Promise.all([takingBack, named])
+        .then(([back, name]) => {
           const here = about.current === asked;
-          const sayingWhere = takenBack && here && name !== null;
-          // Back, whatever this line says by now: the list shows it again either way.
-          if (takenBack) onTakenBack(asked.messageId, sayingWhere);
+          const takenBack = back.length > 0;
+          const missing = together.length - back.length;
+          const sayingWhere =
+            quietly &&
+            here &&
+            takenBack &&
+            missing === 0 &&
+            (several || name !== null);
+          // Back, whatever this line says by now: the list shows it again either way. The line
+          // stays where it goes on to say where they went, or that some of them could not be put
+          // back; taken away then, that would be said to nobody.
+          const sayingMore = sayingWhere || (here && missing > 0);
+          if (takenBack && several)
+            onTakenBack(asked.messageId, sayingMore, back);
+          else if (takenBack) onTakenBack(asked.messageId, sayingMore);
           if (!here) return;
           if (sayingWhere) {
             setBackIn(name);
+            setBackCount(back.length);
             setAnswered("back");
             return;
           }
-          setAnswered(takenBack ? "gone" : "tooLate");
+          setNotBack(missing);
+          setAnswered(missing === 0 ? "gone" : "tooLate");
         })
         .catch(() => {
           // It stays as it was: an offer that failed must not look like one that worked. A line the
@@ -253,6 +323,7 @@ export function FilingNotice({
         })
         .finally(() => {
           if (asking.current === asked) asking.current = null;
+          setAnswering(false);
         });
     },
     [filed, onTakenBack, onUnreadAgain, t],
@@ -274,23 +345,32 @@ export function FilingNotice({
     return null;
   }
 
-  const WORD = {
-    archived: "list.archived",
-    deleted: "list.deleted",
-    moved: "list.moved",
-    read: "list.markedRead",
-  } as const;
   // Nothing brings back what emptying the trash deleted, so that is said at once, and nothing is
   // offered. It names the emptying rather than a message: the key may have been pressed for one
   // moved before, which is still wherever it went.
   const said =
     filed === "forGood"
       ? t("list.emptyingCannotBeUndone")
-      : answered === "tooLate"
-        ? t("list.cannotBringBack")
-        : answered === "back"
-          ? t("list.movedBackTo", { folder: backIn })
-          : t(WORD[filed.what]);
+      : isRefused(filed)
+        ? describeError(filed.refused, t)
+        : answered === "tooLate"
+          ? filed.what === "erased"
+            ? t("list.erasingCannotBeUndone")
+            : filed.others?.length
+              ? t("list.cannotBringBackSeveral", { count: notBack })
+              : t("list.cannotBringBack")
+          : answered === "back"
+            ? !filed.others?.length
+              ? t("list.movedBackTo", { folder: backIn ?? "" })
+              : backIn === null
+                ? t("list.movedBackSeveral", { count: backCount })
+                : t("list.movedBackToSeveral", {
+                    count: backCount,
+                    folder: backIn,
+                  })
+            : filed.what !== "read" && filed.others?.length
+              ? t(SEVERAL[filed.what], { count: filed.others.length + 1 })
+              : t(ONE[filed.what]);
 
   return (
     // Floating over the list rather than sitting under it. Under it, it pushed the rows up by its
@@ -313,7 +393,7 @@ export function FilingNotice({
           not be put back names the product, and in some languages, or in a list made narrow, it
           is longer than the notice is wide. */}
       <span className="min-w-0 flex-1">{said}</span>
-      {answered === "offered" && filed !== "forGood" && (
+      {answered === "offered" && !offersNothing(filed) && (
         <button
           type="button"
           onClick={() => takeItBack()}
@@ -343,47 +423,4 @@ function nameOfFolder(
       return null;
     })
     .catch(() => null);
-}
-
-/**
- * How long is left, as a ring that drains and a number inside it.
- *
- * The notice takes itself away, and a thing that vanishes on its own without saying when is a
- * thing a person cannot plan around: they either hurry for no reason or lose the offer mid-reach.
- * The ring is the same clock the notice closes on, so what it shows cannot disagree with what
- * happens -- and when the clock stops, because somebody is reading this, the ring stops with it.
- */
-function Countdown({ left, of }: { left: number; of: number }) {
-  const around = 2 * Math.PI * 9;
-
-  return (
-    <span className="relative grid size-7 shrink-0 place-items-center">
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        className="absolute inset-0 size-7 -rotate-90"
-      >
-        <circle
-          cx="12"
-          cy="12"
-          r="9"
-          fill="none"
-          strokeWidth="2"
-          className="stroke-border"
-        />
-        <circle
-          cx="12"
-          cy="12"
-          r="9"
-          fill="none"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeDasharray={around}
-          strokeDashoffset={around * (1 - Math.max(0, left) / of)}
-          className="stroke-muted-foreground transition-[stroke-dashoffset] duration-1000 ease-linear motion-reduce:transition-none"
-        />
-      </svg>
-      <span className="text-[0.6875rem] tabular-nums">{Math.max(0, left)}</span>
-    </span>
-  );
 }

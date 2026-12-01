@@ -34,6 +34,14 @@ export const LIST_GUTTER = 6;
 
 export const LIST_ID = "message-list";
 
+/**
+ * How long a filed row takes to leave, in milliseconds.
+ *
+ * The same number twice: the transition it plays, and the wait before the list closes up over it.
+ * Read from one place so the row cannot vanish mid-slide or leave a gap standing after it.
+ */
+export const LEAVING_MS = 200;
+
 /** How a row writes its date, in the language the window is in. */
 export function rowDates(language: string): Intl.DateTimeFormat {
   return new Intl.DateTimeFormat(language, { dateStyle: "medium" });

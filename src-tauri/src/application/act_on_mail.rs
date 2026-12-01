@@ -9,7 +9,7 @@
 //! together and makes sure the folding and the writing are one change and not two.
 
 use crate::application::error::UseCaseError;
-use crate::ports::op_log::{OperationLog, OperationLogError};
+use crate::ports::op_log::{OperationId, OperationLog, OperationLogError, RecordedOperation};
 use lyonoyl_domain::message::{Flags, FolderId};
 use lyonoyl_domain::operation::{
     coalesced, DeleteIntent, MailOperation, OperationKind, OperationTarget,
@@ -111,27 +111,9 @@ impl<L: OperationLog> ActOnMail<L> {
 
         loop {
             let waiting = self.operations.outstanding_for(account_id, target)?;
+            let (folded_into, operation) = folded(&waiting, asked);
 
-            // Folded newest-last: the queue is in the order things were asked for, and the thing
-            // just asked for is the latest word.
-            let mut folded_into = Vec::new();
-            let mut operation = asked;
-
-            for earlier in &waiting {
-                match coalesced(earlier.operation, operation) {
-                    Some(one) => {
-                        folded_into.push(earlier.id);
-                        operation = one;
-                    }
-                    // What will not fold stays where it is, in the order it was asked for.
-                    None => continue,
-                }
-            }
-
-            match self
-                .operations
-                .record(account_id, &folded_into, said(operation))
-            {
+            match self.operations.record(account_id, &folded_into, operation) {
                 Ok(written) => return Ok(written),
                 Err(OperationLogError::ChangedUnderneath) => {
                     left -= 1;
@@ -143,6 +125,28 @@ impl<L: OperationLog> ActOnMail<L> {
             }
         }
     }
+}
+
+/// One instruction folded into what is already waiting about its message: what it replaces, and
+/// what is written in their place, which is nothing where the two cancel out.
+///
+/// Folded newest-last: the queue is in the order things were asked for, and the thing just asked
+/// for is the latest word. What will not fold stays where it is, in the order it was asked for.
+pub(crate) fn folded(
+    waiting: &[RecordedOperation],
+    asked: MailOperation,
+) -> (Vec<OperationId>, Option<MailOperation>) {
+    let mut folded_into = Vec::new();
+    let mut operation = asked;
+
+    for earlier in waiting {
+        if let Some(one) = coalesced(earlier.operation, operation) {
+            folded_into.push(earlier.id);
+            operation = one;
+        }
+    }
+
+    (folded_into, said(operation))
 }
 
 /// The operation, unless folding left it with nothing to tell the server.
@@ -228,6 +232,14 @@ mod tests {
     }
 
     impl OperationLog for FakeLog {
+        fn record_folded(
+            &self,
+            _: &[crate::ports::op_log::Asking],
+            _: &crate::ports::op_log::Fold<'_>,
+        ) -> Result<crate::ports::op_log::Written, OperationLogError> {
+            unreachable!("nothing here writes a press")
+        }
+
         fn cancel(
             &self,
             _account_id: &str,

@@ -635,9 +635,9 @@ mod tests {
 
     /// The account form can correct an account that already works.
     ///
-    /// Before this there was no command at all: the screen submitted through *add*, which answers
-    /// `AccountAlreadyAdded` the moment the account has a password. A mistyped host could only be
-    /// corrected by removing the account, and removing an account takes its mail with it.
+    /// Through a command of its own: *add* answers `AccountAlreadyAdded` the moment the account has
+    /// a password, and without this a mistyped host could be corrected only by removing the
+    /// account, which takes its mail with it.
     #[test]
     fn an_account_that_already_works_can_have_its_settings_corrected() {
         let accounts = FakeAccounts::holding(

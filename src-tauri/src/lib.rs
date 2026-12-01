@@ -118,6 +118,7 @@ fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::notify::set_notification_words,
         commands::menu::set_menu_words,
         commands::menu::set_menu_undo_offered,
+        commands::menu::set_menu_message_offered,
         commands::title_bar::press_title_bar,
         commands::title_bar::double_click_title_bar,
         commands::accounts::get_account_settings,
@@ -148,13 +149,19 @@ fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::message::save_message,
         commands::message::save_attachment,
         commands::message::open_attachment,
+        commands::list::get_view_members,
         commands::act::mark_message_read,
+        commands::act::mark_messages_read,
         commands::act::move_message,
+        commands::act::move_messages,
         commands::act::archive_message,
+        commands::act::archive_messages,
         commands::act::delete_message,
+        commands::act::delete_messages,
         commands::act::empty_folder,
         commands::act::try_action_again,
         commands::act::undo_action,
+        commands::act::undo_actions,
         commands::activity::how_things_are,
         commands::activity::what_is_being_read,
         commands::body::open_message_body,
@@ -325,18 +332,27 @@ pub fn run() {
             // answers the key — while it is the window in front. With the About panel in front, or
             // the window minimized, Undo is about what the person is looking at, and a message taken
             // back behind it would be taken back where nobody sees.
+            //
+            // The Message menu's items the same way, and for the same reason: an item chosen behind
+            // what the person is looking at would act on a message nobody sees.
             app.on_menu_event(|app, event| {
                 use tauri::Emitter;
+
+                let in_front = || {
+                    app.get_webview_window("main")
+                        .and_then(|window| window.is_focused().ok())
+                        .unwrap_or(false)
+                };
 
                 if event.id() == commands::menu::SETTINGS {
                     let _ = app.emit(commands::menu::OPEN_SETTINGS, ());
                 } else if event.id() == commands::menu::UNDO {
-                    let in_front = app
-                        .get_webview_window("main")
-                        .and_then(|window| window.is_focused().ok())
-                        .unwrap_or(false);
-                    if in_front {
+                    if in_front() {
                         let _ = app.emit(commands::menu::UNDO_ASKED, ());
+                    }
+                } else if let Some(asked) = commands::menu::message_asked(event.id().as_ref()) {
+                    if in_front() {
+                        let _ = app.emit(commands::menu::MESSAGE_ASKED, asked);
                     }
                 }
             });

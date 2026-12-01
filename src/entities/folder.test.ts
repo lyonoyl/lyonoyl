@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   folderBadge,
   unreadBadge,
+  whereItCanGo,
   withReadChanges,
   type ReadChange,
 } from "./folder";
@@ -180,5 +181,32 @@ describe("counts with what a person marked laid over them", () => {
     expect(withReadChanges(accounts, [change("1", -1, 50)], 100)).toBe(
       accounts,
     );
+  });
+});
+
+describe("where a message can be moved", () => {
+  const folder = (folderId: string, canReceive = true) => ({
+    folderId,
+    name: `Folder ${folderId}`,
+    role: "custom" as const,
+    total: 0,
+    unread: 0,
+    draftsHere: 0,
+    canReceive,
+  });
+  const TREE = {
+    accounts: [
+      { folders: [folder("1"), folder("2", false), folder("3")] },
+      { folders: [folder("7"), folder("8")] },
+    ],
+  };
+
+  it("offers the other folders of its account that take messages", () => {
+    expect(whereItCanGo(TREE, "1").map((one) => one.folderId)).toEqual(["3"]);
+    expect(whereItCanGo(TREE, "8").map((one) => one.folderId)).toEqual(["7"]);
+  });
+
+  it("offers nothing for a folder no account holds", () => {
+    expect(whereItCanGo(TREE, "99")).toEqual([]);
   });
 });

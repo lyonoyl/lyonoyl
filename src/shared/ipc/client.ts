@@ -12,7 +12,6 @@ import type { ShowPicturesDto } from "./generated/ShowPicturesDto";
 import type { LookForUpdatesDto } from "./generated/LookForUpdatesDto";
 import type { PresetDto } from "./generated/PresetDto";
 import type { HeldDto } from "./generated/HeldDto";
-import type { FolderIdDto } from "@/shared/ipc/generated/FolderIdDto";
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -31,7 +30,10 @@ import type { FoundSettingsDto } from "@/shared/ipc/generated/FoundSettingsDto";
 import type { ConnectionReportDto } from "./generated/ConnectionReportDto";
 import type { EncryptionDto } from "./generated/EncryptionDto";
 import type { MailAccountSummaryDto } from "./generated/MailAccountSummaryDto";
+import type { MemberDto } from "./generated/MemberDto";
 import type { MenuWordsDto } from "./generated/MenuWordsDto";
+import type { MessageAskedDto } from "./generated/MessageAskedDto";
+import type { MessageOfferedDto } from "./generated/MessageOfferedDto";
 import type { MailAsked } from "./generated/MailAsked";
 import type { MailChanged } from "./generated/MailChanged";
 import type { DarkSchemeDto } from "@/shared/ipc/generated/DarkSchemeDto";
@@ -66,9 +68,11 @@ import type { WorkspaceOverviewDto } from "./generated/WorkspaceOverviewDto";
 /**
  * The single place in the frontend that talks to the native core.
  *
- * Every command is wrapped here, so a rename in Rust surfaces in one file and errors keep their
- * typed shape.
+ * Every command is wrapped here, or in a module beside this one that is passed on whole from here,
+ * so a rename in Rust surfaces in one place and errors keep their typed shape. What a person does
+ * to their mail is in `act.ts`, as it is in `commands/act.rs` on the other side.
  */
+export * from "./act";
 
 /** The core rejects with a `CommandError`; any other shape means the bridge itself failed. */
 export function isCommandError(value: unknown): value is CommandError {
@@ -125,106 +129,6 @@ export function appIconsWearable(): Promise<boolean> {
 }
 
 /**
- * Marks a message read, or unread, in the folder the row stands for.
- *
- * Answers as soon as the intention is written down, not when the server has been told: the two are
- * different moments, and the point of writing it down is that a click works with no network. What
- * it answers with is where the write stands among everything asked for, which a read of the sidebar
- * answers with too.
- */
-export function markMessageRead(
-  messageId: string,
-  folderId: FolderIdDto,
-  read: boolean,
-): Promise<number> {
-  return invoke<number>("mark_message_read", { messageId, folderId, read });
-}
-
-/**
- * Files a message in another folder.
- *
- * Written down here and told to the server later, like everything else a person asks for.
- */
-export function moveMessage(
-  messageId: string,
-  folderId: FolderIdDto,
-  toFolderId: FolderIdDto,
-): Promise<void> {
-  return invoke("move_message", { messageId, folderId, toFolderId });
-}
-
-/**
- * Files a message where the account keeps mail it has finished with.
- *
- * Which folder that is, is the core's business: an interface that had to know would be wrong on the
- * day an account gains one.
- */
-export function archiveMessage(
-  messageId: string,
-  folderId: FolderIdDto,
-): Promise<void> {
-  return invoke("archive_message", { messageId, folderId });
-}
-
-/**
- * Throws a message away, in the sense the person meant.
- *
- * `permanently` is the difference between something they can get back and something they cannot.
- */
-/**
- * Throws away everything one folder holds, for good, and answers with how many were asked for.
- *
- * One instruction per message, queued the same way a single deletion is: nothing here is a second
- * path for the same act. There is no way back from these -- what the trash keeps is what a person
- * already decided to be rid of, and this is them saying it a second time.
- */
-export function emptyFolder(folderId: FolderIdDto): Promise<number> {
-  return invoke("empty_folder", { folderId });
-}
-
-export function deleteMessage(
-  messageId: string,
-  folderId: FolderIdDto,
-  permanently = false,
-): Promise<void> {
-  return invoke("delete_message", { messageId, folderId, permanently });
-}
-
-/**
- * Takes back the last filing of a message — the move, or the delete.
- *
- * Answers whether the message is coming back: the filing was still waiting or stopped before the
- * server heard of it, and is gone, or the server had carried it out, and a way back is asked for.
- * `false` when nothing can be done: deleted for good, forgotten, no longer where it was asked about,
- * or stopped after the server was told of it.
- */
-export function undoAction(
-  messageId: string,
-  folderId: FolderIdDto,
-): Promise<boolean> {
-  return invoke("undo_action", { messageId, folderId });
-}
-
-/**
- * Puts an instruction that stopped back in the queue.
- *
- * What a person does with the explanation on the row. The core starts it over rather than
- * continuing where it left off: asking again is a decision, not the next retry of an old one.
- */
-export function tryActionAgain(
-  messageId: string,
-  folderId: FolderIdDto,
-): Promise<void> {
-  return invoke("try_action_again", { messageId, folderId });
-}
-
-/**
- * Whether the mail is current, and whether what was asked for has landed.
- *
- * Two questions in one answer, because they are the two a person has about a mail client that does
- * anything in the background.
- */
-/**
  * How many mailboxes are being read from a server at this moment.
  *
  * Its own call because it is asked often and costs nothing: a number held in memory, no database.
@@ -235,6 +139,12 @@ export function whatIsBeingRead(): Promise<BeingReadDto> {
   return invoke("what_is_being_read");
 }
 
+/**
+ * Whether the mail is current, and whether what was asked for has landed.
+ *
+ * Two questions in one answer, because they are the two a person has about a mail client that does
+ * anything in the background.
+ */
 export function howThingsAre(): Promise<HowThingsAreDto> {
   return invoke<HowThingsAreDto>("how_things_are");
 }
@@ -505,6 +415,17 @@ export function getViewWindow(request: {
 }
 
 /**
+ * Every message a view shows, in its order, each with its folder and whether it is unread: what
+ * selecting all of them, or every row between two, names, without reading every row of the view.
+ */
+export function getViewMembers(request: {
+  scope: ViewScopeDto;
+  unreadOnly: boolean;
+}): Promise<MemberDto[]> {
+  return invoke<MemberDto[]>("get_view_members", request);
+}
+
+/**
  * Takes an account off this device: its mail, its secrets and what it was asked to do.
  *
  * There is nothing to undo afterwards and nothing to describe, so nothing comes back.
@@ -650,6 +571,28 @@ export function onOpenSettings(handle: () => void): Promise<() => void> {
  */
 export function onUndoAsked(handle: () => void): Promise<() => void> {
   return listen("undo:asked", () => handle());
+}
+
+/**
+ * Says which items of the menu bar's Message menu would do anything now, so that the rest are
+ * greyed out.
+ */
+export function setMenuMessageOffered(
+  offered: MessageOfferedDto,
+): Promise<void> {
+  return invoke("set_menu_message_offered", { offered });
+}
+
+/**
+ * Called when an item of the menu bar's Message menu is chosen, with which one, while the window is
+ * the one in front. Answers with a function that stops listening.
+ */
+export function onMessageAsked(
+  handle: (asked: MessageAskedDto) => void,
+): Promise<() => void> {
+  return listen<MessageAskedDto>("message:asked", (event) =>
+    handle(event.payload),
+  );
 }
 
 /**

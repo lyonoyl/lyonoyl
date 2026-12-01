@@ -72,6 +72,16 @@ pub trait Placements: Send + Sync {
         role: FolderRole,
     ) -> Result<Option<FolderId>, PlacementError>;
 
+    /// What a folder of an account is for, or nothing when the account holds no such folder: one
+    /// of another account's is not a folder of this one, whatever it is called.
+    ///
+    /// The account is asked with the folder, never answered beside it: `INBOX`, `Archive` and
+    /// `Sent` collide across accounts constantly, and a folder asked about without its account can
+    /// name another server's mailbox of the same name, where a move succeeds against the wrong
+    /// mailbox rather than failing.
+    fn role_of(&self, account: i64, folder: FolderId)
+        -> Result<Option<FolderRole>, PlacementError>;
+
     /// Writes the flags the server has just confirmed onto the one copy they were set on.
     ///
     /// Only while the folder is still the generation the instruction was sent under: a folder that
@@ -87,6 +97,14 @@ pub trait Placements: Send + Sync {
 }
 
 impl<P: Placements + ?Sized> Placements for &P {
+    fn role_of(
+        &self,
+        account: i64,
+        folder: FolderId,
+    ) -> Result<Option<FolderRole>, PlacementError> {
+        (**self).role_of(account, folder)
+    }
+
     fn where_it_sits(
         &self,
         folder: FolderId,

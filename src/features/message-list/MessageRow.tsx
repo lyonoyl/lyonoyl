@@ -1,79 +1,31 @@
-/**
- * One row of the message list, and the number beside a subject that stands for a conversation.
- *
- * Drawing only. Everything it needs is passed in already decided — which row is selected, what its
- * strings say in this language, whether it is on its way out — so the row stays a thing that draws
- * rather than a thing that decides, and the list beside it stays about behaviour.
- */
 import { memo } from "react";
 
 import {
   ContextMenu,
   ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/shared/ui/primitives/context-menu";
 import type { DensityDto } from "@/shared/ipc/generated/DensityDto";
 import type { FolderIdDto } from "@/shared/ipc/generated/FolderIdDto";
 import type { ListRowDto } from "@/shared/ipc/generated/ListRowDto";
+import type { MailboxTreeDto } from "@/shared/ipc/generated/MailboxTreeDto";
 
-import { useI18n, type Translator } from "@/shared/i18n";
-
-import { insideId, ROW_HEIGHT, rowId } from "./rows";
+import type { Choice } from "./chosen";
+import { ConversationSize } from "./ConversationSize";
+import { RowMenu } from "./RowMenu";
+import { ROW_HEIGHT, rowId } from "./rows";
+import type { RowWords } from "./rowWords";
+import type { Click } from "./usePicked";
 
 /**
- * How long a filed row takes to leave, in milliseconds.
+ * One row of the message list.
  *
- * The same number twice: the transition it plays, and the wait before the list closes up over it.
- * Read from one place so the row cannot vanish mid-slide or leave a gap standing after it.
+ * Drawing only. Everything it needs is passed in already decided — which row is selected, what its
+ * strings say in this language, whether it is on its way out, what the folders say its menu can
+ * do — so the row stays a thing that draws rather than a thing that decides, and the list beside it
+ * stays about behaviour.
  */
-export const LEAVING_MS = 200;
-
-/// How many messages a conversation holds, shown only when there is more than one.
-///
-/// A "1" beside every subject would be noise on every row and information on none. The number is
-/// read out for a screen reader, because "3" beside a subject means nothing said aloud.
-export function ConversationSize({
-  of,
-  open,
-  onToggle,
-}: {
-  of: number;
-  open: boolean;
-  onToggle: () => void;
-}) {
-  const { t } = useI18n();
-
-  if (of < 2) return null;
-
-  return (
-    <button
-      type="button"
-      // Out of the tab order, not out of reach: the list draws the visible band plus twelve rows
-      // either side, so leaving these in it put twenty to forty stops between the list and
-      // whatever comes after it — and each one scrolled the list as it took focus, so the wall
-      // regrew as somebody walked it. The keyboard opens a conversation with the arrows instead.
-      tabIndex={-1}
-      aria-expanded={open}
-      aria-label={t("list.inConversation", { count: of })}
-      // The row underneath opens a message; this opens the conversation. The click must not do both.
-      onClick={(event) => {
-        event.stopPropagation();
-        onToggle();
-      }}
-      className={`shrink-0 rounded-full px-1.5 text-[0.625rem] leading-[1.125rem] tabular-nums transition-colors ${
-        open
-          ? "bg-primary text-primary-foreground"
-          : "bg-muted text-muted-foreground hover:bg-muted-foreground/20"
-      }`}
-    >
-      {of}
-    </button>
-  );
-}
-
-export const Row = memo(function Row({
+export const MessageRow = memo(function MessageRow({
   onUnfold,
   unfolded,
   index,
@@ -81,6 +33,9 @@ export const Row = memo(function Row({
   offset,
   row,
   active,
+  cursor,
+  together,
+  tree,
   separated,
   density,
   dates,
@@ -89,17 +44,34 @@ export const Row = memo(function Row({
   onSelect,
   onToggleRead,
   onArchive,
+  onMove,
   onThrowAway,
   going,
+  faint,
 }: {
   index: number;
   /** How many rows the list holds, so a row can say where it sits among them. */
   of: number;
   offset: number;
   row: ListRowDto | undefined;
+  /** Whether it is drawn chosen: the row selected, or one of several selected together. */
   active: boolean;
+  /**
+   * Whether the list's place is on it, drawn apart from being chosen: while several are selected,
+   * or while the place walks away from the message being read, it is where Space acts.
+   */
+  cursor: boolean;
+  /**
+   * The messages selected together, when this row is one of them: its menu then does what it
+   * offers to every one of them, as the reading pane's buttons do.
+   */
+  together: Choice | null;
+  /** The folders, which say what the row's menu offers. */
+  tree: MailboxTreeDto | null;
   /** Whether this row is on its way out of the list right now. */
   going: boolean;
+  /** Whether a press on it is being written down. */
+  faint: boolean;
   /** Whether a line is drawn under this row. */
   separated: boolean;
   density: DensityDto;
@@ -107,10 +79,11 @@ export const Row = memo(function Row({
   words: RowWords;
   onTryAgain: (messageId: string, folderId: FolderIdDto) => void;
   /**
-   * The row was chosen. Choosing is what opens a message, and the list does the opening: it is
-   * the one way in, so a message opened is a message marked read, however it was chosen.
+   * The row was chosen, with what the click held down. Choosing is what opens a message, and the
+   * list does the opening: it is the one way in, so a message opened is a message marked read,
+   * however it was chosen. With Cmd, Ctrl or Shift held, the list selects several instead.
    */
-  onSelect: (index: number) => void;
+  onSelect: (index: number, how?: Click) => void;
   onToggleRead: (
     messageId: string,
     folderId: FolderIdDto,
@@ -121,6 +94,7 @@ export const Row = memo(function Row({
   /** Whether its messages are showing under it. */
   unfolded: boolean;
   onArchive: (messageId: string, folderId: FolderIdDto) => void;
+  onMove: (messageId: string, folderId: FolderIdDto, to: FolderIdDto) => void;
   onThrowAway: (messageId: string, folderId: FolderIdDto) => void;
 }) {
   const {
@@ -153,7 +127,7 @@ export const Row = memo(function Row({
       aria-setsize={of}
       aria-selected={active}
       aria-busy={row === undefined}
-      onClick={() => onSelect(index)}
+      onClick={(event) => onSelect(index, event)}
       style={{
         transform: `translateY(${offset}px)`,
         height: `${ROW_HEIGHT[density]}px`,
@@ -181,13 +155,23 @@ export const Row = memo(function Row({
         // still where it was and cannot be moved out from under the reader, so it only fades.
         className={`flex h-full gap-3 overflow-hidden rounded-md px-2 transition-[opacity,translate] duration-200 ease-out motion-reduce:transition-none ${
           compact ? "items-center py-2" : "items-start pt-3 pb-[0.5625rem]"
-        } ${active ? "bg-muted" : ""} ${
+        } ${
+          // In forced colors a background is the window's own and a ring is not drawn at all, so
+          // chosen is an outline in the system's colour for it, and the place a dashed border.
+          active
+            ? "bg-muted forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[Highlight] forced-colors:outline-solid"
+            : ""
+        } ${
+          cursor
+            ? "ring-1 ring-ring ring-inset forced-colors:border forced-colors:border-dashed forced-colors:border-[CanvasText]"
+            : ""
+        } ${
           going
             ? "translate-x-12 opacity-0 rtl:-translate-x-12"
-            : // On its way out, or on its way in and not carried yet. Faint either way: the row
-              // is true about what was asked for and not yet true about where the message is,
-              // and that is one state to a person looking at it.
-              row?.leaving || row?.arriving
+            : // On its way out, or on its way in and not carried yet, or being written down. Faint
+              // each way: the row is true about what was asked for and not yet true about where
+              // the message is, and that is one state to a person looking at it.
+              row?.leaving || row?.arriving || faint
               ? "opacity-40"
               : ""
         }`}
@@ -372,186 +356,22 @@ export const Row = memo(function Row({
           box of its own here would be a second thing at the same coordinates, and the geometry a
           hundred thousand rows depend on is not a place to add one. */}
       <ContextMenuTrigger asChild>{drawn}</ContextMenuTrigger>
-      <RowMenu
-        messageId={row.messageId}
-        folderId={inFolder}
-        unread={row.unread}
-        onToggleRead={onToggleRead}
-        onArchive={onArchive}
-        onThrowAway={onThrowAway}
-        words={menu}
-      />
+      <ContextMenuContent
+        aria-label={together === null ? menu.forMessage : menu.forChosen}
+      >
+        <RowMenu
+          messageId={row.messageId}
+          folderId={inFolder}
+          unread={row.unread}
+          onToggleRead={onToggleRead}
+          onArchive={onArchive}
+          onMove={onMove}
+          onThrowAway={onThrowAway}
+          together={together}
+          tree={tree}
+          words={menu}
+        />
+      </ContextMenuContent>
     </ContextMenu>
   );
 });
-
-/**
- * Every word a row and its menu show, translated once for the whole list: the row draws, it does
- * not translate. A reason for stopping that this build has no words for reads as the one that says
- * the least.
- */
-export type RowWords = {
-  placeholder: string;
-  markRead: string;
-  markUnread: string;
-  tryAgain: string;
-  explanations: Record<string, string>;
-  noSubject: string;
-  unknownSender: string;
-  menu: RowMenuWords;
-};
-
-export function rowWords(t: Translator): RowWords {
-  return {
-    placeholder: t("list.loadingRow"),
-    markRead: t("list.markRead"),
-    markUnread: t("list.markUnread"),
-    tryAgain: t("list.tryAgain"),
-    explanations: {
-      messageIsNotThere: t("list.stopped.messageIsNotThere"),
-      folderIsNotThere: t("list.stopped.folderIsNotThere"),
-      nowhereToKeepDeletedMail: t("list.stopped.nowhereToKeepDeletedMail"),
-      theServerRefused: t("list.stopped.theServerRefused"),
-    },
-    noSubject: t("list.noSubject"),
-    unknownSender: t("list.unknownSender"),
-    menu: {
-      forMessage: t("list.menuFor"),
-      markRead: t("list.markRead"),
-      markUnread: t("list.markUnread"),
-      archive: t("reading.archive"),
-      throwAway: t("reading.delete"),
-    },
-  };
-}
-
-/** The menu's words, handed over whole: the row draws, it does not translate. */
-export type RowMenuWords = {
-  forMessage: string;
-  markRead: string;
-  markUnread: string;
-  archive: string;
-  throwAway: string;
-};
-
-/**
- * What can be done to a message, on the row that shows it.
- *
- * On the second button, because the first opens the message. Every entry does exactly what the
- * control elsewhere in the window does — the same call, through the same function — so a message
- * thrown away from here and one thrown away by the key leave the list the same way.
- *
- * Reading is not offered: that is what pressing the row does, and a menu entry for it would be a
- * second answer to a question the row has already answered.
- */
-function RowMenu({
-  messageId,
-  folderId,
-  unread,
-  onToggleRead,
-  onArchive,
-  onThrowAway,
-  words,
-}: {
-  messageId: string;
-  folderId: FolderIdDto;
-  unread: boolean;
-  onToggleRead: (
-    messageId: string,
-    folderId: FolderIdDto,
-    read: boolean,
-  ) => void;
-  onArchive: (messageId: string, folderId: FolderIdDto) => void;
-  onThrowAway: (messageId: string, folderId: FolderIdDto) => void;
-  words: RowMenuWords;
-}) {
-  return (
-    <ContextMenuContent aria-label={words.forMessage}>
-      <ContextMenuItem
-        onSelect={() => onToggleRead(messageId, folderId, unread)}
-      >
-        {unread ? words.markRead : words.markUnread}
-      </ContextMenuItem>
-      <ContextMenuItem onSelect={() => onArchive(messageId, folderId)}>
-        {words.archive}
-      </ContextMenuItem>
-      <ContextMenuSeparator />
-      <ContextMenuItem
-        variant="destructive"
-        onSelect={() => onThrowAway(messageId, folderId)}
-      >
-        {words.throwAway}
-      </ContextMenuItem>
-    </ContextMenuContent>
-  );
-}
-
-/**
- * One message of an open conversation: indented under the row it belongs to, and shown as itself
- * rather than as a conversation — it is one message and stands for one.
- */
-export function InsideRow({
-  index,
-  at,
-  of,
-  offset,
-  message,
-  chosen,
-  density,
-  dates,
-  words: { noSubject, unknownSender },
-  onSelect,
-}: {
-  /** The row it hangs under, and its place under it. */
-  index: number;
-  at: number;
-  /** How many messages the conversation holds, which is the set a person is walking here. */
-  of: number;
-  offset: number;
-  message: ListRowDto;
-  chosen: boolean;
-  density: DensityDto;
-  dates: Intl.DateTimeFormat;
-  words: RowWords;
-  onSelect: (index: number, at: number) => void;
-}) {
-  return (
-    <div
-      // A child of a listbox has to be an option, and an option is what the selection lands on:
-      // the arrow keys walk into a conversation, so this carries a name the list can announce and
-      // nothing inside it takes focus of its own.
-      id={insideId(index, at)}
-      role="option"
-      aria-posinset={at + 1}
-      aria-setsize={of}
-      aria-selected={chosen}
-      onClick={() => onSelect(index, at)}
-      className={`absolute inset-x-0 flex cursor-default items-center gap-3 border-s-2 border-border/60 ps-6 pe-3 text-start animate-in fade-in slide-in-from-top-1 duration-150 motion-reduce:animate-none ${
-        chosen ? "bg-muted" : "hover:bg-muted/40"
-      }`}
-      style={{
-        transform: `translateY(${offset}px)`,
-        height: `${ROW_HEIGHT[density]}px`,
-      }}
-    >
-      <span
-        dir="auto"
-        className="w-40 shrink-0 truncate text-xs text-muted-foreground"
-      >
-        {message.sender ?? unknownSender}
-      </span>
-      <span
-        dir="auto"
-        className={`flex-1 truncate text-xs ${message.unread ? "font-semibold" : "text-muted-foreground"}`}
-      >
-        {message.subject ?? noSubject}
-      </span>
-      <time
-        dateTime={new Date(message.receivedAt * 1000).toISOString()}
-        className="shrink-0 text-[0.6875rem] text-muted-foreground"
-      >
-        {dates.format(new Date(message.receivedAt * 1000))}
-      </time>
-    </div>
-  );
-}

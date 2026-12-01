@@ -101,6 +101,16 @@
   "activity.waiting": {
     "other": "{count} 项更改尚未同步到服务器"
   },
+  "chosen.archive": "归档",
+  "chosen.delete": "移到废纸篓",
+  "chosen.deleteForGood": "永久删除…",
+  "chosen.markRead": "标为已读",
+  "chosen.markUnread": "标为未读",
+  "chosen.moveNowhere": "没有其他可移入的文件夹",
+  "chosen.moveTo": "移到…",
+  "chosen.title": {
+    "other": "已选择 {count} 封邮件"
+  },
   "compose.addCopies": "添加抄送和密送",
   "compose.addSignature": "添加签名…",
   "compose.answering": "{when}，{who} 写道：",
@@ -164,6 +174,7 @@
   "error.invalidUsername": "输入服务器要求的用户名",
   "error.masterPasswordRejected": "该主密码无法打开文件",
   "error.messageNotReadNow": "Lyonoyl Mail 正忙，请稍后再试",
+  "error.noArchive": "Lyonoyl Mail 无法确定哪个文件夹用于归档，因此未归档任何邮件",
   "error.noNumbersLeftForAnAccount": "此设备上无法再添加邮箱。可以先移除一个不再使用的邮箱",
   "error.noPlaceToSave": "此系统无法询问文件应保存到哪里",
   "error.offline": "无法连接到邮件服务器",
@@ -188,6 +199,12 @@
   "folder.unread": {
     "other": "{count} 封未读"
   },
+  "forGood.asks": {
+    "other": "要永久删除这 {count} 封邮件吗？"
+  },
+  "forGood.cancel": "取消",
+  "forGood.delete": "永久删除",
+  "forGood.noWayBack": "此操作无法撤销",
   "group.add": "添加分组",
   "group.addCancel": "取消",
   "group.addName": "分组名称",
@@ -216,6 +233,7 @@
   "group.renameTitle": "重命名分组",
   "keys.answer": "回复正在阅读的邮件",
   "keys.answerAll": "全部回复正在阅读的邮件",
+  "keys.choose": "向上或向下扩展选择范围",
   "keys.close": "关闭",
   "keys.compose": "写邮件",
   "keys.conversation": "展开或收起会话",
@@ -223,18 +241,23 @@
   "keys.leave": "关闭当前页面",
   "keys.markRead": "标为已读或未读",
   "keys.move": "在列表中移动",
+  "keys.nameAlt": "Alt",
   "keys.nameControl": "Ctrl",
   "keys.nameDelete": "Delete",
   "keys.nameEnter": "Enter",
   "keys.nameEscape": "Esc",
   "keys.nameShift": "Shift",
+  "keys.nameSpace": "空格键",
   "keys.open": "打开邮件",
+  "keys.pick": "将边框所在的邮件加入所选邮件，或从中移除",
   "keys.search": "搜索",
+  "keys.selectAll": "选择列表中的所有邮件",
   "keys.settings": "打开设置",
   "keys.showThese": "显示此列表",
-  "keys.takeBack": "将你移动的最后一封邮件放回原处",
-  "keys.throwAway": "将邮件移到废纸篓",
+  "keys.takeBack": "将你最近一次移动的邮件放回原处",
+  "keys.throwAway": "将邮件移到废纸篓，如已在废纸篓中则永久删除",
   "keys.title": "键盘快捷键",
+  "keys.walk": "只移动边框，不打开邮件",
   "link.body": "打开此链接将离开 Lyonoyl Mail，前往由这封邮件的发件人选定的网站",
   "link.cancel": "取消",
   "link.failed": "无法打开链接",
@@ -243,13 +266,28 @@
   "link.writtenAs": "在链接中，这个域名实际写作 {written}",
   "list.accountNotAnswering": "以下邮箱的邮件无法读取，因此未在此显示：{accounts}",
   "list.archived": "已归档",
+  "list.archivedSeveral": {
+    "other": "已归档 {count} 封邮件"
+  },
   "list.cannotBringBack": "Lyonoyl Mail 未能将邮件放回原处",
+  "list.cannotBringBackSeveral": {
+    "other": "Lyonoyl Mail 未能将 {count} 封邮件放回原处"
+  },
+  "list.deleteForGood": "永久删除…",
   "list.deleted": "已移到废纸篓",
+  "list.deletedSeveral": {
+    "other": "已将 {count} 封邮件移到废纸篓"
+  },
   "list.discardDraft": "舍弃",
   "list.draftsHere": "此设备上",
   "list.draftsOnServer": "服务器上",
   "list.empty": "此文件夹为空",
   "list.emptyingCannotBeUndone": "清空废纸篓无法撤销",
+  "list.erased": "已永久删除",
+  "list.erasedSeveral": {
+    "other": "已永久删除 {count} 封邮件"
+  },
+  "list.erasingCannotBeUndone": "永久删除无法撤销",
   "list.inConversation": {
     "other": "此会话中有 {count} 封邮件"
   },
@@ -259,8 +297,20 @@
   "list.markUnread": "标为未读",
   "list.markedRead": "已标为已读",
   "list.menuFor": "此邮件的操作",
+  "list.menuForChosen": "所选邮件的操作",
+  "list.moveNowhere": "没有其他可移入的文件夹",
+  "list.moveTo": "移到",
   "list.moved": "已移动",
+  "list.movedBackSeveral": {
+    "other": "已将 {count} 封邮件移回原处"
+  },
   "list.movedBackTo": "已移回“{folder}”",
+  "list.movedBackToSeveral": {
+    "other": "已将 {count} 封邮件移回“{folder}”"
+  },
+  "list.movedSeveral": {
+    "other": "已移动 {count} 封邮件"
+  },
   "list.noSubject": "（无主题）",
   "list.nothingUnread": "这里没有未读邮件",
   "list.stopped.folderIsNotThere": "要移入的文件夹已不存在",
@@ -271,15 +321,22 @@
   "list.undo": "撤销",
   "list.unknownSender": "未知发件人",
   "menu.about": "关于Lyonoyl Mail",
+  "menu.archive": "归档",
   "menu.copy": "拷贝",
   "menu.cut": "剪切",
+  "menu.deleteForGood": "永久删除…",
   "menu.edit": "编辑",
   "menu.file": "文件",
   "menu.fileClose": "关闭窗口",
   "menu.help": "帮助",
   "menu.hide": "隐藏Lyonoyl Mail",
   "menu.hideOthers": "隐藏其他",
+  "menu.markRead": "标为已读",
+  "menu.markUnread": "标为未读",
+  "menu.message": "邮件",
   "menu.minimize": "最小化",
+  "menu.moveTo": "移到",
+  "menu.moveToTrash": "移到废纸篓",
   "menu.paste": "粘贴",
   "menu.quit": "退出Lyonoyl Mail",
   "menu.redo": "重做",
@@ -332,6 +389,7 @@
   "reading.copy": "抄送",
   "reading.date": "接收时间",
   "reading.delete": "移到废纸篓",
+  "reading.deleteForGood": "永久删除…",
   "reading.fetchingPictures": "正在获取图片…",
   "reading.fewerRecipients": "收起",
   "reading.folders": "所在文件夹",
