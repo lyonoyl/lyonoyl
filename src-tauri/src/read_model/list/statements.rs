@@ -65,7 +65,7 @@ fn what_a_search_matches(unread_only: bool) -> String {
 
 /// The least-read copy speaks for the message, the same way a folder's own rows are read.
 ///
-/// Taking whichever copy came first made a message read here and unread beside it. NULL is a
+/// Taking whichever copy came first would make a message read here and unread beside it. NULL is a
 /// message in no inbox, and is neither read nor unread.
 fn unread_in_the_inbox() -> String {
     "m.inbox_unread = 0".to_owned()

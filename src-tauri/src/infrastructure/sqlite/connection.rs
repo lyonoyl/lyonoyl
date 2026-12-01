@@ -161,10 +161,9 @@ fn open_holding(
         Ok(connection)
     };
 
-    // Readable by this person and nobody else. Mandatory, and not implemented until the mail itself
-    // moved into these files: the sealing keeps the messages unreadable, and this keeps everything
-    // beside them — who wrote, when, what the subject was — off the terminal of anybody else with
-    // an account on the machine. Windows has no mode bits and inherits the directory's ACL instead,
+    // Readable by this person and nobody else, and mandatory: the sealing keeps the messages
+    // unreadable, and this keeps everything beside them — who wrote, when, what the subject was —
+    // off the terminal of anybody else with an account on the machine. Windows has no mode bits and inherits the directory's ACL instead,
     // which is why this is where it is rather than everywhere.
     // One ready, the rest made when somebody asks: a pool that opened its whole ceiling before
     // answering kept the window waiting for all of them, ten files at a dozen connections each a

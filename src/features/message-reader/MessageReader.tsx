@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { folderName } from "@/entities/folder";
+import { folderName, whereItCanGo } from "@/entities/folder";
 import {
   answerTo,
   forwardOf,
@@ -32,7 +32,9 @@ import {
   isCommandError,
   saveMessage,
 } from "@/shared/ipc/client";
+import { ForGood } from "@/shared/ui/ForGood";
 import { Button } from "@/shared/ui/primitives/button";
+import { useForGood } from "@/shared/ui/useForGood";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -155,10 +157,12 @@ export function MessageReader({
   onFiled?: (filed: {
     messageId: string;
     folderId: FolderIdDto;
-    what: "archived" | "deleted" | "moved";
+    /** `erased` is thrown away for good, from the trash, which nothing brings back. */
+    what: "archived" | "deleted" | "erased" | "moved";
   }) => void;
 }) {
   const { t, language } = useI18n();
+  const forGood = useForGood();
   const [state, setState] = useState<State>({ status: "empty" });
   const [saving, setSaving] = useState<Saving>({ status: "idle" });
   const [justDone, setJustDone] = useState<JustDone>({ status: "nothing" });
@@ -180,8 +184,13 @@ export function MessageReader({
       here.current = false;
     };
   }, []);
-  /** Where this message could be filed, once somebody has asked. Null until then. */
-  const [elsewhere, setElsewhere] = useState<FolderDto[] | null>(null);
+  /**
+   * Where this message could be filed, once somebody has asked, or why the folders could not be
+   * read. Null until then.
+   */
+  const [elsewhere, setElsewhere] = useState<FolderDto[] | CommandError | null>(
+    null,
+  );
 
   useEffect(() => {
     if (messageId === null) {
@@ -335,31 +344,39 @@ export function MessageReader({
    * role is added.
    */
   function findSomewhereToPutIt() {
-    if (folderId === null || elsewhere !== null) return;
+    if (folderId === null || Array.isArray(elsewhere)) return;
 
     getMailboxTree()
-      .then(({ accounts }) =>
+      .then((tree) => setElsewhere(whereItCanGo(tree, folderId)))
+      // Said as what it is, and asked again at the next opening: "no other folder" would be a
+      // claim about the account that nobody checked.
+      .catch((reason: unknown) =>
         setElsewhere(
-          accounts
-            .find((account) =>
-              account.folders.some((folder) => folder.folderId === folderId),
-            )
-            ?.folders.filter(
-              (folder) => folder.canReceive && folder.folderId !== folderId,
-            ) ?? [],
+          isCommandError(reason)
+            ? reason
+            : { code: "internal", message: "", path: null },
         ),
-      )
-      .catch(() => setElsewhere([]));
+      );
   }
+
+  /** What the folder the copy being read is in is for, as the message's placements say. */
+  const roleHere = message.placements.find(
+    (placement) => placement.folderId === folderId,
+  )?.folderRole;
+  /** In its account's trash, where throwing away is for good. */
+  const inTrash = roleHere === "trash";
 
   function file(destination: FolderIdDto) {
     if (folderId === null || filing) return;
     setFiling(true);
 
     moveMessage(message.messageId, folderId, destination)
-      .then(() =>
-        onFiled?.({ messageId: message.messageId, folderId, what: "moved" }),
-      )
+      .then((filed) => {
+        // Nothing to play out where the message was there already.
+        if (filed)
+          onFiled?.({ messageId: message.messageId, folderId, what: "moved" });
+        else setFiling(false);
+      })
       .catch((reason: unknown) => {
         setFiling(false);
         setJustDone({
@@ -376,15 +393,34 @@ export function MessageReader({
     // frame or two of the first click. Without this the second click of an ordinary double-click
     // files a message nobody has seen.
     if (folderId === null || filing) return;
+    const placed = folderId;
+    // In the trash there is nowhere left to throw it but away for good, which is asked first.
+    const erasing = what === "deleted" && inTrash;
     setFiling(true);
 
-    const asking =
-      what === "archived"
-        ? archiveMessage(message.messageId, folderId)
-        : deleteMessage(message.messageId, folderId);
-
-    asking
-      .then(() => onFiled?.({ messageId: message.messageId, folderId, what }))
+    (erasing ? forGood.ask(1) : Promise.resolve(true))
+      .then((yes) => {
+        if (!yes) {
+          setFiling(false);
+          return;
+        }
+        return (
+          what === "archived"
+            ? archiveMessage(message.messageId, placed)
+            : deleteMessage(message.messageId, placed, erasing)
+        ).then((filed) => {
+          // Nothing to play out where it was where the press would put it already.
+          if (!filed) {
+            setFiling(false);
+            return;
+          }
+          onFiled?.({
+            messageId: message.messageId,
+            folderId: placed,
+            what: erasing ? "erased" : what,
+          });
+        });
+      })
       .catch((reason: unknown) => {
         setFiling(false);
         setJustDone({
@@ -608,7 +644,8 @@ export function MessageReader({
                       variant="ghost"
                       size="icon-sm"
                       aria-label={t("reading.archive")}
-                      disabled={filing}
+                      // Greyed in the archive: archiving would file nothing.
+                      disabled={filing || roleHere === "archive"}
                       onClick={() => act("archived")}
                     >
                       <Archive />
@@ -644,7 +681,11 @@ export function MessageReader({
                     // folder's name has no room.
                     className="w-auto max-w-(--radix-dropdown-menu-content-available-width)"
                   >
-                    {elsewhere !== null && elsewhere.length === 0 ? (
+                    {elsewhere !== null && !Array.isArray(elsewhere) ? (
+                      <DropdownMenuItem disabled>
+                        {describeError(elsewhere, t)}
+                      </DropdownMenuItem>
+                    ) : elsewhere !== null && elsewhere.length === 0 ? (
                       <DropdownMenuItem disabled>
                         {t("reading.moveNowhere")}
                       </DropdownMenuItem>
@@ -666,15 +707,26 @@ export function MessageReader({
                     <Button
                       variant="ghost"
                       size="icon-sm"
-                      aria-label={t("reading.delete")}
+                      aria-label={
+                        inTrash
+                          ? t("reading.deleteForGood")
+                          : t("reading.delete")
+                      }
                       disabled={filing}
                       onClick={() => act("deleted")}
                     >
                       <Trash2 />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>{t("reading.delete")}</TooltipContent>
+                  <TooltipContent>
+                    {inTrash ? t("reading.deleteForGood") : t("reading.delete")}
+                  </TooltipContent>
                 </Tooltip>
+                <ForGood
+                  asking={forGood.asking}
+                  onAnswer={forGood.onAnswer}
+                  onClosed={forGood.onClosed}
+                />
               </>
             )}
 

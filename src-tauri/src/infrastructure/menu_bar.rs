@@ -1,5 +1,5 @@
 //! The menu bar, in the words the window hands over: every menu and every item in it, the settings
-//! item and the Edit menu's own Undo among them.
+//! item, the Edit menu's own Undo and the Message menu among them.
 //!
 //! On macOS the menu bar starts as the one the framework builds, in its own English, and is made
 //! again in the window's words the moment the window names them, and again at every language the
@@ -19,6 +19,113 @@ pub const SETTINGS: &str = "settings";
 /// What the application's own Undo is known by when it is chosen.
 pub const UNDO: &str = "undo";
 
+/// What the Message menu's items are known by when they are chosen.
+pub const ARCHIVE: &str = "message-archive";
+pub const MOVE_TO_TRASH: &str = "message-move-to-trash";
+pub const DELETE_FOR_GOOD: &str = "message-delete-for-good";
+pub const MARK_READ: &str = "message-mark-read";
+pub const MARK_UNREAD: &str = "message-mark-unread";
+/// What the Move To submenu is known by. Only a menu bar has one.
+#[cfg(any(target_os = "macos", test))]
+pub const MOVE_TO: &str = "message-move-to";
+/// What an item of the Move To submenu is known by: this, then the folder it moves into.
+pub const MOVE_INTO: &str = "message-move-into:";
+
+/// A folder the Move To submenu offers: what it is known by, and its name as the window words it.
+///
+/// Read on macOS alone, which is the one system with a menu bar to draw it in; the window hands it
+/// over on every system, and elsewhere it is checked and dropped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub struct Place {
+    pub folder: String,
+    pub name: String,
+}
+
+/// Which of the Message menu's items choosing would do anything now, as the window last said, and
+/// where Move To would take what it acts on.
+///
+/// Each greyed out when it would not, as the system greys an item with nothing to act on: with no
+/// message read and none selected, or under a panel, or with a screen over the list. Nothing is
+/// offered until the window says, since until then nothing is being read.
+///
+/// Read on macOS alone, as [`Place`] is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub struct MessageOffered {
+    pub archive: bool,
+    pub move_to_trash: bool,
+    pub delete_for_good: bool,
+    pub mark_read: bool,
+    pub mark_unread: bool,
+    /// The folders Move To lists; none greys it out.
+    pub places: Vec<Place>,
+}
+
+impl MessageOffered {
+    /// Whether the item known by `id` is offered, or nothing for an item not of the Message menu.
+    #[cfg(any(target_os = "macos", test))]
+    pub fn of(&self, id: &str) -> Option<bool> {
+        match id {
+            ARCHIVE => Some(self.archive),
+            MOVE_TO => Some(!self.places.is_empty()),
+            MOVE_TO_TRASH => Some(self.move_to_trash),
+            DELETE_FOR_GOOD => Some(self.delete_for_good),
+            MARK_READ => Some(self.mark_read),
+            MARK_UNREAD => Some(self.mark_unread),
+            _ => None,
+        }
+    }
+}
+
+/// What the Message menu offers now, kept for the reason `OFFERED` is: the menu is made again, and
+/// each time with this.
+#[cfg(target_os = "macos")]
+static MESSAGE_OFFERED: std::sync::Mutex<MessageOffered> = std::sync::Mutex::new(MessageOffered {
+    archive: false,
+    move_to_trash: false,
+    delete_for_good: false,
+    mark_read: false,
+    mark_unread: false,
+    places: Vec::new(),
+});
+
+#[cfg(target_os = "macos")]
+fn message_offered() -> MessageOffered {
+    MESSAGE_OFFERED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+/// What an item of the Move To submenu says for a folder: its own name, shown as it is.
+///
+/// The menu takes a lone `&` for the mark of a letter to underline and drops it, so an `&` of the
+/// folder's own name is written twice to be shown once.
+#[cfg(any(target_os = "macos", test))]
+fn shown_as_it_is(name: &str) -> String {
+    name.replace('&', "&&")
+}
+
+/// The items of the Move To submenu, one a folder.
+#[cfg(target_os = "macos")]
+fn places_of<R: Runtime>(
+    app: &AppHandle<R>,
+    offered: &MessageOffered,
+) -> tauri::Result<Vec<tauri::menu::MenuItem<R>>> {
+    offered
+        .places
+        .iter()
+        .map(|place| {
+            tauri::menu::MenuItemBuilder::with_id(
+                format!("{MOVE_INTO}{}", place.folder),
+                shown_as_it_is(&place.name),
+            )
+            .build(app)
+        })
+        .collect()
+}
+
 /// Whether choosing the application's own Undo does anything now, as the window last said: greyed
 /// out when it would do nothing, as the system's is with nothing to undo. Kept here rather than
 /// on the item alone, because the item is made again — the first time the window names it, and
@@ -28,7 +135,11 @@ pub const UNDO: &str = "undo";
 static OFFERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// The words of the menu bar, every one as the window hands it over.
+///
+/// Read on macOS alone, as [`Place`] is: the words are checked on every system, so a window that
+/// hands over something that is not a word is refused the same way everywhere.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct MenuWords {
     pub settings: String,
     pub about: String,
@@ -51,6 +162,13 @@ pub struct MenuWords {
     pub zoom: String,
     pub window_close: String,
     pub help: String,
+    pub message: String,
+    pub archive: String,
+    pub move_to: String,
+    pub move_to_trash: String,
+    pub delete_for_good: String,
+    pub mark_read: String,
+    pub mark_unread: String,
 }
 
 /// Makes the menu bar again in these words: the menus and items the framework starts with, in the
@@ -143,6 +261,40 @@ pub fn name_the_menu_bar<R: Runtime>(app: &AppHandle<R>, words: &MenuWords) -> t
         true,
         &[&PredefinedMenuItem::fullscreen(app, None)?],
     )?;
+    // Done to the message being read, or to every message selected in the list: what the reader's
+    // buttons, the row's menu and the window's keys do. No key of its own: the window's keys do it
+    // already where nobody types, and where somebody types the keys are the field's.
+    let offered = message_offered();
+    let about_a_message = |id: &str, label: &str, enabled: bool| {
+        MenuItemBuilder::with_id(id, label)
+            .enabled(enabled)
+            .build(app)
+    };
+    let places = places_of(app, &offered)?;
+    let into: Vec<&dyn tauri::menu::IsMenuItem<R>> = places
+        .iter()
+        .map(|place| place as &dyn tauri::menu::IsMenuItem<R>)
+        .collect();
+    let move_to =
+        Submenu::with_id_and_items(app, MOVE_TO, &words.move_to, !places.is_empty(), &into)?;
+    let message = Submenu::with_items(
+        app,
+        &words.message,
+        true,
+        &[
+            &about_a_message(ARCHIVE, &words.archive, offered.archive)?,
+            &move_to,
+            &about_a_message(MOVE_TO_TRASH, &words.move_to_trash, offered.move_to_trash)?,
+            &about_a_message(
+                DELETE_FOR_GOOD,
+                &words.delete_for_good,
+                offered.delete_for_good,
+            )?,
+            &PredefinedMenuItem::separator(app)?,
+            &about_a_message(MARK_READ, &words.mark_read, offered.mark_read)?,
+            &about_a_message(MARK_UNREAD, &words.mark_unread, offered.mark_unread)?,
+        ],
+    )?;
     let window = Submenu::with_id_and_items(
         app,
         WINDOW_SUBMENU_ID,
@@ -159,7 +311,7 @@ pub fn name_the_menu_bar<R: Runtime>(app: &AppHandle<R>, words: &MenuWords) -> t
 
     app.set_menu(Menu::with_items(
         app,
-        &[&application, &file, &edit, &view, &window, &help],
+        &[&application, &file, &edit, &view, &message, &window, &help],
     )?)?;
     Ok(())
 }
@@ -208,6 +360,61 @@ pub fn offer_undo<R: Runtime>(app: &AppHandle<R>, offered: bool) -> tauri::Resul
     }
 
     // Not in the menu: not named yet, or a system panel is up. It is made with this when it is.
+    Ok(())
+}
+
+/// Greys the Message menu's items out, or offers them again, as the window says choosing each
+/// would or would not do anything.
+#[cfg(target_os = "macos")]
+pub fn offer_message<R: Runtime>(app: &AppHandle<R>, offered: MessageOffered) -> tauri::Result<()> {
+    use tauri::menu::MenuItemKind;
+
+    let before = std::mem::replace(
+        &mut *MESSAGE_OFFERED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        offered.clone(),
+    );
+    // Made again only when the folders change, which is when the selection moves to another
+    // folder: not at every message selected, each of which says the same folders again.
+    let moved = before.places != offered.places;
+
+    let Some(menu) = app.menu() else {
+        return Ok(());
+    };
+
+    for submenu in menu.items()? {
+        let MenuItemKind::Submenu(submenu) = submenu else {
+            continue;
+        };
+
+        for item in submenu.items()? {
+            match item {
+                MenuItemKind::MenuItem(own) => {
+                    if let Some(enabled) = offered.of(own.id().as_ref()) {
+                        own.set_enabled(enabled)?;
+                    }
+                }
+                // Move To holds the folders of what it acts on now, made again for each.
+                MenuItemKind::Submenu(move_to) if move_to.id() == MOVE_TO => {
+                    if moved {
+                        for place in move_to.items()? {
+                            if let MenuItemKind::MenuItem(place) = place {
+                                move_to.remove(&place)?;
+                            }
+                        }
+                        for place in places_of(app, &offered)? {
+                            move_to.append(&place)?;
+                        }
+                    }
+                    move_to.set_enabled(!offered.places.is_empty())?;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // Not in the menu: not named yet. It is made with this when it is.
     Ok(())
 }
 
@@ -299,4 +506,56 @@ fn come_back<R: Runtime>(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_item_of_the_message_menu_is_offered_as_the_window_said_and_no_other_item_is_its() {
+        let offered = MessageOffered {
+            archive: true,
+            move_to_trash: false,
+            delete_for_good: true,
+            mark_read: true,
+            mark_unread: false,
+            places: vec![Place {
+                folder: "14".into(),
+                name: "Projects".into(),
+            }],
+        };
+
+        assert_eq!(offered.of(ARCHIVE), Some(true));
+        assert_eq!(offered.of(MOVE_TO), Some(true));
+        assert_eq!(offered.of(MOVE_TO_TRASH), Some(false));
+        assert_eq!(offered.of(DELETE_FOR_GOOD), Some(true));
+        assert_eq!(offered.of(MARK_READ), Some(true));
+        assert_eq!(offered.of(MARK_UNREAD), Some(false));
+        for other in [UNDO, SETTINGS, "", "message", "message-move-into:14"] {
+            assert_eq!(offered.of(other), None, "{other:?}");
+        }
+    }
+
+    #[test]
+    fn a_folder_name_is_shown_with_every_ampersand_it_has() {
+        // What the menu does with a lone ampersand: drops it as the mark of a letter to underline.
+        fn as_the_menu_shows(label: &str) -> String {
+            label
+                .replace("&&", "\u{0}")
+                .replace('&', "")
+                .replace('\u{0}', "&")
+        }
+
+        for name in ["Bills & receipts", "&", "R&&D", "Projects", ""] {
+            assert_eq!(as_the_menu_shows(&shown_as_it_is(name)), name, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn the_message_menu_offers_nothing_until_the_window_says() {
+        assert_eq!(MessageOffered::default().of(ARCHIVE), Some(false));
+        assert_eq!(MessageOffered::default().of(MOVE_TO), Some(false));
+        assert_eq!(MessageOffered::default().of(MARK_UNREAD), Some(false));
+    }
 }

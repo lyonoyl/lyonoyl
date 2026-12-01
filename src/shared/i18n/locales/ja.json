@@ -101,6 +101,16 @@
   "activity.waiting": {
     "other": "{count} 件の変更がまだサーバーに反映されていません"
   },
+  "chosen.archive": "アーカイブ",
+  "chosen.delete": "ゴミ箱に移動",
+  "chosen.deleteForGood": "完全に削除…",
+  "chosen.markRead": "既読にする",
+  "chosen.markUnread": "未読にする",
+  "chosen.moveNowhere": "メッセージを移動できるフォルダーがほかにありません",
+  "chosen.moveTo": "フォルダーに移動…",
+  "chosen.title": {
+    "other": "{count} 件のメッセージを選択中"
+  },
   "compose.addCopies": "Cc と Bcc を追加",
   "compose.addSignature": "署名を追加…",
   "compose.answering": "{when}、{who} のメール：",
@@ -164,6 +174,7 @@
   "error.invalidUsername": "サーバーが求めるユーザー名を入力してください",
   "error.masterPasswordRejected": "そのマスターパスワードではファイルを開けませんでした",
   "error.messageNotReadNow": "Lyonoyl Mail は現在、処理が混み合っています。しばらくしてから、もう一度お試しください",
+  "error.noArchive": "Lyonoyl Mail はどのフォルダーがアーカイブなのかを判別できないため、何もアーカイブしませんでした",
   "error.noNumbersLeftForAnAccount": "このデバイスにはこれ以上アカウントを追加できません。使わなくなったアカウントを削除してください",
   "error.noPlaceToSave": "このシステムには、ファイルの保存先を尋ねる手段がありません",
   "error.offline": "メールサーバーに接続できませんでした",
@@ -188,6 +199,12 @@
   "folder.unread": {
     "other": "未読 {count} 件"
   },
+  "forGood.asks": {
+    "other": "{count} 件のメッセージを完全に削除しますか？"
+  },
+  "forGood.cancel": "キャンセル",
+  "forGood.delete": "完全に削除",
+  "forGood.noWayBack": "この操作は元に戻せません",
   "group.add": "追加",
   "group.addCancel": "キャンセル",
   "group.addName": "グループ名",
@@ -216,6 +233,7 @@
   "group.renameTitle": "グループ名を変更",
   "keys.answer": "表示中のメッセージに返信",
   "keys.answerAll": "表示中のメッセージの全員に返信",
+  "keys.choose": "選択範囲を上下に広げる",
   "keys.close": "閉じる",
   "keys.compose": "メッセージを作成",
   "keys.conversation": "スレッドの展開／折りたたみ",
@@ -223,18 +241,23 @@
   "keys.leave": "開いている画面を閉じる",
   "keys.markRead": "既読／未読を切り替える",
   "keys.move": "メッセージ一覧内を移動",
+  "keys.nameAlt": "Alt",
   "keys.nameControl": "Ctrl",
   "keys.nameDelete": "Delete",
   "keys.nameEnter": "Enter",
   "keys.nameEscape": "Esc",
   "keys.nameShift": "Shift",
+  "keys.nameSpace": "スペース",
   "keys.open": "メッセージを開く",
+  "keys.pick": "枠で囲まれたメッセージを選択に加える／選択から外す",
   "keys.search": "検索",
+  "keys.selectAll": "一覧内のメッセージをすべて選択",
   "keys.settings": "設定を開く",
   "keys.showThese": "この一覧を表示",
   "keys.takeBack": "最後に移動したメッセージを元に戻す",
-  "keys.throwAway": "メッセージをゴミ箱に移動",
+  "keys.throwAway": "メッセージをゴミ箱に移動（ゴミ箱内では完全に削除）",
   "keys.title": "キーボードショートカット",
+  "keys.walk": "メッセージを開かずに枠を移動",
   "link.body": "Lyonoyl Mail の外部にある、このメッセージの差出人が選んだサイトへのリンクです",
   "link.cancel": "キャンセル",
   "link.failed": "リンクを開けませんでした",
@@ -243,13 +266,28 @@
   "link.writtenAs": "リンク内では、この名前は {written} と表記されています",
   "list.accountNotAnswering": "次のアカウントのメールは読み込めなかったため、ここには表示されていません：{accounts}",
   "list.archived": "アーカイブに移動しました",
+  "list.archivedSeveral": {
+    "other": "{count} 件のメッセージをアーカイブに移動しました"
+  },
   "list.cannotBringBack": "Lyonoyl Mail はメッセージを元に戻せませんでした",
+  "list.cannotBringBackSeveral": {
+    "other": "Lyonoyl Mail は {count} 件のメッセージを元に戻せませんでした"
+  },
+  "list.deleteForGood": "完全に削除…",
   "list.deleted": "ゴミ箱に移動しました",
+  "list.deletedSeveral": {
+    "other": "{count} 件のメッセージをゴミ箱に移動しました"
+  },
   "list.discardDraft": "破棄",
   "list.draftsHere": "このデバイス上",
   "list.draftsOnServer": "サーバー上",
   "list.empty": "このフォルダーは空です",
   "list.emptyingCannotBeUndone": "ゴミ箱を空にする操作は元に戻せません",
+  "list.erased": "完全に削除しました",
+  "list.erasedSeveral": {
+    "other": "{count} 件のメッセージを完全に削除しました"
+  },
+  "list.erasingCannotBeUndone": "完全に削除する操作は元に戻せません",
   "list.inConversation": {
     "other": "このスレッドには {count} 件のメッセージがあります"
   },
@@ -259,8 +297,20 @@
   "list.markUnread": "未読にする",
   "list.markedRead": "既読にしました",
   "list.menuFor": "このメッセージの操作",
+  "list.menuForChosen": "選択したメッセージの操作",
+  "list.moveNowhere": "メッセージを移動できるフォルダーがほかにありません",
+  "list.moveTo": "フォルダーに移動",
   "list.moved": "移動しました",
+  "list.movedBackSeveral": {
+    "other": "{count} 件のメッセージを元のフォルダーに移動しました"
+  },
   "list.movedBackTo": "元のフォルダー「{folder}」に移動しました",
+  "list.movedBackToSeveral": {
+    "other": "{count} 件のメッセージを元のフォルダー「{folder}」に移動しました"
+  },
+  "list.movedSeveral": {
+    "other": "{count} 件のメッセージを移動しました"
+  },
   "list.noSubject": "（件名なし）",
   "list.nothingUnread": "未読のメッセージはありません",
   "list.stopped.folderIsNotThere": "移動先のフォルダーがもうありません",
@@ -271,15 +321,22 @@
   "list.undo": "元に戻す",
   "list.unknownSender": "差出人不明",
   "menu.about": "Lyonoyl Mailについて",
+  "menu.archive": "アーカイブ",
   "menu.copy": "コピー",
   "menu.cut": "カット",
+  "menu.deleteForGood": "完全に削除…",
   "menu.edit": "編集",
   "menu.file": "ファイル",
   "menu.fileClose": "ウインドウを閉じる",
   "menu.help": "ヘルプ",
   "menu.hide": "Lyonoyl Mailを非表示",
   "menu.hideOthers": "ほかを非表示",
+  "menu.markRead": "既読にする",
+  "menu.markUnread": "未読にする",
+  "menu.message": "メッセージ",
   "menu.minimize": "しまう",
+  "menu.moveTo": "フォルダーに移動",
+  "menu.moveToTrash": "ゴミ箱に移動",
   "menu.paste": "ペースト",
   "menu.quit": "Lyonoyl Mailを終了",
   "menu.redo": "やり直す",
@@ -332,6 +389,7 @@
   "reading.copy": "Cc",
   "reading.date": "受信日時",
   "reading.delete": "ゴミ箱に移動",
+  "reading.deleteForGood": "完全に削除…",
   "reading.fetchingPictures": "画像を取得中…",
   "reading.fewerRecipients": "折りたたむ",
   "reading.folders": "フォルダー",

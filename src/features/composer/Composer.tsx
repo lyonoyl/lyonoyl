@@ -316,10 +316,10 @@ export function Composer({
 
   // A draft opened on purpose is filled in from what was kept; a message being started is not.
   //
-  // It used to bring back the newest draft whenever the composer opened blank, which meant every
-  // press of Compose started inside the last thing anybody had saved -- an address and a subject
-  // from another day, in a window a person opened to write something else. What is saved lives in
-  // the drafts folder now, and is opened from there.
+  // A composer opened blank that brought back the newest draft would start every press of Compose
+  // inside the last thing anybody saved -- an address and a subject from another day, in a window a
+  // person opened to write something else. What is saved lives in the drafts folder, and is opened
+  // from there.
   useEffect(() => {
     if (draftId === undefined) return;
 
@@ -540,8 +540,8 @@ export function Composer({
    *
    * Nothing written goes at once: there is nothing to decide about. Anything else is a question,
    * because both answers are ones people mean -- a message abandoned halfway is sometimes a
-   * message to come back to and sometimes one to be rid of, and the window cannot tell which. It
-   * used to keep every one of them, so Drafts filled with messages nobody meant to write.
+   * message to come back to and sometimes one to be rid of, and the window cannot tell which.
+   * Keeping every one of them would fill Drafts with messages nobody meant to write.
    *
    * `then` is what the screen opens in this window's place, once it has gone.
    */
@@ -639,9 +639,9 @@ export function Composer({
     };
   });
 
-  // Somewhere to send it, and somewhere that could be an address. Any non-empty text used to do:
-  // a half-typed name went to the server, which refused it after the wait, and what came back was
-  // a failure about a message that could never have been sent.
+  // Somewhere to send it, and somewhere that could be an address. Taking any non-empty text would
+  // send a half-typed name to the server, which refuses it after the wait, and what comes back is a
+  // failure about a message that could never have been sent.
   const addressed = [to, cc, bcc].some(everyOneAnAddress);
 
   /** One address per comma, with the spaces people paste taken off. */

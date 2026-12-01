@@ -683,9 +683,8 @@ const BODIES_PER_ROUND: u32 = 50;
 ///
 /// Not all fifty at once: what comes back is held whole while it is stored, and a mailbox of
 /// twenty-five-megabyte attachments would be fifty of them in memory together. Not one at a time
-/// either — that is the shape this replaced, where the connection and the sign-in cost three times
-/// what the message did. Ten is a request every fifth of the round with no more than ten messages
-/// in hand at once.
+/// either: asked for one by one, the connection and the sign-in cost three times what the message
+/// does. Ten is a request every fifth of the round with no more than ten messages in hand at once.
 const ASKED_FOR_AT_ONCE: usize = 10;
 
 /// What one round of reading messages whole did.
@@ -1593,6 +1592,14 @@ mod tests {
         }
 
         impl OperationLog for Queue {
+            fn record_folded(
+                &self,
+                _: &[crate::ports::op_log::Asking],
+                _: &crate::ports::op_log::Fold<'_>,
+            ) -> Result<crate::ports::op_log::Written, OperationLogError> {
+                unreachable!("nothing here writes a press")
+            }
+
             fn cancel(
                 &self,
                 _account_id: &str,

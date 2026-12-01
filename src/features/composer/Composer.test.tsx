@@ -563,10 +563,10 @@ describe("writing a message", () => {
   });
 
   it("opens on nothing, whatever was written down before", async () => {
-    // It used to bring back the newest draft whenever the window opened blank, so every press of
-    // Compose started inside the last thing anybody had saved -- an address and a subject from
-    // another day, in a window opened to write something else. What is saved lives in the drafts
-    // folder now, and is opened from there.
+    // Bringing back the newest draft whenever the window opens blank would start every press of
+    // Compose inside the last thing anybody saved -- an address and a subject from another day, in
+    // a window opened to write something else. What is saved lives in the drafts folder, and is
+    // opened from there.
     renderComposer([account("acc-1", "zeta@example.com", true)]);
 
     await screen.findByLabelText(/^To$/);
@@ -2143,7 +2143,7 @@ describe("leaving a message half written", () => {
   });
 
   it("throws away what was written when that is the answer", async () => {
-    // It used to keep every one of them, so Drafts filled with messages nobody meant to write.
+    // Keeping every one of them would fill Drafts with messages nobody meant to write.
     keeping.mockResolvedValue(7);
     const { onCancel } = renderComposer([
       account("acc-1", "zeta@example.com", true),
@@ -2366,8 +2366,8 @@ describe("leaving a message half written", () => {
 
 describe("who a message may be sent to", () => {
   it("will not send to something that is not an address", () => {
-    // Any non-empty text used to do: a half-typed name went to the server, which refused it after
-    // the wait, and what came back was a failure about a message that could never have been sent.
+    // Taking any non-empty text would send a half-typed name to the server, which refuses it after
+    // the wait, and what comes back is a failure about a message that could never have been sent.
     renderComposer([account("acc-1", "zeta@example.com", true)]);
 
     type(/^To$/, "kappa");

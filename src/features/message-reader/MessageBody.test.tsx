@@ -245,9 +245,9 @@ describe("MessageBody", () => {
   });
 
   it("says the machine is busy rather than that the message is empty", async () => {
-    // The two used to be one sentence. A person opening a message while the round that reads mail
-    // for the index held every place was told their message had nothing in it — and went to argue
-    // with a message that was fine.
+    // Two sentences, not one. Said as one, a person opening a message while the round that reads
+    // mail for the index holds every place is told their message has nothing in it — and goes to
+    // argue with a message that is fine.
     open.mockResolvedValue(body({ kind: "busy" }));
     show();
 

@@ -563,6 +563,14 @@ mod tests {
     }
 
     impl OperationLog for Queue {
+        fn record_folded(
+            &self,
+            _: &[crate::ports::op_log::Asking],
+            _: &crate::ports::op_log::Fold<'_>,
+        ) -> Result<crate::ports::op_log::Written, OperationLogError> {
+            unreachable!("nothing here writes a press")
+        }
+
         fn cancel(
             &self,
             _account_id: &str,
@@ -783,6 +791,18 @@ mod tests {
             _message: MessageId,
         ) -> Result<Option<String>, crate::ports::placement::PlacementError> {
             Ok(self.named.map(str::to_owned))
+        }
+
+        /// Not asked by what these tests drive: a press is what asks a folder's role.
+        fn role_of(
+            &self,
+            _: i64,
+            _: FolderId,
+        ) -> Result<
+            Option<lyonoyl_domain::folder::FolderRole>,
+            crate::ports::placement::PlacementError,
+        > {
+            Ok(None)
         }
 
         fn folder_for(

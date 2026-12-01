@@ -11,4 +11,8 @@ fileClose: string, edit: string, undo: string, redo: string, cut: string, copy: 
 /**
  * Close Window in the Window menu.
  */
-windowClose: string, help: string, };
+windowClose: string, help: string, 
+/**
+ * The Message menu, and its items.
+ */
+message: string, archive: string, moveTo: string, moveToTrash: string, deleteForGood: string, markRead: string, markUnread: string, };

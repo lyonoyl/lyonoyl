@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Filed } from "@/features/message-list/FilingNotice";
+import type { Filed } from "@/features/message-list/filed";
 import type { PutAwayFromANotice } from "@/shared/ipc/generated/PutAwayFromANotice";
 
 import { useFiling } from "./useFiling";
@@ -163,5 +163,45 @@ describe("useFiling", () => {
     const late = vi.fn();
     await act(async () => answer(late));
     expect(late).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a press of several", () => {
+    const OTHERS = [
+      { messageId: "8", folderId: "1" },
+      { messageId: "9", folderId: "2" },
+    ];
+    const PRESS: Filed = { ...DELETED, others: OTHERS };
+
+    it("tells the list every message of it, each with the folder it was filed from", () => {
+      const { result } = renderHook(() => useFiling(vi.fn()));
+
+      act(() => result.current.filedAway(PRESS));
+
+      expect(result.current.told).toEqual({
+        messageId: "7",
+        state: "gone",
+        folderId: "1",
+        others: OTHERS,
+      });
+    });
+
+    it("takes back the whole of it by the key, and brings back the ones the core is bringing back", () => {
+      const generation = vi.fn();
+      const { result } = renderHook(() => useFiling(generation));
+
+      act(() => result.current.filedAway(PRESS));
+      expect(result.current.canTakeBack).toBe(true);
+      // The message it is named by could not come back; the others could.
+      act(() => result.current.putBack("7", false, OTHERS));
+
+      expect(result.current.canTakeBack).toBe(false);
+      expect(result.current.notice).toBeNull();
+      expect(generation).toHaveBeenCalledTimes(1);
+      expect(result.current.told).toEqual({
+        messageId: "8",
+        state: "back",
+        others: [OTHERS[1]],
+      });
+    });
   });
 });

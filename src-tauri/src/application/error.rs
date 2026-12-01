@@ -70,6 +70,22 @@ pub enum UseCaseError {
     /// Something else changed the queue while this instruction was being folded into it.
     #[error("the operation log changed while this was being decided")]
     OperationRaced,
+    /// A message, or a folder, of no account on this device: removed since it was shown, or one of
+    /// another account's folders named as a destination.
+    #[error("that folder is not on this device")]
+    NotOnThisDevice,
+    /// The folder named as a destination is one that means something else — where drafts are
+    /// kept, or what has already been sent.
+    #[error("messages cannot be filed in that folder")]
+    FolderCannotReceive,
+    /// The account's server marks no folder as the one it keeps archived mail in, so there is
+    /// nowhere to archive to; a folder merely called Archive is not one this build guesses at.
+    #[error("the account marks no folder as its archive")]
+    NoArchive,
+    /// Throwing away for good asked of a message that is not in its account's trash, which is the
+    /// one place a way back is given up on purpose.
+    #[error("only what is in the trash is thrown away for good")]
+    NotInTheTrash,
 
     /// A message with nobody to send it to. Not a refusal about its contents: a message with
     /// nothing written in it is a message somebody meant to send.

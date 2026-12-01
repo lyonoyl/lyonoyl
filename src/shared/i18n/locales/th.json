@@ -101,6 +101,16 @@
   "activity.waiting": {
     "other": "การเปลี่ยนแปลง {count} รายการยังไม่ถึงเซิร์ฟเวอร์"
   },
+  "chosen.archive": "เก็บถาวร",
+  "chosen.delete": "ย้ายไปที่ถังขยะ",
+  "chosen.deleteForGood": "ลบถาวร…",
+  "chosen.markRead": "ทำเครื่องหมายว่าอ่านแล้ว",
+  "chosen.markUnread": "ทำเครื่องหมายว่ายังไม่ได้อ่าน",
+  "chosen.moveNowhere": "ไม่มีโฟลเดอร์อื่นให้ย้ายไป",
+  "chosen.moveTo": "ย้ายไปที่…",
+  "chosen.title": {
+    "other": "เลือกอีเมลไว้ {count} ฉบับ"
+  },
   "compose.addCopies": "เพิ่มสำเนา",
   "compose.addSignature": "เพิ่มลายเซ็น…",
   "compose.answering": "เมื่อ {when} {who} เขียนว่า:",
@@ -164,6 +174,7 @@
   "error.invalidUsername": "ป้อนชื่อผู้ใช้ที่เซิร์ฟเวอร์ต้องการ",
   "error.masterPasswordRejected": "รหัสผ่านหลักนั้นเปิดไฟล์ไม่ได้",
   "error.messageNotReadNow": "Lyonoyl Mail ไม่ว่างในขณะนี้ รอสักครู่แล้วลองอีกครั้ง",
+  "error.noArchive": "Lyonoyl Mail ระบุไม่ได้ว่าโฟลเดอร์ใดเป็นโฟลเดอร์เก็บถาวร จึงไม่ได้เก็บถาวรอีเมลใดเลย",
   "error.noNumbersLeftForAnAccount": "เพิ่มบัญชีบนอุปกรณ์นี้ไม่ได้อีกแล้ว นำบัญชีที่ไม่ได้ใช้แล้วออกสักบัญชี",
   "error.noPlaceToSave": "ระบบนี้ไม่มีวิธีถามว่าจะบันทึกไฟล์ไว้ที่ใด",
   "error.offline": "ติดต่อเซิร์ฟเวอร์อีเมลไม่ได้",
@@ -188,6 +199,12 @@
   "folder.unread": {
     "other": "ยังไม่ได้อ่าน {count} ฉบับ"
   },
+  "forGood.asks": {
+    "other": "ลบอีเมล {count} ฉบับนี้อย่างถาวรหรือไม่"
+  },
+  "forGood.cancel": "ยกเลิก",
+  "forGood.delete": "ลบถาวร",
+  "forGood.noWayBack": "การกระทำนี้ย้อนกลับไม่ได้",
   "group.add": "เพิ่มกลุ่ม",
   "group.addCancel": "ยกเลิก",
   "group.addName": "ชื่อกลุ่ม",
@@ -216,6 +233,7 @@
   "group.renameTitle": "เปลี่ยนชื่อกลุ่ม",
   "keys.answer": "ตอบกลับอีเมลที่กำลังอ่าน",
   "keys.answerAll": "ตอบกลับทุกคนในอีเมลที่กำลังอ่าน",
+  "keys.choose": "ขยายส่วนที่เลือกขึ้นหรือลง",
   "keys.close": "ปิด",
   "keys.compose": "เขียนอีเมล",
   "keys.conversation": "ขยายหรือยุบการสนทนา",
@@ -223,18 +241,23 @@
   "keys.leave": "ปิดหน้าจอที่เปิดอยู่",
   "keys.markRead": "ทำเครื่องหมายว่าอ่านแล้วหรือยังไม่ได้อ่าน",
   "keys.move": "เลื่อนไปมาในรายการ",
+  "keys.nameAlt": "Alt",
   "keys.nameControl": "Ctrl",
   "keys.nameDelete": "Delete",
   "keys.nameEnter": "Enter",
   "keys.nameEscape": "Esc",
   "keys.nameShift": "Shift",
+  "keys.nameSpace": "แป้นเว้นวรรค",
   "keys.open": "เปิดอีเมล",
+  "keys.pick": "เลือกเพิ่มอีเมลที่อยู่ในกรอบ หรือยกเลิกการเลือกอีเมลนั้น",
   "keys.search": "ค้นหา",
+  "keys.selectAll": "เลือกอีเมลทั้งหมดในรายการ",
   "keys.settings": "เปิดการตั้งค่า",
   "keys.showThese": "แสดงรายการนี้",
-  "keys.takeBack": "นำอีเมลฉบับที่คุณย้ายล่าสุดกลับไปไว้ที่เดิม",
-  "keys.throwAway": "ย้ายอีเมลไปที่ถังขยะ",
+  "keys.takeBack": "นำอีเมลที่คุณย้ายครั้งล่าสุดกลับไปไว้ที่เดิม",
+  "keys.throwAway": "ย้ายอีเมลไปที่ถังขยะ หรือลบอย่างถาวรหากอยู่ในถังขยะแล้ว",
   "keys.title": "แป้นพิมพ์ลัด",
+  "keys.walk": "เลื่อนกรอบโดยไม่เปิดอีเมล",
   "link.body": "ลิงก์นี้จะพาคุณออกไปนอก Lyonoyl Mail ไปยังเว็บไซต์ที่ผู้ส่งอีเมลนี้เป็นผู้เลือก",
   "link.cancel": "ยกเลิก",
   "link.failed": "เปิดลิงก์ไม่ได้",
@@ -243,13 +266,28 @@
   "link.writtenAs": "ในตัวลิงก์จริง ชื่อนี้เขียนว่า {written}",
   "list.accountNotAnswering": "โหลดอีเมลของ {accounts} ไม่ได้ จึงไม่ได้แสดงไว้ที่นี่",
   "list.archived": "เก็บถาวรแล้ว",
+  "list.archivedSeveral": {
+    "other": "เก็บถาวรอีเมล {count} ฉบับแล้ว"
+  },
   "list.cannotBringBack": "Lyonoyl Mail นำอีเมลนั้นกลับไปไว้ที่เดิมไม่ได้",
+  "list.cannotBringBackSeveral": {
+    "other": "Lyonoyl Mail นำอีเมล {count} ฉบับกลับไปไว้ที่เดิมไม่ได้"
+  },
+  "list.deleteForGood": "ลบถาวร…",
   "list.deleted": "ย้ายไปที่ถังขยะแล้ว",
+  "list.deletedSeveral": {
+    "other": "ย้ายอีเมล {count} ฉบับไปที่ถังขยะแล้ว"
+  },
   "list.discardDraft": "ทิ้ง",
   "list.draftsHere": "บนอุปกรณ์นี้",
   "list.draftsOnServer": "บนเซิร์ฟเวอร์",
   "list.empty": "โฟลเดอร์นี้ว่างเปล่า",
   "list.emptyingCannotBeUndone": "การล้างถังขยะย้อนกลับไม่ได้",
+  "list.erased": "ลบอย่างถาวรแล้ว",
+  "list.erasedSeveral": {
+    "other": "ลบอีเมล {count} ฉบับอย่างถาวรแล้ว"
+  },
+  "list.erasingCannotBeUndone": "การลบอย่างถาวรย้อนกลับไม่ได้",
   "list.inConversation": {
     "other": "อีเมล {count} ฉบับในการสนทนานี้"
   },
@@ -259,8 +297,20 @@
   "list.markUnread": "ทำเครื่องหมายว่ายังไม่ได้อ่าน",
   "list.markedRead": "ทำเครื่องหมายว่าอ่านแล้วเรียบร้อย",
   "list.menuFor": "การดำเนินการสำหรับอีเมลนี้",
+  "list.menuForChosen": "การดำเนินการสำหรับอีเมลที่เลือก",
+  "list.moveNowhere": "ไม่มีโฟลเดอร์อื่นให้ย้ายไป",
+  "list.moveTo": "ย้ายไปที่",
   "list.moved": "ย้ายแล้ว",
+  "list.movedBackSeveral": {
+    "other": "ย้ายอีเมล {count} ฉบับกลับไปที่เดิมเรียบร้อยแล้ว"
+  },
   "list.movedBackTo": "ย้ายกลับไปที่ {folder} เรียบร้อยแล้ว",
+  "list.movedBackToSeveral": {
+    "other": "ย้ายอีเมล {count} ฉบับกลับไปที่ {folder} เรียบร้อยแล้ว"
+  },
+  "list.movedSeveral": {
+    "other": "ย้ายอีเมล {count} ฉบับแล้ว"
+  },
   "list.noSubject": "(ไม่มีหัวเรื่อง)",
   "list.nothingUnread": "ที่นี่ไม่มีอีเมลที่ยังไม่ได้อ่าน",
   "list.stopped.folderIsNotThere": "โฟลเดอร์ปลายทางไม่มีอยู่แล้ว",
@@ -271,15 +321,22 @@
   "list.undo": "เลิกทำ",
   "list.unknownSender": "ไม่ทราบผู้ส่ง",
   "menu.about": "เกี่ยวกับ Lyonoyl Mail",
+  "menu.archive": "เก็บถาวร",
   "menu.copy": "คัดลอก",
   "menu.cut": "ตัด",
+  "menu.deleteForGood": "ลบถาวร…",
   "menu.edit": "แก้ไข",
   "menu.file": "ไฟล์",
   "menu.fileClose": "ปิดหน้าต่าง",
   "menu.help": "วิธีใช้",
   "menu.hide": "ซ่อน Lyonoyl Mail",
   "menu.hideOthers": "ซ่อนอื่นๆ",
+  "menu.markRead": "ทำเครื่องหมายว่าอ่านแล้ว",
+  "menu.markUnread": "ทำเครื่องหมายว่ายังไม่ได้อ่าน",
+  "menu.message": "ข้อความ",
   "menu.minimize": "ย่อ",
+  "menu.moveTo": "ย้ายไปยัง",
+  "menu.moveToTrash": "ย้ายไปที่ถังขยะ",
   "menu.paste": "วาง",
   "menu.quit": "ออกจาก Lyonoyl Mail",
   "menu.redo": "ทำกลับมาใหม่",
@@ -332,6 +389,7 @@
   "reading.copy": "สำเนาถึง",
   "reading.date": "ได้รับเมื่อ",
   "reading.delete": "ย้ายไปที่ถังขยะ",
+  "reading.deleteForGood": "ลบถาวร…",
   "reading.fetchingPictures": "กำลังโหลดรูปภาพ…",
   "reading.fewerRecipients": "แสดงน้อยลง",
   "reading.folders": "ในโฟลเดอร์",

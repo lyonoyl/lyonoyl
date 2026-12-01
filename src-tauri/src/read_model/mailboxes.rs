@@ -94,18 +94,6 @@ impl MailboxReadModel {
         Self { profile, indexes }
     }
 
-    /// The one file, for a question about a single account that cannot yet name which.
-    ///
-    /// Asking whose folder this is means reading the file being chosen between, and that circle is
-    /// closed by an identifier carrying its account rather than here. Until it is, these refuse out
-    /// loud with more than one file rather than answering from whichever came first.
-    fn the_one(&self) -> Result<&SqlitePool, ReadModelError> {
-        match self.indexes.as_slice() {
-            [(_, only)] => Ok(only),
-            _ => Err(ReadModelError::Unavailable),
-        }
-    }
-
     /// The whole sidebar, without how far the queue had got: what a test asks about.
     #[cfg(test)]
     pub fn tree(&self) -> Result<Vec<AccountNode>, ReadModelError> {
@@ -208,77 +196,12 @@ impl MailboxReadModel {
             })
     }
 
-    /// What a folder is for, and which account number owns it.
-    ///
-    /// Both come from one row because a move needs both: the account to record the operation
-    /// against, and the role to refuse a destination that means something else.
     /// The number of the account a folder belongs to, or nothing when no folder has that number.
     pub fn account_number_of_folder(
         &self,
         folder: FolderId,
     ) -> Result<Option<i64>, ReadModelError> {
         Ok(account_that_minted(folder.get()))
-    }
-
-    /// What a folder **of this account** is for, or nothing when this account has no such folder.
-    ///
-    /// The account is an argument rather than part of the answer, and that is the whole point. This
-    /// replaced a call that returned the owning account beside the role, which every caller then
-    /// destructured — `let Some((_, role))` — and one of them threw the account away. What it did
-    /// with it was tell account A's server to file a message into a mailbox named after account B's
-    /// folder; `INBOX`, `Archive` and `Sent` collide across accounts constantly, so it succeeded
-    /// against the wrong mailbox rather than failing. A folder that cannot be asked about without
-    /// naming an account cannot be asked about across accounts.
-    pub fn folder_purpose_in(
-        &self,
-        account: i64,
-        folder: FolderId,
-    ) -> Result<Option<FolderRole>, ReadModelError> {
-        self.the_one()?
-            .get()
-            .map_err(|_| ReadModelError::Unavailable)?
-            .query_row(
-                "SELECT role FROM folders WHERE id = ?1 AND account_id = ?2",
-                [folder.get() as i64, account],
-                |row| row.get::<_, i64>(0),
-            )
-            .map(|role| Some(FolderRole::from_stored(role)))
-            .or_else(|error| match error {
-                rusqlite::Error::QueryReturnedNoRows => Ok(None),
-                _ => Err(ReadModelError::Unavailable),
-            })
-    }
-
-    /// The folder an account keeps a given kind of mail in, where it has one.
-    ///
-    /// The oldest one, so an account that somehow grew two answers the same way every time rather
-    /// than filing mail in whichever the query happened to see first.
-    pub fn folder_for_role(
-        &self,
-        account: i64,
-        role: FolderRole,
-    ) -> Result<Option<FolderId>, ReadModelError> {
-        let found: Option<i64> = self
-            .the_one()?
-            .get()
-            .map_err(|_| ReadModelError::Unavailable)?
-            .query_row(
-                "SELECT id FROM folders
-                 WHERE account_id = ?1 AND role = ?2
-                 ORDER BY id ASC
-                 LIMIT 1",
-                rusqlite::params![account, role.stored()],
-                |row| row.get(0),
-            )
-            .map(Some)
-            .or_else(|error| match error {
-                rusqlite::Error::QueryReturnedNoRows => Ok(None),
-                _ => Err(ReadModelError::Unavailable),
-            })?;
-
-        Ok(found
-            .and_then(|id| u64::try_from(id).ok())
-            .and_then(|id| FolderId::new(id).ok()))
     }
 
     /// Accounts in the order they were added, each with the number the index knows it by.
@@ -706,10 +629,8 @@ pub fn account_that_minted(identifier: u64) -> Option<i64> {
 
 /// The number the index knows an account by.
 ///
-/// Kept in the profile and nowhere else, which is why this asks for the profile alone. It used to
-/// be reached through a reader holding both databases, and every caller handed over an index that
-/// was never touched — a dependency nobody had, carried until choosing which index became a
-/// question worth asking.
+/// Kept in the profile and nowhere else, which is why this asks for the profile alone: a reader
+/// holding an index as well would have every caller hand over a file it never touches.
 pub fn index_id_of(profile: &SqlitePool, account_id: &str) -> Result<Option<i64>, ReadModelError> {
     profile
         .get()
@@ -754,41 +675,6 @@ pub fn accounts_in_group(profile: &SqlitePool, group_id: &str) -> Result<Vec<i64
 #[cfg(test)]
 mod tests {
 
-    #[test]
-    fn a_folder_is_only_found_in_the_account_that_owns_it() {
-        // What the old shape allowed: a folder resolved without an account, then used as the
-        // destination of a move in a different one. `INBOX`, `Archive` and `Sent` collide across
-        // accounts constantly, so the move succeeded against the wrong mailbox rather than
-        // failing — and nobody saw it, because the message was filed somewhere plausible.
-        let db = SeededIndex::with("folder-in-account", FolderId::new(1).expect("non-zero"), 0);
-
-        // Numbered the way a file numbers its own: account two's counter starts at `2 << 40`, so a
-        // folder of theirs carries a two in its top bits. A hand-picked nine would be a number no
-        // file on this device could hand out, and the test would be about numbers the product never
-        // produces.
-        let mine = (2u64 << 40) | 9;
-        db.add_folder_of_account(2, mine as i64, "Archive", FolderRole::Archive);
-
-        let mailboxes = MailboxReadModel::new(db.profile.clone(), db.pool.clone());
-        let theirs = FolderId::new(mine).expect("non-zero");
-
-        // It exists, and it belongs to account 2.
-        assert_eq!(
-            mailboxes
-                .account_number_of_folder(theirs)
-                .expect("readable"),
-            Some(2)
-        );
-        // Asked about inside account 1, it is not there — which is the answer that matters.
-        assert_eq!(
-            mailboxes.folder_purpose_in(1, theirs).expect("readable"),
-            None
-        );
-        assert_eq!(
-            mailboxes.folder_purpose_in(2, theirs).expect("readable"),
-            Some(FolderRole::Archive)
-        );
-    }
     use super::*;
     use crate::infrastructure::fake_provider::{SeededIndex, SeededProfile};
 

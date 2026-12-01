@@ -10,7 +10,8 @@ use rusqlite::{Transaction, TransactionBehavior};
 
 use crate::infrastructure::sqlite::connection::SqlitePool;
 use crate::ports::op_log::{
-    OperationId, OperationLog, OperationLogError, OwedRead, RecordedOperation, WentTo,
+    Asking, Fold, OperationId, OperationLog, OperationLogError, OwedRead, RecordedOperation,
+    WentTo, Written,
 };
 use lyonoyl_domain::message::{Flags, FolderId, MessageId};
 use lyonoyl_domain::operation::{
@@ -81,39 +82,7 @@ impl OperationLog for SqliteOperationLog {
             .get()
             .map_err(|_| OperationLogError::Unavailable)?;
 
-        let mut statement = connection
-            .prepare(
-                "SELECT id, message_id, folder_id, kind, flags_add, flags_remove, move_to,
-                        delete_intent, state, attempts, last_error, sent_at
-                 FROM op_log
-                 WHERE account_id = ?1 AND message_id = ?2 AND folder_id = ?3
-                   AND state IN ('pending', 'needs_reresolve') AND sent_at IS NULL
-                 ORDER BY id ASC",
-            )
-            .map_err(|_| OperationLogError::Unavailable)?;
-
-        // Read as plain values first and turned into domain types after: a row written by another
-        // version may say something this build's rules refuse, and that is "unreadable", not "the
-        // database is gone".
-        let rows = statement
-            .query_map(
-                rusqlite::params![
-                    account_id,
-                    target.message.get() as i64,
-                    target.folder.get() as i64
-                ],
-                read_row,
-            )
-            .map_err(|_| OperationLogError::Unavailable)?;
-
-        let mut outstanding = Vec::new();
-
-        for row in rows {
-            let row = row.map_err(|_| OperationLogError::Unavailable)?;
-            outstanding.push(recorded(row)?);
-        }
-
-        Ok(outstanding)
+        waiting_for(&connection, account_id, target)
     }
 
     fn due(
@@ -749,6 +718,103 @@ impl OperationLog for SqliteOperationLog {
 
         u64::try_from(asked).map_err(|_| OperationLogError::Corrupted)
     }
+
+    fn record_folded(
+        &self,
+        asking: &[Asking],
+        fold: &Fold<'_>,
+    ) -> Result<Written, OperationLogError> {
+        let mut connection = self
+            .pool
+            .get()
+            .map_err(|_| OperationLogError::Unavailable)?;
+
+        // One transaction for the whole press, holding the write lock from its first read: what
+        // waits is read where nothing else can tell it in the meantime, and the transaction is
+        // dropped on the way out of any failure, which rolls back every message written before it
+        // (invariant 6, as for one message).
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| OperationLogError::Unavailable)?;
+
+        let mut wrote = Vec::with_capacity(asking.len());
+        for one in asking {
+            let waiting = waiting_for(&transaction, &one.account_id, one.operation.target)?;
+            let (replacing, operation) = fold(&waiting, one.operation);
+            let writes = !replacing.is_empty() || operation.is_some();
+            if writes {
+                remove(&transaction, &one.account_id, &replacing)?;
+                if let Some(operation) = operation {
+                    insert(&transaction, &one.account_id, operation)?;
+                }
+            }
+            wrote.push(writes);
+        }
+
+        // Nothing written is nothing asked for: the transaction is dropped, and counts nothing.
+        if !wrote.contains(&true) {
+            return Ok(Written { wrote, stand: 0 });
+        }
+
+        let asked: i64 = transaction
+            .query_row(
+                "UPDATE asked_counter SET last = last + 1 WHERE id = 1 RETURNING last",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|_| OperationLogError::Unavailable)?;
+
+        transaction
+            .commit()
+            .map_err(|_| OperationLogError::Unavailable)?;
+
+        Ok(Written {
+            wrote,
+            stand: u64::try_from(asked).map_err(|_| OperationLogError::Corrupted)?,
+        })
+    }
+}
+
+/// What is waiting for one copy of a message and has not been told: what a new instruction about it
+/// is folded into. Read on whatever the caller holds, so a press reads it inside its own write.
+fn waiting_for(
+    connection: &rusqlite::Connection,
+    account_id: &str,
+    target: OperationTarget,
+) -> Result<Vec<RecordedOperation>, OperationLogError> {
+    // Kept prepared: a press asks this once for every message it holds.
+    let mut statement = connection
+        .prepare_cached(
+            "SELECT id, message_id, folder_id, kind, flags_add, flags_remove, move_to,
+                    delete_intent, state, attempts, last_error, sent_at
+             FROM op_log
+             WHERE account_id = ?1 AND message_id = ?2 AND folder_id = ?3
+               AND state IN ('pending', 'needs_reresolve') AND sent_at IS NULL
+             ORDER BY id ASC",
+        )
+        .map_err(|_| OperationLogError::Unavailable)?;
+
+    // Read as plain values first and turned into domain types after: a row written by another
+    // version may say something this build's rules refuse, and that is "unreadable", not "the
+    // database is gone".
+    let rows = statement
+        .query_map(
+            rusqlite::params![
+                account_id,
+                target.message.get() as i64,
+                target.folder.get() as i64
+            ],
+            read_row,
+        )
+        .map_err(|_| OperationLogError::Unavailable)?;
+
+    let mut outstanding = Vec::new();
+    for row in rows {
+        let row = row.map_err(|_| OperationLogError::Unavailable)?;
+        outstanding.push(recorded(row)?);
+    }
+
+    Ok(outstanding)
 }
 
 /// Removes what a fold replaced, and says so if any of it was not there to remove.
@@ -807,23 +873,27 @@ fn insert(
         ),
     };
 
-    let outcome = transaction.execute(
-        "INSERT INTO op_log
+    // Kept prepared: a press writes one of these for every message it holds.
+    let outcome = transaction
+        .prepare_cached(
+            "INSERT INTO op_log
              (account_id, message_id, folder_id, kind, flags_add, flags_remove, move_to,
               delete_intent, state, asked_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, unixepoch())",
-        rusqlite::params![
-            account_id,
-            operation.target.message.get() as i64,
-            operation.target.folder.get() as i64,
-            kind,
-            add,
-            remove,
-            move_to,
-            intent,
-            stored_state(operation.state),
-        ],
-    );
+        )
+        .and_then(|mut statement| {
+            statement.execute(rusqlite::params![
+                account_id,
+                operation.target.message.get() as i64,
+                operation.target.folder.get() as i64,
+                kind,
+                add,
+                remove,
+                move_to,
+                intent,
+                stored_state(operation.state),
+            ])
+        });
 
     match outcome {
         Ok(_) => Ok(()),
@@ -834,8 +904,8 @@ fn insert(
         // Every other refusal is this build disagreeing with this database — a key naming an
         // account that is not here, a column holding what it will not hold, a value failing a
         // check — and calling that a race hides it twice over: the caller retries, the retry fails
-        // the same way, and the person is told something went wrong inside the app. Which is how a
-        // column left as a number by an edited migration cost an afternoon.
+        // the same way, and the person is told something went wrong inside the app, with nothing to
+        // say which column it was.
         Err(rusqlite::Error::SqliteFailure(error, _))
             if error.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
         {
@@ -1273,6 +1343,167 @@ mod tests {
         );
 
         assert_eq!(outcome, Err(OperationLogError::ChangedUnderneath));
+    }
+
+    /// A press asking each message for `kind`, in account "acc-1".
+    fn press_of(messages: &[u64], kind: OperationKind) -> Vec<Asking> {
+        messages
+            .iter()
+            .map(|&message| Asking {
+                account_id: "acc-1".into(),
+                operation: asked(target(message, 1), kind),
+            })
+            .collect()
+    }
+
+    /// A fold that writes what is asked and replaces nothing.
+    fn appended(
+        _: &[RecordedOperation],
+        operation: MailOperation,
+    ) -> (Vec<OperationId>, Option<MailOperation>) {
+        (Vec::new(), Some(operation))
+    }
+
+    const TO_TRASH: OperationKind = OperationKind::Delete {
+        intent: DeleteIntent::ToTrash,
+    };
+
+    #[test]
+    fn a_press_is_written_whole_as_one_write() {
+        let db = TempProfile::new("press-whole");
+        let log = db.log();
+        let before = log
+            .record("acc-1", &[], None)
+            .expect("a write that says nothing still counts");
+
+        let written = log
+            .record_folded(&press_of(&[1, 2], TO_TRASH), &appended)
+            .expect("the press is written");
+
+        // One write, counted once, however many messages it holds.
+        assert_eq!(written.stand, before + 1);
+        assert_eq!(written.wrote, vec![true, true]);
+        for message in [1, 2] {
+            let waiting = log
+                .outstanding_for("acc-1", target(message, 1))
+                .expect("readable");
+            assert_eq!(waiting.len(), 1, "message {message} is in the queue");
+        }
+    }
+
+    #[test]
+    fn a_press_refused_partway_leaves_none_of_it_written() {
+        // The first message's instruction is written before the second one's fold names a row that
+        // is not there: the whole press goes, the first included.
+        let db = TempProfile::new("press-rollback");
+        let log = db.log();
+        let refusing = |waiting: &[RecordedOperation], operation: MailOperation| {
+            if operation.target.message.get() == 2 {
+                (vec![OperationId(9_999)], Some(operation))
+            } else {
+                appended(waiting, operation)
+            }
+        };
+
+        let outcome = log.record_folded(&press_of(&[1, 2], TO_TRASH), &refusing);
+
+        assert_eq!(outcome, Err(OperationLogError::ChangedUnderneath));
+        assert!(log
+            .outstanding_for("acc-1", target(1, 1))
+            .expect("readable")
+            .is_empty());
+    }
+
+    #[test]
+    fn a_press_folds_against_what_waits_at_the_write_and_never_against_what_has_been_told() {
+        // A mark waiting, and another one the push has started telling: only the first is still
+        // the queue's to replace, and the fold is handed it alone, read inside the write.
+        let db = TempProfile::new("press-fold");
+        let log = db.log();
+        let seen = OperationKind::SetFlags {
+            add: Flags::SEEN,
+            remove: Flags::NONE,
+        };
+        log.record("acc-1", &[], Some(asked(target(1, 1), seen)))
+            .expect("waiting");
+        log.record("acc-1", &[], Some(asked(target(2, 1), seen)))
+            .expect("waiting");
+        let told = log
+            .outstanding_for("acc-1", target(2, 1))
+            .expect("readable")[0]
+            .id;
+        log.about_to_tell(told).expect("being told");
+
+        let handed = std::cell::RefCell::new(Vec::new());
+        let unseen = OperationKind::SetFlags {
+            add: Flags::NONE,
+            remove: Flags::SEEN,
+        };
+        let replacing = |waiting: &[RecordedOperation], operation: MailOperation| {
+            handed
+                .borrow_mut()
+                .push((operation.target.message.get(), waiting.len()));
+            (waiting.iter().map(|one| one.id).collect(), Some(operation))
+        };
+        let written = log
+            .record_folded(&press_of(&[1, 2], unseen), &replacing)
+            .expect("the press is written");
+
+        assert_eq!(handed.into_inner(), vec![(1, 1), (2, 0)]);
+        assert_eq!(written.wrote, vec![true, true]);
+    }
+
+    #[test]
+    fn a_press_whose_fold_cancels_out_takes_away_what_it_replaced() {
+        // Marked read and then unread before the server heard of either: the two cancel, and what
+        // is written is the removal of the first.
+        let db = TempProfile::new("press-cancel");
+        let log = db.log();
+        let seen = OperationKind::SetFlags {
+            add: Flags::SEEN,
+            remove: Flags::NONE,
+        };
+        log.record("acc-1", &[], Some(asked(target(1, 1), seen)))
+            .expect("waiting");
+        let cancelling = |waiting: &[RecordedOperation], _: MailOperation| {
+            (waiting.iter().map(|one| one.id).collect(), None)
+        };
+
+        let written = log
+            .record_folded(&press_of(&[1], seen), &cancelling)
+            .expect("written");
+
+        assert_eq!(written.wrote, vec![true]);
+        assert!(written.stand > 0, "a removal is a write");
+        assert!(log
+            .outstanding_for("acc-1", target(1, 1))
+            .expect("readable")
+            .is_empty());
+    }
+
+    #[test]
+    fn a_press_that_writes_nothing_counts_nothing() {
+        let db = TempProfile::new("press-nothing");
+        let log = db.log();
+        let before = log.record("acc-1", &[], None).expect("counted");
+        let silent = |_: &[RecordedOperation], _: MailOperation| (Vec::new(), None);
+
+        let written = log
+            .record_folded(&press_of(&[1, 2], TO_TRASH), &silent)
+            .expect("nothing to write is not a refusal");
+
+        assert_eq!(
+            written,
+            Written {
+                wrote: vec![false, false],
+                stand: 0
+            }
+        );
+        assert_eq!(
+            log.record("acc-1", &[], None).expect("counted"),
+            before + 1,
+            "the press was not counted among what was asked for"
+        );
     }
 
     #[test]
@@ -2622,6 +2853,17 @@ mod tests {
             _: MessageId,
         ) -> Result<Option<String>, crate::ports::placement::PlacementError> {
             unreachable!("nothing is sent")
+        }
+
+        fn role_of(
+            &self,
+            _: i64,
+            _: FolderId,
+        ) -> Result<
+            Option<lyonoyl_domain::folder::FolderRole>,
+            crate::ports::placement::PlacementError,
+        > {
+            unreachable!("taking back asks no folder what it is for")
         }
 
         fn folder_for(

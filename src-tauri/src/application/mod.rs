@@ -1,5 +1,6 @@
 pub mod accounts;
 pub mod act_on_mail;
+pub mod act_on_several;
 pub mod announce_mail;
 pub mod answer_message;
 pub mod apply_operations;

@@ -411,9 +411,6 @@ pub enum DeleteMechanism {
     MarkAndExpunge,
 }
 
-/// Whether a folder is one an operation may send a message to.
-///
-/// A message moved into the folder the account uses for drafts, or for what it has already sent, is
 /// What puts a message back where it was, once the server has already been told.
 ///
 /// The other half of undo. While an instruction is still waiting, taking it back is removing it;
@@ -442,6 +439,9 @@ pub fn undoing(done: OperationKind, was_in: FolderId) -> Option<OperationKind> {
     }
 }
 
+/// Whether a folder is one an operation may send a message to.
+///
+/// A message moved into the folder the account uses for drafts, or for what it has already sent, is
 /// a message in a place the interface will show as something it is not.
 pub fn may_receive(role: FolderRole) -> bool {
     !matches!(role, FolderRole::Drafts | FolderRole::Sent)

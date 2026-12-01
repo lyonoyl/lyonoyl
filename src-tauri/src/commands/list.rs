@@ -5,7 +5,7 @@ use ts_rs::TS;
 use crate::commands::error::{CommandError, ErrorCode};
 use crate::infrastructure::sqlite::connection::SqlitePool;
 use crate::read_model::list::{
-    ListReadModel, ListRow, ReadModelError, ViewQuery, ViewScope, ViewWindow,
+    ListReadModel, ListRow, Member, ReadModelError, ViewQuery, ViewScope, ViewWindow,
 };
 use crate::AppState;
 use lyonoyl_domain::message::{FolderId, MessageId};
@@ -191,7 +191,6 @@ pub enum ViewScopeDto {
     },
 }
 
-/// Reads one window of the message list.
 /// The messages of the conversation a row stands for, oldest first.
 ///
 /// Asked by the message the row shows: a conversation has no identifier of its own that crosses,
@@ -221,6 +220,7 @@ pub async fn get_conversation(
     Ok(rows.into_iter().map(ListRowDto::from).collect())
 }
 
+/// Reads one window of the message list.
 #[tauri::command]
 pub async fn get_view_window(
     state: State<'_, AppState>,
@@ -253,6 +253,54 @@ pub async fn get_view_window(
     .map_err(|_| CommandError::new(ErrorCode::Internal, "A background task failed."))??;
 
     Ok(ViewWindowDto::of(window, &state.storage.profile()?))
+}
+
+/// One message of a view, as selecting every message of it names it: the message, the folder it
+/// is in, and whether it is unread.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/shared/ipc/generated/")]
+pub struct MemberDto {
+    pub message_id: MessageIdDto,
+    pub folder_id: FolderIdDto,
+    pub unread: bool,
+}
+
+impl From<Member> for MemberDto {
+    fn from(member: Member) -> Self {
+        Self {
+            message_id: MessageIdDto(member.message.get().to_string()),
+            folder_id: FolderIdDto(member.folder.get().to_string()),
+            unread: member.unread,
+        }
+    }
+}
+
+/// Every message a view shows, in the order it shows them: what selecting every message of it, or
+/// every row between two, names, without the window reading every row of the view.
+#[tauri::command]
+pub async fn get_view_members(
+    state: State<'_, AppState>,
+    scope: ViewScopeDto,
+    unread_only: bool,
+) -> Result<Vec<MemberDto>, CommandError> {
+    let profile = state.storage.profile()?;
+    let index = state.storage.index_across()?;
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let query = ViewQuery {
+            scope: resolve(scope, &profile)?,
+            unread_only,
+            as_conversations: true,
+        };
+
+        ListReadModel::spanning(index, profile)
+            .members(&query)
+            .map(|members| members.into_iter().map(MemberDto::from).collect())
+            .map_err(CommandError::from)
+    })
+    .await
+    .map_err(|_| CommandError::new(ErrorCode::Internal, "A background task failed."))?
 }
 
 /// Whether this is a window this build will read.

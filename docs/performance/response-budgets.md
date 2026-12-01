@@ -12,6 +12,8 @@ Measure on a Mac with Apple Silicon; apply a ×1.5 multiplier for a mid-range Wi
 | Selecting a message → body rendered from local cache | ≤100 ms p95 |
 | Marking a message read or unread → the counts in the sidebar agree with its dot | the same frame |
 | Any other change a person makes → every count in the sidebar and the icon agree with it | one IPC round trip after the `op_log` write, and no server |
+| A press on several messages selected together → their rows leave the list | one `op_log` transaction for the whole press, held under the write lock for ≤5 s at 100,000 messages, which is as long as any other writer waits for it; one IPC round trip, and the rows leave together |
+| Selecting every message of a view | the rows the list holds at once, and the rest by one IPC call that names at most 100,000, the first of the view, with no row of them read: ≤1 s |
 | Switching folders → rendered list | ≤150 ms |
 | First local search result | ≤120 ms |
 | A hundred accounts synchronizing at once | no interface stall, no unbounded thread or connection growth |
@@ -20,7 +22,7 @@ Measure on a Mac with Apple Silicon; apply a ×1.5 multiplier for a mid-range Wi
 
 ## Rules
 
-- The network **never** blocks the UI. Every user action is one `op_log` write, and that write **is** the local state: the list, a conversation, every count in the sidebar, and the number on the icon read the `op_log` laid over the index, through one fold. The network catches up in the background, by a push to that account's server a moment later.
+- The network **never** blocks the UI. Every user action is one `op_log` write, a press on several messages included, which is written whole in one transaction; taking a press back is the one exception, written a message at a time as each one's way back is. That write **is** the local state: the list, a conversation, every count in the sidebar, and the number on the icon read the `op_log` laid over the index, through one fold. The network catches up in the background, by a push to that account's server a moment later.
 - Optimistic UI: the user never waits for the server to see the result of archive/delete/flag/read. The row changes under the finger, and so do the counts around it for a message marked read or unread; for everything else they are read again the moment the write commits.
 - Never roll back silently: a conflict appears on the row itself, with a reason and a Retry action.
 - **Nothing gates on these numbers.** They are measured by hand against a checklist, on the machine making the change, with the tool described below.
@@ -90,6 +92,10 @@ It prints what each interaction cost with the budget beside it, and **fails on n
 | --- | --- | --- | --- |
 | List window at the top | 3.4 ms | **0.33 ms** | ≤150 ms |
 | List window at the bottom | 5.1 ms | **4.6 ms** | ≤150 ms |
+| Every message of the folder named, which Select All asks | 254 ms | **238 ms** | ≤1 s |
+| Every message on the device named | 39 ms | **38 ms** | ≤1 s |
+| Every message a search finds named | 110 ms | **109 ms** | ≤1 s |
+| A press marking every message of the folder read, folded and written in one transaction | 2.39 s | **3.14 s** | ≤5 s |
 | Unread list window at the top | 9.3 ms | **5.7 ms** | ≤150 ms |
 | Unread list window at the bottom | 45.8 ms | **46.3 ms** | ≤150 ms |
 | Unread count for one folder | 9.0 ms | **5.2 ms** | counted in the window above |

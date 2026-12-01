@@ -171,12 +171,8 @@ impl Storage {
         }
     }
 
-    /// Used by the read model and the sync use cases; unused until mail arrives.
-    #[allow(dead_code)]
-    /// The file holding the folder named, whichever account owns it.
-    ///
-    /// Six commands ask the index whose folder this is before doing anything else. Saying so here
-    /// is the whole of the change: the answer is the same file it has always been.
+    /// The file holding the folder named, whichever account owns it: what putting a message away
+    /// from a notification asks before anything else.
     pub fn index_holding_folder(&self, folder: u64) -> Result<SqlitePool, CommandError> {
         self.indexes()?
             .holding_folder(folder)

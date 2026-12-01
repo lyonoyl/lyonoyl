@@ -1,0 +1,154 @@
+import { useEffect, useRef } from "react";
+
+import { folderName } from "@/entities/folder";
+import { useI18n } from "@/shared/i18n";
+import { onMessageAsked, setMenuMessageOffered } from "@/shared/ipc/client";
+import type { ChosenDto } from "@/shared/ipc/generated/ChosenDto";
+import type { MailboxTreeDto } from "@/shared/ipc/generated/MailboxTreeDto";
+import type { MessageAskedDto } from "@/shared/ipc/generated/MessageAskedDto";
+import type { MessageOfferedDto } from "@/shared/ipc/generated/MessageOfferedDto";
+
+import { factsOf, type Choice, type ChosenAction, type One } from "./chosen";
+
+/** Nothing the Message menu could act on: none read, none selected, or the window covered. */
+export const NOTHING_OFFERED: MessageOfferedDto = {
+  archive: false,
+  moveToTrash: false,
+  deleteForGood: false,
+  markRead: false,
+  markUnread: false,
+  places: [],
+};
+
+/** What an item of the Message menu asks for, in the words the list's own controls use. */
+function asking(asked: MessageAskedDto): ChosenAction {
+  switch (asked.item) {
+    case "archive":
+      return { what: "archive" };
+    case "moveTo":
+      return { what: "moveTo", folderId: asked.folder };
+    case "moveToTrash":
+      return { what: "delete" };
+    case "deleteForGood":
+      return { what: "deleteForGood" };
+    case "markRead":
+      return { what: "markRead", read: true };
+    case "markUnread":
+      return { what: "markRead", read: false };
+  }
+}
+
+/** Whether the item chosen is one the menu offers now: a folder of Move To among its folders. */
+function offeredNow(offered: MessageOfferedDto, asked: MessageAskedDto) {
+  return asked.item === "moveTo"
+    ? offered.places.some((place) => place.folderId === asked.folder)
+    : offered[asked.item];
+}
+
+/**
+ * The menu bar's Message menu: told what it could do now, and answered when an item is chosen.
+ *
+ * It acts on what the list's own controls act on — the messages selected together while several
+ * are, and the message being read otherwise — and does what they do: the same press as the
+ * reading pane's buttons, or what the row's menu and the keys do to one message. Each item is
+ * offered only where it would change something, by what the folders say: marking read is greyed
+ * over mail already read, archiving where the account keeps no archive or every message is in it,
+ * moving lists the folders of the one folder they are in, and in the trash throwing away is for
+ * good and asks first.
+ *
+ * A hook of the list's because it is the list that knows both, and it goes with the list: while a
+ * screen stands over the list there is no list, and the menu is told there is nothing to act on.
+ * The menu bar is macOS's alone; elsewhere the window's keys do what its items do.
+ */
+export function useMessageMenu({
+  choice,
+  reading,
+  tree,
+  covered,
+  onReading,
+}: {
+  choice: Choice | null;
+  /** The message being read, as its row shows it, or nothing while there is none to act on. */
+  reading: One | null;
+  /** The folders, which say what each item would do. */
+  tree: MailboxTreeDto | null;
+  /** Whether a panel covers the window, under which nothing is acted on. */
+  covered: boolean;
+  /** Does it to the message being read, the way the row's menu and the keys do. */
+  onReading: (action: ChosenAction, one: ChosenDto) => void;
+}) {
+  const { t } = useI18n();
+  const facts = choice ?? (reading === null ? null : factsOf(tree, [reading]));
+  const offered: MessageOfferedDto =
+    covered || facts === null
+      ? NOTHING_OFFERED
+      : {
+          archive: facts.archive,
+          moveToTrash: !facts.inTrash,
+          deleteForGood: facts.inTrash,
+          markRead: choice?.unread ?? reading?.unread ?? false,
+          markUnread: choice?.read ?? (reading !== null && !reading.unread),
+          places: (facts.places ?? []).map((folder) => ({
+            folderId: folder.folderId,
+            name: folderName(folder, t),
+          })),
+        };
+
+  /** What the menu was last told, so it is told only of a change. */
+  const told = useRef<string | null>(null);
+  const saying = JSON.stringify(offered);
+  useEffect(() => {
+    if (told.current === saying) return;
+    told.current = saying;
+    void setMenuMessageOffered(JSON.parse(saying) as MessageOfferedDto).catch(
+      () => {
+        /* Not told, the items keep what they last showed until the next change. */
+      },
+    );
+  }, [saying]);
+  useEffect(
+    () => () => {
+      void setMenuMessageOffered(NOTHING_OFFERED).catch(() => {});
+    },
+    [],
+  );
+
+  /** What is true when an item is chosen, rather than when the listener was put in place. */
+  const now = useRef({ choice, reading, covered, onReading, offered });
+  now.current = { choice, reading, covered, onReading, offered };
+
+  useEffect(() => {
+    let stopListening: (() => void) | null = null;
+    let listening = true;
+
+    void onMessageAsked((asked) => {
+      const { choice, reading, covered, onReading, offered } = now.current;
+      // Greyed out now, whatever it was when the menu opened: chosen under a panel, or after the
+      // message it was offered for was filed, it acts on nothing.
+      if (covered || !offeredNow(offered, asked)) return;
+      const action = asking(asked);
+      if (choice !== null) {
+        choice.act(action).catch(() => {
+          /* Said in the reading pane, which shows the selection and what the core said. */
+        });
+      } else if (reading !== null) {
+        onReading(action, {
+          messageId: reading.messageId,
+          folderId: reading.folderId,
+        });
+      }
+    })
+      .then((stop) => {
+        if (listening) stopListening = stop;
+        else stop();
+      })
+      .catch(() => {
+        /* The menu cannot reach this window; the keys and buttons still do what it would. */
+      });
+
+    return () => {
+      listening = false;
+      stopListening?.();
+    };
+  }, []);
+}

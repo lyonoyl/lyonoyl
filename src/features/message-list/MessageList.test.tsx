@@ -18,10 +18,13 @@ import {
 import { useState } from "react";
 
 import { I18nProvider } from "@/shared/i18n";
+import type { ChosenDto } from "@/shared/ipc/generated/ChosenDto";
+import type { MessageAskedDto } from "@/shared/ipc/generated/MessageAskedDto";
 import type { ViewWindowDto } from "@/shared/ipc/generated/ViewWindowDto";
+import { systemHere } from "@/shared/platform";
+import type { Choice } from "./chosen";
 import { MessageList } from "./MessageList";
-import { LEAVING_MS } from "./MessageRow";
-import { LIST_GUTTER, ROW_HEIGHT } from "./rows";
+import { LEAVING_MS, LIST_GUTTER, ROW_HEIGHT } from "./rows";
 import { PAGE_SIZE } from "./useMessageWindows";
 
 vi.mock("@/shared/ipc/client", async () => {
@@ -36,6 +39,15 @@ vi.mock("@/shared/ipc/client", async () => {
     tryActionAgain: vi.fn(),
     deleteMessage: vi.fn(),
     archiveMessage: vi.fn(),
+    deleteMessages: vi.fn(),
+    archiveMessages: vi.fn(),
+    markMessagesRead: vi.fn(),
+    moveMessage: vi.fn(),
+    moveMessages: vi.fn(),
+    getMailboxTree: vi.fn(),
+    getViewMembers: vi.fn(),
+    setMenuMessageOffered: vi.fn(),
+    onMessageAsked: vi.fn(),
   };
 });
 
@@ -46,6 +58,15 @@ const {
   tryActionAgain,
   archiveMessage,
   deleteMessage,
+  deleteMessages,
+  archiveMessages,
+  markMessagesRead,
+  moveMessage,
+  moveMessages,
+  getMailboxTree,
+  getViewMembers,
+  setMenuMessageOffered,
+  onMessageAsked,
 } = await import("@/shared/ipc/client");
 const windowFor = vi.mocked(getViewWindow);
 const conversationFor = vi.mocked(getConversation);
@@ -53,6 +74,17 @@ const marking = vi.mocked(markMessageRead);
 const asking = vi.mocked(tryActionAgain);
 const deleting = vi.mocked(deleteMessage);
 const archiving = vi.mocked(archiveMessage);
+const deletingMany = vi.mocked(deleteMessages);
+const archivingMany = vi.mocked(archiveMessages);
+const markingMany = vi.mocked(markMessagesRead);
+const moving = vi.mocked(moveMessage);
+const movingMany = vi.mocked(moveMessages);
+const tree = vi.mocked(getMailboxTree);
+const members = vi.mocked(getViewMembers);
+const menuOffers = vi.mocked(setMenuMessageOffered);
+const menuAsks = vi.mocked(onMessageAsked);
+/** What the menu bar's Message menu says was chosen, once the list listens for it. */
+let chooseInTheMenu: (asked: MessageAskedDto) => void = () => {};
 
 /** The virtualizer measures the viewport, and a test environment reports zero for everything. */
 const VIEWPORT_HEIGHT = 600;
@@ -197,7 +229,102 @@ beforeEach(() => {
   asking.mockReset();
   asking.mockResolvedValue(undefined);
   deleting.mockReset();
-  deleting.mockResolvedValue(undefined);
+  deleting.mockResolvedValue(true);
+  archiving.mockReset();
+  archiving.mockResolvedValue(true);
+  // A press answers with what it filed, which by default is every message it was given.
+  deletingMany.mockReset();
+  deletingMany.mockImplementation(async (chosen: ChosenDto[]) => chosen);
+  archivingMany.mockReset();
+  archivingMany.mockImplementation(async (chosen: ChosenDto[]) => chosen);
+  markingMany.mockReset();
+  markingMany.mockResolvedValue(1);
+  moving.mockReset();
+  moving.mockResolvedValue(true);
+  movingMany.mockReset();
+  movingMany.mockImplementation(async (chosen: ChosenDto[]) => chosen);
+  // The members of the view are the rows of the windows the test answers with, every one of them,
+  // read from the answers themselves rather than asked for: the core names them without the
+  // window reading a row.
+  members.mockReset();
+  members.mockImplementation(async () => {
+    const answer = windowFor.getMockImplementation();
+    if (answer === undefined) return [];
+    const asked = (offset: number) =>
+      answer({
+        scope: { kind: "folder", folderId: "1" },
+        unreadOnly: false,
+        offset,
+        limit: PAGE_SIZE,
+      });
+    const first = await asked(0);
+    const rows = [...first.rows];
+    for (let offset = PAGE_SIZE; offset < first.total; offset += PAGE_SIZE) {
+      rows.push(...(await asked(offset)).rows);
+    }
+    return rows.flatMap((row) =>
+      row.folderId === null
+        ? []
+        : [
+            {
+              messageId: row.messageId,
+              folderId: row.folderId,
+              unread: row.unread,
+            },
+          ],
+    );
+  });
+  tree.mockReset();
+  tree.mockResolvedValue({
+    askedThrough: 0,
+    accounts: [
+      {
+        accountId: "acc-1",
+        email: "zeta@example.com",
+        displayName: "Zeta Quorin",
+        collapsed: false,
+        place: 0,
+        answered: true,
+        unread: 0,
+        folders: [
+          {
+            folderId: "1",
+            name: "INBOX",
+            role: "inbox",
+            total: 9,
+            unread: 0,
+            draftsHere: 0,
+            canReceive: true,
+          },
+          {
+            folderId: "3",
+            name: "Archive",
+            role: "archive",
+            total: 0,
+            unread: 0,
+            draftsHere: 0,
+            canReceive: true,
+          },
+          {
+            folderId: "4",
+            name: "Projects",
+            role: "custom",
+            total: 0,
+            unread: 0,
+            draftsHere: 0,
+            canReceive: true,
+          },
+        ],
+      },
+    ],
+  } as never);
+  menuOffers.mockReset();
+  menuOffers.mockResolvedValue(undefined);
+  menuAsks.mockReset();
+  menuAsks.mockImplementation(async (handle) => {
+    chooseInTheMenu = handle;
+    return () => {};
+  });
   // Answering with nothing rather than being cleared, for the same reason: a conversation that is
   // asked for and never answered leaves a row saying it is open with nothing under it.
   conversationFor.mockReset();
@@ -480,7 +607,7 @@ describe("MessageList", () => {
 
   it("shows nothing under a row that is not the conversation that was opened", async () => {
     // The other half of holding a conversation by its name: a row standing for something else is
-    // not the place to draw it, and neither is the position it used to have.
+    // not the place to draw it, and neither is the position it had before the list moved.
     windowFor.mockImplementation(windowWhereTheFirstRowIsAConversation(2, "1"));
     conversationFor.mockResolvedValue([
       { ...page(0, 1).rows[0], messageId: "a", subject: "Oldest reply" },
@@ -945,8 +1072,8 @@ describe("MessageList", () => {
 
   it("keeps the dot and the retry link when a folder number is a large one", async () => {
     // A folder number carries the file the folder is kept in, so it outgrows what a 32-bit field
-    // holds and what a JavaScript number holds exactly. It used to arrive as nothing at all: the
-    // row then showed a dot nobody could press and no way to try a stopped action again.
+    // holds and what a JavaScript number holds exactly. Arriving as nothing at all, it would leave
+    // the row a dot nobody could press and no way to try a stopped action again.
     const huge = "9007199254740993";
     marking.mockResolvedValue(1);
     asking.mockResolvedValue(undefined);
@@ -1912,7 +2039,7 @@ describe("filing a message away", () => {
   it("throws a message away from the menu the same way the key does", async () => {
     // The same call through the same function. Two paths is how a control that looks the same
     // starts leaving the list differently from its twin.
-    deleting.mockResolvedValue(undefined);
+    deleting.mockResolvedValue(true);
     renderFilable(5);
     await settled();
 
@@ -1925,7 +2052,7 @@ describe("filing a message away", () => {
   });
 
   it("files a message away from the menu", async () => {
-    archiving.mockResolvedValue(undefined);
+    archiving.mockResolvedValue(true);
     renderFilable(5);
     await settled();
 
@@ -1955,7 +2082,7 @@ describe("filing a message away", () => {
   it("says a message filed from its row went to the archive", async () => {
     // What the window is told is what the line under the list says. Told it was deleted, the line
     // said the message had gone to the trash while the account's archive held it.
-    archiving.mockResolvedValue(undefined);
+    archiving.mockResolvedValue(true);
     const filed = renderTelling();
     await settled();
 
@@ -1975,7 +2102,7 @@ describe("filing a message away", () => {
   });
 
   it("says a message thrown away from its row went to the trash", async () => {
-    deleting.mockResolvedValue(undefined);
+    deleting.mockResolvedValue(true);
     const filed = renderTelling();
     await settled();
 
@@ -1994,7 +2121,7 @@ describe("filing a message away", () => {
   });
 
   it("throws the selected message away on the key every system throws things away with", async () => {
-    deleting.mockResolvedValue(undefined);
+    deleting.mockResolvedValue(true);
     const { opened, file } = renderFilable(5);
     void file;
     await settled();
@@ -2007,7 +2134,7 @@ describe("filing a message away", () => {
   });
 
   it("reads Backspace the same way, because that is the Delete key on a Mac", async () => {
-    deleting.mockResolvedValue(undefined);
+    deleting.mockResolvedValue(true);
     renderFilable(5);
     await settled();
 
@@ -2021,8 +2148,8 @@ describe("filing a message away", () => {
     let answer = () => {};
     deleting.mockImplementation(
       () =>
-        new Promise<void>((resolve) => {
-          answer = resolve;
+        new Promise<boolean>((resolve) => {
+          answer = () => resolve(true);
         }),
     );
     renderFilable(5);
@@ -2486,9 +2613,9 @@ describe("MessageList, keys pressed on the buttons inside a row", () => {
 
   it("does not throw away the selected message when Delete is pressed on another row's button", async () => {
     // The list's key handler sits on the listbox, so a key pressed on a button inside any drawn
-    // row bubbles up to it. It used to answer for them: Delete on the seventh row's read dot
-    // threw away whatever the selection was on — a different message, and into the bin, with
-    // nothing on screen saying which one went.
+    // row bubbles up to it. Answering for them, Delete on the seventh row's read dot would throw
+    // away whatever the selection was on — a different message, and into the bin, with nothing on
+    // screen saying which one went.
     aListOfTen();
     renderList();
     await settled();
@@ -3029,5 +3156,1539 @@ describe("a dot the person took away", () => {
     view.rerender(draw(2));
     await screen.findByText("Asked after the write");
     expect(dots()).toBe(2);
+  });
+});
+
+describe("selecting several messages", () => {
+  /** What a click adds a row with on the system the tests run on: Cmd on macOS, Ctrl elsewhere. */
+  const ADDING = systemHere() === "mac" ? { metaKey: true } : { ctrlKey: true };
+
+  type Told = {
+    messageId: string;
+    state: "gone" | "back";
+    folderId?: string;
+    others?: { messageId: string; folderId: string }[];
+  };
+
+  /** A list telling everything it is asked to tell, with a way to say a press was filed. */
+  function renderSeveral(rows = 6) {
+    windowFor.mockImplementation(async (request) => page(request.offset, rows));
+    const opened = vi.fn();
+    const chose = vi.fn();
+    const filedOut = vi.fn();
+    const counted = vi.fn();
+    let filed: Told | null = null;
+    let scope:
+      | { kind: "folder"; folderId: string }
+      | {
+          kind: "looking";
+          typed: string;
+        } = { kind: "folder", folderId: "1" };
+    let generation = 0;
+
+    const drawn = () => (
+      <I18nProvider initial="en">
+        <MessageList
+          scope={scope}
+          onOpen={opened}
+          onChoose={chose}
+          onFiled={filedOut}
+          onMarking={counted}
+          filed={filed}
+          generation={generation}
+        />
+      </I18nProvider>
+    );
+    const view = render(drawn());
+
+    return {
+      opened,
+      chose,
+      filedOut,
+      counted,
+      view,
+      tell: (told: Told) => {
+        filed = told;
+        view.rerender(drawn());
+      },
+      lookFor: (typed: string) => {
+        scope = { kind: "looking", typed };
+        view.rerender(drawn());
+      },
+      passed: () => {
+        generation += 1;
+        view.rerender(drawn());
+      },
+    };
+  }
+
+  /** What the list last told about the messages selected together. */
+  function choiceOf(chose: ReturnType<typeof vi.fn>): Choice | null {
+    const calls = chose.mock.calls;
+    return (calls[calls.length - 1]?.[0] as Choice | null) ?? null;
+  }
+
+  function ids(choice: Choice | null) {
+    return choice?.chosen.map((one) => one.messageId) ?? [];
+  }
+
+  function click(
+    index: number,
+    held: Partial<
+      Record<"metaKey" | "ctrlKey" | "shiftKey" | "altKey", boolean>
+    > = {},
+  ) {
+    fireEvent.click(screen.getByText(`Subject ${index}`), held);
+  }
+
+  function selected(index: number) {
+    return document
+      .getElementById(`message-list-row-${index}`)
+      ?.getAttribute("aria-selected");
+  }
+
+  it("selects a second message beside the one being read, and reads neither", async () => {
+    const { opened, chose } = renderSeveral();
+    await settled();
+
+    click(1);
+    opened.mockClear();
+    marking.mockClear();
+    click(3, ADDING);
+
+    // Rows are numbered from one, so "Subject 1" is the message with identifier "2".
+    expect(ids(choiceOf(chose))).toEqual(["2", "4"]);
+    expect(choiceOf(chose)?.chosen[0]).toEqual({
+      messageId: "2",
+      folderId: "1",
+      unread: false,
+    });
+    expect(opened).toHaveBeenLastCalledWith(null);
+    expect(marking).not.toHaveBeenCalled();
+    expect([selected(1), selected(2), selected(3)]).toEqual([
+      "true",
+      "false",
+      "true",
+    ]);
+    expect(
+      screen.getByRole("listbox").getAttribute("aria-multiselectable"),
+    ).toBe("true");
+  });
+
+  it("adds nothing to a list where nothing is being read: the row clicked is read", async () => {
+    const { opened, chose } = renderSeveral();
+    await settled();
+
+    click(2, ADDING);
+
+    expect(choiceOf(chose)).toBeNull();
+    expect(opened).toHaveBeenLastCalledWith({ messageId: "3", folderId: "1" });
+  });
+
+  it("selects every row from the one being read to the one clicked with Shift, either way", async () => {
+    const { chose } = renderSeveral();
+    await settled();
+
+    click(1);
+    click(4, { shiftKey: true });
+    expect(ids(choiceOf(chose))).toEqual(["2", "3", "4", "5"]);
+
+    click(4);
+    click(1, { shiftKey: true });
+    expect(ids(choiceOf(chose))).toEqual(["2", "3", "4", "5"]);
+  });
+
+  it("stretches the selection with Shift and an arrow, and reads the first message again once back on it", async () => {
+    const { opened, chose } = renderSeveral();
+    await settled();
+    const list = screen.getByRole("listbox");
+
+    click(2);
+    fireEvent.keyDown(list, { key: "ArrowDown", shiftKey: true });
+    fireEvent.keyDown(list, { key: "ArrowDown", shiftKey: true });
+    expect(ids(choiceOf(chose))).toEqual(["3", "4", "5"]);
+    expect(list.getAttribute("aria-activedescendant")).toBe(
+      "message-list-row-4",
+    );
+
+    fireEvent.keyDown(list, { key: "ArrowUp", shiftKey: true });
+    expect(ids(choiceOf(chose))).toEqual(["3", "4"]);
+    fireEvent.keyDown(list, { key: "ArrowUp", shiftKey: true });
+
+    expect(choiceOf(chose)).toBeNull();
+    await waitFor(() =>
+      expect(opened).toHaveBeenLastCalledWith({
+        messageId: "3",
+        folderId: "1",
+      }),
+    );
+  });
+
+  it("takes a message out with a second click, and reads the one left", async () => {
+    const { opened, chose } = renderSeveral();
+    await settled();
+
+    click(1);
+    click(3, ADDING);
+    click(4, ADDING);
+    click(3, ADDING);
+    expect(ids(choiceOf(chose))).toEqual(["2", "5"]);
+
+    click(4, ADDING);
+    expect(choiceOf(chose)).toBeNull();
+    await waitFor(() =>
+      expect(opened).toHaveBeenLastCalledWith({
+        messageId: "2",
+        folderId: "1",
+      }),
+    );
+  });
+
+  it("goes back to one message read on a plain click", async () => {
+    const { opened, chose } = renderSeveral();
+    await settled();
+
+    click(1);
+    click(3, ADDING);
+    click(4);
+
+    expect(choiceOf(chose)).toBeNull();
+    await waitFor(() =>
+      expect(opened).toHaveBeenLastCalledWith({
+        messageId: "5",
+        folderId: "1",
+      }),
+    );
+    expect([selected(1), selected(3), selected(4)]).toEqual([
+      "false",
+      "false",
+      "true",
+    ]);
+  });
+
+  it("throws every selected message away with Delete, as one press", async () => {
+    const { chose, filedOut } = renderSeveral();
+    await settled();
+
+    click(1);
+    click(3, ADDING);
+    fireEvent.keyDown(screen.getByRole("listbox"), { key: "Delete" });
+
+    await waitFor(() =>
+      expect(filedOut).toHaveBeenCalledWith({
+        messageId: "2",
+        folderId: "1",
+        what: "deleted",
+        others: [{ messageId: "4", folderId: "1" }],
+      }),
+    );
+    expect(deletingMany).toHaveBeenCalledTimes(1);
+    expect(deletingMany).toHaveBeenCalledWith([
+      { messageId: "2", folderId: "1" },
+      { messageId: "4", folderId: "1" },
+    ]);
+    expect(deleting).not.toHaveBeenCalled();
+    expect(choiceOf(chose)).not.toBeNull();
+  });
+
+  it("asks once however often a press is repeated while the first is on its way", async () => {
+    let answer: () => void = () => {};
+    deletingMany.mockImplementation(
+      (chosen) =>
+        new Promise<ChosenDto[]>((done) => (answer = () => done(chosen))),
+    );
+    const { filedOut } = renderSeveral();
+    await settled();
+    const list = screen.getByRole("listbox");
+
+    click(1);
+    click(3, ADDING);
+    fireEvent.keyDown(list, { key: "Delete" });
+    fireEvent.keyDown(list, { key: "Backspace" });
+    await waitFor(() => expect(deletingMany).toHaveBeenCalled());
+    fireEvent.keyDown(list, { key: "Delete" });
+    await act(async () => answer());
+
+    expect(deletingMany).toHaveBeenCalledTimes(1);
+    expect(filedOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("files nothing and tells nothing when the core refuses the press", async () => {
+    archivingMany.mockRejectedValue({
+      code: "folderCannotReceive",
+      message: "",
+      path: null,
+    });
+    const { chose, filedOut } = renderSeveral();
+    await settled();
+
+    click(1);
+    click(3, ADDING);
+    await expect(
+      choiceOf(chose)?.act({ what: "archive" }),
+    ).rejects.toMatchObject({ code: "folderCannotReceive" });
+
+    expect(filedOut).not.toHaveBeenCalled();
+    expect(ids(choiceOf(chose))).toEqual(["2", "4"]);
+  });
+
+  it("marks every selected message read with u while any is unread, and unread once none is", async () => {
+    // Of the rows drawn, every fifth is unread: "Subject 5" is, "Subject 4" is not.
+    const { chose, counted } = renderSeveral(8);
+    await settled();
+    const list = screen.getByRole("listbox");
+
+    click(4);
+    click(5, ADDING);
+    expect(choiceOf(chose)?.unread).toBe(true);
+    fireEvent.keyDown(list, { key: "u" });
+
+    // Only the message it changes is asked for, and counted: the other was read already.
+    await waitFor(() =>
+      expect(markingMany).toHaveBeenLastCalledWith(
+        [{ messageId: "6", folderId: "1" }],
+        true,
+      ),
+    );
+    expect(counted).toHaveBeenCalledTimes(1);
+    expect(counted.mock.calls[0]?.slice(0, 2)).toEqual(["1", true]);
+    expect(counted.mock.calls[0]?.[3]).toBe(1);
+    await waitFor(() => expect(choiceOf(chose)?.unread).toBe(false));
+
+    fireEvent.keyDown(list, { key: "u" });
+    await waitFor(() =>
+      expect(markingMany).toHaveBeenLastCalledWith(
+        [
+          { messageId: "5", folderId: "1" },
+          { messageId: "6", folderId: "1" },
+        ],
+        false,
+      ),
+    );
+    // One change to the counts of the folder, of two.
+    expect(counted).toHaveBeenCalledTimes(2);
+    expect(counted.mock.calls[1]?.[3]).toBe(2);
+    await waitFor(() => expect(choiceOf(chose)?.unread).toBe(true));
+  });
+
+  it("puts every dot back when marking them could not be written down", async () => {
+    markingMany.mockRejectedValue({
+      code: "storageUnavailable",
+      message: "",
+      path: null,
+    });
+    const { chose } = renderSeveral(8);
+    await settled();
+
+    click(4);
+    click(5, ADDING);
+    fireEvent.keyDown(screen.getByRole("listbox"), { key: "u" });
+
+    await waitFor(() => expect(markingMany).toHaveBeenCalled());
+    await waitFor(() => expect(choiceOf(chose)?.unread).toBe(true));
+  });
+
+  it("does what the menu of a selected row offers to all of them, and only that row's otherwise", async () => {
+    const { filedOut } = renderSeveral();
+    await settled();
+
+    click(1);
+    click(3, ADDING);
+    fireEvent.contextMenu(screen.getByText("Subject 3"));
+    expect(
+      await screen.findByRole("menu", {
+        name: "Actions for the selected messages",
+      }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }));
+
+    await waitFor(() =>
+      expect(archivingMany).toHaveBeenCalledWith([
+        { messageId: "2", folderId: "1" },
+        { messageId: "4", folderId: "1" },
+      ]),
+    );
+    await waitFor(() =>
+      expect(filedOut).toHaveBeenCalledWith(
+        expect.objectContaining({ what: "archived", messageId: "2" }),
+      ),
+    );
+
+    archiving.mockResolvedValue(true);
+    fireEvent.contextMenu(screen.getByText("Subject 5"));
+    expect(
+      await screen.findByRole("menu", { name: "Actions for this message" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }));
+    await waitFor(() => expect(archiving).toHaveBeenCalledWith("6", "1"));
+    expect(archivingMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("plays a press out of the list together, and reads the message after it", async () => {
+    const { opened, chose, tell } = renderSeveral();
+    await settled();
+
+    click(1);
+    click(2, { shiftKey: true });
+    tell({
+      messageId: "2",
+      state: "gone",
+      folderId: "1",
+      others: [{ messageId: "3", folderId: "1" }],
+    });
+
+    expect(choiceOf(chose)).toBeNull();
+    await waitFor(() =>
+      expect(opened).toHaveBeenLastCalledWith({
+        messageId: "4",
+        folderId: "1",
+      }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByText("Subject 1")).toBeNull();
+      expect(screen.queryByText("Subject 2")).toBeNull();
+    });
+    expect(selected(1)).toBe("true");
+    expect(screen.getByText("Subject 3")).toBeTruthy();
+  });
+
+  it("brings a press back whole when the way back is taken while it is still sliding", async () => {
+    const { tell } = renderSeveral();
+    await settled();
+
+    click(1);
+    click(3, ADDING);
+    tell({
+      messageId: "2",
+      state: "gone",
+      folderId: "1",
+      others: [{ messageId: "4", folderId: "1" }],
+    });
+    tell({
+      messageId: "2",
+      state: "back",
+      others: [{ messageId: "4", folderId: "1" }],
+    });
+    await act(() => new Promise((done) => setTimeout(done, LEAVING_MS * 2)));
+
+    expect(screen.getByText("Subject 1")).toBeTruthy();
+    expect(screen.getByText("Subject 3")).toBeTruthy();
+  });
+
+  it("takes a stretch made while rows are read again between the two messages it was made between", async () => {
+    // A message arriving between the two ends while the rows are on their way is among them: what
+    // is selected is every message from the one to the other, wherever they stand once read.
+    let answer: (window: ViewWindowDto) => void = () => {};
+    const { chose, passed } = renderSeveral();
+    await settled();
+
+    click(1);
+    windowFor.mockImplementation(
+      () => new Promise<ViewWindowDto>((done) => (answer = done)),
+    );
+    passed();
+    click(4, { shiftKey: true });
+    expect(ids(choiceOf(chose))).toEqual(["2", "3", "4", "5"]);
+
+    const before = page(0, 6);
+    const arrived = {
+      ...before.rows[3]!,
+      messageId: "new",
+      subject: "Arrived",
+    };
+    await act(async () =>
+      answer({
+        ...before,
+        total: 7,
+        viewEpoch: "2",
+        rows: [...before.rows.slice(0, 3), arrived, ...before.rows.slice(3)],
+      }),
+    );
+
+    await waitFor(() =>
+      expect(ids(choiceOf(chose))).toEqual(["2", "3", "new", "4", "5"]),
+    );
+  });
+
+  it("lets the selection go when the words being looked for change", async () => {
+    const { chose, lookFor } = renderSeveral();
+    await settled();
+
+    click(1);
+    click(3, ADDING);
+    expect(choiceOf(chose)).not.toBeNull();
+    lookFor("subject");
+
+    expect(choiceOf(chose)).toBeNull();
+  });
+
+  it("tells the reading pane nothing is selected once the list itself goes", async () => {
+    const { chose, view } = renderSeveral();
+    await settled();
+
+    click(1);
+    click(3, ADDING);
+    view.unmount();
+
+    expect(choiceOf(chose)).toBeNull();
+  });
+
+  describe("where a selection starts and where it stands", () => {
+    it("selects beside the message being read, never beside a reply that has since taken its row", async () => {
+      // A conversation's row shows its newest message, and a reply arriving makes that another one
+      // while the reader goes on showing the one opened. Selecting beside the row's message would
+      // throw away a reply nobody has seen, and leave the one being read where it is.
+      /** Six rows, the first a conversation shown by the message named. */
+      const conversationShownBy =
+        (shownBy: string, of: number, epoch: string) =>
+        async (request: { offset: number }) => {
+          const built = page(request.offset, 6);
+          return {
+            ...built,
+            viewEpoch: epoch,
+            rows: built.rows.map((row, at) =>
+              request.offset + at === 0
+                ? {
+                    ...row,
+                    messageId: shownBy,
+                    inConversation: of,
+                    conversationId: "a",
+                  }
+                : row,
+            ),
+          };
+        };
+      const { opened, chose, view } = (() => {
+        windowFor.mockImplementation(conversationShownBy("1", 2, "1"));
+        const opened = vi.fn();
+        const chose = vi.fn();
+        const drawn = (generation: number) => (
+          <I18nProvider initial="en">
+            <MessageList
+              scope={{ kind: "everything" }}
+              onOpen={opened}
+              onChoose={chose}
+              generation={generation}
+            />
+          </I18nProvider>
+        );
+        const view = render(drawn(0));
+        return {
+          opened,
+          chose,
+          view: { again: (at: number) => view.rerender(drawn(at)) },
+        };
+      })();
+      await settled();
+      click(0);
+      await waitFor(() =>
+        expect(opened).toHaveBeenLastCalledWith({
+          messageId: "1",
+          folderId: "1",
+        }),
+      );
+
+      windowFor.mockImplementation(conversationShownBy("the-reply", 3, "2"));
+      view.again(1);
+      await waitFor(() =>
+        expect(windowFor).toHaveBeenLastCalledWith(
+          expect.objectContaining({ offset: 0 }),
+        ),
+      );
+      await act(async () => {});
+
+      click(2, ADDING);
+      expect(choiceOf(chose)).toBeNull();
+      await waitFor(() =>
+        expect(opened).toHaveBeenLastCalledWith({
+          messageId: "3",
+          folderId: "1",
+        }),
+      );
+    });
+
+    it("leaves several selected as they are when a row nothing can be done to is clicked with Cmd", async () => {
+      windowFor.mockImplementation(async (request) => {
+        const built = page(request.offset, 6);
+        return {
+          ...built,
+          rows: built.rows.map((row, at) =>
+            at === 4 ? { ...row, folderId: null } : row,
+          ),
+        };
+      });
+      const opened = vi.fn();
+      const chose = vi.fn();
+      render(
+        <I18nProvider initial="en">
+          <MessageList
+            scope={{ kind: "folder", folderId: "1" }}
+            onOpen={opened}
+            onChoose={chose}
+          />
+        </I18nProvider>,
+      );
+      await settled();
+      click(1);
+      click(3, ADDING);
+      opened.mockClear();
+
+      click(4, ADDING);
+
+      expect(ids(choiceOf(chose))).toEqual(["2", "4"]);
+      expect(opened).not.toHaveBeenCalled();
+    });
+
+    it("takes a row out with Cmd+click where it was clicked, without scrolling the list away", async () => {
+      const { chose } = renderSeveral();
+      await settled();
+      click(1);
+      click(3, ADDING);
+      click(5, ADDING);
+      const scrolled = vi.spyOn(HTMLElement.prototype, "scrollTo");
+
+      click(5, ADDING);
+
+      expect(ids(choiceOf(chose))).toEqual(["2", "4"]);
+      expect(scrolled).not.toHaveBeenCalled();
+      expect(
+        screen.getByRole("listbox").getAttribute("aria-activedescendant"),
+      ).toBe("message-list-row-5");
+      scrolled.mockRestore();
+    });
+
+    it("keeps the selection when something else is filed, and ends it when any of it is", async () => {
+      const { chose, tell } = renderSeveral();
+      await settled();
+      click(1);
+      click(3, ADDING);
+
+      tell({ messageId: "6", state: "gone", folderId: "1" });
+      await act(async () => {});
+      expect(ids(choiceOf(chose))).toEqual(["2", "4"]);
+
+      tell({ messageId: "4", state: "gone", folderId: "1" });
+      await waitFor(() => expect(choiceOf(chose)).toBeNull());
+    });
+
+    it("stretches with Shift and an arrow from where the selection stands after mail has arrived above it", async () => {
+      const { chose, passed } = renderSeveral(10);
+      await settled();
+      const list = screen.getByRole("listbox");
+      click(2);
+      fireEvent.keyDown(list, { key: "ArrowDown", shiftKey: true });
+      fireEvent.keyDown(list, { key: "ArrowDown", shiftKey: true });
+      expect(ids(choiceOf(chose))).toEqual(["3", "4", "5"]);
+
+      // A message arrives at the top: every row moves down one.
+      windowFor.mockImplementation(async (request) => {
+        const built = page(request.offset, 11);
+        return {
+          ...built,
+          viewEpoch: "2",
+          rows: built.rows.map((row, at) =>
+            request.offset + at === 0
+              ? { ...row, messageId: "new" }
+              : { ...row, messageId: `${request.offset + at}` },
+          ),
+        };
+      });
+      passed();
+      await waitFor(() =>
+        expect(list.getAttribute("aria-activedescendant")).toBe(
+          "message-list-row-5",
+        ),
+      );
+
+      fireEvent.keyDown(list, { key: "ArrowDown", shiftKey: true });
+
+      expect(ids(choiceOf(chose))).toEqual(["3", "4", "5", "6"]);
+    });
+
+    it("says aloud how many are selected, which nothing on the list itself does", async () => {
+      renderSeveral();
+      await settled();
+      click(1);
+      click(3, ADDING);
+
+      const said = screen.getByText("2 messages selected");
+      expect(said.getAttribute("aria-live")).toBe("polite");
+
+      click(5);
+      await waitFor(() => expect(said.textContent).toBe(""));
+    });
+  });
+
+  describe("walking the list without reading it", () => {
+    it("moves the outline with Option and an arrow, reading nothing, and selects the row there with Space", async () => {
+      const { opened, chose } = renderSeveral();
+      await settled();
+      const list = screen.getByRole("listbox");
+      click(1);
+      await waitFor(() =>
+        expect(opened).toHaveBeenLastCalledWith({
+          messageId: "2",
+          folderId: "1",
+        }),
+      );
+      opened.mockClear();
+
+      fireEvent.keyDown(list, { key: "ArrowDown", altKey: true });
+
+      expect(list.getAttribute("aria-activedescendant")).toBe(
+        "message-list-row-2",
+      );
+      // The message being read stays the one selected, and nothing else is opened.
+      expect([selected(1), selected(2)]).toEqual(["true", "false"]);
+      expect(opened).not.toHaveBeenCalled();
+      expect(choiceOf(chose)).toBeNull();
+
+      // The menu bar still acts on the message being read, wherever the outline has gone.
+      await waitFor(() =>
+        expect(menuOffers).toHaveBeenLastCalledWith(
+          expect.objectContaining({ archive: true, markUnread: true }),
+        ),
+      );
+
+      fireEvent.keyDown(list, { key: " " });
+
+      expect(ids(choiceOf(chose))).toEqual(["2", "3"]);
+      expect(opened).toHaveBeenLastCalledWith(null);
+    });
+
+    it("moves among several with Option and an arrow, and puts rows in or takes them out with Space", async () => {
+      const { chose } = renderSeveral();
+      await settled();
+      const list = screen.getByRole("listbox");
+      click(1);
+      click(3, ADDING);
+
+      fireEvent.keyDown(list, { key: "ArrowDown", altKey: true });
+      expect(ids(choiceOf(chose))).toEqual(["2", "4"]);
+      fireEvent.keyDown(list, { key: " " });
+      expect(ids(choiceOf(chose))).toEqual(["2", "4", "5"]);
+
+      fireEvent.keyDown(list, { key: "ArrowUp", altKey: true });
+      fireEvent.keyDown(list, { key: " " });
+      expect(ids(choiceOf(chose))).toEqual(["2", "5"]);
+      expect(list.getAttribute("aria-activedescendant")).toBe(
+        "message-list-row-3",
+      );
+    });
+  });
+
+  describe("in the trash", () => {
+    beforeEach(() => {
+      tree.mockResolvedValue({
+        askedThrough: 0,
+        accounts: [
+          {
+            accountId: "acc-1",
+            email: "zeta@example.com",
+            displayName: "Zeta Quorin",
+            collapsed: false,
+            place: 0,
+            answered: true,
+            unread: 0,
+            folders: [
+              {
+                folderId: "1",
+                name: "Trash",
+                role: "trash",
+                total: 6,
+                unread: 0,
+                draftsHere: 0,
+                canReceive: true,
+              },
+              {
+                folderId: "3",
+                name: "Archive",
+                role: "archive",
+                total: 0,
+                unread: 0,
+                draftsHere: 0,
+                canReceive: true,
+              },
+            ],
+          },
+        ],
+      } as never);
+    });
+
+    it("asks before deleting several for good by the key, and keeps them when the answer is no", async () => {
+      const { chose, filedOut } = renderSeveral();
+      await settled();
+      await waitFor(() => expect(tree).toHaveBeenCalled());
+      await act(async () => {});
+      const list = screen.getByRole("listbox");
+      click(1);
+      click(3, ADDING);
+
+      fireEvent.keyDown(list, { key: "Delete" });
+      expect(
+        await screen.findByRole("alertdialog", {
+          name: "Delete these 2 messages for good?",
+        }),
+      ).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(deletingMany).not.toHaveBeenCalled();
+      expect(ids(choiceOf(chose))).toEqual(["2", "4"]);
+
+      fireEvent.keyDown(list, { key: "Delete" });
+      await screen.findByRole("alertdialog");
+      fireEvent.click(screen.getByRole("button", { name: "Delete for good" }));
+
+      await waitFor(() =>
+        expect(deletingMany).toHaveBeenCalledWith(
+          [
+            { messageId: "2", folderId: "1" },
+            { messageId: "4", folderId: "1" },
+          ],
+          true,
+        ),
+      );
+      await waitFor(() =>
+        expect(filedOut).toHaveBeenCalledWith(
+          expect.objectContaining({ messageId: "2", what: "erased" }),
+        ),
+      );
+    });
+
+    it("asks before deleting the message being read for good, by the key and by the menu bar", async () => {
+      deleting.mockResolvedValue(true);
+      const { filedOut } = renderSeveral();
+      await settled();
+      await waitFor(() => expect(tree).toHaveBeenCalled());
+      const list = screen.getByRole("listbox");
+      click(1);
+      await waitFor(() =>
+        expect(menuOffers).toHaveBeenLastCalledWith(
+          expect.objectContaining({ moveToTrash: false, deleteForGood: true }),
+        ),
+      );
+
+      act(() => chooseInTheMenu({ item: "deleteForGood" }));
+      expect(
+        await screen.findByRole("alertdialog", {
+          name: "Delete this message for good?",
+        }),
+      ).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+      fireEvent.keyDown(list, { key: "Delete" });
+      await screen.findByRole("alertdialog");
+      fireEvent.click(screen.getByRole("button", { name: "Delete for good" }));
+
+      await waitFor(() =>
+        expect(deleting).toHaveBeenCalledWith("2", "1", true),
+      );
+      expect(deleting).toHaveBeenCalledTimes(1);
+      await waitFor(() =>
+        expect(filedOut).toHaveBeenCalledWith({
+          messageId: "2",
+          folderId: "1",
+          what: "erased",
+        }),
+      );
+    });
+
+    it("offers to delete for good from a row's menu", async () => {
+      renderSeveral();
+      await settled();
+      await waitFor(() => expect(tree).toHaveBeenCalled());
+
+      fireEvent.contextMenu(screen.getByText("Subject 2"));
+
+      expect(
+        await screen.findByRole("menuitem", { name: "Delete for good…" }),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("menuitem", { name: "Move to trash" }),
+      ).toBeNull();
+    });
+  });
+
+  describe("what the folders say", () => {
+    it("greys archiving out in a row's menu where the account keeps no archive", async () => {
+      tree.mockResolvedValue({
+        askedThrough: 0,
+        accounts: [
+          {
+            accountId: "acc-1",
+            email: "zeta@example.com",
+            displayName: "Zeta Quorin",
+            collapsed: false,
+            place: 0,
+            answered: true,
+            unread: 0,
+            folders: [
+              {
+                folderId: "1",
+                name: "INBOX",
+                role: "inbox",
+                total: 6,
+                unread: 0,
+                draftsHere: 0,
+                canReceive: true,
+              },
+            ],
+          },
+        ],
+      } as never);
+      renderSeveral();
+      await settled();
+      await waitFor(() => expect(tree).toHaveBeenCalled());
+      await act(async () => {});
+
+      fireEvent.contextMenu(screen.getByText("Subject 2"));
+      const archive = await screen.findByRole("menuitem", { name: "Archive" });
+
+      expect(archive.getAttribute("aria-disabled")).toBe("true");
+    });
+
+    it("says what the core refused a press on one message with, to whoever says it under the list", async () => {
+      archiving.mockRejectedValue({
+        code: "internal",
+        message: "",
+        path: null,
+      });
+      windowFor.mockImplementation(async (request) => page(request.offset, 6));
+      const refused = vi.fn();
+      render(
+        <I18nProvider initial="en">
+          <MessageList
+            scope={{ kind: "folder", folderId: "1" }}
+            onOpen={vi.fn()}
+            onRefused={refused}
+          />
+        </I18nProvider>,
+      );
+      await settled();
+      await waitFor(() => expect(tree).toHaveBeenCalled());
+
+      fireEvent.contextMenu(screen.getByText("Subject 2"));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Archive" }));
+
+      await waitFor(() =>
+        expect(refused).toHaveBeenCalledWith({
+          code: "internal",
+          message: "",
+          path: null,
+        }),
+      );
+    });
+
+    it("moves the message being read from the menu bar's Move To, into a folder it offered", async () => {
+      moving.mockResolvedValue(true);
+      renderSeveral();
+      await settled();
+      click(1);
+      await waitFor(() =>
+        expect(menuOffers).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            places: [
+              { folderId: "3", name: "Archive" },
+              { folderId: "4", name: "Projects" },
+            ],
+          }),
+        ),
+      );
+
+      act(() => chooseInTheMenu({ item: "moveTo", folder: "9" }));
+      expect(moving).not.toHaveBeenCalled();
+
+      act(() => chooseInTheMenu({ item: "moveTo", folder: "4" }));
+      await waitFor(() => expect(moving).toHaveBeenCalledWith("2", "1", "4"));
+    });
+  });
+
+  describe("what a press and a walk leave behind", () => {
+    function selectAll() {
+      fireEvent.keyDown(screen.getByRole("listbox"), {
+        key: "a",
+        code: "KeyA",
+        ...(systemHere() === "mac" ? { metaKey: true } : { ctrlKey: true }),
+      });
+    }
+
+    /** The members of the view held back until the test lets them come. */
+    function namingHeldBack() {
+      let named: () => void = () => {};
+      const naming = members.getMockImplementation()!;
+      members.mockImplementation(
+        (request) =>
+          new Promise((done) => (named = () => done(naming(request)))),
+      );
+      return () => act(async () => named());
+    }
+
+    it("opens nothing a press took when the press was larger than the rows the list holds", async () => {
+      const { opened, chose, tell } = renderSeveral(PAGE_SIZE + 50);
+      await settled();
+      click(1);
+      selectAll();
+      await waitFor(() =>
+        expect(choiceOf(chose)?.chosen).toHaveLength(PAGE_SIZE + 50),
+      );
+      const [first, ...others] = choiceOf(chose)!.chosen;
+      marking.mockClear();
+      opened.mockClear();
+
+      tell({ ...first!, state: "gone", others });
+      await act(() => new Promise((done) => setTimeout(done, LEAVING_MS * 2)));
+
+      expect(opened).toHaveBeenLastCalledWith(null);
+      expect(marking).not.toHaveBeenCalled();
+    });
+
+    it("drops a press made while every message is being named once another choice is made meanwhile", async () => {
+      const named = namingHeldBack();
+      const { chose } = renderSeveral(PAGE_SIZE + 20);
+      await settled();
+      click(1);
+
+      selectAll();
+      fireEvent.keyDown(screen.getByRole("listbox"), { key: "Delete" });
+      click(3, ADDING);
+      await named();
+      // Long enough for a press that went ahead to have reached the core.
+      await act(() => new Promise((done) => setTimeout(done, 20)));
+
+      expect(deletingMany).not.toHaveBeenCalled();
+      expect(choiceOf(chose)).not.toBeNull();
+    });
+
+    it("drops a mark made while every message is being named once another choice is made meanwhile", async () => {
+      const named = namingHeldBack();
+      renderSeveral(PAGE_SIZE + 20);
+      await settled();
+      click(1);
+      markingMany.mockClear();
+
+      selectAll();
+      fireEvent.keyDown(screen.getByRole("listbox"), { key: "u" });
+      click(3, ADDING);
+      await named();
+      await act(() => new Promise((done) => setTimeout(done, 20)));
+
+      expect(markingMany).not.toHaveBeenCalled();
+    });
+
+    it("moves to the trash rather than deleting for good what the selection grew to hold outside it", async () => {
+      tree.mockResolvedValue({
+        askedThrough: 0,
+        accounts: [
+          {
+            accountId: "acc-1",
+            email: "zeta@example.com",
+            displayName: "Zeta Quorin",
+            collapsed: false,
+            place: 0,
+            answered: true,
+            unread: 0,
+            folders: [
+              {
+                folderId: "1",
+                name: "Trash",
+                role: "trash",
+                total: 6,
+                unread: 0,
+                draftsHere: 0,
+                canReceive: true,
+              },
+              {
+                folderId: "4",
+                name: "Projects",
+                role: "custom",
+                total: 1,
+                unread: 0,
+                draftsHere: 0,
+                canReceive: true,
+              },
+            ],
+          },
+        ],
+      } as never);
+      let named: () => void = () => {};
+      members.mockImplementation(
+        () =>
+          new Promise((done) => {
+            named = () =>
+              done([
+                ...page(0, 6).rows.map((row) => ({
+                  messageId: row.messageId,
+                  folderId: "1",
+                  unread: row.unread,
+                })),
+                { messageId: "elsewhere", folderId: "4", unread: false },
+              ]);
+          }),
+      );
+      const { chose } = renderSeveral(PAGE_SIZE + 20);
+      await settled();
+      await waitFor(() => expect(tree).toHaveBeenCalled());
+      click(1);
+      selectAll();
+      await waitFor(() =>
+        expect(menuOffers).toHaveBeenLastCalledWith(
+          expect.objectContaining({ deleteForGood: true }),
+        ),
+      );
+
+      act(() => chooseInTheMenu({ item: "deleteForGood" }));
+      await act(async () => named());
+
+      await waitFor(() => expect(deletingMany).toHaveBeenCalledTimes(1));
+      expect(deletingMany.mock.calls[0]?.[1]).not.toBe(true);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(ids(choiceOf(chose))).toContain("elsewhere");
+    });
+
+    it("reads on from the message being read when it is filed while the place walks", async () => {
+      const { opened, tell } = renderSeveral();
+      await settled();
+      const list = screen.getByRole("listbox");
+      click(1);
+      fireEvent.keyDown(list, { key: "ArrowDown", altKey: true });
+
+      tell({ messageId: "2", state: "gone", folderId: "1" });
+
+      await waitFor(() =>
+        expect(opened).toHaveBeenLastCalledWith({
+          messageId: "3",
+          folderId: "1",
+        }),
+      );
+    });
+
+    it("moves the place off a row filed while it walks, and reads nothing there", async () => {
+      const { opened, tell } = renderSeveral();
+      await settled();
+      const list = screen.getByRole("listbox");
+      click(1);
+      fireEvent.keyDown(list, { key: "ArrowDown", altKey: true });
+      opened.mockClear();
+
+      tell({ messageId: "3", state: "gone", folderId: "1" });
+      await act(() => new Promise((done) => setTimeout(done, LEAVING_MS * 2)));
+
+      expect(opened).not.toHaveBeenCalled();
+      // The place stands on the row that came up, and the message being read is still drawn chosen.
+      expect(list.getAttribute("aria-activedescendant")).toBe(
+        "message-list-row-2",
+      );
+      expect(selected(1)).toBe("true");
+    });
+
+    it("throws away the message being read, not the outlined row, with Delete while the place walks", async () => {
+      renderSeveral();
+      await settled();
+      const list = screen.getByRole("listbox");
+      click(1);
+      fireEvent.keyDown(list, { key: "ArrowDown", altKey: true });
+
+      fireEvent.keyDown(list, { key: "Delete" });
+
+      await waitFor(() =>
+        expect(deleting).toHaveBeenCalledWith("2", "1", false),
+      );
+      expect(deleting).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps several selected, and reads nothing, when the row under the place alone is filed", async () => {
+      const { opened, chose, tell } = renderSeveral(8);
+      await settled();
+      click(1);
+      click(3, ADDING);
+      click(5, ADDING);
+      click(5, ADDING);
+      opened.mockClear();
+
+      tell({ messageId: "6", state: "gone", folderId: "1" });
+      await act(() => new Promise((done) => setTimeout(done, LEAVING_MS * 2)));
+
+      expect(ids(choiceOf(chose))).toEqual(["2", "4"]);
+      expect(opened).not.toHaveBeenCalled();
+    });
+
+    it("follows a dot clicked on a selected message, so the pane offers the mark that changes something", async () => {
+      const { chose } = renderSeveral(8);
+      await settled();
+      click(4);
+      click(5, ADDING);
+      expect(choiceOf(chose)?.unread).toBe(true);
+
+      const row = document.getElementById("message-list-row-5")!;
+      fireEvent.click(
+        row.querySelector<HTMLButtonElement>(
+          'button[aria-label="Mark as read"]',
+        )!,
+      );
+
+      await waitFor(() => expect(choiceOf(chose)?.unread).toBe(false));
+    });
+
+    it("plays nothing out for a message the core did not file, being where it was asked to go", async () => {
+      archiving.mockResolvedValue(false);
+      const { filedOut } = renderSeveral();
+      await settled();
+
+      fireEvent.contextMenu(screen.getByText("Subject 2"));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Archive" }));
+
+      await waitFor(() => expect(archiving).toHaveBeenCalledWith("3", "1"));
+      await act(async () => {});
+      expect(filedOut).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("every message at once", () => {
+    function selectAllByKey() {
+      fireEvent.keyDown(screen.getByRole("listbox"), {
+        key: "a",
+        code: "KeyA",
+        ...(systemHere() === "mac" ? { metaKey: true } : { ctrlKey: true }),
+      });
+    }
+
+    it("selects every message with Cmd+A: what the list holds at once, and the rest as the core names it", async () => {
+      const { opened, chose } = renderSeveral(PAGE_SIZE * 2 + 50);
+      await settled();
+      click(1);
+      windowFor.mockClear();
+
+      selectAllByKey();
+
+      expect(opened).toHaveBeenLastCalledWith(null);
+      expect(choiceOf(chose)?.chosen).toHaveLength(PAGE_SIZE);
+      await waitFor(() =>
+        expect(choiceOf(chose)?.chosen).toHaveLength(PAGE_SIZE * 2 + 50),
+      );
+      // Named once, and not read: a hundred thousand rows are not a thousand pages to draw.
+      expect(members).toHaveBeenCalledTimes(1);
+      const asked = windowFor.mock.calls.map(([request]) => request.offset);
+      expect(asked).not.toContain(PAGE_SIZE * 2);
+      // The list is not scrolled, and its own selection stays where it was.
+      expect(
+        screen.getByRole("listbox").getAttribute("aria-activedescendant"),
+      ).toBe("message-list-row-1");
+    });
+
+    it("waits for every message to be named before a press made meanwhile, and presses all of them", async () => {
+      // Pressed while the core is naming the rest, a press that did not wait would throw away the
+      // first page and open one of the others.
+      let named: () => void = () => {};
+      const naming = members.getMockImplementation()!;
+      members.mockImplementation(
+        (request) =>
+          new Promise((done) => (named = () => done(naming(request)))),
+      );
+      const { chose } = renderSeveral(PAGE_SIZE + 20);
+      await settled();
+      const list = screen.getByRole("listbox");
+      click(1);
+
+      selectAllByKey();
+      fireEvent.keyDown(list, { key: "Delete" });
+      await act(async () => {});
+      expect(deletingMany).not.toHaveBeenCalled();
+
+      await act(async () => named());
+
+      await waitFor(() => expect(deletingMany).toHaveBeenCalledTimes(1));
+      expect(deletingMany.mock.calls[0]?.[0]).toHaveLength(PAGE_SIZE + 20);
+      expect(choiceOf(chose)?.chosen).toHaveLength(PAGE_SIZE + 20);
+    });
+
+    it("keeps what the list holds selected when the core cannot name the rest, and asks no more", async () => {
+      members.mockRejectedValue({
+        code: "storageUnavailable",
+        message: "",
+        path: null,
+      });
+      const { chose } = renderSeveral(PAGE_SIZE + 20);
+      await settled();
+
+      selectAllByKey();
+      // Pressed while the rest was being named: a press on all of them, which the core could not
+      // name, and so made on nothing.
+      fireEvent.keyDown(screen.getByRole("listbox"), { key: "Delete" });
+
+      await waitFor(() => expect(members).toHaveBeenCalledTimes(1));
+      await act(() => new Promise((done) => setTimeout(done, 20)));
+      expect(choiceOf(chose)?.chosen).toHaveLength(PAGE_SIZE);
+      expect(choiceOf(chose)?.refused?.code).toBe("storageUnavailable");
+      expect(members).toHaveBeenCalledTimes(1);
+      expect(deletingMany).not.toHaveBeenCalled();
+    });
+
+    it("selects every message from the menu bar's Select All while the list has the keys", async () => {
+      // The system's item asks the page to select everything, and the page hears it from its body
+      // first, measured on the engine.
+      const { chose } = renderSeveral();
+      await settled();
+      const list = screen.getByRole("listbox");
+      act(() => list.focus());
+
+      const asked = new Event("selectstart", {
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        document.body.dispatchEvent(asked);
+      });
+
+      expect(ids(choiceOf(chose))).toEqual(["1", "2", "3", "4", "5", "6"]);
+      expect(asked.defaultPrevented).toBe(true);
+    });
+
+    it("leaves the menu's Select All to whatever else has the keys", async () => {
+      const { chose } = renderSeveral();
+      await settled();
+      const field = document.createElement("input");
+      document.body.append(field);
+      act(() => field.focus());
+
+      const asked = new Event("selectstart", {
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        document.body.dispatchEvent(asked);
+      });
+      field.remove();
+
+      expect(choiceOf(chose)).toBeNull();
+      expect(asked.defaultPrevented).toBe(false);
+    });
+
+    it("reads the one message of a folder that holds one, and selects nothing in an empty one", async () => {
+      const { opened, chose } = renderSeveral(1);
+      await settled();
+
+      selectAllByKey();
+
+      expect(choiceOf(chose)).toBeNull();
+      await waitFor(() =>
+        expect(opened).toHaveBeenLastCalledWith({
+          messageId: "1",
+          folderId: "1",
+        }),
+      );
+    });
+  });
+
+  describe("moving from a row's menu", () => {
+    async function moveFromTheMenuOf(subject: string) {
+      fireEvent.contextMenu(screen.getByText(subject));
+      fireEvent.keyDown(
+        await screen.findByRole("menuitem", { name: "Move to" }),
+        { key: "ArrowRight" },
+      );
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Projects" }),
+      );
+    }
+
+    it("moves the message of a row to a folder of its account, from the folders the list has read", async () => {
+      const { filedOut } = renderSeveral();
+      await settled();
+      await waitFor(() => expect(tree).toHaveBeenCalledTimes(1));
+
+      await moveFromTheMenuOf("Subject 2");
+
+      await waitFor(() => expect(moving).toHaveBeenCalledWith("3", "1", "4"));
+      await waitFor(() =>
+        expect(filedOut).toHaveBeenCalledWith({
+          messageId: "3",
+          folderId: "1",
+          what: "moved",
+        }),
+      );
+      // The folder it is in is not somewhere to move it to.
+      expect(screen.queryByRole("menuitem", { name: "Inbox" })).toBeNull();
+    });
+
+    it("moves every selected message from the menu of one of them, as one press", async () => {
+      const { filedOut } = renderSeveral();
+      await settled();
+      click(1);
+      click(3, ADDING);
+
+      await moveFromTheMenuOf("Subject 3");
+
+      await waitFor(() =>
+        expect(movingMany).toHaveBeenCalledWith(
+          [
+            { messageId: "2", folderId: "1" },
+            { messageId: "4", folderId: "1" },
+          ],
+          "4",
+        ),
+      );
+      await waitFor(() =>
+        expect(filedOut).toHaveBeenCalledWith(
+          expect.objectContaining({ what: "moved", messageId: "2" }),
+        ),
+      );
+      expect(moving).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the menu bar's Message menu", () => {
+    const OFF = {
+      archive: false,
+      moveToTrash: false,
+      deleteForGood: false,
+      markRead: false,
+      markUnread: false,
+      places: [],
+    };
+    /** Where a message of the inbox could be moved, as the menu names the folders. */
+    const PLACES = [
+      { folderId: "3", name: "Archive" },
+      { folderId: "4", name: "Projects" },
+    ];
+
+    function lastOffered() {
+      const calls = menuOffers.mock.calls;
+      return calls[calls.length - 1]?.[0];
+    }
+
+    it("offers nothing until a message is read, and then what can be done to it", async () => {
+      renderSeveral();
+      await settled();
+      await waitFor(() => expect(lastOffered()).toEqual(OFF));
+
+      // "Subject 1" is read, so marking it read would change nothing.
+      click(1);
+
+      await waitFor(() =>
+        expect(lastOffered()).toEqual({
+          archive: true,
+          moveToTrash: true,
+          deleteForGood: false,
+          markRead: false,
+          markUnread: true,
+          places: PLACES,
+        }),
+      );
+    });
+
+    it("does to the message being read what its item says, as its row's menu does", async () => {
+      const { filedOut } = renderSeveral();
+      await settled();
+      click(1);
+      await waitFor(() => expect(lastOffered()?.archive).toBe(true));
+
+      act(() => chooseInTheMenu({ item: "archive" }));
+
+      await waitFor(() => expect(archiving).toHaveBeenCalledWith("2", "1"));
+      await waitFor(() =>
+        expect(filedOut).toHaveBeenCalledWith({
+          messageId: "2",
+          folderId: "1",
+          what: "archived",
+        }),
+      );
+    });
+
+    it("marks the message being read unread, and offers to mark it read again", async () => {
+      renderSeveral();
+      await settled();
+      click(1);
+      await waitFor(() => expect(lastOffered()?.markUnread).toBe(true));
+      marking.mockClear();
+
+      act(() => chooseInTheMenu({ item: "markUnread" }));
+
+      expect(marking).toHaveBeenCalledWith("2", "1", false);
+      await waitFor(() =>
+        expect(lastOffered()).toEqual({
+          archive: true,
+          moveToTrash: true,
+          deleteForGood: false,
+          markRead: true,
+          markUnread: false,
+          places: PLACES,
+        }),
+      );
+    });
+
+    it("does nothing for an item it has greyed out", async () => {
+      renderSeveral();
+      await settled();
+      click(1);
+      await waitFor(() => expect(lastOffered()?.markRead).toBe(false));
+      marking.mockClear();
+
+      act(() => chooseInTheMenu({ item: "markRead" }));
+
+      expect(marking).not.toHaveBeenCalled();
+    });
+
+    it("acts on every selected message while several are, as one press", async () => {
+      renderSeveral(8);
+      await settled();
+      click(4);
+      click(5, ADDING);
+      await waitFor(() =>
+        expect(lastOffered()).toEqual({
+          archive: true,
+          moveToTrash: true,
+          deleteForGood: false,
+          markRead: true,
+          markUnread: true,
+          places: PLACES,
+        }),
+      );
+
+      act(() => chooseInTheMenu({ item: "moveToTrash" }));
+
+      await waitFor(() =>
+        expect(deletingMany).toHaveBeenCalledWith([
+          { messageId: "5", folderId: "1" },
+          { messageId: "6", folderId: "1" },
+        ]),
+      );
+      expect(deleting).not.toHaveBeenCalled();
+    });
+
+    it("offers nothing under a panel, and acts on nothing there", async () => {
+      windowFor.mockImplementation(async (request) => page(request.offset, 6));
+      const drawn = (covered: boolean) => (
+        <I18nProvider initial="en">
+          <MessageList
+            scope={{ kind: "folder", folderId: "1" }}
+            onOpen={vi.fn()}
+            covered={covered}
+          />
+        </I18nProvider>
+      );
+      const view = render(drawn(false));
+      await settled();
+      click(1);
+      await waitFor(() => expect(lastOffered()?.archive).toBe(true));
+
+      view.rerender(drawn(true));
+      await waitFor(() => expect(lastOffered()).toEqual(OFF));
+      archiving.mockClear();
+      act(() => chooseInTheMenu({ item: "archive" }));
+
+      expect(archiving).not.toHaveBeenCalled();
+    });
+
+    it("offers nothing once the list has gone", async () => {
+      const { view } = renderSeveral();
+      await settled();
+      click(1);
+      await waitFor(() => expect(lastOffered()?.archive).toBe(true));
+
+      view.unmount();
+
+      expect(lastOffered()).toEqual(OFF);
+    });
   });
 });

@@ -35,6 +35,7 @@ export const ERROR_MESSAGE_KEYS: Record<ErrorCode, TranslationKey> = {
   noNumbersLeftForAnAccount: "error.noNumbersLeftForAnAccount",
   masterPasswordRejected: "error.masterPasswordRejected",
   folderCannotReceive: "error.folderCannotReceive",
+  noArchive: "error.noArchive",
   noPlaceToSave: "error.noPlaceToSave",
   fileNotWritten: "error.fileNotWritten",
   fileTooLarge: "error.fileTooLarge",

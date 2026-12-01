@@ -53,18 +53,30 @@ export function unfoldedFrom(
 }
 
 /**
- * Where the selection goes when the row it is on leaves: the next one the way the person was
- * going, and the one the other way when there is nothing that way — at the top of a folder going
- * up, at the bottom going down. Nothing when the row was the last one there is.
+ * Where the selection goes when the row it is on leaves, and every row in `leaving` with it: the
+ * nearest one that stays the way the person was going, and the nearest the other way when nothing
+ * stays that way — at the top of a folder going up, at the bottom going down. Nothing when no row
+ * stays at all.
  */
 export function nextAfterLeaving(
   at: number,
   total: number,
   heading: "up" | "down",
+  leaving: ReadonlySet<number> = new Set([at]),
 ): number | null {
-  const above = at > 0 ? at - 1 : null;
-  const below = at < total - 1 ? at + 1 : null;
-  return heading === "up" ? (above ?? below) : (below ?? above);
+  const below = () => {
+    for (let place = at + 1; place < total; place += 1) {
+      if (!leaving.has(place)) return place;
+    }
+    return null;
+  };
+  const above = () => {
+    for (let place = at - 1; place >= 0; place -= 1) {
+      if (!leaving.has(place)) return place;
+    }
+    return null;
+  };
+  return heading === "up" ? (above() ?? below()) : (below() ?? above());
 }
 
 /** How many places the open conversations add to the list. */

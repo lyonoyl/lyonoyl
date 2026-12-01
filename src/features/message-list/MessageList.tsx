@@ -7,23 +7,22 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
 } from "react";
 
-import {
-  listsConversations,
-  questionKey,
-  type LeftAt,
-} from "@/entities/mailbox";
+import { listsConversations, questionKey } from "@/entities/mailbox";
 import { listOf, useI18n } from "@/shared/i18n";
 import { ListSaysNothing } from "./ListSaysNothing";
-import {
-  archiveMessage,
-  deleteMessage,
-  markMessageRead,
-  tryActionAgain,
-} from "@/shared/ipc/client";
-import type { DensityDto } from "@/shared/ipc/generated/DensityDto";
+import type { ChosenDto } from "@/shared/ipc/generated/ChosenDto";
+import { ForGood } from "@/shared/ui/ForGood";
+import { addsToTheChoice } from "@/shared/ui/keys";
+import { useAnyQuestionUp, useForGood } from "@/shared/ui/useForGood";
+import { asChosen, type ChosenAction } from "./chosen";
+import { filedTogether } from "./filed";
+import { useFolders } from "./useFolders";
+import { useMessageMenu } from "./useMessageMenu";
+import { usePicked, type Click } from "./usePicked";
+import { useRowActions } from "./useRowActions";
+import { useScrollPlace } from "./useScrollPlace";
 import {
   ACTS_ON_THE_CHOSEN,
   addedBy,
@@ -41,14 +40,17 @@ import {
   LIST_GUTTER,
   LIST_ID,
   ROW_HEIGHT,
+  LEAVING_MS,
   rowDates,
   rowId,
 } from "./rows";
 
 /** A list of nothing, for the rows on a screen before there is a screen. */
 const LIST_SHAPE = { places: 0, height: 1, gutter: 0 };
-import { InsideRow, LEAVING_MS, Row, rowWords } from "./MessageRow";
-import type { ViewScopeDto } from "@/shared/ipc/generated/ViewScopeDto";
+import { InsideRow } from "./InsideRow";
+import { MessageRow } from "./MessageRow";
+import { rowWords } from "./rowWords";
+import type { MessageListProps } from "./MessageListProps";
 import { useMessageWindows } from "./useMessageWindows";
 
 
@@ -76,97 +78,13 @@ export function MessageList({
   onPlace,
   onMarking,
   chosenElsewhere = 0,
-}: {
-  scope: ViewScopeDto;
-  density?: DensityDto;
-  unreadOnly?: boolean;
-  /** Shown instead of the plain "folder is empty" line when the caller has something better. */
-  emptyState?: ReactNode;
-  /**
-   * Draws nothing at all when there is nothing, rather than saying so.
-   *
-   * For a caller that shows this list beside something else and says "empty" once for both: two
-   * lines saying a folder is empty, or one saying it over drafts that are right there above it,
-   * is a folder contradicting itself.
-   */
-  quietWhenEmpty?: boolean;
-  /**
-   * Told whether the list has answered yet, with what it holds or with a refusal.
-   *
-   * `onHolds` is unsaid for both a list still asking and one that was refused. A caller that waits
-   * for this before drawing something beside it has to tell the two apart, or a refusal would keep
-   * it waiting for ever.
-   */
-  onAnswered?: (answered: boolean) => void;
-  /**
-   * The message the person is now reading, and the folder they are reading it in.
-   *
-   * The folder travels with it because nothing downstream can work it out: a message may sit in an
-   * inbox and in a folder somebody made, and the copy that is acted on has to be the one on the
-   * screen. Asked of the message itself, the answer was whichever placement the index listed first.
-   */
-  onOpen?: (
-    opened: { messageId: string; folderId: FolderIdDto | null } | null,
-  ) => void;
-  /**
-   * A message filed away or thrown out somewhere else in the window, and what became of it — or,
-   * `unread`, one marked read by being opened and put back from the notice under the list.
-   *
-   * The buttons that do it live on the message being read, and the list is what has to close up
-   * afterwards. Told rather than asked: waiting for the server to say so is the wait a person
-   * reads as nothing having happened.
-   */
-  filed?: {
-    messageId: string;
-    state: "gone" | "back" | "unread";
-    folderId?: FolderIdDto;
-  } | null;
-  /**
-   * How many this list holds, once it knows.
-   *
-   * Told to whoever draws around it rather than asked for again: the pane beside this one says
-   * something different when there is nothing to choose, and the trash offers to empty itself
-   * only when it has something in it. Both are the same number this already has.
-   */
-  onHolds?: (holds: number | null) => void;
-  /** Bumped by the caller when the index changed, which is when this reads what it holds again. */
-  generation?: number;
-  /**
-   * Told when a message was thrown away or filed from here, in the same words the reader uses.
-   *
-   * What comes back through `filed` is what closes the list up over it, so a message thrown away
-   * by a key and one thrown away by a button leave in exactly the same way.
-   */
-  onFiled?: (filed: {
-    messageId: string;
-    folderId: FolderIdDto;
-    what: "archived" | "deleted" | "read";
-  }) => void;
-  /**
-   * Where the person left this mailbox, read once when the list appears: the message they had open
-   * is shown chosen again, and nothing is opened or marked by it; the list is scrolled back.
-   */
-  returnTo?: LeftAt;
-  /** Told where the person is in this mailbox, whenever that changes, so it can be returned to. */
-  onPlace?: (left: LeftAt) => void;
-  /**
-   * Told of a message marked read or unread the moment its dot changes, with the write that says
-   * so: the counts around the list move in the same frame, and back if the write fails.
-   */
-  onMarking?: (
-    folderId: FolderIdDto,
-    read: boolean,
-    written: Promise<number>,
-  ) => void;
-  /**
-   * Bumped by the caller when the person chose something this list does not hold, which the
-   * reader then shows. The list lets go of its own choice: a row still drawn as chosen says the
-   * reader is showing it.
-   */
-  chosenElsewhere?: number;
-}) {
+  onChoose,
+  covered = false,
+  onRefused,
+}: MessageListProps) {
   const { t, language, dir } = useI18n();
   const query = useMemo(() => ({ scope, unreadOnly }), [scope, unreadOnly]);
+  const windows = useMessageWindows(query);
   const {
     total,
     opened,
@@ -177,14 +95,44 @@ export function MessageList({
     error,
     rowAt,
     requestRange,
-    showRead,
-    readWritten,
     holdsAll,
     reread,
     showGone,
     showBack,
     positionOf,
-  } = useMessageWindows(query);
+    positionsOf,
+  } = windows;
+  const tree = useFolders(generation);
+  const forGood = useForGood();
+  const questionUp = useAnyQuestionUp();
+  const {
+    selection,
+    picked,
+    pickedNow,
+    drop,
+    choose,
+    answerKey,
+    choice,
+    followRead,
+    writing,
+  } = usePicked({
+    query,
+    windows,
+    tree,
+    onFiled,
+    onMarking,
+    onChoose,
+    askForGood: forGood.ask,
+  });
+  const { toggleRead, throwAway, move, archive, tryAgain } = useRowActions({
+    windows,
+    tree,
+    onFiled,
+    onMarking,
+    onRefused,
+    onShownRead: followRead,
+    askForGood: forGood.ask,
+  });
 
   // What it holds, said outward whenever it changes and unsaid while it is unknown: a pane that
   // was told "nothing" during a round trip says the wrong thing for as long as the round trip
@@ -211,74 +159,6 @@ export function MessageList({
   // Every word a row shows, once for the whole list rather than once a row.
   const words = useMemo(() => rowWords(t), [t]);
 
-  // What a person does with the explanation on a row. The window is not told the outcome: the row
-  // stops explaining itself when the next window says so, which is when the core has actually put
-  // the instruction back.
-  const tryAgain = useCallback(
-    (messageId: string, folderId: FolderIdDto) => {
-      tryActionAgain(messageId, folderId)
-        // Back in the queue, which is what the next read shows: on its way rather than stopped.
-        .then(reread)
-        .catch(() => {
-          /* The explanation stays on the row, which is the honest answer to "it did not happen". */
-        });
-    },
-    [reread],
-  );
-
-  /**
-   * Throwing a message away, wherever it was asked for.
-   *
-   * One function rather than one per control: the key and the menu item must do the same work,
-   * including the guard that stops a second press while the first is still going and the line
-   * that plays the row out of the list. Two copies is how a control that looks the same starts
-   * behaving differently.
-   */
-  const throwAway = useCallback(
-    (messageId: string, folderId: FolderIdDto) => {
-      if (throwing.current) return;
-      throwing.current = true;
-
-      deleteMessage(messageId, folderId, false)
-        .then(() => onFiled?.({ messageId, folderId, what: "deleted" }))
-        .catch(() => {
-          /* The row stays. What could not be done is said on the row by the next window. */
-        })
-        .finally(() => {
-          throwing.current = false;
-        });
-    },
-    [onFiled],
-  );
-
-  /** The same, for filing a message where the account keeps what it is done with. */
-  const archive = useCallback(
-    (messageId: string, folderId: FolderIdDto) => {
-      archiveMessage(messageId, folderId)
-        .then(() => onFiled?.({ messageId, folderId, what: "archived" }))
-        .catch(() => {
-          /* Said on the row by the next window, the same way a refused deletion is. */
-        });
-    },
-    [onFiled],
-  );
-
-  // Shown before it is written down, and put back if the writing fails. The core answers with the
-  // same thing once it has it — it lays what a person asked for over what the server knows — so
-  // this only spares the round trip, at the one moment where a delay is felt.
-  const toggleRead = useCallback(
-    (messageId: string, folderId: FolderIdDto, read: boolean) => {
-      showRead(messageId, read);
-
-      const written = markMessageRead(messageId, folderId, read);
-      onMarking?.(folderId, read, written);
-      written
-        .catch(() => showRead(messageId, !read))
-        .finally(() => readWritten(messageId));
-    },
-    [showRead, readWritten, onMarking],
-  );
-
   const viewport = useRef<HTMLDivElement>(null);
   /**
    * The row the person chose, or none — which is where a list starts: coming into a mailbox is not
@@ -302,20 +182,20 @@ export function MessageList({
    */
   const heading = useRef<"up" | "down">("down");
   /** Rows playing their way out, kept in the list until the animation has finished. */
-  const [going, setGoing] = useState<string[]>([]);
+  const [going, setGoing] = useState<ReadonlySet<string>>(new Set());
   /**
-   * One wait per row on its way out, by message.
+   * The wait each row on its way out is under, by message: one wait for a press, however many
+   * messages it holds.
    *
    * Not one per effect: filing a second message before the first has finished sliding would then
    * cancel the first one's wait, and that row would never leave the list at all — invisible, still
-   * counted, still taking its place.
+   * counted, still taking its place. A row put back while it slides leaves its press's wait, which
+   * takes out only the rows still under it.
    */
   const settling = useRef(new Map<string, number>());
-  /** Whether a key press is still being answered, so held-down keys throw one message away. */
-  const throwing = useRef(false);
   useEffect(
     () => () => {
-      for (const wait of settling.current.values()) {
+      for (const wait of new Set(settling.current.values())) {
         window.clearTimeout(wait);
       }
     },
@@ -358,6 +238,8 @@ export function MessageList({
    * same one again.
    */
   const announced = useRef<string | null>(returnTo?.messageId ?? null);
+  /** The same, drawn: what the menu bar offers to do to it is drawn from it. */
+  const [reading, setReading] = useState(announced.current);
   const announcedIn = useRef<FolderIdDto | null>(returnTo?.folderId ?? null);
   const announcedUnder = useRef<string | null>(
     returnTo?.conversationId ?? null,
@@ -379,6 +261,16 @@ export function MessageList({
   const went = useRef<{ index: number; at: number | null } | null>(null);
   /** Counts every choice, so one that moves nothing still reaches the effect that spends `went`. */
   const [choices, setChoices] = useState(0);
+  /**
+   * Whether the list's place has walked off the message being read, by Option and an arrow: the
+   * reader goes on showing it, its row goes on being drawn chosen, and the place is drawn apart.
+   */
+  const walking = useRef(false);
+  /**
+   * The message the list's place stands on where that is not the message being read — while
+   * several are selected, or while walking — followed by name as mail arriving moves every row.
+   */
+  const standing = useRef<string | null>(null);
 
   /** The rows on the screen now, read from where it is scrolled to. */
   const onScreen = useRef(() => rowsOnScreen(0, 0, LIST_SHAPE, []));
@@ -406,18 +298,30 @@ export function MessageList({
       top: onScreen.current().top,
     });
 
-  /** Nothing chosen and nothing open, because what was open is not in this list any more. */
-  const letGo = useCallback(() => {
+  /**
+   * Nothing is read: as several messages come to be selected, and the rows the selection moves
+   * over are not opened or marked read while they are; and on the way to nothing chosen at all.
+   */
+  const stopReading = useCallback(() => {
     went.current = null;
+    walking.current = false;
     announced.current = null;
+    setReading(null);
     announcedIn.current = null;
     announcedUnder.current = null;
     seenAt.current = null;
-    setActive(null);
-    setInside(null);
     onOpen?.(null);
     tellPlace.current();
   }, [onOpen]);
+
+  /** Nothing chosen and nothing open, because what was open is not in this list any more. */
+  const letGo = useCallback(() => {
+    drop();
+    standing.current = null;
+    setActive(null);
+    setInside(null);
+    stopReading();
+  }, [drop, stopReading]);
 
   // Each bump once, whatever else renders this again: a choice made elsewhere is let go of when it
   // is made, and a row chosen here afterwards stays chosen.
@@ -468,7 +372,14 @@ export function MessageList({
       went.current.at === inside;
 
     if (!arrived) {
-      if (announced.current === null) return;
+      // The list's place, where it stands apart from what is being read: by name, the way the
+      // message being read is followed below.
+      if (walking.current || announced.current === null) {
+        const at =
+          standing.current === null ? null : positionOf(standing.current);
+        if (at !== null && at !== active) setActive(at);
+        return;
+      }
 
       const found = whereIs(announced.current, inside !== null);
       if (found !== null) {
@@ -513,6 +424,7 @@ export function MessageList({
     // The conversation it was chosen in is kept with it, where the row stands for a conversation:
     // a reply arriving makes the row show another message, and the row still stands for this one.
     announced.current = chosen.messageId;
+    setReading(chosen.messageId);
     announcedIn.current = chosen.folderId;
     announcedUnder.current =
       inside !== null || listsConversations(scope) ? row.conversationId : null;
@@ -546,6 +458,7 @@ export function MessageList({
     onOpen,
     onFiled,
     toggleRead,
+    positionOf,
   ]);
 
   // A conversation closes for reasons of its own: the row it hangs under was pressed, or mail
@@ -574,12 +487,15 @@ export function MessageList({
     askedBefore.current = asked;
     went.current = null;
     seenAt.current = null;
+    walking.current = false;
+    standing.current = null;
+    drop();
     setActive(null);
     setInside(null);
-    setGoing([]);
+    setGoing(new Set());
     settling.current.clear();
     viewport.current?.scrollTo({ top: 0 });
-  }, [scope]);
+  }, [scope, drop]);
 
   // The set can shrink under a selection nobody moved. Left alone, the selection names a row that is
   // not drawn; it lets go of the row, and the effect above finds the message again or lets it go.
@@ -591,34 +507,12 @@ export function MessageList({
     }
   }, [active, total]);
 
-  // Scrolled back to the row the person left at the top, once there is a list long enough to scroll,
-  // with the gutter above it that the top of the list has. A list left at its top is where it
-  // starts, and is not moved at all.
-  const returned = useRef(returnTo === undefined);
-  useEffect(() => {
-    if (returned.current || status !== "ready") return;
-    returned.current = true;
-    const top = returnTo?.top ?? 0;
-    if (top === 0) return;
-    const [offset] = virtualizer.getOffsetForIndex(top, "start") ?? [0];
-    virtualizer.scrollToOffset(Math.max(0, offset - LIST_GUTTER));
-    // Once, on the first answer; `returnTo` is read when the list appears and not after.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status]);
-
-  /** The scroll, said at most once a frame, and only once the list is back where it was left. */
-  const scrolling = useRef<number | null>(null);
-  const scrolled = useCallback(() => {
-    if (!returned.current || scrolling.current !== null) return;
-    scrolling.current = window.requestAnimationFrame(() => {
-      scrolling.current = null;
-      tellPlace.current();
-    });
-  }, []);
-  useEffect(
-    () => () => window.cancelAnimationFrame(scrolling.current ?? 0),
-    [],
-  );
+  const scrolled = useScrollPlace({
+    returnTo,
+    ready: status === "ready",
+    virtualizer,
+    tell: tellPlace,
+  });
 
   const items = virtualizer.getVirtualItems();
   // What is on screen is asked for by row of the list, not by place in it: an open conversation
@@ -640,6 +534,10 @@ export function MessageList({
   const goTo = useCallback(
     (index: number, at: number | null) => {
       if (total === 0) return;
+      // One message read is the selection again, whatever was selected with it.
+      drop();
+      walking.current = false;
+      standing.current = null;
       const clamped = Math.max(0, Math.min(index, total - 1));
       if (active !== null && clamped !== active) {
         heading.current = clamped > active ? "down" : "up";
@@ -657,11 +555,64 @@ export function MessageList({
         placeOf(clamped, unfolded) + (at === null ? 0 : at + 1),
       );
     },
-    [active, total, virtualizer, unfolded],
+    [active, total, virtualizer, unfolded, drop],
   );
 
   /** Moving to a row of the list leaves whatever conversation was being walked through. */
   const moveTo = useCallback((index: number) => goTo(index, null), [goTo]);
+
+  /** Moves the selection among several selected, opening nothing. */
+  const standOn = useCallback(
+    (index: number, scroll = true) => {
+      if (active !== null && index !== active) {
+        heading.current = index > active ? "down" : "up";
+      }
+      went.current = null;
+      walking.current = false;
+      standing.current = rowAt(index)?.messageId ?? null;
+      setActive(index);
+      setInside(null);
+      if (scroll) virtualizer.scrollToIndex(placeOf(index, unfolded));
+    },
+    [active, virtualizer, unfolded, rowAt],
+  );
+
+  /** Moves the list's place, opening nothing and selecting nothing it did not already select. */
+  const walkTo = useCallback(
+    (index: number) => {
+      if (pickedNow.current.size > 1) {
+        standOn(index);
+        return;
+      }
+      if (active !== null && index !== active) {
+        heading.current = index > active ? "down" : "up";
+      }
+      went.current = null;
+      walking.current = announced.current !== null;
+      standing.current = rowAt(index)?.messageId ?? null;
+      setActive(index);
+      setInside(null);
+      virtualizer.scrollToIndex(placeOf(index, unfolded));
+    },
+    [active, virtualizer, unfolded, rowAt, standOn, pickedNow],
+  );
+  selection.current = {
+    active,
+    inside,
+    reading: () => {
+      if (announced.current === null || inside !== null) return null;
+      const at = positionOf(
+        announced.current,
+        announcedIn.current ?? undefined,
+      );
+      return at === null ? null : asChosen(rowAt(at));
+    },
+    moveTo,
+    letGo,
+    standOn,
+    walkTo,
+    stopReading,
+  };
 
   // Everything the answer below needs, kept where changing it cannot restart the answer.
   //
@@ -669,27 +620,41 @@ export function MessageList({
   // an effect that listed them would clear its own timer the moment it moved anything, and the row
   // it was seeing out would stay in the list for ever.
   const parts = useRef({
-    positionOf,
+    positionsOf,
     total,
     moveTo,
     showGone,
     showBack,
     letGo,
+    rowAt,
+    standOn,
+    walkTo,
   });
-  parts.current = { positionOf, total, moveTo, showGone, showBack, letGo };
+  parts.current = {
+    positionsOf,
+    total,
+    moveTo,
+    showGone,
+    showBack,
+    letGo,
+    rowAt,
+    standOn,
+    walkTo,
+  };
+  /** Whether the place a press moved the list to is to be scrolled to once its rows have gone. */
+  const following = useRef(false);
 
-  // A filing answered once. The same message cannot be filed twice, so the identifier plus what
-  // became of it is enough to tell a new answer from a re-render.
+  // A filing answered once. The same copy of a message cannot be filed twice, so the message, its
+  // folder and what became of it are enough to tell a new answer from a re-render.
   const acted = useRef<string | null>(null);
   useEffect(() => {
-    const { positionOf, total, moveTo, showGone, showBack, letGo } =
-      parts.current;
+    const { positionsOf, total, moveTo, showBack, letGo } = parts.current;
     // Nothing to answer forgets the last answer: the same message filed again is a new filing.
     if (!filed) {
       acted.current = null;
       return;
     }
-    const signal = `${filed.state}:${filed.messageId}`;
+    const signal = `${filed.state}:${filed.messageId}:${filed.folderId ?? ""}`;
     if (acted.current === signal) return;
     acted.current = signal;
 
@@ -699,70 +664,162 @@ export function MessageList({
       return;
     }
 
+    // A press of several goes, and comes back, whole: the message it is named by, and the others.
+    const together = filedTogether(
+      { messageId: filed.messageId, folderId: filed.folderId },
+      filed.others,
+    );
+    const ids = together.map((one) => one.messageId);
+
     if (filed.state === "back") {
-      // Both halves. A way back taken while the row was still sliding never reached the wait that
-      // takes it out of `going`, and a row left in there is painted invisible for ever.
-      const waiting = settling.current.get(filed.messageId);
-      if (waiting !== undefined) {
-        window.clearTimeout(waiting);
-        settling.current.delete(filed.messageId);
-      }
-      showBack(filed.messageId);
-      setGoing((rows) => rows.filter((one) => one !== filed.messageId));
+      // Both halves, for each of them. A way back taken while a row was still sliding takes it out
+      // of its press's wait, and out of `going`: a row left in there is painted invisible for ever.
+      for (const id of ids) settling.current.delete(id);
+      showBack(ids);
+      const back = new Set(ids);
+      setGoing((rows) => new Set([...rows].filter((id) => !back.has(id))));
       return;
     }
 
-    // Its copy in the folder it was filed from: the same message in another folder has not moved.
-    const at = positionOf(filed.messageId, filed.folderId);
-    if (at === null) {
+    // Filed, the messages selected together are selected no more where the filing took any of
+    // them: what is left of a selection something else filed into is not a selection anybody made.
+    // A filing of other mail -- from the reader, from a notification -- leaves it as it is.
+    const several = ids.some((id) => pickedNow.current.has(id));
+    if (several) drop();
+
+    // Each one's copy in the folder it was filed from: the same message in another folder has not
+    // moved.
+    const positions = positionsOf(together);
+    if (positions.size === 0) {
       // No loaded page holds it, so there is no position to close up over. The row leaves when the
       // server has answered and the list reads itself again, which is the wait this spares. A
       // conversation's row stood in for it no longer does: it has left the conversation too.
       if (filed.messageId === announced.current) announcedUnder.current = null;
-      acted.current = null;
+      if (several) letGo();
       return;
     }
 
-    // Where the selection goes: the one the way they were going, or the other way at an end.
-    const next = nextAfterLeaving(at, total, heading.current);
+    const leaving = [...positions.keys()];
+    setGoing((rows) => new Set([...rows, ...leaving]));
 
-    setGoing((rows) => [...rows, filed.messageId]);
-
-    // Only when the row filed is the row somebody is on. Filing something else — from another
-    // window, or with nothing chosen here at all — must not drag them off where they are.
-    const theirs = active !== null && at === active;
-
+    // Only when a row filed is the row somebody is on. Filing something else — from another
+    // window, or with nothing chosen here at all — must not drag them off where they are. Where
+    // the selection goes then: the nearest row that stays the way they were going, or the other
+    // way at an end — a row the list holds and this filing does not take, since a row not held
+    // after Select All is one of the press.
+    //
     // At once, not when the animation ends: the message being read has to change under the finger
-    // that filed this one. The row keeps its place for as long as it is on its way out.
-    if (!theirs) {
-      // Nothing to move: their row is elsewhere and stays where it is.
-    } else if (next !== null) {
-      moveTo(next);
+    // that filed this one. The rows keep their places for as long as they are on their way out.
+    const places = new Set(positions.values());
+    const filedIds = new Set(ids);
+    const stays = (from: number) => {
+      const next = nextAfterLeaving(from, total, heading.current, places);
+      const row = next === null ? undefined : parts.current.rowAt(next);
+      return row === undefined || filedIds.has(row.messageId) ? null : next;
+    };
+    const reading = announced.current;
+    const placeLeaves = active !== null && places.has(active);
+    /** Whether the list's place went somewhere, which is brought into view once the rows close up. */
+    let moved = false;
+    if (walking.current) {
+      // The place walks apart from the message being read, and each answers for itself: the
+      // message read is followed on, and a place that only stood on a row moves without reading.
+      if (reading !== null && filedIds.has(reading)) {
+        walking.current = false;
+        const from = positions.get(reading) ?? active;
+        const next = from === null ? null : stays(from);
+        moved = next !== null;
+        if (next !== null) moveTo(next);
+        else letGo();
+      } else if (placeLeaves) {
+        const next = stays(active);
+        moved = next !== null;
+        if (next !== null) parts.current.walkTo(next);
+      }
+    } else if (pickedNow.current.size > 1) {
+      // Several selected that this filing did not touch: they stay selected, and a place on a row
+      // that leaves moves off it reading nothing.
+      const next = placeLeaves ? stays(active) : null;
+      moved = next !== null;
+      if (next !== null) parts.current.standOn(next, false);
     } else {
-      // The last message of the folder. Leaving it in the reader would show mail from a folder
-      // that no longer has any.
-      letGo();
+      const next = placeLeaves ? stays(active) : null;
+      moved = next !== null;
+      if (next !== null) {
+        moveTo(next);
+      } else if (placeLeaves || several) {
+        // The last messages of the folder, which leaving in the reader would show mail from a
+        // folder that no longer has any, or the next is not held; or several selected, which this
+        // filing has ended.
+        letGo();
+      }
     }
 
+    // One wait for the press, and the rows still under it leave together when it ends.
     const wait = window.setTimeout(() => {
-      settling.current.delete(filed.messageId);
-      showGone(filed.messageId);
-      setGoing((rows) => rows.filter((one) => one !== filed.messageId));
+      const still = new Set(
+        leaving.filter((id) => settling.current.get(id) === wait),
+      );
+      for (const id of still) settling.current.delete(id);
+      if (still.size === 0) return;
 
-      // Every position below the row that left moves up by one, so every selection below it does
-      // too — not only the one this chose. Somebody who clicked another row while this one was
-      // still sliding would otherwise end up one message further down than they picked.
+      // Where they are now: rows that left before them have moved them up.
+      const now = [
+        ...parts.current
+          .positionsOf(together.filter((one) => still.has(one.messageId)))
+          .values(),
+      ];
+      parts.current.showGone([...still]);
+      setGoing((rows) => new Set([...rows].filter((id) => !still.has(id))));
+
+      // Every position below a row that left moves up by one, so every selection below it does
+      // too — not only the one this chose. Somebody who clicked another row while these were still
+      // sliding would otherwise end up further down than they picked.
       //
       // The announce effect would put that right on the next render, because it follows the
-      // message rather than the number. Doing it here as well is what keeps a wrong row from
-      // being drawn at all in between.
-      setActive((was) => (was !== null && was > at ? was - 1 : was));
+      // message rather than the number. Doing it here as well is what keeps a wrong row from being
+      // drawn at all in between.
+      setActive((was) =>
+        was === null ? was : was - now.filter((at) => at < was).length,
+      );
+      // And the place a press moved the list to is brought into view: a press taller than the
+      // screen closes up under it, and leaves it far above what is shown.
+      if (moved) following.current = true;
     }, LEAVING_MS);
-    settling.current.set(filed.messageId, wait);
+    for (const id of leaving) settling.current.set(id, wait);
     // `active` is read as it is when the filing is answered, and listing it would restart the
     // answer mid-way, which is the mistake `parts` above exists to avoid.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filed]);
+
+  useEffect(() => {
+    if (!following.current || active === null) return;
+    following.current = false;
+    virtualizer.scrollToIndex(placeOf(active, unfolded));
+  }, [active, total, virtualizer, unfolded]);
+
+  /** Where the message being read is drawn: the list's place, unless the place walks apart from it. */
+  const readAt = useCallback(
+    (place: number) =>
+      walking.current && announced.current !== null
+        ? (positionOf(announced.current) ?? place)
+        : place,
+    [positionOf],
+  );
+
+  /**
+   * A message inside an open conversation clicked: read, unless it was clicked to add to several
+   * selected, which it cannot join, and which stay as they are.
+   */
+  const chooseInside = useCallback(
+    (index: number, at: number, how?: Click) => {
+      const adding =
+        how !== undefined && (addsToTheChoice(how) || how.shiftKey);
+      if (adding && pickedNow.current.size > 1) return;
+      goTo(index, at);
+    },
+    [goTo, pickedNow],
+  );
 
   const onKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -772,6 +829,8 @@ export function MessageList({
       // the selection happened to be on, and Delete threw away the selected message rather than
       // the one whose button was under the finger. That is a different message, quietly.
       if (event.target !== event.currentTarget) return;
+      // Selecting several, and acting on several while they are selected.
+      if (answerKey(event)) return;
 
       // Throwing away what is selected, by the key every system throws things away with: Delete
       // where there is one, and Backspace on a keyboard whose Delete key is that — which is what a
@@ -785,11 +844,12 @@ export function MessageList({
         // the message being read and shows another one: that one nobody is looking at.
         if (inside !== null || active === null) return;
 
-        const row = rowAt(active);
+        // While the place walks, on the message being read, as the menu bar does.
+        const row = rowAt(readAt(active));
         if (row?.folderId == null || row.messageId !== announced.current)
           return;
 
-        throwAway(row.messageId, row.folderId);
+        void throwAway(row.messageId, row.folderId);
         return;
       }
 
@@ -812,7 +872,7 @@ export function MessageList({
         event.preventDefault();
 
         // The message being read, and never another one a row standing for it happens to show.
-        const chosen = inside === null ? rowAt(active) : under[inside];
+        const chosen = inside === null ? rowAt(readAt(active)) : under[inside];
         if (chosen?.folderId == null || chosen.messageId !== announced.current)
           return;
 
@@ -893,6 +953,7 @@ export function MessageList({
     },
     [
       active,
+      answerKey,
       density,
       dir,
       goTo,
@@ -900,6 +961,7 @@ export function MessageList({
       messagesUnder,
       moveTo,
       rowAt,
+      readAt,
       throwAway,
       toggleConversation,
       toggleRead,
@@ -908,6 +970,55 @@ export function MessageList({
   );
 
   const dates = useMemo(() => rowDates(language), [language]);
+
+  // The message being read, as its row shows it, for the menu bar's Message menu, which does to it
+  // what its row's menu and the keys do; nothing while several are selected, which it acts on.
+  // Found by name while the list's place walks away from it, which the reader goes on showing.
+  const readingAt = walking.current
+    ? reading === null
+      ? null
+      : positionOf(reading)
+    : active;
+  // Nothing for a message inside an open conversation, which the list cannot play out: the keys
+  // leave it alone there too.
+  const readingRow =
+    readingAt === null || (inside !== null && !walking.current)
+      ? undefined
+      : rowAt(readingAt);
+  useMessageMenu({
+    choice,
+    reading:
+      choice === null &&
+      readingRow?.folderId != null &&
+      readingRow.messageId === reading
+        ? { ...readingRow, folderId: readingRow.folderId }
+        : null,
+    tree,
+    // Nothing behind a question about throwing away for good, the reader's included: an item
+    // chosen past it would act on the mail the question is about.
+    covered: covered || questionUp,
+    onReading: (action: ChosenAction, { messageId, folderId }: ChosenDto) => {
+      if (action.what === "archive") archive(messageId, folderId);
+      else if (action.what === "moveTo")
+        move(messageId, folderId, action.folderId);
+      else if (action.what === "markRead")
+        toggleRead(messageId, folderId, action.read ?? true);
+      else void throwAway(messageId, folderId);
+    },
+  });
+
+  /**
+   * Whether the row at a place is drawn chosen: one of several selected, the one being read while
+   * the list's place walks away from it, or the one selected.
+   */
+  const chosenAt = (index: number) =>
+    picked.size > 1
+      ? picked.has(rowAt(index)?.messageId ?? "")
+      : walking.current
+        ? (rowAt(index)?.messageId ?? null) === reading
+        : index === active;
+  /** Whether the list's place is drawn on a row apart from what is selected. */
+  const placeDrawn = picked.size > 1 || walking.current;
 
   if (status === "failed" && error) {
     return <ListSaysNothing error={error} t={t} />;
@@ -925,6 +1036,18 @@ export function MessageList({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {/* How many are selected, said aloud as it changes: Select All moves no row, and nothing
+          else would tell somebody who cannot see the pane beside the list. */}
+      <p aria-live="polite" className="sr-only">
+        {choice === null
+          ? ""
+          : t("chosen.title", { count: choice.chosen.length })}
+      </p>
+      <ForGood
+        asking={forGood.asking}
+        onAnswer={forGood.onAnswer}
+        onClosed={forGood.onClosed}
+      />
       {/* An account whose mail could not be read is named rather than left out. A list quietly
           short of an account is a list a person trusts and should not. */}
       {notAnswering.length > 0 && (
@@ -943,6 +1066,7 @@ export function MessageList({
         role="listbox"
         tabIndex={0}
         aria-label={t("list.label")}
+        aria-multiselectable="true"
         aria-activedescendant={
           total === 0 || active === null
             ? undefined
@@ -984,41 +1108,53 @@ export function MessageList({
                   density={density}
                   dates={dates}
                   words={words}
-                  onSelect={goTo}
+                  onSelect={chooseInside}
                 />
               );
             }
 
+            const row = rowAt(index);
+            const together =
+              choice !== null && picked.has(row?.messageId ?? "")
+                ? choice
+                : null;
             return (
-              <Row
+              <MessageRow
                 // Keyed by the message, not by the position it happens to hold. Keyed by position,
                 // a row that leaves is not a row that leaves at all: the box at that place simply
                 // starts drawing the next message, and the ones below it jump a row's height in a
                 // single frame. Keyed by the message, the same box stays and only its place changes
                 // — which is a thing that can be moved to, over time, rather than redrawn.
-                key={rowAt(index)?.messageId ?? `waiting-${item.index}`}
+                key={row?.messageId ?? `waiting-${item.index}`}
                 index={index}
                 of={total}
                 offset={item.start}
-                row={rowAt(index)}
-                active={index === active}
-                // A line is drawn between two rows, so it belongs to neither when one of them is the
-                // one chosen: a rule running into a rounded corner is what makes a selection look
-                // like a mistake. The last row has nothing under it to be separated from.
+                row={row}
+                active={chosenAt(index)}
+                cursor={placeDrawn && index === active}
+                together={together}
+                tree={tree}
+                // A line is drawn between two rows, so it belongs to neither when one of them is
+                // chosen: a rule running into a rounded corner is what makes a selection look like a
+                // mistake. The last row has nothing under it to be separated from.
                 separated={
-                  index !== active && index + 1 !== active && index < total - 1
+                  !chosenAt(index) && !chosenAt(index + 1) && index < total - 1
                 }
                 density={density}
                 dates={dates}
                 onToggleRead={toggleRead}
                 onArchive={archive}
+                onMove={move}
                 onThrowAway={throwAway}
                 words={words}
                 onTryAgain={tryAgain}
-                onSelect={moveTo}
-                going={going.includes(rowAt(index)?.messageId ?? "")}
+                onSelect={choose}
+                going={going.has(row?.messageId ?? "")}
+                // Being written down: a press of thousands takes the core a moment, and the rows say
+                // so rather than standing as if nothing had been asked.
+                faint={writing?.has(row?.messageId ?? "") ?? false}
                 onUnfold={toggleConversation}
-                unfolded={opened.has(rowAt(index)?.conversationId ?? "")}
+                unfolded={opened.has(row?.conversationId ?? "")}
               />
             );
           })}

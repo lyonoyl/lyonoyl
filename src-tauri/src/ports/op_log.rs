@@ -69,6 +69,26 @@ pub struct OwedRead {
     pub overdue: bool,
 }
 
+/// One message's share of a press: the account whose queue it goes in, and what is asked of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asking {
+    pub account_id: String,
+    pub operation: MailOperation,
+}
+
+/// How a press folds one message's instruction into what is already waiting for that message:
+/// the waiting ones it replaces, and what is written in their place, `None` where they cancel out.
+pub type Fold<'a> =
+    dyn Fn(&[RecordedOperation], MailOperation) -> (Vec<OperationId>, Option<MailOperation>) + 'a;
+
+/// What writing a press did: for each message, in the order asked, whether anything was written
+/// for it, and where the press stands among everything asked for — nought when nothing was.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Written {
+    pub wrote: Vec<bool>,
+    pub stand: u64,
+}
+
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
 pub enum OperationLogError {
     #[error("the profile database is unavailable")]
@@ -292,9 +312,32 @@ pub trait OperationLog: Send + Sync {
         replacing: &[OperationId],
         operation: Option<MailOperation>,
     ) -> Result<u64, OperationLogError>;
+
+    /// Writes down a press of several messages as one write.
+    ///
+    /// What waits for each message is read inside that one write and folded there by `fold`, so
+    /// nothing a push tells meanwhile is replaced, and the press is kept whole or not at all: a
+    /// failure anywhere leaves the queue as it was. A message whose fold replaces nothing and
+    /// leaves nothing to say writes nothing, and a press that writes nothing is not counted among
+    /// what was asked for. It costs the disk one write, however many messages it holds.
+    ///
+    /// No store is given this for free: each says how it keeps a press whole.
+    fn record_folded(
+        &self,
+        asking: &[Asking],
+        fold: &Fold<'_>,
+    ) -> Result<Written, OperationLogError>;
 }
 
 impl<L: OperationLog + ?Sized> OperationLog for &L {
+    fn record_folded(
+        &self,
+        asking: &[Asking],
+        fold: &Fold<'_>,
+    ) -> Result<Written, OperationLogError> {
+        (**self).record_folded(asking, fold)
+    }
+
     fn due(
         &self,
         account_id: &str,

@@ -16,20 +16,31 @@ const KEPT_FOR_MS = 60_000;
  * fails takes its change away, because the core never counted it.
  *
  * Answers with the changes, and with what the list calls when it marks a message: the folder it is
- * in, whether it is now read, and the write that says so.
+ * in, whether it is now read, and the write that says so — or, for a press of several, how many of
+ * that folder's it marked, which is one change rather than one for each.
  */
 export function useReadChanges(): [
   ReadChange[],
-  (folderId: FolderIdDto, read: boolean, written: Promise<number>) => void,
+  (
+    folderId: FolderIdDto,
+    read: boolean,
+    written: Promise<number>,
+    count?: number,
+  ) => void,
 ] {
   const [changes, setChanges] = useState<ReadChange[]>([]);
 
   const marking = useCallback(
-    (folderId: FolderIdDto, read: boolean, written: Promise<number>) => {
+    (
+      folderId: FolderIdDto,
+      read: boolean,
+      written: Promise<number>,
+      count = 1,
+    ) => {
       const askedAt = performance.now();
       const change: ReadChange = {
         folderId,
-        unread: read ? -1 : 1,
+        unread: read ? -count : count,
         asked: null,
         askedAt,
       };

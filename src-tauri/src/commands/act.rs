@@ -1,30 +1,37 @@
-//! Acting on a message: the thin edge of it.
+//! Acting on a message, or on several with one press: the thin edge of it.
 //!
 //! What arrives is a message and the folder it is being acted on in — a person looking at the
 //! same message in two folders is acting on the copy in front of them. No position in a mailbox
 //! crosses here, and none is written down: where the message actually sits is looked up when the
 //! server is finally told.
 //!
+//! What a press means — which messages it files, what refuses it, how it is written — is
+//! [`ActOnSeveral`]'s, and one message is a press of one. What is here parses what the window sent,
+//! finds each message's account and the file that answers for it, and tells the window and the
+//! server of every account the press wrote to.
+//!
 //! The window is one way in and a notification's button is the other: the same instructions, put
 //! in the same queue, by the same few lines.
+
+use std::collections::HashMap;
 
 use tauri::State;
 
 use crate::application::act_on_mail::ActOnMail;
+use crate::application::act_on_several::{ActOnSeveral, Chosen, Owner, Press, Pressed};
 use crate::application::error::UseCaseError;
 use crate::application::put_away::{PutAway, PutAwayOutcome};
-use crate::application::take_back::{TakeBack, TakenBack};
 use crate::bootstrap::adapters;
 use crate::commands::error::{CommandError, ErrorCode};
 use crate::commands::list::FolderIdDto;
 use crate::commands::now::asked_for;
+use crate::infrastructure::sqlite::connection::SqlitePool;
 use crate::ports::notifier::PutInto;
 use crate::ports::op_log::OperationLog;
 use crate::read_model::mailboxes::MailboxReadModel;
 use crate::AppState;
-use lyonoyl_domain::folder::FolderRole;
 use lyonoyl_domain::message::{FolderId, MessageId};
-use lyonoyl_domain::operation::{may_receive, DeleteIntent, OperationTarget};
+use lyonoyl_domain::operation::{DeleteIntent, OperationTarget};
 
 /// Marks a message read, or unread.
 ///
@@ -32,6 +39,9 @@ use lyonoyl_domain::operation::{may_receive, DeleteIntent, OperationTarget};
 /// of writing it down is that the two are different moments. What it answers with is where the
 /// write stands among everything asked for, which a read of the sidebar answers with too: the
 /// window lays the change over counts read before it and over none read after.
+///
+/// One instruction, written as one: what is marked most often, by every message opened, and the one
+/// thing here that is never refused for its folder.
 #[tauri::command]
 pub async fn mark_message_read(
     app: tauri::AppHandle,
@@ -58,7 +68,20 @@ pub async fn mark_message_read(
     Ok(asked)
 }
 
-/// Files a message in another folder.
+/// Marks several messages read, or unread, with one press, answering as one message does: every
+/// message of the press is in the one write it stands for.
+#[tauri::command]
+pub async fn mark_messages_read(
+    app: tauri::AppHandle,
+    chosen: Vec<ChosenDto>,
+    read: bool,
+) -> Result<u64, CommandError> {
+    Ok(press(app, targets_of(&chosen)?, Press::MarkRead(read))
+        .await?
+        .stand)
+}
+
+/// Files a message in another folder, and answers whether it did: not when it is there already.
 ///
 /// The destination is refused if it is a folder that means something else: a message sitting where
 /// the interface shows drafts, or what has already been sent, is a message shown as something it
@@ -66,149 +89,105 @@ pub async fn mark_message_read(
 #[tauri::command]
 pub async fn move_message(
     app: tauri::AppHandle,
-    state: State<'_, AppState>,
     message_id: String,
     folder_id: String,
     to_folder_id: String,
-) -> Result<(), CommandError> {
+) -> Result<bool, CommandError> {
     let target = target_of(&message_id, &folder_id)?;
-    let destination = to_folder_id
-        .parse::<u64>()
-        .ok()
-        .and_then(|value| FolderId::new(value).ok())
-        .ok_or_else(|| {
-            CommandError::new(ErrorCode::InvalidRequest, "Folder identifier is invalid.")
-        })?;
-    let profile = state.storage.profile()?;
-    let index = state.storage.index_holding_folder(target.folder.get())?;
+    let destination = folder_of(&to_folder_id)?;
 
-    tauri::async_runtime::spawn_blocking(move || {
-        let mailboxes = MailboxReadModel::new(profile.clone(), index);
-
-        // The account the message is in, first. Everything after is asked about that account and
-        // no other: a destination is resolved inside it, so a folder belonging to somebody else's
-        // account is not a folder this move can name.
-        let Some(account) = mailboxes.account_number_of_folder(target.folder)? else {
-            return Err(CommandError::new(
-                ErrorCode::InvalidRequest,
-                "That folder is not on this device.",
-            ));
-        };
-
-        let Some(role) = mailboxes.folder_purpose_in(account, destination)? else {
-            return Err(CommandError::new(
-                ErrorCode::InvalidRequest,
-                "That folder is not on this device.",
-            ));
-        };
-
-        if !may_receive(role) {
-            return Err(CommandError::new(
-                ErrorCode::FolderCannotReceive,
-                "Messages cannot be filed in that folder.",
-            ));
-        }
-
-        let account_id = account_owning(&profile, target.folder)?;
-
-        ActOnMail::new(adapters::operation_log(profile))
-            .move_to(&account_id, target, destination)
-            .map(|()| account_id)
-            .map_err(CommandError::from)
-    })
-    .await
-    .map_err(|_| CommandError::new(ErrorCode::Internal, "A background task failed."))
-    .and_then(|account| account.map(|account_id| asked_for(&app, &state, &account_id)))
+    press(app, vec![target], Press::MoveTo(destination))
+        .await
+        .map(|pressed| !pressed.filed.is_empty())
 }
 
-/// Files a message where the account keeps mail it has finished with.
+/// Files several messages in another folder with one press, and answers with the ones it filed:
+/// not one already there.
+#[tauri::command]
+pub async fn move_messages(
+    app: tauri::AppHandle,
+    chosen: Vec<ChosenDto>,
+    to_folder_id: String,
+) -> Result<Vec<ChosenDto>, CommandError> {
+    let destination = folder_of(&to_folder_id)?;
+
+    filed(press(app, targets_of(&chosen)?, Press::MoveTo(destination)).await?)
+}
+
+/// Files a message where the account keeps mail it has finished with, and answers whether it did:
+/// not when it is in the archive already.
 ///
-/// Which folder that is, is resolved here rather than sent in: an interface that had to know would
-/// have to keep a map of folder roles, and it would be wrong on the day an account gains one.
+/// Which folder that is, is resolved in the core rather than sent in: an interface that had to know
+/// would have to keep a map of folder roles, and it would be wrong on the day an account gains one.
 #[tauri::command]
 pub async fn archive_message(
     app: tauri::AppHandle,
-    state: State<'_, AppState>,
     message_id: String,
     folder_id: String,
-) -> Result<(), CommandError> {
+) -> Result<bool, CommandError> {
     let target = target_of(&message_id, &folder_id)?;
-    let profile = state.storage.profile()?;
-    let index = state.storage.index_holding_folder(target.folder.get())?;
 
-    tauri::async_runtime::spawn_blocking(move || {
-        let mailboxes = MailboxReadModel::new(profile.clone(), index);
-
-        let Some(account) = mailboxes.account_number_of_folder(target.folder)? else {
-            return Err(CommandError::new(
-                ErrorCode::InvalidRequest,
-                "That folder is not on this device.",
-            ));
-        };
-
-        // An account with nowhere to file finished mail is told so rather than having a folder
-        // chosen for it.
-        let Some(archive) = mailboxes.folder_for_role(account, FolderRole::Archive)? else {
-            return Err(CommandError::new(
-                ErrorCode::FolderCannotReceive,
-                "This account has no archive folder.",
-            ));
-        };
-
-        let account_id = account_owning(&profile, target.folder)?;
-
-        ActOnMail::new(adapters::operation_log(profile))
-            .move_to(&account_id, target, archive)
-            .map(|()| account_id)
-            .map_err(CommandError::from)
-    })
-    .await
-    .map_err(|_| CommandError::new(ErrorCode::Internal, "A background task failed."))
-    .and_then(|account| account.map(|account_id| asked_for(&app, &state, &account_id)))
+    press(app, vec![target], Press::Archive)
+        .await
+        .map(|pressed| !pressed.filed.is_empty())
 }
 
-/// Throws a message away, in the sense the person meant.
+/// Files several messages where each one's account keeps mail it has finished with, with one
+/// press, and answers with the ones it filed: not one in the archive already.
+#[tauri::command]
+pub async fn archive_messages(
+    app: tauri::AppHandle,
+    chosen: Vec<ChosenDto>,
+) -> Result<Vec<ChosenDto>, CommandError> {
+    filed(press(app, targets_of(&chosen)?, Press::Archive).await?)
+}
+
+/// Throws a message away, in the sense the person meant, and answers whether it did: not into the
+/// trash when it is there already.
 ///
 /// `permanently` is the difference between something they can get back and something they cannot,
 /// and it is carried as what was meant rather than as how it will be done: a server with somewhere
 /// to keep deleted mail is told to move, one without is told to mark and expunge, and which of
-/// those happens is decided against that server when the moment comes.
+/// those happens is decided against that server when the moment comes. For good is refused for a
+/// message that is not in the trash.
 #[tauri::command]
 pub async fn delete_message(
     app: tauri::AppHandle,
-    state: State<'_, AppState>,
     message_id: String,
     folder_id: String,
     permanently: bool,
-) -> Result<(), CommandError> {
+) -> Result<bool, CommandError> {
     let target = target_of(&message_id, &folder_id)?;
-    let intent = match permanently {
-        true => DeleteIntent::Permanently,
-        false => DeleteIntent::ToTrash,
-    };
-    let profile = state.storage.profile()?;
 
-    tauri::async_runtime::spawn_blocking(move || {
-        let account_id = account_owning(&profile, target.folder)?;
+    press(app, vec![target], Press::Delete(intent(permanently)))
+        .await
+        .map(|pressed| !pressed.filed.is_empty())
+}
 
-        ActOnMail::new(adapters::operation_log(profile))
-            .delete(&account_id, target, intent)
-            .map(|()| account_id)
-            .map_err(CommandError::from)
-    })
-    .await
-    .map_err(|_| CommandError::new(ErrorCode::Internal, "A background task failed."))
-    .and_then(|account| account.map(|account_id| asked_for(&app, &state, &account_id)))
+/// Throws several messages away with one press, in the sense the person meant, and answers with
+/// the ones it threw: into the trash, not one there already.
+#[tauri::command]
+pub async fn delete_messages(
+    app: tauri::AppHandle,
+    chosen: Vec<ChosenDto>,
+    permanently: bool,
+) -> Result<Vec<ChosenDto>, CommandError> {
+    filed(
+        press(
+            app,
+            targets_of(&chosen)?,
+            Press::Delete(intent(permanently)),
+        )
+        .await?,
+    )
 }
 
 /// Throws away everything one folder shows, for good: what a person has asked out of it stays
 /// out, and what they have sent into it goes too.
 ///
-/// One instruction per message rather than one for the folder, because that is what the server is
-/// told either way and because it is the same instruction `delete_message` already queues: what
-/// the carrier does with it, how a server without a trash folder is handled, what happens when one
-/// of them fails -- all of it is the path that is already there. A second path for the same act
-/// would be a second set of answers to those questions.
+/// A press of every message there, written whole as any press is, and through the same lines: what
+/// the carrier does with each instruction, how a server without a trash folder is handled, what
+/// happens when one of them fails, is the path that is already there.
 ///
 /// Answers with how many were asked for, which is what the window says out loud.
 #[tauri::command]
@@ -217,46 +196,25 @@ pub async fn empty_folder(
     state: State<'_, AppState>,
     folder_id: String,
 ) -> Result<u32, CommandError> {
-    let folder = folder_id
-        .parse::<u64>()
-        .ok()
-        .and_then(|value| FolderId::new(value).ok())
-        .ok_or_else(|| {
-            CommandError::new(ErrorCode::InvalidRequest, "Folder identifier is invalid.")
-        })?;
-
+    let folder = folder_of(&folder_id)?;
     let profile = state.storage.profile()?;
     let indexes = state.storage.index_across()?;
 
-    let asked = tauri::async_runtime::spawn_blocking(move || {
-        let account_id = account_owning(&profile, folder)?;
-
-        let holds = crate::read_model::list::ListReadModel::spanning(indexes, profile.clone())
+    let holds = tauri::async_runtime::spawn_blocking(move || {
+        crate::read_model::list::ListReadModel::spanning(indexes, profile)
             .what_emptying_takes(folder)
-            .map_err(CommandError::from)?;
-
-        let acting = ActOnMail::new(adapters::operation_log(profile));
-        let mut asked = 0u32;
-
-        for message in holds {
-            acting
-                .delete(
-                    &account_id,
-                    OperationTarget::new(message, folder),
-                    DeleteIntent::Permanently,
-                )
-                .map_err(CommandError::from)?;
-            asked += 1;
-        }
-
-        Ok::<_, CommandError>((account_id, asked))
+            .map_err(CommandError::from)
     })
     .await
     .map_err(|_| CommandError::new(ErrorCode::Internal, "A background task failed."))??;
 
-    asked_for(&app, &state, &asked.0);
+    let targets = holds
+        .into_iter()
+        .map(|message| OperationTarget::new(message, folder))
+        .collect();
+    let pressed = press(app, targets, Press::Delete(DeleteIntent::Permanently)).await?;
 
-    Ok(asked.1)
+    Ok(u32::try_from(pressed.filed.len()).unwrap_or(u32::MAX))
 }
 
 /// Takes back the last filing of a message — the move, or the delete — that the window offers to
@@ -265,52 +223,32 @@ pub async fn empty_folder(
 /// Three answers, and the window hears two of them as one. Removed: the filing was still waiting,
 /// or stopped before the server heard of it. Asked for: the server had carried it out, and a way
 /// back is now in the queue like any other instruction. Or nothing that can be done, which is the
-/// one answered `false`: deleted for good, forgotten, no longer where it was asked about, or stopped
-/// after the server was told of it.
+/// one answered `false`: deleted for good, forgotten, no longer where it was asked about, stopped
+/// after the server was told of it, or of an account removed since.
 #[tauri::command]
 pub async fn undo_action(
     app: tauri::AppHandle,
-    state: State<'_, AppState>,
     message_id: String,
     folder_id: String,
 ) -> Result<bool, CommandError> {
     let target = target_of(&message_id, &folder_id)?;
-    let profile = state.storage.profile()?;
-    let index = state.storage.index_holding_folder(target.folder.get())?;
 
-    tauri::async_runtime::spawn_blocking(move || {
-        let mailboxes = MailboxReadModel::new(profile.clone(), index.clone());
-        let account_id = account_owning(&profile, target.folder)?;
+    take_back(app, vec![target])
+        .await
+        .map(|back| !back.is_empty())
+}
 
-        let Some(number) = mailboxes.account_number_of_folder(target.folder)? else {
-            return Err(CommandError::new(
-                ErrorCode::InvalidRequest,
-                "That folder is not on this device.",
-            ));
-        };
+/// Takes back the last filing of each message one press filed, which the window offers to undo as
+/// one, and answers with the messages a way back is coming for: each of the others has nothing that
+/// can be done, for one of the reasons a single message has.
+#[tauri::command]
+pub async fn undo_actions(
+    app: tauri::AppHandle,
+    chosen: Vec<ChosenDto>,
+) -> Result<Vec<ChosenDto>, CommandError> {
+    let back = take_back(app, targets_of(&chosen)?).await?;
 
-        let outcome = TakeBack::new(
-            adapters::operation_log(profile),
-            adapters::placements(index),
-        )
-        .execute(&account_id, number, target)
-        .map_err(CommandError::from)?;
-
-        Ok((outcome, account_id))
-    })
-    .await
-    .map_err(|_| CommandError::new(ErrorCode::Internal, "A background task failed."))
-    .and_then(|answer| {
-        answer.map(|(outcome, account_id)| {
-            // Either way the queue changed: taken out of it, or a way back written into it. Both
-            // move what every view shows, and the second has to reach the server.
-            if outcome != TakenBack::NotPossible {
-                asked_for(&app, &state, &account_id);
-            }
-
-            outcome != TakenBack::NotPossible
-        })
-    })
+    Ok(back.into_iter().map(ChosenDto::from).collect())
 }
 
 /// Puts an instruction that stopped back in the queue.
@@ -450,7 +388,7 @@ fn put_away(
 ///
 /// Takes the profile alone: which account owns a folder is in the folder's own number now, and what
 /// that account is called is in the profile. Neither is in the mail, so no file of it is opened —
-/// three of the commands below open none at all.
+/// the two commands below that ask it open none at all.
 fn account_owning(
     profile: &crate::infrastructure::sqlite::connection::SqlitePool,
     folder: FolderId,
@@ -481,15 +419,171 @@ fn target_of(message_id: &str, folder_id: &str) -> Result<OperationTarget, Comma
             CommandError::new(ErrorCode::InvalidRequest, "Message identifier is invalid.")
         })?;
 
-    let folder = folder_id
+    let folder = folder_of(folder_id)?;
+
+    Ok(OperationTarget::new(message, folder))
+}
+
+/// A folder, as the domain names it.
+fn folder_of(folder_id: &str) -> Result<FolderId, CommandError> {
+    folder_id
         .parse::<u64>()
         .ok()
         .and_then(|value| FolderId::new(value).ok())
         .ok_or_else(|| {
             CommandError::new(ErrorCode::InvalidRequest, "Folder identifier is invalid.")
-        })?;
+        })
+}
 
-    Ok(OperationTarget::new(message, folder))
+fn intent(permanently: bool) -> DeleteIntent {
+    match permanently {
+        true => DeleteIntent::Permanently,
+        false => DeleteIntent::ToTrash,
+    }
+}
+
+/// A message the window acts on together with others it chose: the message, and the folder it
+/// was chosen in, which is the copy anything is done to.
+///
+/// Both as text, as a single message's are: neither identifier survives a JavaScript number. And
+/// back the same way, for the messages a press filed and a way back is coming for.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/shared/ipc/generated/")]
+pub struct ChosenDto {
+    pub message_id: String,
+    pub folder_id: String,
+}
+
+impl From<OperationTarget> for ChosenDto {
+    fn from(target: OperationTarget) -> Self {
+        Self {
+            message_id: target.message.get().to_string(),
+            folder_id: target.folder.get().to_string(),
+        }
+    }
+}
+
+/// Several messages as the domain names them, in the order the window sent them: refused whole
+/// when any of them is not one, so a press names exactly what it acts on or acts on nothing.
+fn targets_of(chosen: &[ChosenDto]) -> Result<Vec<OperationTarget>, CommandError> {
+    chosen
+        .iter()
+        .map(|one| target_of(&one.message_id, &one.folder_id))
+        .collect()
+}
+
+/// The messages a press filed, as the window names them.
+fn filed(pressed: Pressed) -> Result<Vec<ChosenDto>, CommandError> {
+    Ok(pressed.filed.into_iter().map(ChosenDto::from).collect())
+}
+
+/// One press, off the thread that answers the window: written whole by [`ActOnSeveral`], and every
+/// account it wrote to told.
+async fn press(
+    app: tauri::AppHandle,
+    targets: Vec<OperationTarget>,
+    press: Press,
+) -> Result<Pressed, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+
+        let state = app.state::<AppState>();
+        let profile = state.storage.profile()?;
+        let (chosen, places) = resolved(&state, &profile, &targets)?;
+
+        let pressed = ActOnSeveral::new(adapters::operation_log(profile), places)
+            .press(&chosen, press)
+            .map_err(CommandError::from)?;
+
+        for account in &pressed.accounts {
+            asked_for(&app, &state, account);
+        }
+        Ok(pressed)
+    })
+    .await
+    .map_err(|_| CommandError::new(ErrorCode::Internal, "A background task failed."))?
+}
+
+/// Takes back a press, off the thread that answers the window, and tells every account whose
+/// queue changed.
+async fn take_back(
+    app: tauri::AppHandle,
+    targets: Vec<OperationTarget>,
+) -> Result<Vec<OperationTarget>, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+
+        let state = app.state::<AppState>();
+        let profile = state.storage.profile()?;
+        let (chosen, places) = resolved(&state, &profile, &targets)?;
+
+        let together = ActOnSeveral::new(adapters::operation_log(profile), places)
+            .take_back(&chosen)
+            .map_err(CommandError::from)?;
+
+        for account in &together.accounts {
+            asked_for(&app, &state, account);
+        }
+        Ok(together.back)
+    })
+    .await
+    .map_err(|_| CommandError::new(ErrorCode::Internal, "A background task failed."))?
+}
+
+/// Each message with the account it is in, and the file that answers for each of those accounts.
+///
+/// The account first, from the profile: a message of an account removed since is one of no
+/// account, and that account's file is never asked for, which would make it again, empty.
+#[allow(clippy::type_complexity)]
+fn resolved(
+    state: &State<'_, AppState>,
+    profile: &SqlitePool,
+    targets: &[OperationTarget],
+) -> Result<
+    (
+        Vec<Chosen>,
+        HashMap<i64, crate::infrastructure::sqlite::placement::SqlitePlacements>,
+    ),
+    CommandError,
+> {
+    let mut owners: HashMap<FolderId, Option<Owner>> = HashMap::new();
+    let mut places = HashMap::new();
+    let mut chosen = Vec::with_capacity(targets.len());
+
+    for &target in targets {
+        let owner = match owners.get(&target.folder) {
+            Some(owner) => owner.clone(),
+            None => {
+                let owner = owner_of(profile, target.folder)?;
+                owners.insert(target.folder, owner.clone());
+                owner
+            }
+        };
+        if let Some(Owner { number, .. }) = owner {
+            if let std::collections::hash_map::Entry::Vacant(slot) = places.entry(number) {
+                slot.insert(adapters::placements(
+                    state.storage.index_of_account(number)?,
+                ));
+            }
+        }
+        chosen.push(Chosen { target, owner });
+    }
+
+    Ok((chosen, places))
+}
+
+/// The account a folder is in, by the identifier the queue keeps it under and the number the index
+/// knows it by, or nothing when no account on this device holds it.
+fn owner_of(profile: &SqlitePool, folder: FolderId) -> Result<Option<Owner>, CommandError> {
+    let Some(number) = crate::read_model::mailboxes::account_that_minted(folder.get()) else {
+        return Ok(None);
+    };
+
+    Ok(
+        crate::read_model::mailboxes::account_named(profile, number)?
+            .map(|id| Owner { id, number }),
+    )
 }
 
 #[cfg(test)]
@@ -572,5 +666,51 @@ mod tests {
 
         assert_eq!(target.message.get(), 9_007_199_254_740_993);
         assert_eq!(target.folder.get(), 4_294_967_296);
+    }
+
+    fn chosen(message: &str, folder: &str) -> ChosenDto {
+        ChosenDto {
+            message_id: message.to_owned(),
+            folder_id: folder.to_owned(),
+        }
+    }
+
+    /// One identifier that is not one refuses the whole press, wherever it stands in it: a press
+    /// acts on exactly what it names or on nothing.
+    #[test]
+    fn a_press_naming_one_message_that_is_not_one_is_refused_whole() {
+        for at in 0..3 {
+            let mut press = vec![chosen("1", "2"), chosen("3", "4")];
+            press.insert(at, chosen("seven", "4"));
+
+            let refused = targets_of(&press).expect_err("one of them is not a message");
+            assert_eq!(refused.code, ErrorCode::InvalidRequest, "refused at {at}");
+        }
+
+        let refused =
+            targets_of(&[chosen("1", "2"), chosen("3", "0")]).expect_err("zero is not a folder");
+        assert_eq!(refused.code, ErrorCode::InvalidRequest);
+    }
+
+    #[test]
+    fn a_press_of_nothing_names_nothing() {
+        assert!(targets_of(&[])
+            .expect("nothing is not a refusal")
+            .is_empty());
+    }
+
+    #[test]
+    fn the_messages_coming_back_cross_in_the_words_they_were_chosen_in() {
+        let sent = serde_json::json!({
+            "messageId": "9007199254740993",
+            "folderId": "4294967296",
+        });
+        let chosen: ChosenDto = serde_json::from_value(sent.clone()).expect("read");
+        let target = targets_of(std::slice::from_ref(&chosen)).expect("a message")[0];
+
+        assert_eq!(
+            serde_json::to_value(ChosenDto::from(target)).expect("written"),
+            sent
+        );
     }
 }

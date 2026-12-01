@@ -6,12 +6,15 @@
 
 use std::time::Instant;
 
+use crate::application::act_on_several::{ActOnSeveral, Chosen, Owner, Press};
 use crate::application::sync::SyncFolder;
 use crate::infrastructure::fake_provider::{batch, ScriptedProvider};
 use crate::infrastructure::secure_storage::database_key::DatabaseKey;
 use crate::infrastructure::sqlite::connection::{open_index, SqlitePool};
 use crate::infrastructure::sqlite::mail_index::SqliteMailIndex;
 use crate::infrastructure::sqlite::migrations::migrate_index;
+use crate::infrastructure::sqlite::op_log::SqliteOperationLog;
+use crate::infrastructure::sqlite::placement::SqlitePlacements;
 use crate::ports::mail_index::MailIndex;
 use crate::ports::mail_provider::MailProviderError;
 use crate::read_model::list::{ListReadModel, ViewQuery, ViewScope};
@@ -618,6 +621,17 @@ fn what_this_build_costs() {
             .expect("readable");
     });
 
+    // Every message of the folder named, which is what selecting all of them asks: read through the
+    // list's own windows, so this is what one press of Select All costs before anything is drawn.
+    let members = timed(&|| {
+        let named = list.members(&folder).expect("readable");
+        assert_eq!(
+            named.len() as i64,
+            stored.min(i64::from(crate::read_model::list::MEMBERS_AT_MOST)),
+            "every message is a member, up to the most one reading names"
+        );
+    });
+
     // The sidebar, which is rebuilt on every change a synchronisation reports — up to once per
     // account per round, so its cost is paid far more often than any window's.
     let mailboxes = crate::read_model::mailboxes::MailboxReadModel::new(
@@ -698,6 +712,15 @@ fn what_this_build_costs() {
             .expect("readable");
     });
 
+    // The members of the views that are not one folder: a view across accounts, and a search,
+    // which Select All asks for in the same one reading.
+    let members_everywhere = timed(&|| {
+        list.members(&everything).expect("readable");
+    });
+    let members_found = timed(&|| {
+        list.members(&everything_matches).expect("readable");
+    });
+
     // A window is rows, a total and an epoch, and which of the three costs the time is not a thing
     // to reason about from the shape of the SQL. The total is measured on its own because it is the
     // one that reads the whole unread set.
@@ -761,6 +784,31 @@ fn what_this_build_costs() {
         );
     }
 
+    // A press on every message of the folder, marked read: each folded into what waits for it and
+    // written in one transaction, which is what Select All and u cost in the core. Last, so the
+    // queue it leaves behind is laid over none of the readings above.
+    let everyone: Vec<Chosen> = list
+        .members(&folder)
+        .expect("readable")
+        .into_iter()
+        .map(|member| Chosen {
+            target: lyonoyl_domain::operation::OperationTarget::new(member.message, member.folder),
+            owner: Some(Owner {
+                id: "acc-1".into(),
+                number: 1,
+            }),
+        })
+        .collect();
+    let pressing = ActOnSeveral::new(
+        SqliteOperationLog::new(workspace.profile.clone()),
+        std::collections::HashMap::from([(1, SqlitePlacements::new(workspace.pool.clone()))]),
+    );
+    let press = timed(&|| {
+        pressing
+            .press(&everyone, Press::MarkRead(true))
+            .expect("written");
+    });
+
     /// What SQLite says it will do, which is the difference between a slow query and a slow disk.
     /// What SQLite says it will do, for a statement that may carry parameters.
     ///
@@ -791,6 +839,14 @@ fn what_this_build_costs() {
     );
     said("list window at the top", top, "≤150 ms");
     said("list window at the bottom", deep, "≤150 ms");
+    said("every message of the folder named", members, "≤1 s");
+    said(
+        "every message on the device named",
+        members_everywhere,
+        "≤1 s",
+    );
+    said("every message a search finds named", members_found, "≤1 s");
+    said("a press marking every message read", press, "≤5 s");
     said("unread list window at the top", unread, "≤150 ms");
     said("unread list window at the bottom", unread_deep, "≤150 ms");
     said(

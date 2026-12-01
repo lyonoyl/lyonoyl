@@ -41,10 +41,12 @@ import { Sidebar } from "@/app/Sidebar";
 import { StorageRecovery, startTheWindowAgain } from "@/app/StorageRecovery";
 import { Keys } from "@/app/Keys";
 import { MenuUndo } from "@/app/MenuUndo";
+import { useAnyQuestionUp } from "@/shared/ui/useForGood";
 import { EmptyWorkspace } from "@/app/EmptyWorkspace";
 import { signedAs, withAccount } from "@/entities/account";
 import { useReadChanges } from "@/features/mailbox-tree/useReadChanges";
 import type { WhatChangedDto } from "@/shared/ipc/generated/WhatChangedDto";
+import type { Choice } from "@/features/message-list/chosen";
 import { FilingNotice } from "@/features/message-list/FilingNotice";
 import { Composer } from "@/features/composer/Composer";
 import { DraftsInFolder } from "@/features/message-list/DraftsInFolder";
@@ -140,6 +142,8 @@ function App() {
   const [writing, setWriting] = useState<Answer | null>(null);
   /** The message just filed away, what became of it, and the way back to it. */
   const filing = useFiling(setListGeneration);
+  /** Several messages selected in the list, which the reading pane acts on while they are. */
+  const [choice, setChoice] = useState<Choice | null>(null);
   const [addingAccount, setAddingAccount] = useState(false);
   /** An account already here whose password has to be typed again. */
   const [reconnecting, setReconnecting] = useState<string | undefined>(
@@ -406,6 +410,8 @@ function App() {
    * a message to write and Cmd+Z putting one back under the dimmed list.
    */
   const covered = asking || greeting || showingKeys;
+  /** A question about throwing away for good, the list's or the reader's, which Undo stays under. */
+  const questionUp = useAnyQuestionUp();
 
   /** Bumped when somebody asks for an answer by key; the reader is what knows how to make one. */
   const [answerAsked, setAnswerAsked] = useState(0);
@@ -431,9 +437,9 @@ function App() {
    * The screens that are open, and which of them is in front.
    *
    * They stack rather than replace one another. The sidebar stays beside every screen, so the
-   * gear and the plus can be pressed while a message is half written — and before this the branch
-   * that happened to come first simply won the slot: the gear did nothing, and then the settings
-   * appeared by themselves once the message was put away. Opening one over another leaves the one
+   * gear and the plus can be pressed while a message is half written; with one slot for all of
+   * them, whichever came first would keep it, the gear would do nothing, and the settings would
+   * appear by themselves once the message was put away. Opening one over another leaves the one
    * underneath as it was, and closing the front one goes back to it.
    */
   const open: Screen[] = [];
@@ -746,7 +752,10 @@ function App() {
       if (placeKey !== null) places.current.set(placeKey, place);
     },
     onMarking: marking,
+    onChoose: setChoice,
+    covered,
     onFiled: filing.filedAway,
+    onRefused: filing.refused,
     onHolds: setHolds,
     filed: filing.told,
     // Only when there is nothing to read anywhere. An empty folder is an ordinary thing that says
@@ -769,7 +778,7 @@ function App() {
   return (
     <>
       <MenuUndo
-        covered={covered}
+        covered={covered || questionUp}
         screenInFront={showing !== null}
         // Only where the notice that answers it is drawn: with no account, or the storage failed,
         // there is no list for a message to come back into.
@@ -1117,6 +1126,7 @@ function App() {
               nothingToChoose={holds === 0}
               showPictures={preferences?.showPictures ?? "whenAsked"}
               changed={changed}
+              choice={choice}
               onChangesSeen={() => {
                 // Marked read on the way out rather than on the way in: somebody interrupted
                 // before reading a word gets it again, and somebody who closed it meant to.
