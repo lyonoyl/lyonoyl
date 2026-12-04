@@ -51,6 +51,8 @@ pub enum PreferenceChange {
     ShareAnonymousData(ShareAnonymousData),
     /// The onboarding has been finished, or is to be shown again.
     Welcomed(bool),
+    /// The offer to open mail links here has been answered, or is to be made again.
+    AskedAboutMailLinks(bool),
 }
 
 impl<R: PreferencesRepository> UpdatePreferences<R> {
@@ -73,6 +75,9 @@ impl<R: PreferencesRepository> UpdatePreferences<R> {
             PreferenceChange::LookForUpdates(look) => current.with_look_for_updates(look),
             PreferenceChange::ShareAnonymousData(share) => current.with_share_anonymous_data(share),
             PreferenceChange::Welcomed(welcomed) => current.with_welcomed(welcomed),
+            PreferenceChange::AskedAboutMailLinks(asked) => {
+                current.with_asked_about_mail_links(asked)
+            }
         };
         self.preferences.save(&updated)?;
         Ok(updated)
@@ -537,6 +542,21 @@ mod tests {
         assert!(updated.welcomed());
         assert_eq!(updated.look_for_updates(), LookForUpdates::OnceADay);
         assert_eq!(updated.share_anonymous_data(), ShareAnonymousData::Yes);
+    }
+
+    #[test]
+    fn answering_the_offer_about_mail_links_is_kept_with_the_rest() {
+        let repository = FakePreferences::default();
+        repository
+            .save(&Preferences::default().with_welcomed(true))
+            .expect("seed");
+
+        let updated = UpdatePreferences::new(repository)
+            .execute(PreferenceChange::AskedAboutMailLinks(true))
+            .expect("update succeeds");
+
+        assert!(updated.asked_about_mail_links());
+        assert!(updated.welcomed(), "the other answer must survive");
     }
 
     #[test]

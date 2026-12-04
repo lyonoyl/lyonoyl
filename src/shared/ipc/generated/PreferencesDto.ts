@@ -18,4 +18,9 @@ shareAnonymousData: boolean,
 /**
  * Whether the onboarding has been finished, so the window does not show it again.
  */
-welcomed: boolean, };
+welcomed: boolean, 
+/**
+ * Whether the offer to open mail links here has been answered, so the window does not make it
+ * again.
+ */
+askedAboutMailLinks: boolean, };

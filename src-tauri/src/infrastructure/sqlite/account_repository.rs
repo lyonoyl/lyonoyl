@@ -1,7 +1,7 @@
 use rusqlite::{OptionalExtension, TransactionBehavior};
 
 use crate::infrastructure::sqlite::connection::SqlitePool;
-use crate::ports::account_repository::{AccountRepository, AccountRepositoryError};
+use crate::ports::account_repository::{AccountRepository, AccountRepositoryError, AccountsAdded};
 use crate::ports::signatures::Signatures;
 use lyonoyl_domain::account::{
     Encryption, MailAccount, MailAccountSummary, ServerSettings, Submission,
@@ -18,6 +18,21 @@ pub struct SqliteAccountRepository {
 impl SqliteAccountRepository {
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }
+    }
+}
+
+impl AccountsAdded for SqliteAccountRepository {
+    fn earliest_added(&self) -> Result<Option<i64>, AccountRepositoryError> {
+        self.pool
+            .get()
+            .map_err(|_| AccountRepositoryError::Unavailable)?
+            .query_row(
+                // Written by SQLite as the row was made, in UTC: `YYYY-MM-DD HH:MM:SS`.
+                "SELECT CAST(strftime('%s', MIN(created_at)) AS INTEGER) FROM mail_accounts",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|_| AccountRepositoryError::Unavailable)
     }
 }
 
@@ -439,6 +454,35 @@ mod tests {
         let repository = SqliteAccountRepository::new(db.pool.clone());
 
         assert!(repository.list().expect("listing succeeds").is_empty());
+    }
+
+    #[test]
+    fn the_earliest_account_is_dated_by_when_its_row_was_made() {
+        let db = TempDatabase::new("earliest-added");
+        let repository = SqliteAccountRepository::new(db.pool.clone());
+        assert_eq!(repository.earliest_added().expect("read"), None);
+
+        // Each row holds an index id of its own, as `save` gives one, and the row made first holds
+        // the higher: neither the order the rows went in nor their ids can pass for their dates.
+        let connection = db.pool.get().expect("connection is available");
+        for (id, email, index_id, made) in [
+            ("acc-later", "kappa@example.net", 1, "2001-09-10 01:46:40"),
+            ("acc-first", "zeta@example.com", 2, "2001-09-09 01:46:40"),
+        ] {
+            connection
+                .execute(
+                    "INSERT INTO mail_accounts
+                         (id, email, display_name, provider, index_id, created_at)
+                     VALUES (?1, ?2, 'Someone', 'imap', ?3, ?4)",
+                    (id, email, index_id, made),
+                )
+                .expect("raw insert succeeds");
+        }
+
+        assert_eq!(
+            repository.earliest_added().expect("read"),
+            Some(1_000_000_000)
+        );
     }
 
     #[test]

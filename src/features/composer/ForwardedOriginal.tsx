@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 
+import { answerFromLink, type Answer } from "@/entities/message";
 import { useI18n } from "@/shared/i18n";
 import {
   closeMessageBody,
   onMessageLink,
   openOriginalBody,
   whatTheWindowWears,
+  writeFromLink,
 } from "@/shared/ipc/client";
 import type { MessageBodyDto } from "@/shared/ipc/generated/MessageBodyDto";
 import { LinkConfirmation, type Asked } from "@/shared/ui/LinkConfirmation";
@@ -20,7 +22,17 @@ import { MessageFrame } from "@/shared/ui/MessageFrame";
  * When it cannot be drawn, nothing is drawn in its place: the message still goes whole beneath what
  * is written.
  */
-export function ForwardedOriginal({ token }: { token: string }) {
+export function ForwardedOriginal({
+  token,
+  fromAccount,
+  onWrite,
+}: {
+  token: string;
+  /** The account the message being passed on came to, which a mail link in it writes from. */
+  fromAccount: string | null;
+  /** Told when somebody followed a mail link in it, with the new message the link asks for. */
+  onWrite?: (answer: Answer) => void;
+}) {
   const { t } = useI18n();
   const [shown, setShown] = useState<"asking" | "refused" | MessageBodyDto>(
     "asking",
@@ -61,14 +73,29 @@ export function ForwardedOriginal({ token }: { token: string }) {
     };
   }, [token]);
 
+  /** Held aside, so the listener below is set up once. */
+  const writing = useRef({ fromAccount, onWrite });
+  useEffect(() => {
+    writing.current = { fromAccount, onWrite };
+  });
+
   // A link in the message was followed. The frame cannot go anywhere, so it asked. Nothing else
   // that listens is drawn while a composer is (`showing` in `App.tsx`), so the question is this
-  // frame's.
+  // frame's. A mail link is not asked about: it opens the new message it asks for.
   useEffect(() => {
     let active = true;
     let stop: (() => void) | null = null;
 
-    onMessageLink((link) => active && setAsked({ link, failed: false }))
+    onMessageLink((link) => {
+      if (!active) return;
+      const { fromAccount, onWrite } = writing.current;
+      if (!link.mailto || !onWrite) return setAsked({ link, failed: false });
+      writeFromLink(link.name)
+        .then((mail) => onWrite(answerFromLink(mail, fromAccount)))
+        .catch(() => {
+          /* A link the core no longer holds for this message writes nothing. */
+        });
+    })
       .then((unlisten) => {
         if (active) stop = unlisten;
         else unlisten();

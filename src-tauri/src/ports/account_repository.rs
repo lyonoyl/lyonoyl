@@ -23,6 +23,16 @@ pub enum AccountRepositoryError {
     NoNumbersLeft,
 }
 
+/// When the accounts on this device were added.
+///
+/// A port of its own rather than a question on [`AccountRepository`]: one use case asks it, and
+/// every fake of the repository would otherwise have to answer it too.
+pub trait AccountsAdded: Send + Sync {
+    /// When the earliest account still here was added, in seconds since 1970, or nothing when there
+    /// is none.
+    fn earliest_added(&self) -> Result<Option<i64>, AccountRepositoryError>;
+}
+
 /// Read and write access to non-secret account metadata.
 ///
 /// Secrets do not pass through this port; they live in the store this device keeps its secrets in.

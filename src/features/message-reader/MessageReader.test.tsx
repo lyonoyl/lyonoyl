@@ -12,6 +12,7 @@ import { I18nProvider } from "@/shared/i18n";
 import type { AccountNodeDto } from "@/shared/ipc/generated/AccountNodeDto";
 import type { ForwardDto } from "@/shared/ipc/generated/ForwardDto";
 import type { MailboxTreeDto } from "@/shared/ipc/generated/MailboxTreeDto";
+import type { LinkAsked } from "@/shared/ipc/generated/LinkAsked";
 import type { MessageDetailsDto } from "@/shared/ipc/generated/MessageDetailsDto";
 import { MessageReader } from "./MessageReader";
 
@@ -33,6 +34,8 @@ vi.mock("@/shared/ipc/client", async () => {
     moveMessage: vi.fn(),
     getMailboxTree: vi.fn(),
     undoAction: vi.fn(),
+    onMessageLink: vi.fn(),
+    writeFromLink: vi.fn(),
   };
 });
 
@@ -49,7 +52,11 @@ const {
   moveMessage,
   getMailboxTree,
   undoAction,
+  onMessageLink,
+  writeFromLink,
 } = await import("@/shared/ipc/client");
+const onLink = vi.mocked(onMessageLink);
+const writingFrom = vi.mocked(writeFromLink);
 const message = vi.mocked(getMessage);
 const bodyOf = vi.mocked(openMessageBody);
 const forget = vi.mocked(closeMessageBody);
@@ -129,6 +136,9 @@ function renderReader(messageId: string | null, language = "en") {
 }
 
 beforeEach(() => {
+  onLink.mockReset();
+  onLink.mockResolvedValue(() => {});
+  writingFrom.mockReset();
   bodyOf.mockResolvedValue({
     name: "deadbeef",
     url: "lyomsg://localhost/deadbeef",
@@ -1265,3 +1275,99 @@ describe("MessageReader", () => {
   });
 });
 
+describe("MessageReader, a mail link followed in the message", () => {
+  /** The handler the body registered, so a test can play a link being followed in it. */
+  let followed: ((link: LinkAsked) => void) | null = null;
+  const MAIL_LINK: LinkAsked = {
+    name: "m-1",
+    host: "",
+    hostAsWritten: null,
+    url: "mailto:kappa@example.net",
+    mailto: true,
+  };
+
+  beforeEach(() => {
+    followed = null;
+    onLink.mockImplementation(async (handler) => {
+      followed = handler;
+      return () => {
+        followed = null;
+      };
+    });
+    message.mockResolvedValue({ ...DETAILS, accountId: "acc-2" });
+  });
+
+  function readWith(onWrite?: (answer: unknown) => void) {
+    render(
+      <I18nProvider initial="en">
+        <MessageReader messageId="42" folderId="1" onWrite={onWrite} />
+      </I18nProvider>,
+    );
+  }
+
+  it("opens a new message from the account the message came to", async () => {
+    writingFrom.mockResolvedValue({
+      to: ["kappa@example.net"],
+      cc: ["sigma@example.org"],
+      bcc: ["zeta@example.com"],
+      subject: "Tuesday",
+      body: "See you",
+    });
+    const onWrite = vi.fn();
+    readWith(onWrite);
+    await screen.findByTitle(/message body/i);
+    await waitFor(() => expect(followed).not.toBeNull());
+
+    act(() => {
+      followed?.(MAIL_LINK);
+    });
+
+    await waitFor(() => expect(onWrite).toHaveBeenCalledTimes(1));
+    expect(writingFrom).toHaveBeenCalledWith("m-1");
+    expect(onWrite).toHaveBeenCalledWith({
+      to: "kappa@example.net",
+      cc: "sigma@example.org",
+      bcc: "zeta@example.com",
+      subject: "Tuesday",
+      body: "See you",
+      answering: null,
+      chain: [],
+      fromAccount: "acc-2",
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("opens nothing when the core no longer holds the link", async () => {
+    writingFrom.mockRejectedValue({
+      code: "invalidRequest",
+      message: "",
+      path: null,
+    });
+    const onWrite = vi.fn();
+    readWith(onWrite);
+    await screen.findByTitle(/message body/i);
+    await waitFor(() => expect(followed).not.toBeNull());
+
+    act(() => {
+      followed?.(MAIL_LINK);
+    });
+
+    await waitFor(() => expect(writingFrom).toHaveBeenCalledWith("m-1"));
+    await act(async () => {});
+    expect(onWrite).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("asks about a mail link where nobody takes the new message", async () => {
+    readWith(undefined);
+    await screen.findByTitle(/message body/i);
+    await waitFor(() => expect(followed).not.toBeNull());
+
+    act(() => {
+      followed?.(MAIL_LINK);
+    });
+
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(writingFrom).not.toHaveBeenCalled();
+  });
+});

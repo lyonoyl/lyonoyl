@@ -328,6 +328,25 @@ pub fn welcomed_for_store(welcomed: bool) -> &'static str {
     }
 }
 
+/// Whether the person has answered the offer to open mail links here, as the settings store writes
+/// it.
+///
+/// Only an exact *no* leaves the offer to be made. A value this build cannot read counts as an
+/// answer, which is the side such a word should land on: an offer made twice is a nag, and one not
+/// made again still leaves the same choice at the top of the settings.
+pub fn asked_about_mail_links_from_store(value: &str) -> bool {
+    value != "no"
+}
+
+/// The words [`asked_about_mail_links_from_store`] reads. Stored, so they must not be renamed.
+pub fn asked_about_mail_links_for_store(asked: bool) -> &'static str {
+    if asked {
+        "yes"
+    } else {
+        "no"
+    }
+}
+
 /// How tightly the message list is packed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Density {
@@ -429,6 +448,9 @@ pub struct Preferences {
     app_icon: AppIcon,
     /// Whether the onboarding has been finished, so it is not shown again.
     welcomed: bool,
+    /// Whether the offer to open mail links here has been answered, either way, so it is not made
+    /// again.
+    asked_about_mail_links: bool,
 }
 
 impl Preferences {
@@ -450,6 +472,10 @@ impl Preferences {
 
     pub fn welcomed(&self) -> bool {
         self.welcomed
+    }
+
+    pub fn asked_about_mail_links(&self) -> bool {
+        self.asked_about_mail_links
     }
 
     pub fn notice_shows(&self) -> NoticeShows {
@@ -537,6 +563,11 @@ impl Preferences {
 
     pub fn with_welcomed(mut self, welcomed: bool) -> Self {
         self.welcomed = welcomed;
+        self
+    }
+
+    pub fn with_asked_about_mail_links(mut self, asked: bool) -> Self {
+        self.asked_about_mail_links = asked;
         self
     }
 }
@@ -820,6 +851,41 @@ mod tests {
                 "{written:?} was read as done"
             );
         }
+    }
+
+    #[test]
+    fn a_fresh_install_has_not_been_asked_about_mail_links() {
+        assert!(!Preferences::default().asked_about_mail_links());
+    }
+
+    #[test]
+    fn only_a_stored_no_leaves_the_offer_about_mail_links_to_be_made() {
+        assert!(asked_about_mail_links_from_store(
+            asked_about_mail_links_for_store(true)
+        ));
+        assert!(!asked_about_mail_links_from_store(
+            asked_about_mail_links_for_store(false)
+        ));
+        // A newer build's word for something else counts as an answer rather than asking again.
+        for written in ["", "No", "false", "0", "later", "always"] {
+            assert!(
+                asked_about_mail_links_from_store(written),
+                "{written:?} was read as never asked"
+            );
+        }
+    }
+
+    #[test]
+    fn answering_the_offer_about_mail_links_changes_nothing_else() {
+        let before = Preferences::default()
+            .with_theme(Theme::Dark)
+            .with_welcomed(true);
+
+        let after = before.clone().with_asked_about_mail_links(true);
+
+        assert!(after.asked_about_mail_links());
+        assert_eq!(after.theme(), before.theme());
+        assert!(after.welcomed());
     }
 
     #[test]

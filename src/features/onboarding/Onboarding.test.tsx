@@ -42,6 +42,7 @@ const FRESH: PreferencesDto = {
   lookForUpdates: "notAsked",
   shareAnonymousData: false,
   welcomed: false,
+  askedAboutMailLinks: false,
 };
 
 /**

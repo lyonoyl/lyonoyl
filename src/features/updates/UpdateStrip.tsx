@@ -50,6 +50,7 @@ export function UpdateStrip({
   className = "",
   folded = false,
   onUnfold,
+  onShowing,
 }: {
   /** Where it stands in the foot, which the foot decides: a line of its own, above the rest. */
   className?: string;
@@ -60,6 +61,8 @@ export function UpdateStrip({
    */
   folded?: boolean;
   onUnfold?: () => void;
+  /** Told whether it is showing, for what waits for its place in the foot. */
+  onShowing?: (showing: boolean) => void;
 }) {
   const { t, language } = useI18n();
   const [doing, setDoing] = useState<Doing>({ at: "nothing" });
@@ -174,6 +177,15 @@ export function UpdateStrip({
 
   const size = (bytes: number) => inRoundNumbers(String(bytes), language, t);
   const says = said(doing, size, t);
+  const showing = says !== null;
+
+  const tellShowing = useRef(onShowing);
+  useEffect(() => {
+    tellShowing.current = onShowing;
+  });
+  useEffect(() => {
+    tellShowing.current?.(showing);
+  }, [showing]);
 
   if (says === null) return null;
 

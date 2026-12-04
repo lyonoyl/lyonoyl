@@ -212,6 +212,17 @@ pub fn restore_and_show(
     let _ = window.set_focus();
 }
 
+/// Brings the window forward: back from the Dock or the taskbar, shown, and given the keyboard.
+pub fn bring_forward(app: &tauri::AppHandle) {
+    use tauri::Manager;
+
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
 /// The size a window opens at: the one it was left at, or the one this application starts with.
 ///
 /// Separate from the building so it can be said what it does without a window to say it to.

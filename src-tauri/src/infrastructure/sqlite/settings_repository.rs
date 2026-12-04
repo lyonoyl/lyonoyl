@@ -5,9 +5,9 @@ use crate::ports::settings_repository::{
     DeviceStateRepository, PreferencesRepository, SettingsError,
 };
 use lyonoyl_domain::preferences::{
-    welcomed_for_store, welcomed_from_store, AppIcon, DarkScheme, Density, Language, LightScheme,
-    LookForUpdates, NewMailNotice, NoticeShows, Preferences, ShareAnonymousData, ShowPictures,
-    Theme,
+    asked_about_mail_links_for_store, asked_about_mail_links_from_store, welcomed_for_store,
+    welcomed_from_store, AppIcon, DarkScheme, Density, Language, LightScheme, LookForUpdates,
+    NewMailNotice, NoticeShows, Preferences, ShareAnonymousData, ShowPictures, Theme,
 };
 use lyonoyl_domain::window::{Pane, PaneWidth, WindowMode, WindowPlacement};
 
@@ -22,6 +22,7 @@ const KEY_SHOW_PICTURES: &str = "reading.showPictures";
 const KEY_LOOK_FOR_UPDATES: &str = "updates.lookFor";
 const KEY_SHARE_ANONYMOUS_DATA: &str = "privacy.shareAnonymousData";
 const KEY_WELCOMED: &str = "onboarding.welcomed";
+const KEY_ASKED_ABOUT_MAIL_LINKS: &str = "mailLinks.asked";
 // One key per part rather than one holding three words. Each is read and written on its own, so a
 // build that learns a fourth part cannot rewrite the three it already knew, and a row this build
 // cannot parse costs the one switch it belongs to rather than all of them.
@@ -153,6 +154,11 @@ impl PreferencesRepository for SqlitePreferencesRepository {
                     // Only a stored yes skips it: a word this build cannot read greets them again.
                     preferences = preferences.with_welcomed(welcomed_from_store(&value));
                 }
+                KEY_ASKED_ABOUT_MAIL_LINKS => {
+                    // Only a stored no offers it: a word this build cannot read asks nothing again.
+                    preferences = preferences
+                        .with_asked_about_mail_links(asked_about_mail_links_from_store(&value));
+                }
                 _ => {}
             }
         }
@@ -197,6 +203,10 @@ impl PreferencesRepository for SqlitePreferencesRepository {
                 preferences.share_anonymous_data().as_str(),
             ),
             (KEY_WELCOMED, welcomed_for_store(preferences.welcomed())),
+            (
+                KEY_ASKED_ABOUT_MAIL_LINKS,
+                asked_about_mail_links_for_store(preferences.asked_about_mail_links()),
+            ),
         ] {
             transaction
                 .execute(
@@ -631,6 +641,39 @@ mod tests {
             .expect("load");
 
         assert!(!read.welcomed());
+    }
+
+    #[test]
+    fn a_word_about_mail_links_this_build_cannot_read_asks_nothing_again() {
+        let db = TempDatabase::new("mail-links-unknown");
+        db.pool
+            .get()
+            .expect("connection")
+            .execute(
+                "INSERT INTO preferences (key, value) VALUES ('mailLinks.asked', 'later')",
+                [],
+            )
+            .expect("a row written by another version");
+
+        let read = SqlitePreferencesRepository::new(db.pool.clone())
+            .load()
+            .expect("load");
+
+        assert!(read.asked_about_mail_links());
+    }
+
+    #[test]
+    fn the_answer_about_mail_links_is_kept_either_way() {
+        let db = TempDatabase::new("mail-links-kept");
+        let repository = SqlitePreferencesRepository::new(db.pool.clone());
+
+        assert!(!repository.load().expect("load").asked_about_mail_links());
+        repository
+            .save(&Preferences::default().with_asked_about_mail_links(true))
+            .expect("save");
+        assert!(repository.load().expect("load").asked_about_mail_links());
+        repository.save(&Preferences::default()).expect("save");
+        assert!(!repository.load().expect("load").asked_about_mail_links());
     }
 
     #[test]

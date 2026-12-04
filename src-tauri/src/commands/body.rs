@@ -512,12 +512,17 @@ pub struct LinkAsked {
     pub host_as_written: Option<String>,
     /// The whole address, to show under the host.
     pub url: String,
+    /// Whether the link asks for a message to be written rather than for a page: such a link
+    /// opens a new message here, written from the account the message came to, and is not asked
+    /// about.
+    pub mailto: bool,
 }
 
 /// What the window is told, from a name and the address behind it.
 pub fn asked_about(name: &str, url: &str) -> LinkAsked {
-    let written = url::Url::parse(url)
-        .ok()
+    let parsed = url::Url::parse(url).ok();
+    let written = parsed
+        .as_ref()
         .and_then(|parsed| parsed.host_str().map(str::to_owned));
 
     let (decoded, host_as_written) = match &written {
@@ -535,6 +540,7 @@ pub fn asked_about(name: &str, url: &str) -> LinkAsked {
         name: name.to_owned(),
         host: decoded,
         host_as_written,
+        mailto: parsed.is_some_and(|parsed| parsed.scheme() == "mailto"),
         // Shown whole, so what a message wrote into it is shown whole. A right-to-left override in
         // the middle of an address reverses everything after it on the screen while the bytes stay
         // as they are, which turns this panel — the one that exists so a person can read where

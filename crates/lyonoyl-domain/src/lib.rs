@@ -11,6 +11,7 @@ pub mod attachment;
 pub mod correspondent;
 pub mod error;
 pub mod folder;
+pub mod mail_link;
 pub mod mailbox_name;
 pub mod merge;
 pub mod message;

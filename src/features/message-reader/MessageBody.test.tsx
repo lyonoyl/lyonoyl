@@ -282,6 +282,7 @@ describe("MessageBody", () => {
       host: "ζήτα.example",
       hostAsWritten: "xn--80ajf9b.example",
       url: "https://xn--80ajf9b.example/offer?who=you",
+      mailto: false,
     });
 
     const dialog = await screen.findByRole("dialog");
@@ -309,6 +310,7 @@ describe("MessageBody", () => {
       host: "example.com",
       hostAsWritten: null,
       url: "https://example.com/a",
+      mailto: false,
     });
     await screen.findByRole("dialog");
 
@@ -326,6 +328,7 @@ describe("MessageBody", () => {
       host: "example.com",
       hostAsWritten: null,
       url: "https://example.com/a",
+      mailto: false,
     });
     await screen.findByRole("dialog");
 
@@ -333,6 +336,97 @@ describe("MessageBody", () => {
 
     expect(follow).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("opens a new message for a mail link rather than asking about it", async () => {
+    // Writing to somebody is not leaving this machine: the link fills a message that is read over
+    // and sent by hand, so there is nothing to confirm.
+    const write = vi.fn();
+    render(
+      <I18nProvider initial="en">
+        <MessageBody messageId="7" onMailLink={write} />
+      </I18nProvider>,
+    );
+    await screen.findByTitle(/message body/i);
+
+    act(() => {
+      followed?.({
+        name: "m-1",
+        host: "",
+        hostAsWritten: null,
+        url: "mailto:zeta@example.com",
+        mailto: true,
+      });
+    });
+
+    expect(write).toHaveBeenCalledWith("m-1");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(follow).not.toHaveBeenCalled();
+  });
+
+  it("asks about a mail link where nothing here opens a message", async () => {
+    show();
+    await screen.findByTitle(/message body/i);
+
+    followed?.({
+      name: "m-1",
+      host: "",
+      hostAsWritten: null,
+      url: "mailto:zeta@example.com",
+      mailto: true,
+    });
+
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  it("asks about a link to a page even where mail links open a message", async () => {
+    const write = vi.fn();
+    render(
+      <I18nProvider initial="en">
+        <MessageBody messageId="7" onMailLink={write} />
+      </I18nProvider>,
+    );
+    await screen.findByTitle(/message body/i);
+
+    followed?.({
+      name: "abc",
+      host: "example.com",
+      hostAsWritten: null,
+      url: "https://example.com/a",
+      mailto: false,
+    });
+
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("hands a mail link to whoever the reader names now, not to the one it named first", async () => {
+    const first = vi.fn();
+    const now = vi.fn();
+    const { rerender } = render(
+      <I18nProvider initial="en">
+        <MessageBody messageId="7" onMailLink={first} />
+      </I18nProvider>,
+    );
+    await screen.findByTitle(/message body/i);
+    rerender(
+      <I18nProvider initial="en">
+        <MessageBody messageId="7" onMailLink={now} />
+      </I18nProvider>,
+    );
+
+    act(() => {
+      followed?.({
+        name: "m-1",
+        host: "",
+        hostAsWritten: null,
+        url: "mailto:zeta@example.com",
+        mailto: true,
+      });
+    });
+
+    expect(now).toHaveBeenCalledWith("m-1");
+    expect(first).not.toHaveBeenCalled();
   });
 
   it("offers a way to look at a message that shows nothing", async () => {
@@ -650,6 +744,7 @@ describe("MessageBody", () => {
       host: "example.com",
       hostAsWritten: null,
       url: "https://example.com/a",
+      mailto: false,
     });
   }
 

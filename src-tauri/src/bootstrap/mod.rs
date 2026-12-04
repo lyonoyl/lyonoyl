@@ -744,6 +744,16 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_mail_link_is_told_apart_from_a_page() {
+        // A mail link opens a new message here instead of being asked about; every other link is
+        // asked about, whatever its address holds.
+        assert!(asked_about("Write", "mailto:zeta@example.com?subject=Hello").mailto);
+        assert!(asked_about("Write", "MAILTO:zeta@example.com").mailto);
+        assert!(!asked_about("Read", "https://example.com/mailto:zeta@example.com").mailto);
+        assert!(!asked_about("Read", "not an address at all").mailto);
+    }
+
     /// The host a reader that does not take a backslash for a slash finds in an address: RFC
     /// 3986's own split, which is how macOS reads one, with whatever stands before the last `@`
     /// taken as a sign-in.

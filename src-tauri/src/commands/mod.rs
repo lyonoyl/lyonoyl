@@ -10,6 +10,7 @@ pub mod licences;
 #[cfg(test)]
 mod licences_tests;
 pub mod list;
+pub mod mail_links;
 pub mod mailboxes;
 pub mod menu;
 pub mod message;

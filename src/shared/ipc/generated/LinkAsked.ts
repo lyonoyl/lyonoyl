@@ -23,4 +23,10 @@ hostAsWritten: string | null,
 /**
  * The whole address, to show under the host.
  */
-url: string, };
+url: string, 
+/**
+ * Whether the link asks for a message to be written rather than for a page: such a link
+ * opens a new message here, written from the account the message came to, and is not asked
+ * about.
+ */
+mailto: boolean, };

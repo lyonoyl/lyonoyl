@@ -15,11 +15,13 @@ vi.mock("@/shared/ipc/client", async () => {
     openOriginalBody: vi.fn(),
     closeMessageBody: vi.fn(),
     onMessageLink: vi.fn(),
+    writeFromLink: vi.fn(),
   };
 });
 
-const { openOriginalBody, closeMessageBody, onMessageLink } =
+const { openOriginalBody, closeMessageBody, onMessageLink, writeFromLink } =
   await import("@/shared/ipc/client");
+const writingFrom = vi.mocked(writeFromLink);
 const drawing = vi.mocked(openOriginalBody);
 const closing = vi.mocked(closeMessageBody);
 const listening = vi.mocked(onMessageLink);
@@ -47,6 +49,7 @@ function aLink(over: Partial<LinkAsked> = {}): LinkAsked {
     host: "example.com",
     hostAsWritten: null,
     url: "https://example.com/a",
+    mailto: false,
     ...over,
   };
 }
@@ -54,12 +57,13 @@ function aLink(over: Partial<LinkAsked> = {}): LinkAsked {
 function show(token = "t-original") {
   return render(
     <I18nProvider initial="en">
-      <ForwardedOriginal token={token} />
+      <ForwardedOriginal token={token} fromAccount={null} />
     </I18nProvider>,
   );
 }
 
 beforeEach(() => {
+  writingFrom.mockReset();
   drawing.mockReset();
   drawing.mockResolvedValue(body());
   closing.mockReset();
@@ -127,6 +131,89 @@ describe("the message passed on in its own form", () => {
     expect((await screen.findByRole("dialog")).textContent).toMatch(
       /example\.com/,
     );
+  });
+
+  it("opens a new message for a mail link followed in it, from the account the message came to", async () => {
+    writingFrom.mockResolvedValue({
+      to: ["kappa@example.net"],
+      cc: [],
+      bcc: [],
+      subject: "Tuesday",
+      body: "",
+    });
+    const onWrite = vi.fn();
+    render(
+      <I18nProvider initial="en">
+        <ForwardedOriginal token="t-original" fromAccount="acc-2" onWrite={onWrite} />
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(followed).not.toBeNull());
+
+    await act(async () =>
+      followed?.(aLink({ name: "m-1", url: "mailto:kappa@example.net", host: "", mailto: true })),
+    );
+
+    await waitFor(() =>
+      expect(onWrite).toHaveBeenCalledWith({
+        to: "kappa@example.net",
+        cc: "",
+        bcc: "",
+        subject: "Tuesday",
+        body: "",
+        answering: null,
+        chain: [],
+        fromAccount: "acc-2",
+      }),
+    );
+    expect(writingFrom).toHaveBeenCalledWith("m-1");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("writes from whatever the composer names now, not what it named first", async () => {
+    writingFrom.mockResolvedValue({
+      to: ["kappa@example.net"],
+      cc: [],
+      bcc: [],
+      subject: "",
+      body: "",
+    });
+    const first = vi.fn();
+    const now = vi.fn();
+    const { rerender } = render(
+      <I18nProvider initial="en">
+        <ForwardedOriginal token="t-original" fromAccount="acc-1" onWrite={first} />
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(followed).not.toBeNull());
+    rerender(
+      <I18nProvider initial="en">
+        <ForwardedOriginal token="t-original" fromAccount="acc-2" onWrite={now} />
+      </I18nProvider>,
+    );
+
+    await act(async () =>
+      followed?.(aLink({ name: "m-1", url: "mailto:kappa@example.net", host: "", mailto: true })),
+    );
+
+    await waitFor(() => expect(now).toHaveBeenCalledTimes(1));
+    expect(now.mock.calls[0][0].fromAccount).toBe("acc-2");
+    expect(first).not.toHaveBeenCalled();
+  });
+
+  it("asks about a link to a page followed in it, even where mail links open a message", async () => {
+    const onWrite = vi.fn();
+    render(
+      <I18nProvider initial="en">
+        <ForwardedOriginal token="t-original" fromAccount="acc-2" onWrite={onWrite} />
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(followed).not.toBeNull());
+
+    await act(async () => followed?.(aLink()));
+
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(writingFrom).not.toHaveBeenCalled();
+    expect(onWrite).not.toHaveBeenCalled();
   });
 
   it("lets go of the frame's body once it is gone", async () => {

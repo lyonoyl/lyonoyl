@@ -89,6 +89,7 @@ const SAME_IN_EVERY_LANGUAGE = new Set([
   "account.encryptionStartTls",
   "account.encryptionTls",
   "account.hostExample",
+  "settings.mailLinksHere",
   "settings.schemeCatppuccinLatte",
   "settings.schemeDracula",
   "settings.schemeGruvbox",

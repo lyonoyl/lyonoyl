@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ComponentProps } from "react";
 
 import { SettingsButton } from "@/app/SettingsButton";
 import { ActivityLine } from "@/features/activity/ActivityLine";
+import { MailLinksOffer } from "@/features/mail-links/MailLinksOffer";
 import { MailboxTree } from "@/features/mailbox-tree/MailboxTree";
 import { SettingsSections } from "@/features/settings/SettingsSections";
 import { UpdateStrip } from "@/features/updates/UpdateStrip";
@@ -69,6 +70,8 @@ export function Sidebar({
   const [folded, setFolded] = useState(sidebarFoldedAtStart);
   /** Whether the edge is on its way, for as long as it takes to get there. */
   const [moving, setMoving] = useState(false);
+  /** Whether the update strip is showing in the foot, which the offer beside it waits for. */
+  const [updateShowing, setUpdateShowing] = useState(false);
   const arrives = useRef<number | null>(null);
   /**
    * Whether somebody has folded or opened it since the window started. What was kept is read again
@@ -210,6 +213,15 @@ export function Sidebar({
           <UpdateStrip
             className={drawnFolded ? "" : "basis-full"}
             folded={drawnFolded}
+            onUnfold={unfold}
+            onShowing={setUpdateShowing}
+          />
+          {/* In the update's place, once: it waits while an update is showing there, and while the
+              settings are in front, whose top offers the same. */}
+          <MailLinksOffer
+            className={drawnFolded ? "" : "basis-full"}
+            folded={drawnFolded}
+            waiting={updateShowing || settingsInFront}
             onUnfold={unfold}
           />
           <ActivityLine

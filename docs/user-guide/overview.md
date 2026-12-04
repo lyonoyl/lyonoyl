@@ -34,7 +34,8 @@ The sidebar lists your mailboxes and their folders, with **All inboxes** and you
 Select a message in the list to read it. The reader offers **Reply**, **Reply to everybody**, **Forward**, **Forward as attachment**, **Archive**, **Move to trash**, and **Move to…**, and shows a message **As sent**, as **Text**, or as its **Source**. The arrow keys ← and → expand and collapse a conversation.
 
 - **Pictures from the web wait for you.** A message that points at pictures kept elsewhere says how many were not loaded, and **Show pictures** fetches them. Fetching one tells whoever keeps it that the message was opened just then.
-- **Links ask first.** Clicking a link shows **Open this link?** with the real address it leads to, and when the name in it is spelled with letters that look like others, how the link itself writes it.
+- **Links ask first.** Clicking a link to a website shows **Open this link?** with the real address it leads to, and when the name in it is spelled with letters that look like others, how the link itself writes it.
+- **Email links open a new message.** Clicking an email link in a message opens a new message filled in as the link asks, from the mailbox the message is in, or, if that one cannot send, the first you connected that can. Nothing is sent until you press **Send**.
 - **Files are listed under Files**, by their real name and size. **Save…** puts a file where you choose through the system's dialog. **Open** is offered only for a PDF or a picture, judged by what the file is rather than what it is called, and shows a read-only copy in the application your system uses for it.
 
 ## Find mail
@@ -60,6 +61,8 @@ To file mail in another folder of the same mailbox, drag it from the list onto t
 ## Write mail
 
 Press **Compose**, `c`, or ⌘N. Choose the mailbox in **From**, fill in **To** and **Subject**, and write in **Message**. **Add copies** opens **Copy to** and **Blind copy to**, whose addresses nobody else sees. **Attach a file** adds a file, and **Send** sends the message.
+
+When Lyonoyl Mail is your default email app, clicking an email link on a website or in another app opens a new message from the first mailbox you connected that can send, filled in as the link asks, and nothing is sent until you press **Send**. A file the link asks to attach is never attached. A few days after you connect your first mailbox, if Lyonoyl Mail is not your default email app, the sidebar asks **Make Lyonoyl Mail your default email app?** until you press **Make default** or **No thanks**. The same choice is under **Default email app** in the settings.
 
 A signature belongs to a mailbox: set it with **Add signature…** in the composer or in the settings, and it goes below what you write in every message you start from that mailbox. Closing a message you have not sent asks whether to **Save as draft**, where it waits in Drafts, or **Discard** it.
 
@@ -92,6 +95,7 @@ A signature belongs to a mailbox: set it with **Add signature…** in the compos
 
 Every choice in the settings takes effect at once and is kept.
 
+- **Default email app**: which app starts a new message when you click an email link on a website or in another app, and **Make Lyonoyl Mail the default**. On Windows the button opens Windows Settings, where you choose Lyonoyl Mail for email.
 - **Appearance**: light, dark, or following the system, the colors for each, how tightly mail is listed, and, where your system lets it change, the app icon.
 - **Language**: the language of the application itself. Mail is shown in the language it was written in.
 - **Reading**: whether pictures a message keeps elsewhere wait for **Show pictures** or load as you read.

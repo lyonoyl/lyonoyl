@@ -1,6 +1,7 @@
 import type { MailAccountSummaryDto } from "@/shared/ipc/generated/MailAccountSummaryDto";
 import { anchorFor } from "./sections";
 import { MailboxRow } from "./MailboxRow";
+import { MailLinksRow } from "./MailLinksRow";
 import { inRoundNumbers } from "@/shared/ui/bytes";
 import { AppIcons } from "@/shared/ui/AppIcons";
 import { isDark, useSystemIsDark } from "@/shared/ui/darkness";
@@ -329,6 +330,10 @@ export function SettingsScreen({
           {t("settings.appliesAtOnce")}
         </p>
       </header>
+
+      {/* Above every part rather than in one: it is the one thing here the system decides, read
+          from it each time this screen opens. */}
+      <MailLinksRow appIcon={preferences.appIcon} />
 
       {/* Groups are made here, or from the plus in the sidebar's heading. Above the mailboxes,
           because every mailbox row below offers the groups there are. */}

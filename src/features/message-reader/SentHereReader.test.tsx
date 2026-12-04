@@ -3,6 +3,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,14 +17,21 @@ vi.mock("@/shared/ipc/client", async () => {
   const actual = await vi.importActual<typeof import("@/shared/ipc/client")>(
     "@/shared/ipc/client",
   );
-  return { ...actual, askAboutAWrittenLink: vi.fn(), openLink: vi.fn() };
+  return {
+    ...actual,
+    askAboutAWrittenLink: vi.fn(),
+    openLink: vi.fn(),
+    writeFromLink: vi.fn(),
+  };
 });
 
 const client = await import("@/shared/ipc/client");
 const asking = vi.mocked(client.askAboutAWrittenLink);
 const opening = vi.mocked(client.openLink);
+const writingFrom = vi.mocked(client.writeFromLink);
 
 beforeEach(() => {
+  writingFrom.mockReset();
   asking.mockReset();
   opening.mockReset();
   opening.mockResolvedValue(undefined);
@@ -169,6 +177,7 @@ describe("a message sent from here, in the reader", () => {
       host: "example.com",
       hostAsWritten: null,
       url: "https://example.com/agenda",
+      mailto: false,
     });
     const article = show({ ...SENT, body: "See https://example.com/agenda now" });
 
@@ -182,6 +191,106 @@ describe("a message sent from here, in the reader", () => {
 
     fireEvent.click(within(question).getByRole("button", { name: "Open" }));
     expect(opening).toHaveBeenCalledWith("held-1");
+  });
+
+  it("opens a new message for an address pressed, written from the account it was sent from", async () => {
+    asking.mockResolvedValue({
+      name: "held-2",
+      host: "",
+      hostAsWritten: null,
+      url: "mailto:kappa@example.net",
+      mailto: true,
+    });
+    writingFrom.mockResolvedValue({
+      to: ["kappa@example.net"],
+      cc: [],
+      bcc: [],
+      subject: "",
+      body: "",
+    });
+    const onWrite = vi.fn();
+    render(
+      <I18nProvider initial="en">
+        <SentHereReader
+          sent={{ ...SENT, body: "Write to kappa@example.net" }}
+          accountId="acc-1"
+          onWrite={onWrite}
+        />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(
+      within(screen.getByRole("article")).getByRole("button", {
+        name: "kappa@example.net",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(onWrite).toHaveBeenCalledWith({
+        to: "kappa@example.net",
+        cc: "",
+        bcc: "",
+        subject: "",
+        body: "",
+        answering: null,
+        chain: [],
+        fromAccount: "acc-1",
+      }),
+    );
+    expect(writingFrom).toHaveBeenCalledWith("held-2");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("asks about a page's address even where mail links open a message", async () => {
+    asking.mockResolvedValue({
+      name: "held-1",
+      host: "example.com",
+      hostAsWritten: null,
+      url: "https://example.com/agenda",
+      mailto: false,
+    });
+    const onWrite = vi.fn();
+    render(
+      <I18nProvider initial="en">
+        <SentHereReader
+          sent={{ ...SENT, body: "See https://example.com/agenda now" }}
+          accountId="acc-1"
+          onWrite={onWrite}
+        />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(
+      within(screen.getByRole("article")).getByRole("button", {
+        name: "https://example.com/agenda",
+      }),
+    );
+
+    expect(
+      await screen.findByRole("dialog", { name: "Open this link?" }),
+    ).toBeTruthy();
+    expect(writingFrom).not.toHaveBeenCalled();
+    expect(onWrite).not.toHaveBeenCalled();
+  });
+
+  it("asks about an address pressed where nobody takes the new message", async () => {
+    asking.mockResolvedValue({
+      name: "held-2",
+      host: "",
+      hostAsWritten: null,
+      url: "mailto:kappa@example.net",
+      mailto: true,
+    });
+    const article = show({ ...SENT, body: "Write to kappa@example.net" });
+
+    fireEvent.click(
+      within(article).getByRole("button", { name: "kappa@example.net" }),
+    );
+
+    expect(
+      await screen.findByRole("dialog", { name: "Open this link?" }),
+    ).toBeTruthy();
+    expect(writingFrom).not.toHaveBeenCalled();
   });
 
   it("asks nothing when the core does not find the address in the message", async () => {

@@ -68,6 +68,7 @@ export function Composer({
   onKept,
   onSignatureKept,
   leaveRef,
+  onWrite,
 }: {
   accounts: MailAccountSummaryDto[];
   /**
@@ -91,6 +92,8 @@ export function Composer({
   onKept?: () => void;
   /** Told a mailbox's signature as the core kept it, written or changed here. */
   onSignatureKept?: (accountId: string, signature: string) => void;
+  /** Told when a mail link in the message being passed on was followed, with what it asks for. */
+  onWrite?: (answer: Answer) => void;
   /**
    * Where the pane's cross finds the way out of this screen.
    *
@@ -1022,7 +1025,13 @@ export function Composer({
               event.currentTarget.setSelectionRange(0, 0);
           }}
         />
-        {original !== null && <ForwardedOriginal token={original} />}
+        {original !== null && (
+          <ForwardedOriginal
+            token={original}
+            fromAccount={answer.fromAccount}
+            onWrite={onWrite}
+          />
+        )}
       </div>
 
       {state.status === "failed" && (

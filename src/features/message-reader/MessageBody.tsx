@@ -54,10 +54,17 @@ function theLookOfTheWindow(): string {
 export function MessageBody({
   messageId,
   showPictures = "whenAsked",
+  onMailLink,
 }: {
   messageId: string;
   /** What the reader has said, once, about pictures that live on somebody else's machine. */
   showPictures?: ShowPicturesDto;
+  /**
+   * Told when a mail link in the message was followed, by the name the core knows it by: such a
+   * link opens a new message instead of being asked about. Without this, it is asked about like any
+   * other.
+   */
+  onMailLink?: (name: string) => void;
 }) {
   const { t } = useI18n();
   const [state, setState] = useState<State>({ status: "loading" });
@@ -123,13 +130,24 @@ export function MessageBody({
     setAttempt(0);
   }
 
+  /** Held aside, so the listener below is not set up again on every render of the reader. */
+  const mailLink = useRef(onMailLink);
+  useEffect(() => {
+    mailLink.current = onMailLink;
+  });
+
   // A link in the message was followed. The frame could not go anywhere — it has no permission to —
-  // so what it did instead was ask, and this is where the person answers.
+  // so what it did instead was ask, and this is where the person answers. A mail link asks for a
+  // message to be written, which nothing needs asking about: it opens one.
   useEffect(() => {
     let active = true;
     let stop: (() => void) | null = null;
 
-    onMessageLink((link) => active && setAsked({ link, failed: false }))
+    onMessageLink((link) => {
+      if (!active) return;
+      if (link.mailto && mailLink.current) mailLink.current(link.name);
+      else setAsked({ link, failed: false });
+    })
       .then((unlisten) => {
         if (active) stop = unlisten;
         else unlisten();

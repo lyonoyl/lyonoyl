@@ -21,4 +21,4 @@ import type { ThemeDto } from "./ThemeDto";
  * Serde writes it externally tagged, which is the shape the window sends: `{"theme": "dark"}` is
  * one variant and `{}` is none, so both mistakes are refused before anything in this file runs.
  */
-export type PreferenceChangeDto = { "theme": ThemeDto } | { "darkScheme": DarkSchemeDto } | { "lightScheme": LightSchemeDto } | { "appIcon": AppIconDto } | { "density": DensityDto } | { "language": LanguageDto } | { "newMailNotice": NewMailNoticeDto } | { "noticeShows": NoticeShowsDto } | { "showPictures": ShowPicturesDto } | { "lookForUpdates": LookForUpdatesDto } | { "shareAnonymousData": boolean } | { "welcomed": boolean };
+export type PreferenceChangeDto = { "theme": ThemeDto } | { "darkScheme": DarkSchemeDto } | { "lightScheme": LightSchemeDto } | { "appIcon": AppIconDto } | { "density": DensityDto } | { "language": LanguageDto } | { "newMailNotice": NewMailNoticeDto } | { "noticeShows": NoticeShowsDto } | { "showPictures": ShowPicturesDto } | { "lookForUpdates": LookForUpdatesDto } | { "shareAnonymousData": boolean } | { "welcomed": boolean } | { "askedAboutMailLinks": boolean };
