@@ -126,13 +126,21 @@ At 400,000 messages with 40,000 sent, gathering takes 393 ms warm, and a key sti
 
 ### A window that spans accounts
 
-The view a person with more than one account opens on: every list that spans folders shows conversations rather than messages, and a folder and a search show messages. It cannot know which account holds the row at a given position, so it asks every one of them for everything above the window and merges—and what it asks for is the key it orders by, the row it shows, and the key it fetches by. The subject, the sender, and the preview are read afterwards, for the hundred rows that won, what the list asks for at a time.
+The view a person with more than one account opens on: every list that spans folders shows conversations rather than messages, and a folder, a search, and unread mail alone show messages. It cannot know which account holds the row at a given position, so it asks every one of them for everything above the window and merges—and what it asks for is the key it orders by, the row it shows, and the key it fetches by. The subject, the sender, and the preview are read afterwards, for the hundred rows that won, what the list asks for at a time.
 
 | 100,000 messages | Cold | Warm | Budget |
 | --- | --- | --- | --- |
 | Everything on the device, at the top | 6.2 ms | **1.8 ms** | ≤150 ms |
 | Everything on the device, at the bottom | 28.9 ms | **28.0 ms** | ≤150 ms |
 | The sidebar, folders, and counts | 25.7 ms | **21.2 ms** | ≤150 ms |
+
+**Unread mail alone across the device** is a list of messages rather than conversations, and it keeps the message being read, a read one, as the window asks while one is open. Measured in a run of its own, with the unread window at the bottom of a folder asked the same way beside it:
+
+| 100,000 messages | Cold | Warm | Budget |
+| --- | --- | --- | --- |
+| Unread on the device, at the top | 1.7 ms | **0.47 ms** | ≤150 ms |
+| Unread on the device, at the bottom | 2.5 ms | **2.5 ms** | ≤150 ms |
+| Unread list window at the bottom of a folder, keeping a message | 49.7 ms | **47.0 ms** | ≤150 ms |
 
 **The sidebar with a person's changes laid over it.** Fifty messages marked read and twenty moves carried out and not read back, in the queue beside the same hundred thousand messages, in the same run as the tables above.
 
@@ -175,7 +183,7 @@ Both columns are runs of the same tool on the same machine, one straight after t
 
 Reading a page costs the same whether it holds mail or noise, so the cost tracks **how many pages a question touches** rather than how much it returns: the search matching every message, the question that reads the most, costs twice what it costs in the clear; the unread window at the bottom of a folder, which reads a great many, pays 14%; and the questions that read a handful pay a few percent, or less than one run can tell from another—the unread window at the top came out faster encrypted.
 
-**Every question is inside its budget at 100,000 messages**, cold and warm, and the closest is the worst case a search has: a word every message carries, at 87 ms against 120. At 400,000 the one a person can reach over its budget is that search, at 341 ms; everything on the device at its bottom, at 142 ms, and the sidebar, at 115 ms, are inside theirs, and the unread window at the bottom of a folder, at 207 ms, is answered by the read model and not offered by the window. Cost follows the match set, so that search is the one to watch as a mailbox grows—the two ordinary searches are at 52 ms and under a millisecond.
+**Every question is inside its budget at 100,000 messages**, cold and warm, and the closest is the worst case a search has: a word every message carries, at 87 ms against 120. At 400,000 two a person can reach are over their budgets: that search, at 341 ms, and the unread window at the bottom of a folder, at 207 ms; everything on the device at its bottom, at 142 ms, and the sidebar, at 115 ms, are inside theirs. Cost follows the match set, so that search is the one to watch as a mailbox grows—the two ordinary searches are at 52 ms and under a millisecond.
 
 Half of it at 100,000 messages is decryption, and what is left is the ordering. An index of words answers in the order it stores them and the list shows mail by date, so a hundred thousand matches are found, then sorted, so that a hundred can be shown. Asking how long the list is costs nothing like that: the word index is contentless and its rows are the messages, so counting the matches in the index is the same number as counting them through the table and takes 41 ms rather than 261. That equality could drift silently, so it is asserted through a deletion and an edit rather than assumed.
 

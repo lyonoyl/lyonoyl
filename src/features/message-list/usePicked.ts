@@ -111,6 +111,7 @@ const FILED_AS = {
 export function usePicked({
   query,
   windows: {
+    kept,
     rowAt,
     positionOf,
     holdsAll,
@@ -128,6 +129,7 @@ export function usePicked({
   query: ViewQuery;
   windows: Pick<
     MessageWindows,
+    | "kept"
     | "rowAt"
     | "positionOf"
     | "holdsAll"
@@ -199,7 +201,7 @@ export function usePicked({
    */
   const gather = (choose: (members: One[]) => Picked | null) => {
     const asked = {
-      done: getViewMembers(query).then(
+      done: getViewMembers({ ...query, keeping: kept() }).then(
         (members) => {
           if (gathering.current !== asked) return;
           gathering.current = null;

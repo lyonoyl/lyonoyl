@@ -12,7 +12,7 @@ import type { CommandError } from "@/shared/ipc/generated/CommandError";
  *
  * The refusal and the emptiness are one piece because they stand in one place and must sit at one
  * height: the pane beside this centres its own line over the whole column, and these two are
- * centred over what is left under the search box.
+ * centred between the search box and the strip at the foot of the list, which are of one height.
  */
 export function ListSaysNothing({
   error,
@@ -37,15 +37,9 @@ export function ListSaysNothing({
   }
 
   return (
-    // Padding below of one search box raises a centred line by half of one, which is exactly how
-    // much lower this sat than the "nothing here" line in the pane beside it.
-    //
-    // Padding rather than a margin. `m-auto` is what centres this, and a margin below replaces the
-    // auto one — so the automatic space all went above and the line dropped to the floor.
-    <div
-      role="status"
-      className="m-auto flex flex-col px-8 pb-[var(--search-row)]"
-    >
+    // Centred between the search box and the strip at the foot of the list, which are of one
+    // height, so this stands at the height of the "nothing here" line in the pane beside it.
+    <div role="status" className="m-auto flex flex-col px-8">
       {children ?? (
         <p className="text-sm text-muted-foreground">
           {t(unreadOnly ? "list.nothingUnread" : "list.empty")}

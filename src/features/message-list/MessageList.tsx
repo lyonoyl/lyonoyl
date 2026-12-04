@@ -84,7 +84,22 @@ export function MessageList({
 }: MessageListProps) {
   const { t, language, dir } = useI18n();
   const query = useMemo(() => ({ scope, unreadOnly }), [scope, unreadOnly]);
-  const windows = useMessageWindows(query);
+  /**
+   * The message the reader shows, as far as this list knows, with the folder it is in and the
+   * conversation it was chosen inside, if it was. Announced once, so a re-render does not open the
+   * same one again.
+   */
+  const announced = useRef<string | null>(returnTo?.messageId ?? null);
+  /**
+   * The same, drawn: what the menu bar offers to do to it is drawn from it, and the unread view
+   * goes on showing it once it is read.
+   */
+  const [reading, setReading] = useState(announced.current);
+  const announcedIn = useRef<FolderIdDto | null>(returnTo?.folderId ?? null);
+  const announcedUnder = useRef<string | null>(
+    returnTo?.conversationId ?? null,
+  );
+  const windows = useMessageWindows(query, reading);
   const {
     total,
     opened,
@@ -232,18 +247,6 @@ export function MessageList({
     paddingEnd: LIST_GUTTER,
   });
 
-  /**
-   * The message the reader shows, as far as this list knows, with the folder it is in and the
-   * conversation it was chosen inside, if it was. Announced once, so a re-render does not open the
-   * same one again.
-   */
-  const announced = useRef<string | null>(returnTo?.messageId ?? null);
-  /** The same, drawn: what the menu bar offers to do to it is drawn from it. */
-  const [reading, setReading] = useState(announced.current);
-  const announcedIn = useRef<FolderIdDto | null>(returnTo?.folderId ?? null);
-  const announcedUnder = useRef<string | null>(
-    returnTo?.conversationId ?? null,
-  );
   /**
    * The row the chosen message was last seen at. A list reading its pages again holds none of them
    * for a moment, and a message not found then is only not found yet; once the page holding this
@@ -1065,7 +1068,7 @@ export function MessageList({
         id={LIST_ID}
         role="listbox"
         tabIndex={0}
-        aria-label={t("list.label")}
+        aria-label={t(unreadOnly ? "list.labelUnread" : "list.label")}
         aria-multiselectable="true"
         aria-activedescendant={
           total === 0 || active === null

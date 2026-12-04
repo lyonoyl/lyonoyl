@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentProps,
@@ -49,6 +50,9 @@ type Local =
  *
  * The folder says it is empty once, and only when neither place has anything. A place that could
  * not be read says so, and is never taken for a place with nothing in it.
+ *
+ * While only unread mail is shown, the drafts kept here are not: a draft is not unread mail. The
+ * server's part shows what of its drafts is unread, as any folder does, which is mostly nothing.
  */
 export function DraftsInFolder({
   accountId,
@@ -103,9 +107,10 @@ export function DraftsInFolder({
 
   useEffect(read, [read, generation]);
 
-  const here = local.status === "read" ? local.drafts.length : 0;
-  const settled = local.status !== "reading" && serverAnswered;
-  const localShows = here > 0 || local.status === "failed";
+  const keptShown = !list.unreadOnly;
+  const here = keptShown && local.status === "read" ? local.drafts.length : 0;
+  const settled = (!keptShown || local.status !== "reading") && serverAnswered;
+  const localShows = keptShown && (here > 0 || local.status === "failed");
   // A refusal from the server's list is something it shows, and it stands under a heading of its
   // own when the drafts kept here are above it.
   const serverShows =
@@ -119,9 +124,11 @@ export function DraftsInFolder({
   // place is unknown or could not be read: nothing is the one thing that is not known then.
   useEffect(() => {
     tellWindow?.(
-      local.status === "read" && onServer !== null ? onServer + here : null,
+      (!keptShown || local.status === "read") && onServer !== null
+        ? onServer + here
+        : null,
     );
-  }, [tellWindow, local.status, onServer, here]);
+  }, [tellWindow, keptShown, local.status, onServer, here]);
 
   // A draft thrown away takes the focus with it when the focus was on it. It goes to the draft now
   // in that place, or to the one before when the last went; with none left here, to the server's
@@ -189,7 +196,7 @@ export function DraftsInFolder({
           {...list}
           onHolds={setOnServer}
           onAnswered={setServerAnswered}
-          quietWhenEmpty={local.status !== "read" || here > 0}
+          quietWhenEmpty={keptShown && (local.status !== "read" || here > 0)}
         />
       </section>
     </div>
@@ -239,6 +246,24 @@ function KeptHere({
   const standingOn = Math.min(current, drafts.length - 1);
   const rows = useRef<HTMLUListElement>(null);
   const compact = density === "compact";
+
+  // Taken off the page with the focus on it — hidden by the filter on unread mail, or its last
+  // draft thrown away — it hands the focus on: to the server's list, or with nothing there to the
+  // search. Asked while it is still on the page, which is where the focus still is.
+  useLayoutEffect(() => {
+    const list = rows.current;
+    return () => {
+      if (list === null || !list.contains(document.activeElement)) return;
+      queueMicrotask(() => {
+        const had = document.activeElement;
+        if (had !== null && had !== document.body) return;
+        (
+          document.getElementById(LIST_ID) ??
+          document.querySelector<HTMLElement>("[data-search]")
+        )?.focus();
+      });
+    };
+  }, []);
 
   function onKeyDown(event: KeyboardEvent<HTMLUListElement>) {
     if (!isPlainKey(event)) return;

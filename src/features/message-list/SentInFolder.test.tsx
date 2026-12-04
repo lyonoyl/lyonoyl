@@ -161,10 +161,18 @@ beforeAll(() => {
 function show({
   density,
   opened = null,
-}: { density?: DensityDto; opened?: number | null } = {}) {
+  unreadOnly,
+}: {
+  density?: DensityDto;
+  opened?: number | null;
+  unreadOnly?: boolean;
+} = {}) {
   const onOpen = vi.fn();
   const onOpenHere = vi.fn();
   const onHolds = vi.fn();
+  let only = unreadOnly;
+  let shownAt = 0;
+  let chosenNow = opened;
   const folder = (generation: number, chosen: number | null) => (
     <I18nProvider initial="en">
       {/* Where the focus goes when nothing in the folder is left to take it. */}
@@ -175,6 +183,7 @@ function show({
           scope: { kind: "folder", folderId: "9" },
           generation,
           density,
+          unreadOnly: only,
           onOpen,
           onHolds,
         }}
@@ -189,8 +198,16 @@ function show({
     onOpenHere,
     onHolds,
     /** The window saying the mail changed, and what the reader shows from here. */
-    again: (generation: number, chosen: number | null = opened) =>
-      rerender(folder(generation, chosen)),
+    again: (generation: number, chosen: number | null = opened) => {
+      shownAt = generation;
+      chosenNow = chosen;
+      rerender(folder(generation, chosen));
+    },
+    /** Unread mail alone shown, or all of it, as the window asks. */
+    filter: (on: boolean) => {
+      only = on;
+      rerender(folder(shownAt, chosenNow));
+    },
   };
 }
 
@@ -217,6 +234,43 @@ afterEach(() => {
 });
 
 describe("the folder for sent mail", () => {
+  it("keeps the one from here being read while only unread mail is shown, as the list keeps what is being read", async () => {
+    sent.mockResolvedValue([
+      sentFromHere(4, "About Tuesday", false),
+      sentFromHere(5, "Minutes", false),
+    ]);
+    show({ unreadOnly: true, opened: 4 });
+
+    await waitFor(() =>
+      expect(drawnHere("About Tuesday", "Minutes")).toEqual(["About Tuesday"]),
+    );
+    await settleDown();
+    expect(screen.queryByText("Nothing unread here")).toBeNull();
+  });
+
+  it("hands the focus to the server's list when the filter on unread mail hides the row it was on", async () => {
+    windowFor.mockResolvedValue(onTheServer([{ subject: "From the phone" }]));
+    sent.mockResolvedValue([sentFromHere(4, "Sent a moment ago", false)]);
+    const { filter } = show();
+    (await screen.findByText("Sent a moment ago")).closest("button")!.focus();
+
+    filter(true);
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("listbox")),
+    );
+  });
+
+  it("leaves out what was sent from here while only unread mail is shown, and says nothing unread is here", async () => {
+    // Sent mail is not unread mail, and its copies on the server, which are read, go with the
+    // filter: shown from here alone, the folder had a few of its messages and no word of why.
+    const { onHolds } = show({ unreadOnly: true });
+
+    expect(await screen.findByText("Nothing unread here")).toBeTruthy();
+    expect(drawnHere("About Tuesday")).toEqual([]);
+    await waitFor(() => expect(onHolds).toHaveBeenLastCalledWith(0));
+  });
+
   it("shows a message the moment send is pressed, saying it is being sent where its date goes", async () => {
     show();
 

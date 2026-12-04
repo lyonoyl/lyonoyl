@@ -117,6 +117,10 @@ function newestFirst(rows: SentHereDto[]): SentHereDto[] {
  * Nothing is drawn until both places have answered, and the folder says it is empty once, only
  * when neither has anything; a place that could not be read says so. The drafts folder does the
  * same, for the same reasons.
+ *
+ * While only unread mail is shown, nothing sent from here is but the one being read, which stays
+ * as the list keeps what is being read: it is not unread mail, and its copies on the server, which
+ * are read, go with the filter as every folder's read mail does.
  */
 export function SentInFolder({
   accountId,
@@ -208,23 +212,28 @@ export function SentInFolder({
       : readBack.length === 0
         ? local.sent
         : newestFirst([...local.sent, ...readBack]);
-  const here = drawn.length;
-  const settled = local.status !== "reading" && serverAnswered;
-  const localShows = here > 0 || local.status === "failed";
+  const keptShown = !list.unreadOnly;
+  const shownHere = keptShown ? drawn : drawn.filter((one) => one.id === opened);
+  const here = shownHere.length;
+  const settled = (!keptShown || local.status !== "reading") && serverAnswered;
+  const localShows = here > 0 || (keptShown && local.status === "failed");
   const serverShows =
     (onServer ?? 0) > 0 || (serverAnswered && onServer === null);
 
   // The pane beside this says there is nothing to read only when this list has nothing.
   useEffect(() => {
     tellWindow?.(
-      local.status === "read" && onServer !== null ? onServer + here : null,
+      (!keptShown || local.status === "read") && onServer !== null
+        ? onServer + here
+        : null,
     );
-  }, [tellWindow, local.status, onServer, here]);
+  }, [tellWindow, keptShown, local.status, onServer, here]);
 
-  // A row read back from the server goes from here, and the focus may have been on it: it goes to
-  // the row now in that place, or the one before when the last went; with none left here, to the
-  // server's list, and with nothing anywhere, to the search. Only when the focus had nowhere left
-  // to be, which is where a browser leaves it when what held it is taken off the page.
+  // A row read back from the server goes from here, or is hidden by the filter on unread mail, and
+  // the focus may have been on it: it goes to the row now in that place, or the one before when the
+  // last went; with none left here, to the server's list, and with nothing anywhere, to the search.
+  // Only when the focus had nowhere left to be, which is where a browser leaves it when what held
+  // it is taken off the page.
   useLayoutEffect(() => {
     const rows = [
       ...(column.current?.querySelectorAll<HTMLElement>("[data-sent-here]") ??
@@ -247,7 +256,7 @@ export function SentInFolder({
       document.getElementById(LIST_ID) ??
       document.querySelector<HTMLElement>("[data-search]");
     next?.focus();
-  }, [local]);
+  }, [local, keptShown, opened]);
 
   // Told before the frame with the server's rows is painted, so a row read back goes from here in
   // the frame its copy arrives in there.
@@ -284,7 +293,7 @@ export function SentInFolder({
             <ListSaysNothing error={local.error} t={t} />
           ) : local.status === "read" ? (
             <SentHere
-              sent={drawn}
+              sent={shownHere}
               opened={opened}
               density={list.density ?? "comfortable"}
               dates={rowDates(language)}
@@ -313,7 +322,7 @@ export function SentInFolder({
           {...list}
           onHolds={heardServer}
           onAnswered={setServerAnswered}
-          quietWhenEmpty={local.status !== "read" || here > 0}
+          quietWhenEmpty={here > 0 || (keptShown && local.status !== "read")}
           chosenElsewhere={chosenHere}
         />
       </div>

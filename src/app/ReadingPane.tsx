@@ -61,7 +61,8 @@ export function ReadingPane({
   throwAwayAsked: number;
   onForward: (forward: Answer) => void;
   onFiled: (what: Filed) => void;
-  nothingToChoose: boolean;
+  /** Whether the list beside it holds nothing, and what of: nothing at all, or nothing unread. */
+  nothingToChoose: false | "nothing" | "nothingUnread";
   showPictures: ShowPicturesDto;
   /** What changed in the version now running, until it is closed; `null` on every other start. */
   changed: WhatChangedDto | null;

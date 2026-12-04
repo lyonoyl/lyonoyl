@@ -52,6 +52,8 @@ vi.mock("@/shared/ipc/client", async () => {
     onUndoAsked: vi.fn(),
     onPutAwayFromANotice: vi.fn(),
     setMenuUndoOffered: vi.fn(),
+    setMenuOnlyUnread: vi.fn(),
+    onOnlyUnreadAsked: vi.fn(),
     removeAccount: vi.fn(),
     onMailAsked: vi.fn(),
     onTheKeyArrived: vi.fn(),
@@ -117,6 +119,8 @@ const menuOpens = vi.mocked(client.onOpenSettings);
 const menuUndoes = vi.mocked(client.onUndoAsked);
 const fromNotices = vi.mocked(client.onPutAwayFromANotice);
 const menuOffers = vi.mocked(client.setMenuUndoOffered);
+const menuChecks = vi.mocked(client.setMenuOnlyUnread);
+const menuAsksForUnread = vi.mocked(client.onOnlyUnreadAsked);
 const mailAsked = vi.mocked(client.onMailAsked);
 const keyArrived = vi.mocked(client.onTheKeyArrived);
 const marking = vi.mocked(client.markMessageRead);
@@ -286,6 +290,10 @@ beforeEach(() => {
   fromNotices.mockResolvedValue(() => {});
   menuOffers.mockReset();
   menuOffers.mockResolvedValue(undefined);
+  menuChecks.mockReset();
+  menuChecks.mockResolvedValue(undefined);
+  menuAsksForUnread.mockReset();
+  menuAsksForUnread.mockResolvedValue(() => {});
   mailAsked.mockReset();
   mailAsked.mockResolvedValue(() => {});
   keyArrived.mockReset();
@@ -4290,5 +4298,316 @@ describe("reading, as the window does it", () => {
         screen.queryByRole("heading", { name: "2 messages selected" }),
       ).toBeNull();
     });
+  });
+});
+
+describe("App, unread mail alone", () => {
+  /** What the list asked the core for last. */
+  function askedLast() {
+    return window_.mock.calls[window_.mock.calls.length - 1]?.[0];
+  }
+
+  /** One account, with its inbox open. */
+  async function inTheInbox() {
+    overview.mockResolvedValue(ONE_ACCOUNT);
+    renderApp();
+    await waitFor(() =>
+      expect(askedLast()).toMatchObject({
+        scope: { kind: "folder", folderId: "1" },
+        unreadOnly: false,
+      }),
+    );
+  }
+
+  /** The control at the foot of the list, found by what pressing it does. */
+  function theControl(name: "Show only unread messages" | "Show all messages") {
+    return screen.findByRole("button", { name });
+  }
+
+  it("shows unread mail alone from the foot of the list, and all of it again", async () => {
+    await inTheInbox();
+
+    fireEvent.click(await theControl("Show only unread messages"));
+    await waitFor(() =>
+      expect(askedLast()).toMatchObject({
+        scope: { kind: "folder", folderId: "1" },
+        unreadOnly: true,
+      }),
+    );
+
+    fireEvent.click(await theControl("Show all messages"));
+    await waitFor(() =>
+      expect(askedLast()).toMatchObject({
+        scope: { kind: "folder", folderId: "1" },
+        unreadOnly: false,
+      }),
+    );
+    expect(await theControl("Show only unread messages")).toBeTruthy();
+  });
+
+  it("says there is nothing unread in a folder with nothing unread", async () => {
+    await inTheInbox();
+    expect(await screen.findByText("This folder is empty")).toBeTruthy();
+
+    fireEvent.click(await theControl("Show only unread messages"));
+
+    expect(await screen.findByText("Nothing unread here")).toBeTruthy();
+    expect(screen.queryByText("This folder is empty")).toBeNull();
+  });
+
+  it("goes on showing unread mail alone in the next folder opened", async () => {
+    tree.mockResolvedValue(
+      sidebar([
+        {
+          ...ACCOUNT,
+          folders: [
+            INBOX,
+            {
+              ...INBOX,
+              folderId: "5",
+              name: "Projects",
+              role: "custom",
+              canBeChanged: true,
+            },
+          ],
+        },
+      ]),
+    );
+    await inTheInbox();
+
+    fireEvent.click(await theControl("Show only unread messages"));
+    fireEvent.click(await screen.findByRole("button", { name: /^projects/i }));
+
+    await waitFor(() =>
+      expect(askedLast()).toMatchObject({
+        scope: { kind: "folder", folderId: "5" },
+        unreadOnly: true,
+      }),
+    );
+    expect(await theControl("Show all messages")).toBeTruthy();
+  });
+
+  it("looks through unread mail alone while unread mail alone is shown", async () => {
+    await inTheInbox();
+    fireEvent.click(await theControl("Show only unread messages"));
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search mail" }), {
+      target: { value: "quarter" },
+    });
+
+    await waitFor(() =>
+      expect(askedLast()).toMatchObject({
+        scope: { kind: "looking", typed: "quarter" },
+        unreadOnly: true,
+      }),
+    );
+  });
+
+  it("shows unread mail alone when Only Unread Messages is chosen in the View menu, and checks it there", async () => {
+    await inTheInbox();
+    await waitFor(() => expect(menuAsksForUnread).toHaveBeenCalled());
+    await waitFor(() => expect(menuChecks).toHaveBeenLastCalledWith(false, true));
+
+    const chosen =
+      menuAsksForUnread.mock.calls[menuAsksForUnread.mock.calls.length - 1][0];
+    act(() => chosen());
+
+    await waitFor(() =>
+      expect(askedLast()).toMatchObject({
+        scope: { kind: "folder", folderId: "1" },
+        unreadOnly: true,
+      }),
+    );
+    expect(menuChecks).toHaveBeenLastCalledWith(true, true);
+    expect(await theControl("Show all messages")).toBeTruthy();
+  });
+
+  it("greys Only Unread Messages while the list of keys covers the list, and offers it again after", async () => {
+    await inTheInbox();
+    await waitFor(() => expect(menuChecks).toHaveBeenLastCalledWith(false, true));
+
+    fireEvent.keyDown(window, { key: "?" });
+    const panel = await screen.findByRole("dialog");
+    await waitFor(() => expect(menuChecks).toHaveBeenLastCalledWith(false, false));
+
+    fireEvent.keyDown(panel, { key: "Escape", bubbles: true });
+    await waitFor(() => expect(menuChecks).toHaveBeenLastCalledWith(false, true));
+  });
+
+  it("greys Only Unread Messages while writing stands in front of the list", async () => {
+    await inTheInbox();
+    await waitFor(() => expect(menuChecks).toHaveBeenLastCalledWith(false, true));
+
+    fireEvent.keyDown(window, { key: "c" });
+
+    await waitFor(() => expect(menuChecks).toHaveBeenLastCalledWith(false, false));
+    expect(screen.queryByRole("button", { name: "Show only unread messages" })).toBeNull();
+  });
+
+  it("offers no control over mail where there is no account to show it from", async () => {
+    renderApp();
+    expect(await screen.findByText("Connect your first mailbox")).toBeTruthy();
+    await act(async () => {});
+
+    expect(screen.queryByRole("button", { name: "Show only unread messages" })).toBeNull();
+    // Nor the menu's item, which ends greyed, as the menu bar starts it, whatever the window drew
+    // before it knew there was no account.
+    expect(menuChecks.mock.lastCall ?? [false, false]).toEqual([false, false]);
+  });
+
+  /** A message in the trash, read or not. */
+  function inTheTrash(messageId: string, unread: boolean) {
+    return {
+      inConversation: 1,
+      conversationId: null,
+      messageId,
+      folderId: "3",
+      stopped: null,
+      subject: `About ${messageId}`,
+      sender: "zeta@example.com",
+      preview: null,
+      receivedAt: 1_700_000_000,
+      unread,
+      leaving: false,
+      arriving: false,
+    };
+  }
+
+  it("names the whole trash in its offer while unread mail alone is shown, since emptying takes the read mail too", async () => {
+    const trash = { ...INBOX, folderId: "3", name: "Trash", role: "trash" as const };
+    tree.mockResolvedValue(sidebar([{ ...ACCOUNT, folders: [INBOX, trash] }]));
+    // Two messages in the trash, one of them unread: emptying it takes both.
+    window_.mockImplementation(async (request) => {
+      const inTrash = request.scope.kind === "folder" && request.scope.folderId === "3";
+      const rows = !inTrash
+        ? []
+        : request.unreadOnly
+          ? [inTheTrash("t-2", true)]
+          : [inTheTrash("t-1", false), inTheTrash("t-2", true)];
+      return { rows, total: rows.length, viewEpoch: "1", notAnswering: [] };
+    });
+    await inTheInbox();
+    fireEvent.click(await screen.findByRole("button", { name: /^trash/i }));
+    expect(await screen.findByText("The trash holds 2 messages")).toBeTruthy();
+
+    fireEvent.click(await theControl("Show only unread messages"));
+    await waitFor(() =>
+      expect(window_).toHaveBeenCalledWith(
+        expect.objectContaining({
+          scope: { kind: "folder", folderId: "3" },
+          unreadOnly: true,
+        }),
+      ),
+    );
+    // A moment for the list to say how many it holds now, which is one, and the trash to be counted.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    expect(screen.getByText("The trash holds 2 messages")).toBeTruthy();
+    expect(screen.queryByText("The trash holds one message")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Empty the trash" }));
+    expect(
+      screen.getByText("Delete 2 messages for good? There is no way back"),
+    ).toBeTruthy();
+  });
+
+  it("takes the offer away once the trash is emptied, though nothing unread was in it before or after", async () => {
+    const trash = { ...INBOX, folderId: "3", name: "Trash", role: "trash" as const };
+    tree.mockResolvedValue(sidebar([{ ...ACCOUNT, folders: [INBOX, trash] }]));
+    // Two read messages in the trash, until it is emptied: the list under the filter holds none
+    // either way, and only its reading itself again says the trash has changed.
+    let emptied = false;
+    emptying.mockImplementation(async () => {
+      emptied = true;
+      return 2;
+    });
+    window_.mockImplementation(async (request) => {
+      const inTrash = request.scope.kind === "folder" && request.scope.folderId === "3";
+      const rows =
+        !inTrash || emptied || request.unreadOnly
+          ? []
+          : [inTheTrash("t-1", false), inTheTrash("t-2", false)];
+      return { rows, total: rows.length, viewEpoch: "1", notAnswering: [] };
+    });
+    await inTheInbox();
+    fireEvent.click(await screen.findByRole("button", { name: /^trash/i }));
+    fireEvent.click(await theControl("Show only unread messages"));
+    expect(await screen.findByText("The trash holds 2 messages")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Empty the trash" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete them for good" }));
+
+    await waitFor(() => expect(emptying).toHaveBeenCalledWith("3"));
+    await waitFor(() => expect(screen.queryByText(/^The trash holds/)).toBeNull());
+    expect(screen.queryByRole("button", { name: "Empty the trash" })).toBeNull();
+  });
+
+  it("makes no offer to empty the trash over a search, which shows something other than the trash", async () => {
+    const trash = { ...INBOX, folderId: "3", name: "Trash", role: "trash" as const };
+    tree.mockResolvedValue(sidebar([{ ...ACCOUNT, folders: [INBOX, trash] }]));
+    // The trash holds two; a search finds one of them, among all mail.
+    window_.mockImplementation(async (request) => {
+      const rows =
+        request.scope.kind === "looking"
+          ? [inTheTrash("t-1", false)]
+          : request.scope.kind === "folder" && request.scope.folderId === "3"
+            ? [inTheTrash("t-1", false), inTheTrash("t-2", false)]
+            : [];
+      return { rows, total: rows.length, viewEpoch: "1", notAnswering: [] };
+    });
+    await inTheInbox();
+    fireEvent.click(await screen.findByRole("button", { name: /^trash/i }));
+    expect(await screen.findByText("The trash holds 2 messages")).toBeTruthy();
+    const search = screen.getByRole("searchbox", { name: "Search mail" });
+
+    fireEvent.change(search, { target: { value: "about" } });
+    await waitFor(() => expect(askedLast()).toMatchObject({ scope: { kind: "looking" } }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    expect(screen.queryByText(/^The trash holds/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Empty the trash" })).toBeNull();
+
+    fireEvent.change(search, { target: { value: "" } });
+    expect(await screen.findByText("The trash holds 2 messages")).toBeTruthy();
+  });
+
+  it("says nothing in the reading pane beside a folder of read mail with nothing unread, where the list says it once", async () => {
+    // "Nothing here to read" beside a folder full of read mail is one reading of two, and false;
+    // the list's own line said again beside it reads as the window drawing one line twice.
+    window_.mockImplementation(async (request) => {
+      const rows = request.unreadOnly ? [] : [{ ...inTheTrash("r-1", false), folderId: "1" }];
+      return { rows, total: rows.length, viewEpoch: "1", notAnswering: [] };
+    });
+    await inTheInbox();
+    expect(await screen.findByText("Select a message to read it")).toBeTruthy();
+
+    fireEvent.click(await theControl("Show only unread messages"));
+
+    expect(await screen.findByText("Nothing unread here")).toBeTruthy();
+    expect(screen.getAllByText("Nothing unread here")).toHaveLength(1);
+    expect(screen.queryByText("Nothing here to read")).toBeNull();
+    expect(screen.queryByText("Select a message to read it")).toBeNull();
+  });
+
+  it("says nothing unread matches a search that finds only read mail while unread mail alone is shown", async () => {
+    await inTheInbox();
+    fireEvent.click(await theControl("Show only unread messages"));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search mail" }), {
+      target: { value: "quarter" },
+    });
+
+    expect(await screen.findByText("Nothing unread matches that")).toBeTruthy();
+    expect(screen.queryByText("Nothing here matches that")).toBeNull();
+    expect(
+      screen.getByText("Message text is searched only in mail held on this device"),
+    ).toBeTruthy();
+    // Nor does the pane beside it claim anything of mail the search may have hidden, or ask for a
+    // choice there is nothing to make.
+    expect(screen.queryByText("Nothing here to read")).toBeNull();
+    expect(screen.queryByText("Nothing unread here")).toBeNull();
+    expect(screen.queryByText("Select a message to read it")).toBeNull();
+
+    fireEvent.click(await theControl("Show all messages"));
+    expect(await screen.findByText("Nothing here matches that")).toBeTruthy();
+    expect(screen.queryByText("Nothing unread matches that")).toBeNull();
   });
 });

@@ -45,6 +45,7 @@ export function NativeWords() {
       paste: t("menu.paste"),
       selectAll: t("menu.selectAll"),
       view: t("menu.view"),
+      onlyUnread: t("menu.onlyUnread"),
       window: t("menu.window"),
       minimize: t("menu.minimize"),
       zoom: t("menu.zoom"),

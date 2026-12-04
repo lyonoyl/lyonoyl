@@ -41,6 +41,8 @@ Select a message in the list to read it. The reader offers **Reply**, **Reply to
 
 Type in **Search mail**, or press `/`. Message text is searched only in mail held on this device.
 
+The filter at the foot of the list, **Show only unread messages**, hides read mail in every folder you open and in every search, and **Show all messages** brings it back. On a Mac, **Only Unread Messages** in the **View** menu does the same. A message you open stays in the list once it is read, until you open another.
+
 ## Sort and clear mail
 
 Select several messages with ⇧↑ and ⇧↓, with Space, or with ⌘A, and **Archive**, **Move to trash**, **Delete for good…**, **Mark as read**, **Mark as unread**, and **Move to…** act on all of them. After messages are moved, **Undo** in the notice that follows, or ⌘Z, puts them back. **Delete for good…** and **Empty the trash** ask before they act, because neither can be undone.

@@ -1,5 +1,6 @@
 //! The menu bar, in the words the window hands over: every menu and every item in it, the settings
-//! item, the Edit menu's own Undo and the Message menu among them.
+//! item, the Edit menu's own Undo, the View menu's Only Unread Messages and the Message menu among
+//! them.
 //!
 //! On macOS the menu bar starts as the one the framework builds, in its own English, and is made
 //! again in the window's words the moment the window names them, and again at every language the
@@ -18,6 +19,9 @@ pub const SETTINGS: &str = "settings";
 
 /// What the application's own Undo is known by when it is chosen.
 pub const UNDO: &str = "undo";
+
+/// What the View menu's Only Unread Messages is known by when it is chosen.
+pub const ONLY_UNREAD: &str = "view-only-unread";
 
 /// What the Message menu's items are known by when they are chosen.
 pub const ARCHIVE: &str = "message-archive";
@@ -134,6 +138,18 @@ fn places_of<R: Runtime>(
 #[cfg(target_os = "macos")]
 static OFFERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
+/// Whether the list shows only unread mail, as the window last said: what Only Unread Messages is
+/// checked by, kept for the reason `OFFERED` is. The window starts showing all of it.
+#[cfg(target_os = "macos")]
+static ONLY_UNREAD_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether choosing Only Unread Messages does anything now, as the window last said: while the
+/// list is drawn and nothing covers it. Kept for the reason `OFFERED` is, and greyed until the
+/// window says otherwise, since with no list drawn nothing would hear it chosen.
+#[cfg(target_os = "macos")]
+static ONLY_UNREAD_OFFERED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// The words of the menu bar, every one as the window hands it over.
 ///
 /// Read on macOS alone, as [`Place`] is: the words are checked on every system, so a window that
@@ -157,6 +173,7 @@ pub struct MenuWords {
     pub paste: String,
     pub select_all: String,
     pub view: String,
+    pub only_unread: String,
     pub window: String,
     pub minimize: String,
     pub zoom: String,
@@ -182,8 +199,8 @@ pub struct MenuWords {
 #[cfg(target_os = "macos")]
 pub fn name_the_menu_bar<R: Runtime>(app: &AppHandle<R>, words: &MenuWords) -> tauri::Result<()> {
     use tauri::menu::{
-        AboutMetadata, Menu, MenuItemBuilder, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID,
-        WINDOW_SUBMENU_ID,
+        AboutMetadata, CheckMenuItemBuilder, Menu, MenuItemBuilder, PredefinedMenuItem, Submenu,
+        HELP_SUBMENU_ID, WINDOW_SUBMENU_ID,
     };
 
     let package = app.package_info();
@@ -253,13 +270,24 @@ pub fn name_the_menu_bar<R: Runtime>(app: &AppHandle<R>, words: &MenuWords) -> t
             &PredefinedMenuItem::select_all(app, Some(&words.select_all))?,
         ],
     )?;
-    // Its one item is titled by the system, which calls it Enter or Exit Full Screen as it shows
-    // the menu, over any word given it.
+    // Only Unread Messages is checked while the list shows only unread mail, and chosen it asks the
+    // window for the other: the control at the foot of the list, from the menu. No key of its own,
+    // as the control has none, and greyed where the list is not there to change. The full-screen
+    // item is titled by the system, which calls it Enter or Exit Full Screen as it shows the menu,
+    // over any word given it.
+    let only_unread = CheckMenuItemBuilder::with_id(ONLY_UNREAD, &words.only_unread)
+        .checked(ONLY_UNREAD_SHOWN.load(std::sync::atomic::Ordering::Relaxed))
+        .enabled(ONLY_UNREAD_OFFERED.load(std::sync::atomic::Ordering::Relaxed))
+        .build(app)?;
     let view = Submenu::with_items(
         app,
         &words.view,
         true,
-        &[&PredefinedMenuItem::fullscreen(app, None)?],
+        &[
+            &only_unread,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::fullscreen(app, None)?,
+        ],
     )?;
     // Done to the message being read, or to every message selected in the list: what the reader's
     // buttons, the row's menu and the window's keys do. No key of its own: the window's keys do it
@@ -353,6 +381,53 @@ pub fn offer_undo<R: Runtime>(app: &AppHandle<R>, offered: bool) -> tauri::Resul
         for item in submenu.items()? {
             if let MenuItemKind::MenuItem(own) = item {
                 if own.id() == UNDO {
+                    return own.set_enabled(offered);
+                }
+            }
+        }
+    }
+
+    // Not in the menu: not named yet, or a system panel is up. It is made with this when it is.
+    Ok(())
+}
+
+/// Checks Only Unread Messages, or takes the mark off, as the window says the list shows only
+/// unread mail or all of it; and greys it, or not, as the window says whether choosing it does
+/// anything now.
+///
+/// Also what puts the mark back when the item is chosen: the system moves it on the click, before
+/// the window has changed what it shows, and the window says what it shows once it has.
+#[cfg(target_os = "macos")]
+pub fn check_only_unread<R: Runtime>(
+    app: &AppHandle<R>,
+    shown: Option<bool>,
+    offered: Option<bool>,
+) -> tauri::Result<()> {
+    use std::sync::atomic::Ordering;
+    use tauri::menu::MenuItemKind;
+
+    if let Some(shown) = shown {
+        ONLY_UNREAD_SHOWN.store(shown, Ordering::Relaxed);
+    }
+    if let Some(offered) = offered {
+        ONLY_UNREAD_OFFERED.store(offered, Ordering::Relaxed);
+    }
+    let shown = ONLY_UNREAD_SHOWN.load(Ordering::Relaxed);
+    let offered = ONLY_UNREAD_OFFERED.load(Ordering::Relaxed);
+
+    let Some(menu) = app.menu() else {
+        return Ok(());
+    };
+
+    for submenu in menu.items()? {
+        let MenuItemKind::Submenu(submenu) = submenu else {
+            continue;
+        };
+
+        for item in submenu.items()? {
+            if let MenuItemKind::Check(own) = item {
+                if own.id() == ONLY_UNREAD {
+                    own.set_checked(shown)?;
                     return own.set_enabled(offered);
                 }
             }
@@ -557,5 +632,16 @@ mod tests {
         assert_eq!(MessageOffered::default().of(ARCHIVE), Some(false));
         assert_eq!(MessageOffered::default().of(MOVE_TO), Some(false));
         assert_eq!(MessageOffered::default().of(MARK_UNREAD), Some(false));
+    }
+
+    // Nothing here tells the item anything, so this is how the menu bar is first made: with no
+    // list drawn yet, choosing the item would be heard by nobody.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_unread_messages_is_greyed_and_unchecked_until_the_window_says() {
+        use std::sync::atomic::Ordering;
+
+        assert!(!ONLY_UNREAD_OFFERED.load(Ordering::Relaxed));
+        assert!(!ONLY_UNREAD_SHOWN.load(Ordering::Relaxed));
     }
 }

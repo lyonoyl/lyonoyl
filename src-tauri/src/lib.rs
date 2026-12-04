@@ -118,6 +118,7 @@ fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::notify::set_notification_words,
         commands::menu::set_menu_words,
         commands::menu::set_menu_undo_offered,
+        commands::menu::set_menu_only_unread,
         commands::menu::set_menu_message_offered,
         commands::title_bar::press_title_bar,
         commands::title_bar::double_click_title_bar,
@@ -349,6 +350,16 @@ pub fn run() {
 
                 if event.id() == commands::menu::SETTINGS {
                     let _ = app.emit(commands::menu::OPEN_SETTINGS, ());
+                } else if event.id() == commands::menu::ONLY_UNREAD {
+                    // The system has moved the mark already. It goes back to what the list shows,
+                    // and the window says what that is once it has changed it — while it is the
+                    // window in front, as Undo is: a list changed behind the About panel changes
+                    // where nobody sees.
+                    #[cfg(target_os = "macos")]
+                    let _ = crate::infrastructure::menu_bar::check_only_unread(app, None, None);
+                    if in_front() {
+                        let _ = app.emit(commands::menu::ONLY_UNREAD_ASKED, ());
+                    }
                 } else if event.id() == commands::menu::UNDO {
                     if in_front() {
                         let _ = app.emit(commands::menu::UNDO_ASKED, ());

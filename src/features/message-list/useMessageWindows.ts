@@ -92,6 +92,8 @@ export interface MessageWindows {
   holdsAll: (start: number, end: number) => boolean;
   /** Asks for what is held to be read again, for when the index changed under it. */
   reread: () => void;
+  /** The message the unread view keeps once it is read, as each page is asked for with it. */
+  kept: () => string | null;
   /**
    * Takes a message out of the list at once, before any server has been asked.
    *
@@ -121,7 +123,15 @@ export interface MessageWindows {
   ) => Map<string, number>;
 }
 
-export function useMessageWindows(query: ViewQuery): MessageWindows {
+/**
+ * `reading` is the message being read. The unread view goes on showing the one read last once it
+ * is read, until another is read in it: asked for whenever a page is, rather than being part of
+ * the query, since reading another message is not another list.
+ */
+export function useMessageWindows(
+  query: ViewQuery,
+  reading: string | null = null,
+): MessageWindows {
   // The scope is an object rebuilt on every render; what identifies it is its contents — all of
   // them, the words being looked for included, or a search would be asked once and never again.
   const asked = questionKey(query.scope);
@@ -168,6 +178,24 @@ export function useMessageWindows(query: ViewQuery): MessageWindows {
   const epoch = useRef<string | null>(null);
   /** Which set the cache belongs to. A request that returns after this changed is discarded. */
   const generation = useRef(0);
+  /**
+   * The message the unread view keeps once it is read, and the view it is kept in: the one read
+   * last, until another is read there. Nothing read, with the reader closed or several messages
+   * selected, leaves it where it is rather than taking a row from under the pointer or out of a
+   * selection. Another view keeps only what is being read as it opens, and all mail keeps nothing.
+   * A view is what it asks for, as `asked` is, never the object that says it.
+   */
+  const view = `${query.unreadOnly} ${asked}`;
+  const kept = useRef<{ view: string | null; id: string | null }>({
+    view: null,
+    id: null,
+  });
+  if (kept.current.view !== view) {
+    kept.current = { view, id: query.unreadOnly ? reading : null };
+  } else if (query.unreadOnly && reading !== null) {
+    kept.current = { view, id: reading };
+  }
+  const keptId = kept.current.id;
 
   /**
    * Settles what has been filed here against what the index now says.
@@ -270,6 +298,7 @@ export function useMessageWindows(query: ViewQuery): MessageWindows {
         const window = await getViewWindow({
           scope: query.scope,
           unreadOnly: query.unreadOnly,
+          keeping: kept.current.id,
           offset: page * PAGE_SIZE,
           limit: PAGE_SIZE,
         });
@@ -434,6 +463,18 @@ export function useMessageWindows(query: ViewQuery): MessageWindows {
       void loadPage(page, true);
     }
   }, [loadPage]);
+
+  // Once another message is read in the same view, the one before is read mail it no longer keeps,
+  // and the pages are read again without it rather than at the next change. A view that changed
+  // reads its pages afresh anyway.
+  const keptLast = useRef({ view, id: keptId });
+  useEffect(() => {
+    const before = keptLast.current;
+    keptLast.current = { view, id: keptId };
+    if (before.view !== view || before.id === null || keptId === null) return;
+    if (before.id !== keptId) reread();
+  }, [view, keptId, reread]);
+  const keptNow = useCallback(() => kept.current.id, []);
 
   /** Where a stored row is shown: every row taken out at or before it moves it up a place. */
   const shownAt = useCallback((stored: number) => {
@@ -667,6 +708,7 @@ export function useMessageWindows(query: ViewQuery): MessageWindows {
     readWritten,
     holdsAll,
     reread,
+    kept: keptNow,
     showGone,
     showBack,
     isGone,
