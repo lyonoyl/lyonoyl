@@ -173,6 +173,11 @@ fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::body::close_message_body,
         commands::body::open_link,
         commands::body::ask_about_a_written_link,
+        commands::mail_links::take_arrived_mail_link,
+        commands::mail_links::write_from_link,
+        commands::mail_links::mail_links_shown,
+        commands::mail_links::mail_links_offered,
+        commands::mail_links::take_mail_links,
         commands::secrets::get_secret_store_state,
         commands::secrets::choose_master_password,
         commands::secrets::unlock_secrets,
@@ -213,16 +218,15 @@ pub fn run() {
         // to.
         //
         // What the second copy does instead is bring the first one forward, which is what somebody
-        // opening an application that is already open meant to happen.
+        // opening an application that is already open meant to happen. On Windows and Linux a mail
+        // link somebody followed elsewhere arrives the same way, as the second copy's argument,
+        // and is handed on to the first.
         .plugin(tauri_plugin_single_instance::init(
-            |app, _arguments, _cwd| {
-                use tauri::Manager;
-
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.unminimize();
-                    let _ = window.show();
-                    let _ = window.set_focus();
+            |app, arguments, _cwd| {
+                for argument in &arguments {
+                    commands::mail_links::arrived(app, argument);
                 }
+                bootstrap::window::bring_forward(app);
             },
         ))
         .plugin(tauri_plugin_opener::init())
@@ -232,6 +236,13 @@ pub fn run() {
         // window never sees.
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            // A mail link this copy was started for, on Windows and Linux: the system names it as
+            // an argument. Kept until the window takes it; an argument that is not one is passed
+            // over, and one that is not text cannot be one.
+            for argument in std::env::args_os().filter_map(|argument| argument.into_string().ok()) {
+                commands::mail_links::arrived(app.handle(), &argument);
+            }
+
             // Storage failure must not prevent the window from appearing: the UI shows a recovery
             // screen instead. Only a failure to resolve the data directory is fatal here.
             let app_data_dir = bootstrap::data_directory(app.handle())?;
@@ -462,6 +473,16 @@ pub fn run() {
             // Whichever of the two events comes second finds it written and does nothing. Neither
             // is ever held off here: a run that went on after this had written down what was being
             // written would keep nothing of that message at the next way out.
+            // A mail link the system hands over, the one this application was started for or one
+            // followed while it runs. On macOS it arrives as this event and never as an argument.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                for url in urls {
+                    commands::mail_links::arrived(app, url.as_str());
+                }
+                bootstrap::window::bring_forward(app);
+            }
+
             if is_the_end(&event) {
                 keep_what_is_being_written(app);
                 bootstrap::window::flush(app);

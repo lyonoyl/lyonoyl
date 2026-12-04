@@ -12,6 +12,7 @@ pub mod find_server_settings;
 pub mod forward_message;
 pub mod keep_at_the_end;
 pub mod keep_draft;
+pub mod mail_links;
 pub mod mailboxes;
 pub mod open_attachment;
 pub mod open_message;

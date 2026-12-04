@@ -40,6 +40,7 @@ export function ReadingPane({
   forwardAsked,
   throwAwayAsked,
   onForward,
+  onWrite,
   onFiled,
   nothingToChoose,
   showPictures,
@@ -60,6 +61,8 @@ export function ReadingPane({
   forwardAsked: number;
   throwAwayAsked: number;
   onForward: (forward: Answer) => void;
+  /** Opens the new message a mail link followed in the message being read asks for. */
+  onWrite: (answer: Answer) => void;
   onFiled: (what: Filed) => void;
   /** Whether the list beside it holds nothing, and what of: nothing at all, or nothing unread. */
   nothingToChoose: false | "nothing" | "nothingUnread";
@@ -131,7 +134,11 @@ export function ReadingPane({
   if (sentHere !== null && choice === null) {
     return (
       <section className="flex min-h-0 flex-1 flex-col">
-        <SentHereReader sent={sentHere} accountId={sentFrom} />
+        <SentHereReader
+          sent={sentHere}
+          accountId={sentFrom}
+          onWrite={onWrite}
+        />
       </section>
     );
   }
@@ -187,6 +194,7 @@ export function ReadingPane({
               askedToAnswer={answerAsked}
               askedToAnswerAll={answerAllAsked}
               onForward={onForward}
+              onWrite={onWrite}
               askedToForward={forwardAsked}
               askedToThrowAway={throwAwayAsked}
               onFiled={onFiled}

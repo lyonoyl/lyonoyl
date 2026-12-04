@@ -16,6 +16,7 @@ use crate::infrastructure::dialog::{SystemOpenDialog, SystemSaveDialog};
 use crate::infrastructure::http::autoconfig::PublishedByTheDomain;
 use crate::infrastructure::http::pictures::RemotePictures;
 use crate::infrastructure::http::HttpClient;
+use crate::infrastructure::mail_links::SystemMailLinks;
 use crate::infrastructure::net::{TransportError, TransportPolicy};
 use crate::infrastructure::opening::SystemOpening;
 use crate::infrastructure::secure_storage::message_key::MessageKey;
@@ -46,6 +47,19 @@ pub fn account_groups(profile: SqlitePool) -> SqliteAccountGroups {
 /// The person's settings.
 pub fn preferences(profile: SqlitePool) -> SqlitePreferencesRepository {
     SqlitePreferencesRepository::new(profile)
+}
+
+/// Which application the system opens mail links with.
+pub fn mail_links() -> SystemMailLinks {
+    SystemMailLinks
+}
+
+/// Whether this copy may ask the system for mail links.
+///
+/// Not a development run, which would hand the system a program in a build folder that the next
+/// build replaces, nor the build made for screenshots, which plays a scene and is nobody's mail.
+pub fn takes_mail_links() -> bool {
+    !tauri::is_dev() && !cfg!(feature = "screenshots")
 }
 
 /// What this machine remembers of the window: its panes and what is folded.

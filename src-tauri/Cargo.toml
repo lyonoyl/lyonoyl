@@ -149,23 +149,38 @@ xattr = "1.6"
 # `tar` it is handed to stops when the application does. Already in the tree, with the same
 # backend, through `png` under Tauri's menus: naming it here adds an edge and not a package.
 flate2 = "1"
-# The picture in the Dock while the application runs, chosen in the settings, and what a double
-# click on the top of the window does, as System Settings has it: AppKit's own application and image,
-# and Foundation's defaults, named at the versions and with the features Tauri already builds them
-# with, so they add edges and not packages.
+# The picture in the Dock while the application runs, chosen in the settings; what a double click
+# on the top of the window does, as System Settings has it; and which application opens mail links,
+# and asking for this one: AppKit's own application, image and workspace, and Foundation's defaults,
+# bundles and files, named at the versions Tauri already builds them at, so they add edges and not
+# packages. The features Tauri does not turn on itself—the workspace, an image's drawings, the file
+# manager, an error—compile more of crates already compiled, and nothing else.
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = [
     "std",
+    "NSArray",
+    "NSBundle",
     "NSData",
+    "NSError",
+    "NSFileManager",
+    "NSGeometry",
     "NSString",
+    "NSURL",
     "NSUserDefaults",
 ] }
 objc2-app-kit = { version = "0.3", default-features = false, features = [
     "std",
+    "block2",
     "NSApplication",
     "NSImage",
+    "NSImageRep",
     "NSResponder",
+    "NSWorkspace",
 ] }
+# Which application opens mail links, and asking for this one: the workspace answers once the
+# system has recorded the choice, through a block, the closure Objective-C takes. In the lock at
+# this version already, through AppKit's own crate, so it adds an edge and not a package.
+block2 = "0.6"
 # A notification's buttons, and hearing which one somebody pressed. The plugin above draws text
 # alone on the desktop; the system's notification centre takes buttons as categories of actions
 # and answers through a delegate, an Objective-C class that is `unsafe` to write and forbidden here,

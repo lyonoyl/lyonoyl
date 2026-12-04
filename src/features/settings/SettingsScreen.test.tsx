@@ -160,6 +160,7 @@ const STORED: PreferencesDto = {
   lookForUpdates: "notAsked",
   shareAnonymousData: false,
   welcomed: true,
+  askedAboutMailLinks: false,
 };
 
 function renderSettings(

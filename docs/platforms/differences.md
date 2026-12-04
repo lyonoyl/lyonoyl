@@ -74,6 +74,18 @@ Opening the application while it is already open brings the existing window forw
 
 **Verified** on macOS. Reasoned elsewhere: the mechanism differs per platform and only the plugin knows the difference, so what has been watched here is the behavior, not each implementation.
 
+## Email links
+
+An email link, a `mailto:` link followed in a browser or another application, opens a new message here once Lyonoyl Mail is the application the system hands such links to. Which application that is, how it changes, and how a link arrives are each the system's own.
+
+| Platform | Which application opens them | Making it this one | How a link arrives | Status |
+| --- | --- | --- | --- | --- |
+| macOS | `URLForApplicationToOpenURL` on `NSWorkspace`, with the name Finder shows and the application's icon | `setDefaultApplicationAtURL:toOpenURLsWithScheme:`, for the scheme `Info.plist` declares | the application's `Opened` event, whether it was running or started for the link | reasoned |
+| Windows | the `UserChoiceLatest` of `mailto` under the current user, or its `UserChoice` where that is not there, read with `reg.exe`, and the scheme's own command where nobody chose; named by the `ApplicationName` the chosen class gives itself, and by nothing where it gives none | the application registers under the current user as one that opens `mailto` and opens the system's page of default apps at its entry, where the person chooses it: no application may make itself the default there | as an argument: a first start reads it, and a second start hands it to the copy already running | reasoned |
+| Linux | `xdg-mime query default x-scheme-handler/mailto`, which says nobody chose by an empty answer, or on KDE and LXQt by failing with nothing printed, and the name in that desktop entry | a hidden desktop entry, `lyonoyl-mail-links.desktop`, in the person's own folder of applications, starting this program or the AppImage it runs from, made the default by `xdg-mime` | as an argument, as on Windows | reasoned |
+
+A development build and the build made for screenshots offer neither the button in the settings nor the offer in the sidebar: either would hand every email link to a copy that is gone once the work stops. Where the system cannot say which application opens them, the settings offer no button either: making this one goes to the same system.
+
 ## Window position and size
 
 The window stores its position, its size, and its mode (normal, maximized, full screen), and is **made** at that place and that size rather than made and then moved. A window created at one size and moved to another afterwards is a window a person watches change, and on macOS both the move and the maximize are animated. On Windows and Linux the mode is asked for as the window is built as well.

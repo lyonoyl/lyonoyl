@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  NOTHING_TO_ANSWER,
+  answerFromLink,
   answerSubject,
   answerTo,
   forwardOf,
   forwardSubject,
   forwardWholeOf,
+  openingKey,
 } from "./message";
 import { createTranslator } from "@/shared/i18n";
 import type { ForwardDto } from "@/shared/ipc/generated/ForwardDto";
+import type { MailLinkDto } from "@/shared/ipc/generated/MailLinkDto";
 import type { MessageDetailsDto } from "@/shared/ipc/generated/MessageDetailsDto";
 
 function details(over: Partial<MessageDetailsDto> = {}): MessageDetailsDto {
@@ -376,5 +380,46 @@ describe("what a message passed on whole carries", () => {
         passedOn({ leftBehind: ["About Tuesday.eml"] }),
       ).leftBehind,
     ).toEqual(["About Tuesday.eml"]);
+  });
+});
+
+describe("what a mail link asks to write", () => {
+  const LINK: MailLinkDto = {
+    to: ["zeta@example.com", "kappa@example.net"],
+    cc: ["sigma@example.org"],
+    bcc: ["quiet@example.com"],
+    subject: "About Tuesday",
+    body: "Line one\nLine two",
+  };
+
+  it("puts each part in its own field, with the addresses joined as the composer reads them", () => {
+    expect(answerFromLink(LINK, "acc-1")).toEqual({
+      to: "zeta@example.com, kappa@example.net",
+      cc: "sigma@example.org",
+      bcc: "quiet@example.com",
+      subject: "About Tuesday",
+      body: "Line one\nLine two",
+      answering: null,
+      chain: [],
+      fromAccount: "acc-1",
+    });
+  });
+
+  it("leaves what the link does not fill empty, which keeps the copies folded", () => {
+    expect(
+      answerFromLink({ to: [], cc: [], bcc: [], subject: "", body: "" }, null),
+    ).toEqual({ ...NOTHING_TO_ANSWER, bcc: "" });
+  });
+
+  it("finds the composer open for the same link already open, and opens another for a different one", () => {
+    const open = openingKey(answerFromLink(LINK, null));
+
+    expect(openingKey(answerFromLink(LINK, null))).toBe(open);
+    expect(
+      openingKey(answerFromLink({ ...LINK, to: ["sigma@example.org"] }, null)),
+    ).not.toBe(open);
+    expect(
+      openingKey(answerFromLink({ ...LINK, subject: "About Friday" }, null)),
+    ).not.toBe(open);
   });
 });

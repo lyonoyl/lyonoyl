@@ -217,6 +217,9 @@ pub struct PreferencesDto {
     pub share_anonymous_data: bool,
     /// Whether the onboarding has been finished, so the window does not show it again.
     pub welcomed: bool,
+    /// Whether the offer to open mail links here has been answered, so the window does not make it
+    /// again.
+    pub asked_about_mail_links: bool,
 }
 
 /// What a notification may say about the mail it announces.
@@ -263,6 +266,7 @@ impl From<Preferences> for PreferencesDto {
             share_anonymous_data: preferences.share_anonymous_data().shares(),
             app_icon: preferences.app_icon().into(),
             welcomed: preferences.welcomed(),
+            asked_about_mail_links: preferences.asked_about_mail_links(),
             theme: match preferences.theme() {
                 Theme::System => ThemeDto::System,
                 Theme::Light => ThemeDto::Light,
@@ -476,6 +480,7 @@ pub enum PreferenceChangeDto {
     LookForUpdates(LookForUpdatesDto),
     ShareAnonymousData(bool),
     Welcomed(bool),
+    AskedAboutMailLinks(bool),
 }
 
 impl TryFrom<PreferenceChangeDto> for PreferenceChange {
@@ -508,6 +513,7 @@ impl TryFrom<PreferenceChangeDto> for PreferenceChange {
                 ShareAnonymousData::No
             }),
             PreferenceChangeDto::Welcomed(welcomed) => Self::Welcomed(welcomed),
+            PreferenceChangeDto::AskedAboutMailLinks(asked) => Self::AskedAboutMailLinks(asked),
         })
     }
 }
@@ -650,6 +656,24 @@ mod tests {
 
         assert!(PreferencesDto::from(Preferences::default().with_welcomed(true)).welcomed);
         assert!(!PreferencesDto::from(Preferences::default()).welcomed);
+    }
+
+    #[test]
+    fn answering_the_offer_about_mail_links_travels_as_a_plain_yes_or_no() {
+        let change: PreferenceChangeDto =
+            serde_json::from_str(r#"{"askedAboutMailLinks":true}"#).expect("one preference");
+        assert!(matches!(
+            PreferenceChange::try_from(change).expect("a change"),
+            PreferenceChange::AskedAboutMailLinks(true)
+        ));
+        assert!(
+            serde_json::from_str::<PreferenceChangeDto>(r#"{"askedAboutMailLinks":"yes"}"#)
+                .is_err()
+        );
+
+        let asked = Preferences::default().with_asked_about_mail_links(true);
+        assert!(PreferencesDto::from(asked).asked_about_mail_links);
+        assert!(!PreferencesDto::from(Preferences::default()).asked_about_mail_links);
     }
 
     #[test]

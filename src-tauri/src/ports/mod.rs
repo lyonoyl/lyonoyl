@@ -17,6 +17,7 @@ pub mod journal;
 pub mod mail_actions;
 pub mod mail_files;
 pub mod mail_index;
+pub mod mail_links;
 pub mod mail_provider;
 pub mod mail_submission;
 pub mod message_bodies;

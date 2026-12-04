@@ -11,6 +11,7 @@ Every defense named here, with the test or the gate that holds it, is in [the de
 | TB3 | webview ↔ Rust over Tauri IPC | Every `#[tauri::command]` is a parser of untrusted JSON |
 | TB4 | a file this person chose ↔ the message going out | A file read from disk, held in the core and never handed to the window, then written into a message |
 | TB5 | the project's releases ↔ every installed copy | The manifest and the archive an update brings down: code that runs as the person |
+| TB6 | other applications ↔ a new message | A mail link the system hands over, from a page in a browser or any program on this machine: addresses, a subject, and text somebody else chose |
 
 ## Ranked by cost of failure
 
@@ -48,6 +49,8 @@ Defense is four independent layers: the sanitizer in Rust, a scheme of its own w
 - Linux without Secret Service: an **explicit** master password plus Argon2id. No silent downgrade to a file.
 - Log redaction enforced by types (`secrecy::SecretString`, the journal's own value types), not by discipline.
 - **Account removal and uninstall:** a password left in the store is working access to the user's mail, sitting on the system indefinitely. Removing an account clears its secrets from the store this device keeps them in and deletes the account's mail file. Uninstalling clears neither: on macOS and Windows an uninstaller does not touch the keychain.
+
+- **A mail link writes and does nothing more** (TB6). A page or a program can hand over a link to anybody, with any subject and text: it opens a new message, whose copies stand open when the link fills them and whose addresses are spelled in ASCII, and nothing goes until the person sends it. A file to attach is never read from a link, whatever it names, and nothing else a link names reaches the message.
 
 ### 4. Privacy leakage
 

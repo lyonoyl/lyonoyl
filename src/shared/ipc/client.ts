@@ -75,6 +75,7 @@ import type { WorkspaceOverviewDto } from "./generated/WorkspaceOverviewDto";
  */
 export * from "./act";
 export * from "./folders";
+export * from "./mailLinks";
 
 /** The core rejects with a `CommandError`; any other shape means the bridge itself failed. */
 export function isCommandError(value: unknown): value is CommandError {

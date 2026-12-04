@@ -84,6 +84,22 @@ describe("the update strip", () => {
     vi.useRealTimers();
   });
 
+  it("tells the foot whether it is showing, for what waits for its place", async () => {
+    looking.mockResolvedValue(OFFERED);
+    const onShowing = vi.fn();
+    render(
+      <I18nProvider initial="en">
+        <UpdateStrip onShowing={onShowing} />
+      </I18nProvider>,
+    );
+
+    await waitFor(() => expect(onShowing).toHaveBeenLastCalledWith(true));
+    expect(onShowing).toHaveBeenNthCalledWith(1, false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide this" }));
+    await waitFor(() => expect(onShowing).toHaveBeenLastCalledWith(false));
+  });
+
   it("asks nothing about looking for updates, which the onboarding and the settings ask", async () => {
     // A third place asking the same question would ask it of somebody who already answered it, or
     // who will be asked again by the onboarding at the next start.

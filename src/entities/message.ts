@@ -2,6 +2,7 @@ import type { Translator } from "@/shared/i18n";
 import type { AnswerDto } from "@/shared/ipc/generated/AnswerDto";
 import type { AttachingDto } from "@/shared/ipc/generated/AttachingDto";
 import type { ForwardDto } from "@/shared/ipc/generated/ForwardDto";
+import type { MailLinkDto } from "@/shared/ipc/generated/MailLinkDto";
 import type { MessageDetailsDto } from "@/shared/ipc/generated/MessageDetailsDto";
 
 /**
@@ -77,6 +78,42 @@ export const NOTHING_TO_ANSWER: Answer = {
   chain: [],
   fromAccount: null,
 };
+
+/**
+ * The new message a mail link asks for: its addresses, subject and text in the composer's fields, to
+ * be edited, and nothing sent until the person sends it.
+ *
+ * Written from `fromAccount`: the account the message holding the link came to, or nothing for a
+ * link from elsewhere, and the composer then picks the first account that can send. The copies
+ * stand unfolded whenever the link names somebody in them, out of sight or not.
+ */
+export function answerFromLink(
+  link: MailLinkDto,
+  fromAccount: string | null,
+): Answer {
+  return {
+    to: link.to.join(", "),
+    cc: link.cc.join(", "),
+    bcc: link.bcc.join(", "),
+    subject: link.subject,
+    body: link.body,
+    answering: null,
+    chain: [],
+    fromAccount,
+  };
+}
+
+/**
+ * What the composer is keyed by: the message an opening answers, and the To, Cc and subject it
+ * fills in.
+ *
+ * Two openings keyed alike share one composer, and the second replaces nothing, whatever else it
+ * would fill differently: the text, the blind copies, the files. A draft with no To, Cc or subject
+ * that answers nothing is keyed as a new message is.
+ */
+export function openingKey(answer: Answer): string {
+  return `${answer.answering ?? ""}|${answer.to}|${answer.cc}|${answer.subject}`;
+}
 
 /**
  * The subject an answer carries.

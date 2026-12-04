@@ -19,7 +19,7 @@ import {
 import { leaveScreen } from "@/app/leave-screen";
 import { applyNativeFeel, markWindowControls } from "@/app/native-feel";
 import { applyTheme } from "@/app/theme";
-import { NOTHING_TO_ANSWER, type Answer } from "@/entities/message";
+import { NOTHING_TO_ANSWER, openingKey, type Answer } from "@/entities/message";
 import {
   isSameMailbox,
   leftAtKey,
@@ -41,6 +41,7 @@ import { Sidebar } from "@/app/Sidebar";
 import { StorageRecovery, startTheWindowAgain } from "@/app/StorageRecovery";
 import { Keys } from "@/app/Keys";
 import { MenuUndo } from "@/app/MenuUndo";
+import { MailLinksArriving } from "@/app/MailLinksArriving";
 import { useAnyQuestionUp } from "@/shared/ui/useForGood";
 import { useAnyPanelUp } from "@/shared/ui/panelsUp";
 import { EmptyWorkspace } from "@/app/EmptyWorkspace";
@@ -786,6 +787,11 @@ function App() {
         onTakeBack={filing.takeBackByKey}
       />
       {showingKeys && <Keys onClose={() => setShowingKeys(false)} t={t} />}
+      {/* A mail link the system handed over opens a new message once there is an account to
+          write it from and nothing covers the window; until then the core keeps it. */}
+      {state.status === "ready" && !empty && !covered && !questionUp && (
+        <MailLinksArriving onArrived={startWriting} />
+      )}
 
       {asking && (
         <MasterPasswordGate
@@ -886,6 +892,7 @@ function App() {
               accounts={state.workspace.accounts}
               answer={writing}
               onSignatureKept={keepSignature}
+              onWrite={startWriting}
               onCancel={() => {
                 setWriting(null);
                 // Leaving may have left a draft behind, or taken one away. Either way the count
@@ -1134,6 +1141,7 @@ function App() {
                 setWriting(forward);
                 setInFront("writing");
               }}
+              onWrite={startWriting}
               onFiled={filing.filedAway}
               nothingToChoose={holds !== 0 ? false : unreadOnly ? "nothingUnread" : "nothing"}
               showPictures={preferences?.showPictures ?? "whenAsked"}
@@ -1153,18 +1161,6 @@ function App() {
       </main>
     </>
   );
-}
-
-/**
- * What the composer is keyed by: the message an opening answers, and the To, Cc and subject it
- * fills in.
- *
- * Two openings keyed alike share one composer, and the second replaces nothing, whatever else it
- * would fill differently: the text, the blind copies, the files. A draft with no To, Cc or subject
- * that answers nothing is keyed as a new message is.
- */
-function openingKey(answer: Answer): string {
-  return `${answer.answering ?? ""}|${answer.to}|${answer.cc}|${answer.subject}`;
 }
 
 export default App;

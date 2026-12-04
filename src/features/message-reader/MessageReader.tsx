@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { folderName, whereItCanGo } from "@/entities/folder";
 import {
+  answerFromLink,
   answerTo,
   forwardOf,
   forwardWholeOf,
@@ -31,6 +32,7 @@ import {
   getMessage,
   isCommandError,
   saveMessage,
+  writeFromLink,
 } from "@/shared/ipc/client";
 import { ForGood } from "@/shared/ui/ForGood";
 import { Button } from "@/shared/ui/primitives/button";
@@ -94,6 +96,7 @@ export function MessageReader({
   askedToAnswer = 0,
   askedToAnswerAll = 0,
   onForward,
+  onWrite,
   askedToForward = 0,
   askedToThrowAway = 0,
   onFiled,
@@ -147,6 +150,11 @@ export function MessageReader({
    * the message and the files it carries, which the core already holds for it.
    */
   onForward?: (forward: Answer) => void;
+  /**
+   * Told when somebody followed a mail link in this message, with the new message it asks for,
+   * written from the account this one came to.
+   */
+  onWrite?: (answer: Answer) => void;
   /** Bumped by the shell when somebody pressed the key for passing a message on. */
   askedToForward?: number;
   /** Bumped by the shell when somebody pressed the key for throwing it away. */
@@ -434,6 +442,15 @@ export function MessageReader({
             ? reason
             : { code: "internal", message: "", path: null },
         });
+      });
+  }
+
+  /** Opens the new message a mail link followed in this one asks for. */
+  function writeFrom(name: string) {
+    writeFromLink(name)
+      .then((link) => onWrite?.(answerFromLink(link, message.accountId)))
+      .catch(() => {
+        /* A link the core no longer holds for the message being read writes nothing. */
       });
   }
 
@@ -819,6 +836,7 @@ export function MessageReader({
       <MessageBody
         messageId={message.messageId}
         showPictures={showPictures}
+        onMailLink={onWrite && writeFrom}
       />
     </article>
   );

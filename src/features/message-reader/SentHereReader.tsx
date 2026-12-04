@@ -1,7 +1,8 @@
 import { Fragment, useState } from "react";
 
+import { answerFromLink, type Answer } from "@/entities/message";
 import { listOf, useI18n } from "@/shared/i18n";
-import { askAboutAWrittenLink } from "@/shared/ipc/client";
+import { askAboutAWrittenLink, writeFromLink } from "@/shared/ipc/client";
 import type { SentHereDto } from "@/shared/ipc/generated/SentHereDto";
 import { linksIn } from "@/shared/ui/links";
 import { LinkConfirmation, type Asked } from "@/shared/ui/LinkConfirmation";
@@ -21,10 +22,16 @@ import { LinkConfirmation, type Asked } from "@/shared/ui/LinkConfirmation";
 export function SentHereReader({
   sent,
   accountId,
+  onWrite,
 }: {
   sent: SentHereDto;
   /** The account it was sent from, which is where the core looks for it. */
   accountId: string | null;
+  /**
+   * Told when somebody followed a mail link in it, with the new message the link asks for, written
+   * from the account it was sent from.
+   */
+  onWrite?: (answer: Answer) => void;
 }) {
   const { t, language } = useI18n();
   const [asked, setAsked] = useState<Asked | null>(null);
@@ -32,7 +39,13 @@ export function SentHereReader({
   const ask = (written: string) => {
     if (accountId === null) return;
     askAboutAWrittenLink(accountId, sent.id, written)
-      .then((link) => setAsked({ link, failed: false }))
+      .then((link) =>
+        link.mailto && onWrite
+          ? writeFromLink(link.name).then((mail) =>
+              onWrite(answerFromLink(mail, accountId)),
+            )
+          : setAsked({ link, failed: false }),
+      )
       .catch(() => {
         /* Read back since it was drawn: its copy takes this one's place, with the same links. */
       });

@@ -29,6 +29,8 @@ import { systemHere } from "@/shared/platform";
 import { CARRYING_MAIL } from "@/shared/ui/carriedMail";
 import type { AccountNodeDto } from "@/shared/ipc/generated/AccountNodeDto";
 import type { MailboxTreeDto } from "@/shared/ipc/generated/MailboxTreeDto";
+import type { LinkAsked } from "@/shared/ipc/generated/LinkAsked";
+import type { MailLinkDto } from "@/shared/ipc/generated/MailLinkDto";
 import type { MessageDetailsDto } from "@/shared/ipc/generated/MessageDetailsDto";
 import type { PutAwayFromANotice } from "@/shared/ipc/generated/PutAwayFromANotice";
 import App from "./App";
@@ -93,6 +95,12 @@ vi.mock("@/shared/ipc/client", async () => {
     unlockSecrets: vi.fn(),
     whatChanged: vi.fn(),
     changesSeen: vi.fn(),
+    onMailLinkArrived: vi.fn(),
+    takeArrivedMailLink: vi.fn(),
+    mailLinksOffered: vi.fn(),
+    writeFromLink: vi.fn(),
+    onMessageLink: vi.fn(),
+    lookForAnUpdate: vi.fn(),
   };
 });
 
@@ -128,6 +136,12 @@ const deleting = vi.mocked(client.deleteMessage);
 const archiving = vi.mocked(client.archiveMessage);
 const answering = vi.mocked(client.answerAudience);
 const forwarding = vi.mocked(client.forwardMessage);
+const linkHandedOver = vi.mocked(client.onMailLinkArrived);
+const takingTheLink = vi.mocked(client.takeArrivedMailLink);
+const offeringLinks = vi.mocked(client.mailLinksOffered);
+const writingFrom = vi.mocked(client.writeFromLink);
+const messageLinks = vi.mocked(client.onMessageLink);
+const updates = vi.mocked(client.lookForAnUpdate);
 const undoing = vi.mocked(client.undoAction);
 const archivingMany = vi.mocked(client.archiveMessages);
 const moving = vi.mocked(client.moveMessage);
@@ -269,6 +283,7 @@ beforeEach(() => {
     lookForUpdates: "notAsked",
     shareAnonymousData: false,
     welcomed: true,
+    askedAboutMailLinks: false,
   });
   overview.mockResolvedValue({
     accounts: [],
@@ -298,6 +313,17 @@ beforeEach(() => {
   mailAsked.mockResolvedValue(() => {});
   keyArrived.mockReset();
   keyArrived.mockResolvedValue(() => {});
+  linkHandedOver.mockReset();
+  linkHandedOver.mockResolvedValue(() => {});
+  takingTheLink.mockReset();
+  takingTheLink.mockResolvedValue(null);
+  offeringLinks.mockReset();
+  offeringLinks.mockResolvedValue(false);
+  writingFrom.mockReset();
+  messageLinks.mockReset();
+  messageLinks.mockResolvedValue(() => {});
+  updates.mockReset();
+  updates.mockResolvedValue(null);
   marking.mockReset();
   marking.mockResolvedValue(1);
   reading.mockReset();
@@ -700,6 +726,7 @@ describe("application shell", () => {
     lookForUpdates: "notAsked",
     shareAnonymousData: false,
     welcomed: true,
+    askedAboutMailLinks: false,
     });
     renderApp();
 
@@ -728,6 +755,7 @@ describe("application shell", () => {
     lookForUpdates: "notAsked",
     shareAnonymousData: false,
     welcomed: true,
+    askedAboutMailLinks: false,
     });
     renderApp();
 
@@ -758,6 +786,7 @@ describe("application shell", () => {
       lookForUpdates: "notAsked",
       shareAnonymousData: false,
       welcomed: true,
+      askedAboutMailLinks: false,
     });
     // A profiler hears of each change after the effects that run before painting, and before the
     // ones that run after it.
@@ -3241,6 +3270,44 @@ describe("reading, as the window does it", () => {
     expect(forwarding).not.toHaveBeenCalledWith("m-1", expect.anything());
   });
 
+  it("opens a new message for a mail link followed in the message being read", async () => {
+    reading.mockImplementation(async (messageId: string) => details(messageId));
+    let followed = null as ((link: LinkAsked) => void) | null;
+    messageLinks.mockImplementation(async (handler) => {
+      followed = handler;
+      return () => {};
+    });
+    writingFrom.mockResolvedValue({
+      to: ["kappa@example.net"],
+      cc: [],
+      bcc: [],
+      subject: "About Tuesday",
+      body: "",
+    });
+    renderApp();
+    fireEvent.click(await screen.findByText("About m-1"));
+    await screen.findByRole("heading", { name: "About m-1" });
+    await waitFor(() => expect(followed).not.toBeNull());
+
+    act(() => {
+      followed?.({
+        name: "m-link",
+        host: "",
+        hostAsWritten: null,
+        url: "mailto:kappa@example.net",
+        mailto: true,
+      });
+    });
+
+    const to = (await screen.findByLabelText(/^to$/i)) as HTMLInputElement;
+    await waitFor(() => expect(to.value).toBe("kappa@example.net"));
+    expect(writingFrom).toHaveBeenCalledWith("m-link");
+    expect(
+      (screen.getByLabelText(/^subject$/i) as HTMLInputElement).value,
+    ).toBe("About Tuesday");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("answers everybody on the message being read by its letter", async () => {
     reading.mockImplementation(async (messageId: string) => details(messageId));
     answering.mockReturnValue(new Promise(() => {}));
@@ -4609,5 +4676,125 @@ describe("App, unread mail alone", () => {
     fireEvent.click(await theControl("Show all messages"));
     expect(await screen.findByText("Nothing here matches that")).toBeTruthy();
     expect(screen.queryByText("Nothing unread matches that")).toBeNull();
+  });
+});
+
+describe("App, a mail link the system hands over", () => {
+  const LINK: MailLinkDto = {
+    to: ["kappa@example.net"],
+    cc: ["sigma@example.org"],
+    bcc: [],
+    subject: "About Tuesday",
+    body: "Shall we?",
+  };
+  const field = (label: RegExp) =>
+    screen.getByLabelText(label) as HTMLInputElement | HTMLTextAreaElement;
+  /** What the core calls when the system hands a link over, once the window listens. */
+  let handedOver: (() => void) | null = null;
+
+  beforeEach(() => {
+    handedOver = null;
+    linkHandedOver.mockImplementation(async (handler) => {
+      handedOver = handler;
+      return () => {
+        handedOver = null;
+      };
+    });
+  });
+
+  it("opens a new message with what the link asks for", async () => {
+    overview.mockResolvedValue(ONE_ACCOUNT);
+    takingTheLink.mockResolvedValueOnce(LINK);
+    renderApp();
+
+    await waitFor(() => expect(field(/^To$/).value).toBe("kappa@example.net"));
+    expect(field(/^Copy to$/).value).toBe("sigma@example.org");
+    expect(field(/^Subject$/).value).toBe("About Tuesday");
+    expect(field(/^Message$/).value).toContain("Shall we?");
+  });
+
+  it("leaves the link with the core while nobody has connected a mailbox", async () => {
+    // There is nothing to write it from: the onboarding and the first mailbox come first, and the
+    // link is opened once there is one.
+    tree.mockResolvedValue(sidebar([]));
+    takingTheLink.mockResolvedValue(LINK);
+    renderApp();
+
+    expect(await screen.findByText(/connect your first mailbox/i)).toBeTruthy();
+    await act(async () => {});
+    expect(takingTheLink).not.toHaveBeenCalled();
+    expect(linkHandedOver).not.toHaveBeenCalled();
+  });
+
+  it("leaves the link with the core while the window is greeting somebody", async () => {
+    overview.mockResolvedValue(ONE_ACCOUNT);
+    const stored = await preferences();
+    preferences.mockResolvedValue({ ...stored, welcomed: false });
+    takingTheLink.mockResolvedValue(LINK);
+    renderApp();
+
+    expect(
+      await screen.findByRole("dialog", { name: "Welcome to Lyonoyl\u00a0Mail" }),
+    ).toBeTruthy();
+    await act(async () => {});
+    expect(takingTheLink).not.toHaveBeenCalled();
+  });
+
+  it("asks about what is being written before a link opens another message, as an answer does", async () => {
+    overview.mockResolvedValue(ONE_ACCOUNT);
+    renderApp();
+    await waitFor(() => expect(handedOver).not.toBeNull());
+    fireEvent.click(await screen.findByRole("button", { name: /^compose$/i }));
+    await waitFor(() => expect(field(/^Message$/).disabled).toBe(false));
+    fireEvent.change(field(/^Subject$/), {
+      target: { value: "half a thought" },
+    });
+
+    takingTheLink.mockResolvedValueOnce(LINK);
+    await act(async () => handedOver?.());
+
+    expect(
+      await screen.findByRole("alertdialog", { name: "Save this as a draft?" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save as draft" }));
+
+    await waitFor(() => expect(field(/^To$/).value).toBe("kappa@example.net"));
+    expect(keeping).toHaveBeenCalled();
+    expect(field(/^Subject$/).value).toBe("About Tuesday");
+  });
+});
+
+describe("App, the offer to open email links here", () => {
+  const OFFER = "Make Lyonoyl Mail your default email app?";
+
+  beforeEach(() => {
+    overview.mockResolvedValue(ONE_ACCOUNT);
+    offeringLinks.mockResolvedValue(true);
+  });
+
+  it("waits while an update shows in its place, and stands there once the update is put away", async () => {
+    updates.mockResolvedValue({
+      version: "1.1.0",
+      bytes: 42_000_000,
+      notes: { en: "what changed" },
+    });
+    renderApp();
+    await screen.findByText(/A newer version of Lyonoyl Mail is out/);
+    await act(async () => {});
+    expect(screen.queryByText(OFFER)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide this" }));
+
+    expect(await screen.findByText(OFFER)).toBeTruthy();
+  });
+
+  it("waits while the settings are in front, whose top offers the same", async () => {
+    renderApp();
+    expect(await screen.findByText(OFFER)).toBeTruthy();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    await screen.findByRole("heading", { name: "Settings" });
+
+    expect(screen.queryByText(OFFER)).toBeNull();
   });
 });
