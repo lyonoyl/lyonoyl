@@ -107,7 +107,7 @@ Breaking one loses the user's mail, lets a message run code on the machine, or f
 **Data and synchronization**
 
 1. A `UID` is **never** a primary key. Only the stable `MessageId` reaches the UI, the router, caches, and `op_log`. `(folder_id, uid)` lives exactly until `UIDVALIDITY` changes.
-2. Deleting local data during sync is allowed **only** on `VanishedReport::Exact`, or on `AuthoritativeSet` within its known UID window. `Unknown` **never** produces deletions.
+2. Deleting local data during sync is allowed **only** on `VanishedReport::Exact`, on `AuthoritativeSet` within its known UID window, or—for a folder and its copies—on a whole listing of the account's mailboxes, one that holds the inbox, that leaves the folder out. `Unknown` **never** produces deletions, and neither does a listing cut short.
 3. `op_log` addresses a message only by `MessageId` and folder id—`message_id`, `folder_id`, `move_to`. Putting a `uid` there is forbidden.
 4. The sync cursor is never written before the delta commits. Applying a delta is one transaction.
 5. Two kinds of database: the mail, `accounts/<number>.sqlite3`, one file per account (derived—any of them may be dropped and re-synced), and `profile.sqlite3` (authoritative—`op_log`, outbox, drafts, settings; **the only copy**, never deleted automatically). Authoritative writes go through a connection with `synchronous = FULL`. One file per account is what makes narrowing free: a question about one account opens one file, and dropping an account's mail is deleting a file rather than a sweep of rows.
@@ -250,7 +250,7 @@ The README is held to these rules. They are checked by `scripts/check-layering.s
 
 **A bullet is one sentence.** An optional bold lead of at most five words, then at most twenty-five more. No second sentence, no semicolon, no parentheses, and no dash clause carrying a second thought. A table cell is the same sentence with the same bound.
 
-**The head is fixed.** Centered: the icon, the name, the slogan in bold with no period, and the badges—Rust, macOS, Windows, Linux, and the license. Under it, in this order: one sentence saying what Lyonoyl Mail is, the screenshots, dark above light, each at the full width, a line counting the themes, and a line of the languages—a flag for each catalog, in the order of the languages' English names. A test reads the number of themes off the code, and the checker reads the flags off the catalogs.
+**The head is fixed.** Centered: the icon, the name, the slogan in bold with no period, and the badges—Rust, macOS, Windows, Linux, the license, and OpenSSF Best Practices. Under it, in this order: one sentence saying what Lyonoyl Mail is, the screenshots, dark above light, each at the full width, a line counting the themes, and a line of the languages—a flag for each catalog, in the order of the languages' English names. A test reads the number of themes off the code, and the checker reads the flags off the catalogs.
 
 **The sections are these, in this order, and there are no others**: What it protects you from · Corporate Sponsors · Install and build · Documentation · Contributing · Security · Support the Project · License. Install and build has two subsections, Install and Build, and no other section has any. No section lists features. No hand-written table of contents—GitHub draws its own.
 

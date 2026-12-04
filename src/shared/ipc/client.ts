@@ -70,9 +70,11 @@ import type { WorkspaceOverviewDto } from "./generated/WorkspaceOverviewDto";
  *
  * Every command is wrapped here, or in a module beside this one that is passed on whole from here,
  * so a rename in Rust surfaces in one place and errors keep their typed shape. What a person does
- * to their mail is in `act.ts`, as it is in `commands/act.rs` on the other side.
+ * to their mail is in `act.ts`, as it is in `commands/act.rs` on the other side, and what they do
+ * to their folders is in `folders.ts`.
  */
 export * from "./act";
+export * from "./folders";
 
 /** The core rejects with a `CommandError`; any other shape means the bridge itself failed. */
 export function isCommandError(value: unknown): value is CommandError {
@@ -364,7 +366,9 @@ export function getMailboxTree(): Promise<MailboxTreeDto> {
 /**
  * Reads one account: which mailboxes it has, then what is in each of them.
  *
- * Reading only: nothing is created, renamed, moved or removed, on the server or here.
+ * Reading only on the server: nothing is created, renamed, moved or deleted there. What changes
+ * here is what the server already has: a folder it no longer lists goes, with its copies, and one
+ * renamed elsewhere comes back under its new name.
  */
 export function syncAccount(accountId: string): Promise<SyncReportDto> {
   return invoke<SyncReportDto>("sync_account", { accountId });

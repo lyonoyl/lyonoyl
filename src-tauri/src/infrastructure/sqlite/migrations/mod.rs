@@ -811,7 +811,7 @@ fn profile_migrations() -> Migrations {
 /// `the_number_beside_the_index_migrations_is_how_many_there_are` now checks it against
 /// `user_version` and fails until this is bumped.
 #[cfg(test)]
-const INDEX_MIGRATIONS: usize = 31;
+const INDEX_MIGRATIONS: usize = 32;
 
 /// The version the index was at before message bodies were sealed on disk.
 ///
@@ -834,6 +834,12 @@ const WHILE_NOTHING_SAID_WHERE_A_ROWS_COPIES_WENT: usize = 29;
 /// Named for the same reason as the one above it.
 #[cfg(test)]
 const WHILE_IT_CARRIED_WHAT_NOTHING_READ: usize = 30;
+
+/// The version the index was at while a folder holding one message twice could not be deleted.
+///
+/// Named for the same reason as the ones above it.
+#[cfg(test)]
+const WHILE_A_MESSAGE_HELD_TWICE_KEPT_ITS_FOLDER: usize = 31;
 
 /// The version the index was at while nothing said a folder's last reading was refused for a
 /// moment.
@@ -2270,6 +2276,60 @@ fn index_migrations() -> Migrations {
              ) STRICT, WITHOUT ROWID;
              CREATE INDEX idx_messages_unread ON messages (account_id, received_at DESC)
                  WHERE flags & 1 = 0;",
+        ),
+        // 032: a folder holding one message twice can be deleted.
+        //
+        // Deleting a folder deletes its days first and its copies after, the order SQLite runs
+        // the two cascades in. The copy deleted first left the other standing, and the trigger
+        // counted that one again under the folder being deleted: a day of a folder no longer
+        // there, which failed the whole delete on its foreign key. Every pass of the account then
+        // stopped at its listing, for good. A copy leaving a folder that is going counts nothing.
+        Migration::up(
+            "DROP TRIGGER folder_days_after_delete;
+
+             CREATE TRIGGER folder_days_after_delete
+             AFTER DELETE ON message_placements
+             BEGIN
+                 UPDATE folder_days SET messages = messages - 1
+                 WHERE folder_id = OLD.folder_id AND day = (
+                     SELECT (t - ((t % 86400) + 86400) % 86400) / 86400
+                     FROM (SELECT max(OLD.received_at, COALESCE(
+                               (SELECT max(received_at) FROM message_placements
+                                WHERE folder_id = OLD.folder_id
+                                  AND message_id = OLD.message_id),
+                               OLD.received_at)) AS t));
+
+                 INSERT INTO folder_days (folder_id, day, messages)
+                 SELECT OLD.folder_id, (t - ((t % 86400) + 86400) % 86400) / 86400, 1
+                 FROM (SELECT max(received_at) AS t FROM message_placements
+                       WHERE folder_id = OLD.folder_id AND message_id = OLD.message_id)
+                 WHERE t IS NOT NULL
+                   AND EXISTS (SELECT 1 FROM folders WHERE id = OLD.folder_id)
+                 ON CONFLICT(folder_id, day) DO UPDATE SET messages = messages + 1;
+             END;",
+        )
+        .down(
+            "DROP TRIGGER folder_days_after_delete;
+
+             CREATE TRIGGER folder_days_after_delete
+             AFTER DELETE ON message_placements
+             BEGIN
+                 UPDATE folder_days SET messages = messages - 1
+                 WHERE folder_id = OLD.folder_id AND day = (
+                     SELECT (t - ((t % 86400) + 86400) % 86400) / 86400
+                     FROM (SELECT max(OLD.received_at, COALESCE(
+                               (SELECT max(received_at) FROM message_placements
+                                WHERE folder_id = OLD.folder_id
+                                  AND message_id = OLD.message_id),
+                               OLD.received_at)) AS t));
+
+                 INSERT INTO folder_days (folder_id, day, messages)
+                 SELECT OLD.folder_id, (t - ((t % 86400) + 86400) % 86400) / 86400, 1
+                 FROM (SELECT max(received_at) AS t FROM message_placements
+                       WHERE folder_id = OLD.folder_id AND message_id = OLD.message_id)
+                 WHERE t IS NOT NULL
+                 ON CONFLICT(folder_id, day) DO UPDATE SET messages = messages + 1;
+             END;",
         ),
     ])
 }

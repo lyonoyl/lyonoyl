@@ -42,6 +42,7 @@ import { StorageRecovery, startTheWindowAgain } from "@/app/StorageRecovery";
 import { Keys } from "@/app/Keys";
 import { MenuUndo } from "@/app/MenuUndo";
 import { useAnyQuestionUp } from "@/shared/ui/useForGood";
+import { useAnyPanelUp } from "@/shared/ui/panelsUp";
 import { EmptyWorkspace } from "@/app/EmptyWorkspace";
 import { signedAs, withAccount } from "@/entities/account";
 import { useReadChanges } from "@/features/mailbox-tree/useReadChanges";
@@ -403,13 +404,15 @@ function App() {
       : !preferences.welcomed);
   /** The list of the window's keys, which says it is the only thing on the screen while it is. */
   const [showingKeys, setShowingKeys] = useState(false);
+  /** A panel up over the window: a folder or a group being named or deleted, a signature. */
+  const panelUp = useAnyPanelUp();
   /**
    * Whether anything covers the window, so the window behind it neither listens nor is reached.
    *
-   * The list of keys too: open, a key that acted behind it would act where nobody sees, `c` opening
-   * a message to write and Cmd+Z putting one back under the dimmed list.
+   * The list of keys too, and a panel: open, a key that acted behind it would act where nobody
+   * sees, `c` opening a message to write and Cmd+Z putting one back under the dimmed list.
    */
-  const covered = asking || greeting || showingKeys;
+  const covered = asking || greeting || showingKeys || panelUp;
   /** A question about throwing away for good, the list's or the reader's, which Undo stays under. */
   const questionUp = useAnyQuestionUp();
 
@@ -849,6 +852,8 @@ function App() {
             onAddAccount: () => connectAccount(),
             onArrangementChanged: () =>
               setRegroupedInSidebar((times) => times + 1),
+            onFoldersChanged: () =>
+              setListGeneration((generation) => generation + 1),
             onReconnect: (accountId) => connectAccount(accountId),
             openInboxOf,
             onInboxOpened: () => setOpenInboxOf(null),

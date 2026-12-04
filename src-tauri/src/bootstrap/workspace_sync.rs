@@ -638,7 +638,18 @@ pub(crate) fn for_the_schedule(why: &UseCaseError) -> AccountSyncError {
         | UseCaseError::SignatureTooLong
         | UseCaseError::UnknownGroup
         | UseCaseError::NoSuchPart
-        | UseCaseError::TooBusyToRead => AccountSyncError::Failed,
+        | UseCaseError::TooBusyToRead
+        | UseCaseError::FolderNameRequired
+        | UseCaseError::FolderNameTooLong
+        | UseCaseError::FolderNameUnwritable
+        | UseCaseError::FolderNameTaken
+        | UseCaseError::UnknownFolder
+        | UseCaseError::FolderNotTheirs
+        | UseCaseError::MessagesStillLeaving
+        | UseCaseError::FolderChangeRefused
+        | UseCaseError::FolderNotThere
+        | UseCaseError::FolderChangeNotConfirmed
+        | UseCaseError::FolderHoldsFolders => AccountSyncError::Failed,
     }
 }
 

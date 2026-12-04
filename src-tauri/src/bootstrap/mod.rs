@@ -10,7 +10,8 @@ mod servers;
 pub mod updates;
 pub mod workspace_sync;
 pub use servers::{
-    mail_actions, mail_servers, mail_servers_for_a_refresh, mail_submission, opening,
+    mail_actions, mail_servers, mail_servers_for_a_refresh, mail_submission, mailbox_servers,
+    opening,
 };
 
 /// The build made for screenshots: a profile of its own, filled from a scene, and mail read from

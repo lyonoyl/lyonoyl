@@ -10,7 +10,7 @@ The guiding question: **will this survive three years, and where will the abstra
 
 1. **Dependency direction.** Run `scripts/check-layering.sh` and read its output. Also check: `crates/lyonoyl-domain/Cargo.toml` depends on `thiserror` and nothing else, and `application/` holds no `use crate::infrastructure`, `use rusqlite`, or `use tauri`.
 2. **Port signatures.** Do they contain adapter types—`rusqlite::Error`, `async_imap::*`, `reqwest::*`? Is the sync cursor typed as `u64` instead of an opaque `SyncCursor`? Is there a `Uid` where a `MessageId` belongs, or a folder path where a `FolderId` belongs?
-3. **Trait size.** Is a port drifting toward "25 methods, half returning `Unsupported`"? Are independently varying conversations separated, as the seven mail ports in [the architecture overview](../architecture/overview.md) are?
+3. **Trait size.** Is a port drifting toward "25 methods, half returning `Unsupported`"? Are independently varying conversations separated, as the eight mail ports in [the architecture overview](../architecture/overview.md) are?
 4. **Logic in commands.** Does `commands/` contain any domain branching, SQL, or business rule? All of that belongs to a use case.
 5. **Anemic domain.** Has `crates/lyonoyl-domain/` become a pile of `pub struct`s with public fields and no rules? The real logic—`deletions_for`, `after_uid_validity_changed`, `effective_flags`—lives there.
 6. **Read model.** Does list reading go through domain objects (needless materialization on the hot path)? Has a write appeared in `read_model/`?

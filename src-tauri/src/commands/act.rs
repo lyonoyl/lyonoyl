@@ -425,7 +425,7 @@ fn target_of(message_id: &str, folder_id: &str) -> Result<OperationTarget, Comma
 }
 
 /// A folder, as the domain names it.
-fn folder_of(folder_id: &str) -> Result<FolderId, CommandError> {
+pub(crate) fn folder_of(folder_id: &str) -> Result<FolderId, CommandError> {
     folder_id
         .parse::<u64>()
         .ok()

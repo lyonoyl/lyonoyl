@@ -10,7 +10,7 @@ use crate::infrastructure::sqlite::message_bodies::going_by;
 use crate::ports::mail_index::{
     AppliedSummary, FolderRecord, FolderSyncState, MailIndex, MailIndexError, Reading, UidScope,
 };
-use lyonoyl_domain::folder::FolderRole;
+use lyonoyl_domain::folder::{lists_every_mailbox, FolderRole};
 use lyonoyl_domain::message::{FlagScope, Flags, FolderId, MessageId, ModSeq, Uid, UidValidity};
 use lyonoyl_domain::sync::{ArrivedMessage, FolderDelta, SyncCursor};
 
@@ -87,6 +87,32 @@ impl MailIndex for SqliteMailIndex {
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| MailIndexError::Unavailable)?;
+
+        // What the account has and the server no longer lists: removed or renamed somewhere else.
+        // The listing is whole, so a name missing from it is the server's word. Except when the
+        // inbox is missing too (`lists_every_mailbox`).
+        if lists_every_mailbox(folders.iter().map(|folder| folder.name.as_str())) {
+            let listed: std::collections::HashSet<&str> =
+                folders.iter().map(|folder| folder.name.as_str()).collect();
+            let held: Vec<(i64, String)> = transaction
+                .prepare("SELECT id, name FROM folders WHERE account_id = ?1")
+                .and_then(|mut statement| {
+                    statement
+                        .query_map([account], |row| Ok((row.get(0)?, row.get(1)?)))?
+                        .collect::<rusqlite::Result<Vec<_>>>()
+                })
+                .map_err(|_| MailIndexError::Unavailable)?;
+
+            // With every copy each held. The messages stay until the pass has been through
+            // every folder, and one it finds in another keeps its name there.
+            for (id, name) in held {
+                if !listed.contains(name.as_str()) {
+                    transaction
+                        .execute("DELETE FROM folders WHERE id = ?1", [id])
+                        .map_err(|_| MailIndexError::Unavailable)?;
+                }
+            }
+        }
 
         let mut recorded = Vec::with_capacity(folders.len());
         for folder in folders {
@@ -863,6 +889,8 @@ fn unplaced_in(
         })
         .map_err(|_| MailIndexError::Unavailable)
 }
+
+mod folders;
 
 #[cfg(test)]
 mod tests;

@@ -10,6 +10,7 @@ import {
   ContextMenuSubTrigger,
 } from "@/shared/ui/primitives/context-menu";
 
+import { moveTo } from "./carrying";
 import { factsOf, type Choice, type ChosenAction } from "./chosen";
 import type { RowMenuWords } from "./rowWords";
 
@@ -107,9 +108,10 @@ export function RowMenu({
                 <ContextMenuItem
                   key={folder.folderId}
                   onSelect={() =>
-                    together === null
-                      ? onMove(messageId, folderId, folder.folderId)
-                      : toAll({ what: "moveTo", folderId: folder.folderId })
+                    moveTo(
+                      { messageId, folderId, together, onMove },
+                      folder.folderId,
+                    )
                   }
                 >
                   <span dir="auto">{folderName(folder, t)}</span>

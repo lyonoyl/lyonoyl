@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { groupOf, inOrderOfNames } from "./group";
+import { LONGEST_GROUP_NAME, groupOf, inOrderOfNames } from "./group";
 
 const named = (...names: string[]) => names.map((name) => ({ name }));
 const names = (groups: { name: string }[]) => groups.map((group) => group.name);
@@ -61,5 +64,17 @@ describe("groupOf", () => {
     expect(groupOf({ kind: "account", accountId: "acc-9" }, groups)).toBeNull();
     expect(groupOf({ kind: "group", groupId: "gone" }, groups)).toBeNull();
     expect(groupOf(null, groups)).toBeNull();
+  });
+});
+
+describe("LONGEST_GROUP_NAME", () => {
+  it("is the core's own bound on a group's name", () => {
+    const domain = readFileSync(
+      join(__dirname, "..", "..", "crates/lyonoyl-domain/src/account_group/mod.rs"),
+      "utf8",
+    );
+    const core = /pub const LONGEST_NAME: usize = ([\d_]+);/.exec(domain);
+
+    expect(Number(core?.[1].replace(/_/g, ""))).toBe(LONGEST_GROUP_NAME);
   });
 });

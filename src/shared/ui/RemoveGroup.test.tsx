@@ -174,6 +174,35 @@ describe("removing a group", () => {
     expect(onRemove).not.toHaveBeenCalled();
   });
 
+  it("can be neither cancelled nor left while the core is asked", () => {
+    openRemoving("Work", vi.fn(() => new Promise<boolean>(() => {})));
+    fireEvent.change(field(), { target: { value: "Work" } });
+
+    send();
+
+    const cancel = screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement;
+    expect(cancel.disabled).toBe(true);
+    const remove = screen.getByRole("button", { name: "Remove" }) as HTMLButtonElement;
+    expect(remove.getAttribute("aria-disabled")).toBe("true");
+    expect(remove.disabled).toBe(false);
+    fireEvent.keyDown(field(), { key: "Escape", bubbles: true });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("is described by what goes with it, what to type, and the name to type", () => {
+    openRemoving("Work", vi.fn(), 2);
+
+    expect(
+      screen.getByRole("dialog", {
+        name: "Remove group",
+        description:
+          "The mailboxes in this group stay in the sidebar where the group was, with all their mail To remove the group, type its name Work",
+      }),
+    ).toBeTruthy();
+    // Selectable, so a name with a letter no keyboard here types can be copied into the field.
+    expect(screen.getByText("Work").hasAttribute("data-selectable")).toBe(true);
+  });
+
   it("types into the search box's kind of field, so the cross is the one the search box has", () => {
     openRemoving("Work", vi.fn());
 

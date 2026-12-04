@@ -1,4 +1,6 @@
-import { folderBadge, folderName, unreadBadge } from "@/entities/folder";
+import { useState } from "react";
+
+import { folderName, unreadBadge } from "@/entities/folder";
 import { isSameMailbox, type Mailbox } from "@/entities/mailbox";
 import type { Translator } from "@/shared/i18n";
 import {
@@ -6,11 +8,28 @@ import {
   ContextMenuTrigger,
 } from "@/shared/ui/primitives/context-menu";
 import type { AccountNodeDto } from "@/shared/ipc/generated/AccountNodeDto";
+import type { FolderIdDto } from "@/shared/ipc/generated/FolderIdDto";
 import { AccountMenu, type AccountActions } from "./AccountMenu";
+import { AddFolder } from "./AddFolder";
+import { DeleteFolder } from "./DeleteFolder";
 import { CARRYING_AN_ACCOUNT, fractionOf, landingMark } from "./dropping";
+import { FolderRow } from "./FolderRow";
+import { RenameFolder } from "./RenameFolder";
 import { Folding, FOLDER, INDENT, Row } from "./Row";
 
-/** One account: its own row, which a drag picks up and drops on, and its folders under it. */
+/**
+ * The panel up for an account's folders: a new folder, or a change to one of them, with the name
+ * the folder had when it was chosen. Held by the account rather than by the folder's row, so the
+ * panel stays when the folder leaves the sidebar under it.
+ */
+type Arranging =
+  | { panel: "new" }
+  | { panel: "rename" | "delete"; folderId: FolderIdDto; name: string };
+
+/**
+ * One account: its own row, which a drag picks up and drops on, its folders under it, and the
+ * panels that make, rename and delete them.
+ */
 export function AccountBranch({
   account,
   single,
@@ -36,6 +55,13 @@ export function AccountBranch({
   const { drag } = actions;
   const landing =
     drag.over?.id === account.accountId ? drag.over.where : null;
+  const [arranging, setArranging] = useState<Arranging | null>(null);
+  const close = () => setArranging(null);
+  const changed = () => actions.foldersChanged(account);
+  const reconnect = () => {
+    setArranging(null);
+    actions.settings(account.accountId);
+  };
 
   return (
     <>
@@ -114,8 +140,45 @@ export function AccountBranch({
               />
             </Folding>
           </ContextMenuTrigger>
-          <AccountMenu account={account} actions={actions} t={t} />
+          <AccountMenu
+            account={account}
+            actions={actions}
+            onNewFolder={() => setArranging({ panel: "new" })}
+            t={t}
+          />
         </ContextMenu>
+      )}
+
+      {arranging?.panel === "new" && (
+        <AddFolder
+          accountId={account.accountId}
+          email={account.email}
+          onChanged={changed}
+          onReconnect={reconnect}
+          onClose={close}
+        />
+      )}
+      {arranging?.panel === "rename" && (
+        <RenameFolder
+          accountId={account.accountId}
+          email={account.email}
+          folderId={arranging.folderId}
+          name={arranging.name}
+          onChanged={changed}
+          onReconnect={reconnect}
+          onClose={close}
+        />
+      )}
+      {arranging?.panel === "delete" && (
+        <DeleteFolder
+          accountId={account.accountId}
+          email={account.email}
+          folderId={arranging.folderId}
+          name={arranging.name}
+          onChanged={changed}
+          onReconnect={reconnect}
+          onClose={close}
+        />
       )}
 
       {/* An account whose folders have not arrived is an account being read, not an account with
@@ -137,27 +200,23 @@ export function AccountBranch({
 
       {open &&
         account.folders.map((folder) => (
-          <Row
+          <FolderRow
             key={folder.folderId}
-            label={folderName(folder, t)}
-            badge={folderBadge(folder)}
+            accountId={account.accountId}
+            folder={folder}
             depth={single ? 0 : FOLDER}
-            selected={
-              selected !== null &&
-              isSameMailbox(selected, {
-                kind: "folder",
-                accountId: account.accountId,
-                folderId: folder.folderId,
-                role: folder.role,
-              })
-            }
-            onSelect={() =>
-              onSelect({
-                kind: "folder",
-                accountId: account.accountId,
-                folderId: folder.folderId,
-                role: folder.role,
-              })
+            selected={selected}
+            onSelect={onSelect}
+            onArrange={(panel) =>
+              setArranging(
+                panel === "new"
+                  ? { panel }
+                  : {
+                      panel,
+                      folderId: folder.folderId,
+                      name: folderName(folder, t),
+                    },
+              )
             }
             t={t}
           />

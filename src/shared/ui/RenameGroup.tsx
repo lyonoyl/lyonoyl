@@ -1,11 +1,13 @@
 import { useState } from "react";
 
+import { LONGEST_GROUP_NAME } from "@/entities/group";
 import { useTranslation } from "@/shared/i18n";
-import { GroupNameField } from "@/shared/ui/GroupNameField";
-import { GroupNotSaved } from "@/shared/ui/GroupNotSaved";
+import { NameField } from "@/shared/ui/NameField";
 import { Panel } from "@/shared/ui/Panel";
+import { RefusalLine } from "@/shared/ui/RefusalLine";
 import { useOneAnswer } from "@/shared/ui/useOneAnswer";
 import { Button } from "@/shared/ui/primitives/button";
+import { SendButton } from "@/shared/ui/SendButton";
 
 /**
  * Renaming a group: its name in the field, to be typed over, and nothing asked of the core while
@@ -25,11 +27,13 @@ export function RenameGroup({
   const t = useTranslation();
   const [typed, setTyped] = useState(name);
   const { busy, refused, send } = useOneAnswer(onClose);
-  const ready = typed.trim() !== "" && !busy;
+  const named = typed.trim() !== "";
+  const ready = named && !busy;
 
   return (
     <Panel
       title={t("group.renameTitle")}
+      busy={busy}
       onCancel={onClose}
       onSubmit={() => {
         if (!ready) return;
@@ -40,17 +44,18 @@ export function RenameGroup({
         send(() => onRename(typed));
       }}
     >
-      <GroupNameField
+      <NameField
         label={t("group.renameName")}
         value={typed}
         onChange={setTyped}
+        longest={LONGEST_GROUP_NAME}
       />
-      {refused && <GroupNotSaved>{t("group.renameNotSaved")}</GroupNotSaved>}
+      {refused && <RefusalLine>{t("group.renameNotSaved")}</RefusalLine>}
       <div className="flex gap-2">
-        <Button type="submit" disabled={!ready}>
+        <SendButton ready={named} waiting={busy}>
           {t("group.rename")}
-        </Button>
-        <Button type="button" variant="ghost" onClick={onClose}>
+        </SendButton>
+        <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
           {t("group.renameCancel")}
         </Button>
       </div>

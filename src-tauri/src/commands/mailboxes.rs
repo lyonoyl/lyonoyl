@@ -9,7 +9,7 @@ use crate::commands::error::{CommandError, ErrorCode};
 use crate::ports::account_repository::AccountRepository;
 use crate::read_model::mailboxes::{AccountNode, FolderNode, MailboxReadModel};
 use crate::AppState;
-use lyonoyl_domain::folder::FolderRole;
+use lyonoyl_domain::folder::{may_be_changed, FolderRole};
 use lyonoyl_domain::operation::may_receive;
 
 /// What a folder is for. The interface names roles in the user's language and shows the provider's
@@ -52,6 +52,9 @@ pub struct FolderDto {
     /// a role is added. What the interface needs to know is whether to offer the folder, and that
     /// is what it is told.
     pub can_receive: bool,
+    /// Whether the person may rename or delete it: a folder of their own, and not the inbox or one
+    /// the server marks for a purpose. A flag for the same reason as the one above.
+    pub can_be_changed: bool,
 }
 
 impl From<FolderRole> for FolderRoleDto {
@@ -80,6 +83,7 @@ impl From<FolderNode> for FolderDto {
             unread: row.unread,
             drafts_here: row.drafts_here,
             can_receive: may_receive(row.role),
+            can_be_changed: may_be_changed(row.role),
         }
     }
 }

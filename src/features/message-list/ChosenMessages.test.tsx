@@ -21,6 +21,7 @@ function folder(
     unread: 0,
     draftsHere: 0,
     canReceive: true,
+    canBeChanged: false,
   };
 }
 

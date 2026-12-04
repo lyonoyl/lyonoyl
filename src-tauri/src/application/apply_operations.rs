@@ -232,12 +232,18 @@ where
             .where_it_sits(target.folder, target.message)?
         else {
             // Not where the instruction expects it, and what that means depends on whether the
-            // server has already been told. Already told: this is what carrying it out looks like
-            // from here, and the run that stopped before writing the outcome down is why nothing
-            // says so. Calling that a conflict tells a person their instruction failed when it is
-            // the one thing that certainly happened.
+            // server has already been told. Already told, of a folder this device still has: this
+            // is what carrying it out looks like from here, and the run that stopped before writing
+            // the outcome down is why nothing says so. Calling that a conflict tells a person their
+            // instruction failed when it is the one thing that certainly happened.
+            //
+            // Of a folder gone from this device, it says nothing: the folder went with every copy
+            // it held, whether or not the message had left it first.
             if waiting.already_told {
-                return Ok(Answer::Became(OperationState::Done, None));
+                if self.placements.mailbox_of(target.folder)?.is_some() {
+                    return Ok(Answer::Became(OperationState::Done, None));
+                }
+                return self.where_it_went(number, waiting, conversation);
             }
 
             // Never told, and this device moved it a moment ago: the server has it wherever the
@@ -368,6 +374,70 @@ where
         }
     }
 
+    /// What became of an instruction told before, once the folder it was told about is gone from
+    /// this device: deleted on the server, or renamed there with the message still in it if the
+    /// telling never arrived.
+    ///
+    /// A move, and a delete that puts the message where deleted mail is kept, is looked for where it
+    /// was going, by the name the message carries: found there, it is done. Not found, or not to be
+    /// looked for, the person is shown it. Anything else has nowhere to be looked for, and the
+    /// server was told.
+    fn where_it_went<'a>(
+        &'a self,
+        number: i64,
+        waiting: &RecordedOperation,
+        conversation: &mut Conversation<'a>,
+    ) -> Result<Answer, UseCaseError> {
+        let destination = match waiting.operation.kind {
+            OperationKind::MoveTo { folder } => Some(folder),
+            OperationKind::Delete { intent } => {
+                match delete_mechanism(
+                    intent,
+                    self.placements.folder_for(number, FolderRole::Trash)?,
+                ) {
+                    Some(DeleteMechanism::MoveTo(folder)) => Some(folder),
+                    Some(DeleteMechanism::MarkAndExpunge) | None => None,
+                }
+            }
+            OperationKind::SetFlags { .. } => None,
+        };
+        let Some(destination) = destination else {
+            return Ok(Answer::Became(OperationState::Done, None));
+        };
+
+        let not_there =
+            Answer::Became(OperationState::Conflicted, Some(Stopped::MessageIsNotThere));
+        let (Some(mailbox), Some(named)) = (
+            self.placements.mailbox_of(destination)?,
+            self.placements.name_of(waiting.operation.target.message)?,
+        ) else {
+            return Ok(not_there);
+        };
+
+        let Some(acting) = self.reached(conversation) else {
+            return Ok(Answer::Unreachable);
+        };
+        Ok(match acting.holds(&mailbox, &named) {
+            Ok(true) => Answer::Became(OperationState::Done, None),
+            Ok(false) | Err(MailActionError::Refused | MailActionError::RefusedPartWay) => {
+                not_there
+            }
+            Err(MailActionError::NotNow | MailActionError::FolderRenumbered) => Answer::NotNow,
+        })
+    }
+
+    /// The conversation this round acts in, opened the first time it is needed; nothing when the
+    /// server cannot be reached.
+    fn reached<'a, 'c>(
+        &'a self,
+        conversation: &'c mut Conversation<'a>,
+    ) -> Option<&'c mut Box<dyn Acting + 'a>> {
+        if conversation.is_none() {
+            *conversation = Some(self.actions.reach().ok()?);
+        }
+        conversation.as_mut()
+    }
+
     /// For a move the server was told of before, the name its copy would carry, which the server is
     /// asked for in the destination before a second copy is made. Nothing for one told for the
     /// first time: the destination has no copy of this move to find.
@@ -389,12 +459,8 @@ where
         // instruction the server never heard would count as sent — and something sent can no
         // longer be taken back or folded, so an undo pressed offline would have to wait for the
         // network to carry out the very thing it undoes.
-        let acting = match conversation {
-            Some(acting) => acting,
-            None => match self.actions.reach() {
-                Ok(acting) => conversation.insert(acting),
-                Err(_) => return Ok(Answer::Unreachable),
-            },
+        let Some(acting) = self.reached(conversation) else {
+            return Ok(Answer::Unreachable);
         };
 
         // Written down before the server hears anything, and committed on its own. Recorded after
@@ -848,6 +914,9 @@ mod tests {
         reached: Mutex<usize>,
         /// Whether a conversation can be opened at all.
         out_of_reach: bool,
+        /// What it answers when asked whether a mailbox holds a message, and what it was asked.
+        holding: Result<bool, MailActionError>,
+        asked: Mutex<Vec<String>>,
     }
 
     impl Default for Server {
@@ -858,6 +927,8 @@ mod tests {
                 happened: std::sync::Arc::default(),
                 reached: Mutex::new(0),
                 out_of_reach: false,
+                holding: Ok(true),
+                asked: Mutex::new(Vec::new()),
             }
         }
     }
@@ -876,6 +947,10 @@ mod tests {
 
         fn reached(&self) -> usize {
             *self.reached.lock().expect("test lock")
+        }
+
+        fn asked(&self) -> Vec<String> {
+            self.asked.lock().expect("test lock").clone()
         }
     }
 
@@ -903,6 +978,16 @@ mod tests {
                 .push(format!("{action:?}"));
 
             self.0.answer
+        }
+
+        fn holds(&mut self, mailbox: &str, named: &str) -> Result<bool, MailActionError> {
+            self.0
+                .asked
+                .lock()
+                .expect("test lock")
+                .push(format!("{mailbox} {named}"));
+
+            self.0.holding
         }
     }
 
@@ -1597,6 +1682,119 @@ mod tests {
         let applied = round(&queue, &Index::default(), &Server::default());
 
         assert_eq!(applied.handed, ROUND as u32);
+    }
+
+    /// The index once a listing has taken away the folder an instruction was told about: the
+    /// message is nowhere, and of the folders only the archive and the trash are left.
+    fn its_folder_gone() -> Index {
+        Index {
+            sitting: None,
+            names: vec![(2, "Archive"), (4, "Trash")],
+            ..Index::default()
+        }
+    }
+
+    #[test]
+    fn a_move_told_from_a_folder_since_gone_is_done_once_it_is_found_where_it_was_going() {
+        // Its answer was lost, and then the folder went: renamed on another device, say. Only
+        // where it was going can say whether it arrived, asked by the name the message carries.
+        for (kind, mailbox) in [
+            (filed(), "Archive"),
+            (
+                OperationKind::Delete {
+                    intent: DeleteIntent::ToTrash,
+                },
+                "Trash",
+            ),
+        ] {
+            let queue = Queue::holding(vec![already_told(kind)]);
+            let server = Server::default();
+
+            round(&queue, &its_folder_gone(), &server);
+
+            assert_eq!(queue.outcome().became, OperationState::Done, "{kind:?}");
+            assert_eq!(server.asked(), vec![format!("{mailbox} one@example.com")]);
+            assert!(server.told().is_empty(), "{:?}", server.told());
+        }
+    }
+
+    #[test]
+    fn a_move_told_from_a_folder_since_gone_and_not_found_where_it_was_going_is_shown() {
+        // Not found, the message is still in the folder under its new name, or gone with it: the
+        // move did not happen, and the person is told so rather than that it did.
+        for holding in [
+            Ok(false),
+            Err(MailActionError::Refused),
+            Err(MailActionError::RefusedPartWay),
+        ] {
+            let queue = Queue::holding(vec![already_told(filed())]);
+            let server = Server {
+                holding,
+                ..Server::default()
+            };
+
+            round(&queue, &its_folder_gone(), &server);
+
+            assert_eq!(
+                queue.outcome().became,
+                OperationState::Conflicted,
+                "{holding:?}"
+            );
+            assert_eq!(queue.outcome().stopped, Some(Stopped::MessageIsNotThere));
+        }
+    }
+
+    #[test]
+    fn a_move_told_from_a_folder_since_gone_that_cannot_be_looked_for_is_shown_without_asking() {
+        // No name to look for, or nowhere to look on this device: nothing can say it arrived.
+        for index in [
+            Index {
+                named: None,
+                ..its_folder_gone()
+            },
+            Index {
+                names: vec![(4, "Trash")],
+                ..its_folder_gone()
+            },
+        ] {
+            let queue = Queue::holding(vec![already_told(filed())]);
+            let server = Server::default();
+
+            round(&queue, &index, &server);
+
+            assert_eq!(queue.outcome().became, OperationState::Conflicted);
+            assert_eq!(queue.outcome().stopped, Some(Stopped::MessageIsNotThere));
+            assert!(server.asked().is_empty(), "{:?}", server.asked());
+        }
+    }
+
+    #[test]
+    fn a_move_told_from_a_folder_since_gone_waits_while_the_server_cannot_say() {
+        let queue = Queue::holding(vec![already_told(filed())]);
+        let server = Server {
+            holding: Err(MailActionError::NotNow),
+            ..Server::default()
+        };
+
+        let applied = round(&queue, &its_folder_gone(), &server);
+
+        assert_eq!(queue.outcome().became, OperationState::Pending);
+        assert!(applied.stopped_short);
+    }
+
+    #[test]
+    fn what_was_told_from_a_folder_since_gone_with_nowhere_to_look_is_done_without_asking() {
+        // A change of flags and a deletion for good went where the folder went: nothing is left to
+        // look for, and the server was told.
+        for kind in [read(), thrown_away()] {
+            let queue = Queue::holding(vec![already_told(kind)]);
+            let server = Server::default();
+
+            round(&queue, &its_folder_gone(), &server);
+
+            assert_eq!(queue.outcome().became, OperationState::Done, "{kind:?}");
+            assert!(server.asked().is_empty(), "{:?}", server.asked());
+        }
     }
 
     #[test]

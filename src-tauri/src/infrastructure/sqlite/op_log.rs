@@ -11,7 +11,7 @@ use rusqlite::{Transaction, TransactionBehavior};
 use crate::infrastructure::sqlite::connection::SqlitePool;
 use crate::ports::op_log::{
     Asking, Fold, OperationId, OperationLog, OperationLogError, OwedRead, RecordedOperation,
-    WentTo, Written,
+    WaitingToLeave, WentTo, Written,
 };
 use lyonoyl_domain::message::{Flags, FolderId, MessageId};
 use lyonoyl_domain::operation::{
@@ -1006,6 +1006,47 @@ fn recorded(row: Row) -> Result<RecordedOperation, OperationLogError> {
         stopped: stopped.as_deref().map(Stopped::parse),
         already_told: told.is_some(),
     })
+}
+
+impl WaitingToLeave for SqliteOperationLog {
+    fn waiting_to_leave(
+        &self,
+        account_id: &str,
+        folder: FolderId,
+    ) -> Result<bool, OperationLogError> {
+        // Waiting, being told, or sent back to be found again: each of those may not have reached
+        // the server yet, and what has not leaves with the folder. One that stopped is what the
+        // server refused, and the message is where the server keeps it.
+        self.pool
+            .get()
+            .map_err(|_| OperationLogError::Unavailable)?
+            .query_row(
+                "SELECT EXISTS (
+                     SELECT 1 FROM op_log
+                     WHERE account_id = ?1 AND folder_id = ?2
+                       AND kind IN ('move', 'delete')
+                       AND state IN ('pending', 'needs_reresolve'))",
+                (account_id, folder.get() as i64),
+                |row| row.get(0),
+            )
+            .map_err(|_| OperationLogError::Unavailable)
+    }
+
+    fn hurry(&self, account_id: &str, folder: FolderId) -> Result<(), OperationLogError> {
+        // What waits its turn, and nothing else: one sent back to be found again waits for a pass
+        // rather than for a turn, and the count and the reason stay what they were.
+        self.pool
+            .get()
+            .map_err(|_| OperationLogError::Unavailable)?
+            .execute(
+                "UPDATE op_log SET try_after = 0
+                 WHERE account_id = ?1 AND folder_id = ?2
+                   AND kind IN ('move', 'delete') AND state = 'pending'",
+                (account_id, folder.get() as i64),
+            )
+            .map(|_| ())
+            .map_err(|_| OperationLogError::Unavailable)
+    }
 }
 
 #[cfg(test)]
@@ -3637,5 +3678,191 @@ mod tests {
             .expect("connection")
             .query_row("SELECT count(*) FROM op_log", [], |row| row.get(0))
             .expect("readable")
+    }
+
+    #[test]
+    fn a_filing_out_of_a_folder_held_back_for_a_moment_is_due_again_once_hurried() {
+        // The folder's deletion waits for it, so it goes at the next push rather than at its turn.
+        // Nothing else moves: not a filing out of another folder, not one of another account, and
+        // not one sent back to be found again, which waits for a pass.
+        let db = TempProfile::new("hurried");
+        db.pool
+            .get()
+            .expect("connection")
+            .execute(
+                "INSERT INTO mail_accounts (id, email, display_name, provider, index_id)
+                 VALUES ('acc-2', 'other@example.com', 'Other', 'imap', 2)",
+                [],
+            )
+            .expect("a second account");
+        let log = db.log();
+        let folder = FolderId::new(7).expect("non-zero");
+        let destination = FolderId::new(9).expect("non-zero");
+
+        for (account, message, from) in [("acc-1", 1, 7), ("acc-1", 2, 8), ("acc-2", 3, 7)] {
+            log.record(
+                account,
+                &[],
+                Some(asked(
+                    target(message, from),
+                    OperationKind::MoveTo {
+                        folder: destination,
+                    },
+                )),
+            )
+            .expect("a move");
+        }
+        for account in ["acc-1", "acc-2"] {
+            for waiting in log.due(account, 10).expect("due") {
+                log.attempted(
+                    waiting.id,
+                    OperationState::Pending,
+                    None,
+                    Duration::from_secs(3600),
+                )
+                .expect("held back for an hour");
+            }
+        }
+        assert!(log.due("acc-1", 10).expect("due").is_empty());
+
+        log.hurry("acc-1", folder).expect("hurried");
+
+        let due = log.due("acc-1", 10).expect("due");
+        assert_eq!(
+            due.iter()
+                .map(|waiting| waiting.operation.target)
+                .collect::<Vec<_>>(),
+            vec![target(1, 7)],
+            "only the move out of the folder goes at the next push"
+        );
+        assert!(
+            log.due("acc-2", 10).expect("due").is_empty(),
+            "another account's move out of a folder numbered the same waited on"
+        );
+    }
+
+    #[test]
+    fn a_filing_out_of_a_folder_the_server_has_not_carried_out_holds_its_deletion_back() {
+        let db = TempProfile::new("leaving");
+        let log = db.log();
+        let folder = FolderId::new(7).expect("non-zero");
+        let elsewhere = FolderId::new(8).expect("non-zero");
+
+        assert!(!log.waiting_to_leave("acc-1", folder).expect("readable"));
+
+        log.record(
+            "acc-1",
+            &[],
+            Some(asked(
+                target(1, 7),
+                OperationKind::MoveTo { folder: elsewhere },
+            )),
+        )
+        .expect("a move out of it");
+        assert!(log.waiting_to_leave("acc-1", folder).expect("readable"));
+        assert!(
+            !log.waiting_to_leave("acc-1", elsewhere).expect("readable"),
+            "a move into a folder takes nothing out of it"
+        );
+
+        let waiting = log.due("acc-1", 10).expect("due");
+        log.attempted(waiting[0].id, OperationState::Done, None, Duration::ZERO)
+            .expect("carried out");
+        assert!(
+            !log.waiting_to_leave("acc-1", folder).expect("readable"),
+            "the server has done it"
+        );
+    }
+
+    #[test]
+    fn a_delete_waiting_or_sent_back_to_be_found_holds_a_folders_deletion_back_and_a_flag_does_not()
+    {
+        let db = TempProfile::new("leaving-kinds");
+        let log = db.log();
+        let folder = FolderId::new(7).expect("non-zero");
+
+        log.record(
+            "acc-1",
+            &[],
+            Some(asked(
+                target(1, 7),
+                OperationKind::SetFlags {
+                    add: Flags::SEEN,
+                    remove: Flags::NONE,
+                },
+            )),
+        )
+        .expect("a mark");
+        assert!(!log.waiting_to_leave("acc-1", folder).expect("readable"));
+
+        log.record(
+            "acc-1",
+            &[],
+            Some(asked(
+                target(2, 7),
+                OperationKind::Delete {
+                    intent: DeleteIntent::ToTrash,
+                },
+            )),
+        )
+        .expect("a delete out of it");
+        assert!(log.waiting_to_leave("acc-1", folder).expect("readable"));
+
+        log.folder_reset("acc-1", folder)
+            .expect("the folder renumbered");
+        assert!(
+            log.waiting_to_leave("acc-1", folder).expect("readable"),
+            "sent back to be found again, it has not reached the server"
+        );
+    }
+
+    #[test]
+    fn a_filing_the_server_refused_or_another_accounts_holds_nothing_back() {
+        let db = TempProfile::new("leaving-stopped");
+        db.pool
+            .get()
+            .expect("connection")
+            .execute(
+                "INSERT INTO mail_accounts (id, email, display_name, provider, index_id)
+                 VALUES ('acc-2', 'kappa@example.net', 'Kappa Vandel', 'imap', 2)",
+                [],
+            )
+            .expect("a second account");
+        let log = db.log();
+        let folder = FolderId::new(7).expect("non-zero");
+        let elsewhere = FolderId::new(8).expect("non-zero");
+
+        log.record(
+            "acc-2",
+            &[],
+            Some(asked(
+                target(3, 7),
+                OperationKind::MoveTo { folder: elsewhere },
+            )),
+        )
+        .expect("another account's move out of a folder numbered alike");
+        assert!(!log.waiting_to_leave("acc-1", folder).expect("readable"));
+
+        log.record(
+            "acc-1",
+            &[],
+            Some(asked(
+                target(1, 7),
+                OperationKind::MoveTo { folder: elsewhere },
+            )),
+        )
+        .expect("a move out of it");
+        let waiting = log.due("acc-1", 10).expect("due");
+        log.attempted(
+            waiting[0].id,
+            OperationState::Conflicted,
+            Some(Stopped::TheServerRefused),
+            Duration::ZERO,
+        )
+        .expect("refused");
+        assert!(
+            !log.waiting_to_leave("acc-1", folder).expect("readable"),
+            "the server refused it, so the message is where the server keeps it"
+        );
     }
 }

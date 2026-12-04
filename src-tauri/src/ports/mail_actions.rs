@@ -10,6 +10,8 @@
 
 use thiserror::Error;
 
+use crate::ports::credential::Credential;
+use lyonoyl_domain::account::MailAccount;
 use lyonoyl_domain::message::{Flags, Uid, UidValidity};
 use lyonoyl_domain::outgoing::Outgoing;
 
@@ -179,6 +181,11 @@ impl<S: SentMail + ?Sized> SentMail for &S {
 /// opened for writing, the polite way out of a mailbox also removes whatever is marked deleted.
 pub trait Acting {
     fn carry_out(&mut self, action: ServerAction<'_>) -> Result<(), MailActionError>;
+
+    /// Whether `mailbox` holds a message carrying the name `named` in its `Message-ID`: what a move
+    /// told before became, asked where it was going once the folder it was told from is gone from
+    /// this device. The mailbox is opened to be read, and nothing in it changes.
+    fn holds(&mut self, mailbox: &str, named: &str) -> Result<bool, MailActionError>;
 }
 
 pub trait MailActions: Send + Sync {
@@ -195,4 +202,99 @@ impl<A: MailActions + ?Sized> MailActions for &A {
     fn reach(&self) -> Result<Box<dyn Acting + '_>, MailActionError> {
         (**self).reach()
     }
+}
+
+/// One change to an account's mailboxes themselves, addressed by the names the server spells them
+/// with.
+///
+/// `as_read` is the `UIDVALIDITY` this device read the mailbox under, when it has read it. A
+/// mailbox answering to the name under another is not the one the person sees: one made again
+/// under the same name on another device, which this device has never shown them. It is neither
+/// renamed nor deleted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MailboxChange<'a> {
+    /// A new mailbox under this name.
+    Make { name: &'a str },
+    /// The mailbox `from` goes on under the name `to`, with everything it holds.
+    Rename {
+        from: &'a str,
+        to: &'a str,
+        as_read: Option<UidValidity>,
+    },
+    /// The mailbox goes, and the server does what it does with what it held: most delete every
+    /// message in it for good, and one that keeps a message wherever else it is filed keeps it
+    /// there.
+    Delete {
+        name: &'a str,
+        as_read: Option<UidValidity>,
+    },
+}
+
+#[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
+pub enum MailboxChangeError {
+    /// Nothing of the change reached the server: it could not be reached, or the conversation
+    /// broke before the change was sent. Asking again later is a different question.
+    #[error("the server could not be reached")]
+    NotNow,
+    /// The server did not say the change was made: the answer to it was lost, or the server said
+    /// it could not do it, or say which mailbox the name is, at that moment. What it holds now is
+    /// the only way to know, and asking again in a moment is a way through.
+    #[error("the server did not confirm the change")]
+    NotConfirmed,
+    /// The server has a mailbox under the name asked for already.
+    #[error("the server has a mailbox of that name already")]
+    Taken,
+    /// The server has no mailbox under the name the change is about.
+    #[error("the server has no mailbox of that name")]
+    NotThere,
+    /// Other mailboxes sit inside the one to be deleted, as the server lists them or says in
+    /// refusing. None is deleted with another inside it, whatever the server would make of that.
+    /// Nothing was changed, and deleting those first is a way through.
+    #[error("other mailboxes sit inside the mailbox")]
+    HoldsOthers,
+    /// The mailbox under the name is another than the one this device read (see `as_read` above).
+    /// Nothing was changed.
+    #[error("the mailbox under that name is not the one this device read")]
+    Replaced,
+    /// The server would not take the account's password. Nothing was asked of it.
+    #[error("the server refused the sign-in")]
+    Unauthorized,
+    /// The server will not do it, and asking again will not change that: not permitted, a name it
+    /// cannot take, or a mailbox it will not say which mailbox it is. Nothing of it was done.
+    #[error("the server will not do it")]
+    Refused,
+}
+
+/// What the server said, in the course of a change it made, that this device records with it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MailboxChanged {
+    /// For a rename, the character the server divides names by under the mailbox renamed, as it
+    /// listed the mailbox before the change: the mailboxes inside it are those whose names go on
+    /// from its name with it, and the server renames them with it (RFC 9051). Nothing for a server
+    /// that divides no names there, and for a change that is not a rename.
+    pub divider: Option<String>,
+}
+
+/// Making, renaming and deleting an account's mailboxes, each on a person's word.
+///
+/// Apart from [`MailActions`] because it is apart on the wire: a connection opened for these may
+/// send the three commands that change the mailboxes and nothing else that changes the server, and
+/// no other connection may send any of them. One conversation for each change: a person makes a
+/// folder now and then, and a connection held between changes would be one the server counts for
+/// nothing.
+///
+/// A deletion goes only when nothing the person could delete first is inside the mailbox: a
+/// mailbox inside it is refused as [`MailboxChangeError::HoldsOthers`], and a place inside it that
+/// holds nothing, which nobody is shown, goes before it.
+pub trait MailboxChanges: Send + Sync {
+    fn change(&self, change: MailboxChange<'_>) -> Result<MailboxChanged, MailboxChangeError>;
+}
+
+/// Where an account's mailboxes are changed: its own server.
+pub trait MailboxServers: Send + Sync {
+    fn of(
+        &self,
+        account: &MailAccount,
+        credential: &Credential,
+    ) -> Result<Box<dyn MailboxChanges>, MailboxChangeError>;
 }

@@ -5,6 +5,7 @@ pub mod activity;
 pub mod body;
 pub mod compose;
 pub mod error;
+pub mod folders;
 pub mod licences;
 #[cfg(test)]
 mod licences_tests;

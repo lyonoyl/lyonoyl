@@ -1193,6 +1193,14 @@ said";
             }
             Ok(())
         }
+
+        fn holds(
+            &mut self,
+            _mailbox: &str,
+            _named: &str,
+        ) -> Result<bool, crate::ports::mail_actions::MailActionError> {
+            unreachable!("every instruction here finds its message where it was told about")
+        }
     }
 
     /// The archive, as an instruction names it.

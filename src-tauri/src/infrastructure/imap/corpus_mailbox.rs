@@ -75,6 +75,46 @@ pub fn holding_the_corpus(test: &str) -> CorpusMailbox {
     }
 }
 
+/// A mailbox on the development server for `test` alone, started over so that it holds what a new
+/// user's does and nothing an earlier run left, and the address that signs in to it.
+///
+/// For a test about the mailboxes themselves, which a folder an earlier run made would answer for.
+/// `test` names one test, as for [`holding_the_corpus`].
+pub fn holding_nothing(test: &str) -> String {
+    assert!(
+        !test.is_empty()
+            && test
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'),
+        "{test:?} is not a test name a mailbox can be called by"
+    );
+
+    let address = format!("empty-{test}@lyonoyl.local");
+    start_over(&address);
+    address
+}
+
+/// The generation the development server gives the mailbox `name` of `address` now, asked in a
+/// session of its own, or nothing when it states none.
+pub fn generation_of(address: &str, name: &str) -> Option<UidValidity> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime to ask on");
+
+    runtime.block_on(async {
+        let mut session = signed_in(address).await;
+        let stated = session
+            .status(name, "(UIDVALIDITY)")
+            .await
+            .ok()
+            .and_then(|mailbox| mailbox.uid_validity);
+        let _ = session.logout().await;
+
+        stated.and_then(|value| UidValidity::new(value).ok())
+    })
+}
+
 /// Every message in `tests/fixtures/eml`, in the order of the file names, ended the way IMAP ends a
 /// line.
 fn corpus() -> Vec<Vec<u8>> {

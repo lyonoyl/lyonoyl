@@ -4,6 +4,7 @@ import { useTranslation } from "@/shared/i18n";
 import { setSignature } from "@/shared/ipc/client";
 import { Panel } from "@/shared/ui/Panel";
 import { Button } from "@/shared/ui/primitives/button";
+import { SendButton } from "@/shared/ui/SendButton";
 import { SignatureText } from "@/shared/ui/SignatureText";
 import { useOneAnswer } from "@/shared/ui/useOneAnswer";
 
@@ -71,9 +72,9 @@ export function SignaturePanel({
         </p>
       )}
       <div className="flex gap-2">
-        <Button type="submit" disabled={busy}>
+        <SendButton ready waiting={busy}>
           {t("compose.saveSignature")}
-        </Button>
+        </SendButton>
         <Button type="button" variant="ghost" onClick={onClose}>
           {t("compose.signatureCancel")}
         </Button>

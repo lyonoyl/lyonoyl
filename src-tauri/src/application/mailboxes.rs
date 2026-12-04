@@ -17,8 +17,10 @@ pub struct RecordedMailboxes {
 
 /// Asks an account's server which mailboxes it has and records them.
 ///
-/// Reading only: no mailbox is created, renamed or removed on the server, and none is removed
-/// locally either.
+/// Reading only: nothing on the server is changed. What changes here is what the server already
+/// has: a mailbox made or deleted on another device, or on the provider's own pages, is made or
+/// deleted here as well, and one renamed there comes back under its new name as a folder read
+/// anew ([`MailIndex::record_folders`]). Only a listing that holds the inbox removes anything.
 pub struct SyncMailboxes<D: MailboxDiscovery, I: MailIndex> {
     discovery: D,
     index: I,

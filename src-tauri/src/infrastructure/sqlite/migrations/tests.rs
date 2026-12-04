@@ -524,6 +524,90 @@ fn a_folder_going_away_takes_its_days_with_it() {
 }
 
 #[test]
+fn a_folder_holding_one_message_twice_goes_with_its_days() {
+    // The folder's days are deleted with it before its copies are, and the copy deleted first
+    // leaves the second standing: counting that one again would give the map a day of a folder
+    // that is no longer there, and the whole delete would fail.
+    let connection = an_index_to_fill();
+    connection
+        .execute("PRAGMA foreign_keys = ON", [])
+        .expect("cascades are on");
+
+    place(&connection, 2, 10, 1, 200 * 86_400);
+    place(&connection, 2, 11, 1, 200 * 86_400 + 60);
+    assert_eq!(what_the_map_says(&connection, 2), vec![(200, 1)]);
+
+    connection
+        .execute("DELETE FROM folders WHERE id = 2", [])
+        .expect("the folder goes");
+
+    assert_eq!(
+        a_number(
+            &connection,
+            "SELECT count(*) FROM folder_days WHERE folder_id = 2"
+        ),
+        0
+    );
+    assert_eq!(
+        a_number(&connection, "SELECT count(*) FROM message_placements"),
+        0
+    );
+}
+
+#[test]
+fn a_folder_holding_one_message_twice_before_the_upgrade_can_go_after_it() {
+    let mut connection = Connection::open_in_memory().expect("in-memory database opens");
+    index_migrations()
+        .to_version(&mut connection, WHILE_A_MESSAGE_HELD_TWICE_KEPT_ITS_FOLDER)
+        .expect("the schema before the repair");
+    fill_in_the_names(&connection);
+    place(&connection, 2, 10, 1, 200 * 86_400);
+    place(&connection, 2, 11, 1, 200 * 86_400 + 60);
+
+    migrate_index(&mut connection, ":memory:").expect("the repair applies");
+    connection
+        .execute("PRAGMA foreign_keys = ON", [])
+        .expect("cascades are on");
+    connection
+        .execute("DELETE FROM folders WHERE id = 2", [])
+        .expect("the folder goes");
+
+    assert_eq!(
+        a_number(
+            &connection,
+            "SELECT count(*) FROM folder_days WHERE folder_id = 2"
+        ),
+        0
+    );
+    assert_eq!(
+        a_number(&connection, "SELECT count(*) FROM message_placements"),
+        0
+    );
+}
+
+#[test]
+fn the_repair_that_lets_such_a_folder_go_can_be_rolled_back() {
+    let mut connection = Connection::open_in_memory().expect("in-memory database opens");
+    migrate_index(&mut connection, ":memory:").expect("schema applies");
+    index_migrations()
+        .to_version(&mut connection, WHILE_A_MESSAGE_HELD_TWICE_KEPT_ITS_FOLDER)
+        .expect("the repair rolls back");
+    fill_in_the_names(&connection);
+
+    place(&connection, 2, 10, 1, 200 * 86_400);
+    assert_eq!(what_the_map_says(&connection, 2), vec![(200, 1)]);
+    connection
+        .execute("DELETE FROM message_placements WHERE folder_id = 2", [])
+        .expect("the folder is emptied");
+
+    assert_eq!(
+        what_the_map_says(&connection, 2),
+        Vec::new(),
+        "the days of a folder no longer follow what leaves it"
+    );
+}
+
+#[test]
 fn the_map_follows_any_run_of_changes() {
     // The named tests above each fix one shape. This one takes the shapes it was not thought
     // of: copies arriving out of order, a copy re-pointed and then removed, a folder emptied
