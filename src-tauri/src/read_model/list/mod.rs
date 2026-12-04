@@ -66,8 +66,15 @@ pub struct ViewQuery {
     ///
     /// Only the views that span folders can answer this: a conversation is a thing of the account,
     /// not of a folder, and asking a folder which conversations touch it is a different question.
-    /// Inside a folder the list stays messages.
+    /// Inside a folder the list stays messages, and so does the unread view everywhere.
     pub as_conversations: bool,
+    /// The message being read, which the unread view goes on showing once it is read.
+    ///
+    /// Opening a message marks it read, and a list of unread mail would drop it as soon as the
+    /// server confirmed: from under the person reading it, and with it out of the list, closed.
+    /// So it stays where it was, as a read row, until another message is read. Nothing outside the
+    /// unread view, which shows read mail anyway.
+    pub keeping: Option<MessageId>,
 }
 
 /// One row of the list. Narrow on purpose: this is fetched while the user scrolls.
@@ -422,7 +429,7 @@ impl ListReadModel {
             let total: i64 = snapshot
                 .query_row(
                     &shape.total(),
-                    rusqlite::params_from_iter(shape.key()),
+                    rusqlite::params_from_iter(shape.bound(shape.key())),
                     |row| row.get(0),
                 )
                 .map_err(|_| ReadModelError::Unavailable)?;
@@ -553,6 +560,7 @@ impl ListReadModel {
 
             let mut arguments = shape.key();
             arguments.push(rusqlite::types::Value::Integer(i64::from(reach)));
+            let arguments = shape.bound(arguments);
 
             // Three columns: what the row is shown under, what the order compares, and what the
             // fetch is keyed by. The first and the last differ only for a list of conversations,
@@ -583,7 +591,7 @@ impl ListReadModel {
             let total: i64 = snapshot
                 .query_row(
                     &shape.total(),
-                    rusqlite::params_from_iter(shape.key()),
+                    rusqlite::params_from_iter(shape.bound(shape.key())),
                     |row| row.get(0),
                 )
                 .map_err(|_| ReadModelError::Unavailable)?;
@@ -805,6 +813,7 @@ impl ListReadModel {
                 // Messages, not conversations: what is being emptied is a folder, and a
                 // conversation is a way of showing several of them at once.
                 as_conversations: false,
+                keeping: None,
             },
             0,
             u32::MAX,

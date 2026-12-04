@@ -110,12 +110,15 @@ export function MessageReader({
    */
   folderId: FolderIdDto | null;
   /**
-   * Whether the list beside this holds nothing at all.
+   * Whether the list beside this holds nothing, and what of: nothing at all, or nothing unread
+   * while it shows unread mail alone, when the folder or the search may hold read mail all the
+   * same.
    *
-   * Then "select a message" is asking somebody to do something they cannot, and what is true is
-   * that there is nothing here.
+   * Then "select a message" is asking somebody to do something they cannot. Beside nothing at all,
+   * what is true is that there is nothing here; beside nothing unread, the list says so once, and
+   * the pane says nothing, having no line of its own that is true there.
    */
-  nothingToChoose?: boolean;
+  nothingToChoose?: false | "nothing" | "nothingUnread";
   /**
    * Whether a message fetches what it points at elsewhere without being asked.
    *
@@ -298,12 +301,14 @@ export function MessageReader({
   }
 
   if (state.status === "empty") {
+    if (nothingToChoose === "nothingUnread") return null;
+
     return (
       <p className="m-auto max-w-sm p-8 text-center text-sm text-muted-foreground">
         {/* Asking somebody to choose from an empty list is asking them to do something they
             cannot. What is true then is that there is nothing here, which is what the list beside
             this says too -- and the two lines sit on the same height for that reason. */}
-        {nothingToChoose
+        {nothingToChoose === "nothing"
           ? t("reading.nothingToRead")
           : t("reading.nothingSelected")}
       </p>

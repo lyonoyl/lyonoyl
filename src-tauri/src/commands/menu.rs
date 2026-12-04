@@ -1,5 +1,5 @@
 //! The words of the menu bar: every menu and every item in it, the settings item, the Edit menu's
-//! own Undo and the Message menu among them.
+//! own Undo, the View menu's Only Unread Messages and the Message menu among them.
 //!
 //! The window hands its words over when it starts and whenever the language changes, and the menu
 //! bar is made again in them: the core writes no words for a person, so until the window has spoken
@@ -14,7 +14,8 @@ use crate::commands::error::{CommandError, ErrorCode};
 use crate::infrastructure::menu_bar::{MenuWords, MessageOffered, Place};
 
 pub use crate::infrastructure::menu_bar::{
-    ARCHIVE, DELETE_FOR_GOOD, MARK_READ, MARK_UNREAD, MOVE_INTO, MOVE_TO_TRASH, SETTINGS, UNDO,
+    ARCHIVE, DELETE_FOR_GOOD, MARK_READ, MARK_UNREAD, MOVE_INTO, MOVE_TO_TRASH, ONLY_UNREAD,
+    SETTINGS, UNDO,
 };
 
 /// The event the window hears when the settings item is chosen.
@@ -26,6 +27,10 @@ pub const UNDO_ASKED: &str = "undo:asked";
 
 /// The event the window hears when an item of the Message menu is chosen, with which one.
 pub const MESSAGE_ASKED: &str = "message:asked";
+
+/// The event the window hears when Only Unread Messages is chosen: show the other of all mail and
+/// unread mail alone.
+pub const ONLY_UNREAD_ASKED: &str = "only-unread:asked";
 
 /// Which item of the Message menu was chosen, in the window's own words for what it does: a folder
 /// of Move To with the folder it moves into, as the window named it.
@@ -91,6 +96,8 @@ pub struct MenuWordsDto {
     pub paste: String,
     pub select_all: String,
     pub view: String,
+    /// Only Unread Messages in the View menu.
+    pub only_unread: String,
     pub window: String,
     pub minimize: String,
     pub zoom: String,
@@ -159,6 +166,7 @@ fn checked(words: MenuWordsDto) -> Result<MenuWords, CommandError> {
         paste: word(&words.paste)?,
         select_all: word(&words.select_all)?,
         view: word(&words.view)?,
+        only_unread: word(&words.only_unread)?,
         window: word(&words.window)?,
         minimize: word(&words.minimize)?,
         zoom: word(&words.zoom)?,
@@ -281,6 +289,35 @@ pub async fn set_menu_message_offered(
     Ok(())
 }
 
+/// Says whether the list shows only unread mail, which Only Unread Messages is checked by, and
+/// whether choosing it does anything now: not while the list is covered or not drawn at all.
+#[tauri::command]
+pub async fn set_menu_only_unread(
+    app: AppHandle,
+    on: bool,
+    offered: bool,
+) -> Result<(), CommandError> {
+    #[cfg(target_os = "macos")]
+    {
+        use crate::infrastructure::menu_bar;
+
+        let (answer, changed) = tokio::sync::oneshot::channel();
+        let menu = app.clone();
+        app.run_on_main_thread(move || {
+            let _ = answer.send(menu_bar::check_only_unread(&menu, Some(on), Some(offered)));
+        })
+        .map_err(|_| unchanged())?;
+        changed
+            .await
+            .map_err(|_| unchanged())?
+            .map_err(|_| unchanged())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, on, offered);
+
+    Ok(())
+}
+
 /// Says whether choosing the menu's Undo does anything now, so that it is greyed out when it would
 /// not, as the system's is with nothing to undo.
 #[tauri::command]
@@ -361,6 +398,7 @@ mod tests {
             delete_for_good: "Delete for Good…".into(),
             mark_read: "Mark as Read".into(),
             mark_unread: "Mark as Unread".into(),
+            only_unread: "Only Unread Messages".into(),
         }
     }
 
@@ -403,6 +441,7 @@ mod tests {
                 delete_for_good: "Delete for Good…".into(),
                 mark_read: "Mark as Read".into(),
                 mark_unread: "Mark as Unread".into(),
+                only_unread: "Only Unread Messages".into(),
             }
         );
     }
@@ -553,6 +592,10 @@ mod tests {
     #[test]
     fn one_word_refused_refuses_the_whole_menu_bar() {
         for refused in [
+            MenuWordsDto {
+                only_unread: "Only\nUnread".into(),
+                ..every_word()
+            },
             MenuWordsDto {
                 help: String::new(),
                 ..every_word()

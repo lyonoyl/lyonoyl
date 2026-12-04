@@ -56,6 +56,7 @@ fn whole_folder() -> ViewQuery {
         scope: ViewScope::Folder(folder()),
         unread_only: false,
         as_conversations: false,
+        keeping: None,
     }
 }
 
@@ -64,6 +65,7 @@ fn the_account() -> ViewQuery {
         scope: ViewScope::Account(1),
         unread_only: false,
         as_conversations: false,
+        keeping: None,
     }
 }
 
@@ -72,6 +74,7 @@ fn unread() -> ViewQuery {
         scope: ViewScope::Folder(folder()),
         unread_only: true,
         as_conversations: false,
+        keeping: None,
     }
 }
 
@@ -296,6 +299,7 @@ fn looking_for(typed: &str) -> ViewQuery {
         scope: ViewScope::Looking(typed.to_owned()),
         unread_only: false,
         as_conversations: false,
+        keeping: None,
     }
 }
 
@@ -360,6 +364,7 @@ fn a_search_finds_mail_that_was_sent_as_well_as_mail_that_arrived() {
                 scope: ViewScope::Everything,
                 unread_only: false,
                 as_conversations: false,
+                keeping: None,
             },
             0,
             50,
@@ -643,6 +648,7 @@ fn a_message_told_to_go_somewhere_is_shown_there_before_any_pass_moves_it() {
         scope: ViewScope::Folder(elsewhere),
         unread_only: false,
         as_conversations: false,
+        keeping: None,
     };
 
     let before = list(&db)
@@ -1060,6 +1066,7 @@ fn the_account_as_the_window_asks() -> ViewQuery {
         scope: ViewScope::Account(1),
         unread_only: false,
         as_conversations: true,
+        keeping: None,
     }
 }
 
@@ -1120,6 +1127,7 @@ fn account(number: i64) -> ViewQuery {
         scope: ViewScope::Account(number),
         unread_only: false,
         as_conversations: false,
+        keeping: None,
     }
 }
 
@@ -1128,6 +1136,7 @@ fn messages_of(_db: &SeededIndex) -> ViewQuery {
         scope: ViewScope::Everything,
         unread_only: false,
         as_conversations: false,
+        keeping: None,
     }
 }
 
@@ -1136,6 +1145,7 @@ fn conversations_of(_db: &SeededIndex) -> ViewQuery {
         scope: ViewScope::Everything,
         unread_only: false,
         as_conversations: true,
+        keeping: None,
     }
 }
 
@@ -1144,6 +1154,7 @@ fn everywhere() -> ViewQuery {
         scope: ViewScope::Everything,
         unread_only: false,
         as_conversations: false,
+        keeping: None,
     }
 }
 
@@ -1186,6 +1197,7 @@ fn a_search_reaches_the_mail_of_every_account() {
                 scope: ViewScope::Looking("message".to_owned()),
                 unread_only: false,
                 as_conversations: false,
+                keeping: None,
             },
             0,
             50,
@@ -1263,6 +1275,7 @@ fn a_folder_answers_with_a_second_account_on_the_device() {
                 scope: ViewScope::Folder(folder),
                 unread_only: false,
                 as_conversations: false,
+                keeping: None,
             },
             0,
             50,
@@ -1287,6 +1300,7 @@ fn a_folder_answers_with_a_second_account_on_the_device() {
                 scope: ViewScope::Account(7),
                 unread_only: false,
                 as_conversations: false,
+                keeping: None,
             },
             0,
             50,
@@ -1358,6 +1372,7 @@ fn a_search_finds_a_message_by_a_word_it_opens_with() {
                     scope: ViewScope::Looking(typed.to_owned()),
                     unread_only: false,
                     as_conversations: false,
+                    keeping: None,
                 },
                 0,
                 50,
@@ -1717,11 +1732,13 @@ fn the_unread_filter_works_at_every_scope() {
         scope: ViewScope::Account(1),
         unread_only: true,
         as_conversations: false,
+        keeping: None,
     };
     let unread_everywhere = ViewQuery {
         scope: ViewScope::Everything,
         unread_only: true,
         as_conversations: false,
+        keeping: None,
     };
 
     let account_window = list(&db)
@@ -1737,16 +1754,19 @@ fn the_unread_filter_works_at_every_scope() {
         scope: ViewScope::Looking("message".to_owned()),
         unread_only: true,
         as_conversations: false,
+        keeping: None,
     };
     let every_search = ViewQuery {
         scope: ViewScope::Looking("message".to_owned()),
         unread_only: false,
         as_conversations: false,
+        keeping: None,
     };
     let unread_folder = ViewQuery {
         scope: ViewScope::Folder(folder()),
         unread_only: true,
         as_conversations: false,
+        keeping: None,
     };
 
     let search_window = list(&db)
@@ -1806,6 +1826,7 @@ fn a_search_answers_with_messages_rather_than_conversations() {
                 scope: ViewScope::Looking("invoice".to_owned()),
                 unread_only: false,
                 as_conversations: true,
+                keeping: None,
             },
             0,
             100,
@@ -1847,11 +1868,13 @@ fn a_change_in_a_quiet_folder_still_moves_the_epoch_of_the_scopes_above_it() {
         scope: ViewScope::Folder(archive),
         unread_only: false,
         as_conversations: false,
+        keeping: None,
     });
     let busiest_before = epoch_of(&ViewQuery {
         scope: ViewScope::Folder(inbox),
         unread_only: false,
         as_conversations: false,
+        keeping: None,
     });
     assert!(
         quiet_before < busiest_before,
@@ -1867,6 +1890,7 @@ fn a_change_in_a_quiet_folder_still_moves_the_epoch_of_the_scopes_above_it() {
         scope: ViewScope::Folder(inbox),
         unread_only: false,
         as_conversations: false,
+        keeping: None,
     });
     assert_eq!(
         busiest_after, busiest_before,
@@ -1924,6 +1948,7 @@ fn a_group_reads_the_accounts_in_it_and_no_others() {
                 scope: ViewScope::Group(vec![1, 9]),
                 unread_only: false,
                 as_conversations: false,
+                keeping: None,
             },
             0,
             50,
@@ -1966,6 +1991,7 @@ fn an_empty_group_shows_no_mail_rather_than_all_of_it() {
                 scope: ViewScope::Group(Vec::new()),
                 unread_only: false,
                 as_conversations: false,
+                keeping: None,
             },
             0,
             50,
@@ -1993,6 +2019,7 @@ fn a_group_naming_an_account_that_is_gone_shows_the_rest() {
                 scope: ViewScope::Group(vec![1, 4242]),
                 unread_only: false,
                 as_conversations: false,
+                keeping: None,
             },
             0,
             50,
@@ -2034,6 +2061,7 @@ fn a_group_of_every_account_is_the_same_list_as_everything() {
                         scope: ViewScope::Everything,
                         unread_only,
                         as_conversations,
+                        keeping: None,
                     },
                     0,
                     50,
@@ -2046,6 +2074,7 @@ fn a_group_of_every_account_is_the_same_list_as_everything() {
                         scope: ViewScope::Group(vec![1, 7]),
                         unread_only,
                         as_conversations,
+                        keeping: None,
                     },
                     0,
                     50,
@@ -2096,6 +2125,7 @@ fn a_second_folder(db: &SeededIndex, role: FolderRole) -> (FolderId, ViewQuery) 
             scope: ViewScope::Folder(elsewhere),
             unread_only: false,
             as_conversations: false,
+            keeping: None,
         },
     )
 }
@@ -2229,6 +2259,7 @@ fn every_member_of_a_view_is_named_past_what_one_window_of_the_list_holds_in_its
         scope: ViewScope::Folder(folder),
         unread_only: false,
         as_conversations: true,
+        keeping: None,
     };
 
     let members = model.members(&query).expect("readable");
@@ -2257,6 +2288,7 @@ fn a_view_of_nothing_has_no_members() {
             scope: ViewScope::Folder(folder),
             unread_only: false,
             as_conversations: true,
+            keeping: None,
         })
         .expect("readable");
 
@@ -2277,6 +2309,7 @@ fn the_members_of_a_view_across_two_accounts_are_its_rows_in_its_order_and_each_
         scope: ViewScope::Everything,
         unread_only: false,
         as_conversations: true,
+        keeping: None,
     };
 
     let members = list.members(&across).expect("readable");
@@ -2295,4 +2328,300 @@ fn the_members_of_a_view_across_two_accounts_are_its_rows_in_its_order_and_each_
     assert!(!named.is_empty());
     let unique: std::collections::HashSet<_> = named.iter().collect();
     assert_eq!(unique.len(), named.len(), "no message named twice");
+}
+
+/// The unread view, as the command asks for every list: conversations wherever they can be
+/// answered.
+fn unread_as_asked(scope: ViewScope, keeping: Option<MessageId>) -> ViewQuery {
+    ViewQuery {
+        scope,
+        unread_only: true,
+        as_conversations: true,
+        keeping,
+    }
+}
+
+/// Every scope the unread view is asked at: one file read alone, and several merged.
+fn every_unread_scope() -> Vec<ViewScope> {
+    vec![
+        ViewScope::Folder(folder()),
+        ViewScope::Account(1),
+        // Both accounts where there are two, and the first alone where it is the only one.
+        ViewScope::Group(vec![1, 2]),
+        ViewScope::Everything,
+        // Every subject the generator writes is "Message <uid>", so this finds all of it.
+        ViewScope::Looking("message".to_owned()),
+    ]
+}
+
+/// Two accounts with unread mail in each inbox, enough of it that a message read in the middle
+/// of the unread view has unread mail on both sides. The generator marks every fifth unread.
+fn two_accounts_with_unread_mail(name: &str) -> SeededIndex {
+    let db = seeded(name, 30);
+    db.add_folder_of_another_account(9, 2);
+    db.fill_folder(FolderId::new(9).expect("non-zero"), 200, 15);
+    db
+}
+
+fn shown_as(window: &ViewWindow) -> Vec<MessageId> {
+    window.rows.iter().map(|row| row.message_id).collect()
+}
+
+/// The second message of the unread view read on the server, as a pass reads it back after the
+/// message was opened: what it was and the view before it.
+fn the_second_read(db: &SeededIndex, scope: &ViewScope) -> (MessageId, ViewWindow) {
+    let before = list(db)
+        .get_view_window(&unread_as_asked(scope.clone(), None), 0, 100)
+        .expect("window is readable");
+    assert!(
+        before.rows.len() >= 3,
+        "{scope:?}: the fixture has unread mail on both sides of the one read"
+    );
+    let read = &before.rows[1];
+    let folder = read.folder_id.expect("a row names its folder");
+    db.every_copy_read(folder.get(), read.message_id.get());
+    (read.message_id, before)
+}
+
+#[test]
+fn the_unread_view_lists_unread_messages_where_conversations_were_asked_for() {
+    // A conversation whose newest message was read and whose older one was not. Its row in a list
+    // of conversations is read, so a list of unread conversations would leave out the unread
+    // message it holds; and before this the views spanning folders paid no heed to the filter.
+    let db = seeded("unread-is-messages", 0);
+    db.place_conversation(folder(), &[(11, 1_700_000_000), (12, 1_700_000_100)], 41);
+    db.every_copy_read(folder().get(), 12);
+
+    for scope in [ViewScope::Account(1), ViewScope::Everything] {
+        let window = list(&db)
+            .get_view_window(&unread_as_asked(scope.clone(), None), 0, 10)
+            .expect("window is readable");
+
+        assert_eq!(
+            window
+                .rows
+                .iter()
+                .map(|row| row.message_id.get())
+                .collect::<Vec<_>>(),
+            vec![11],
+            "{scope:?}: the unread message alone"
+        );
+        assert_eq!(window.total, 1, "{scope:?}: counted as one message");
+        assert!(window.rows[0].unread, "{scope:?}");
+        assert_eq!(
+            window.rows[0].in_conversation, 1,
+            "{scope:?}: a row is a message"
+        );
+        assert_eq!(window.rows[0].conversation_id, None, "{scope:?}");
+    }
+}
+
+#[test]
+fn the_message_being_read_stays_in_the_unread_view_where_it_was() {
+    for (at, scope) in every_unread_scope().into_iter().enumerate() {
+        let db = two_accounts_with_unread_mail(&format!("kept-in-place-{at}"));
+        let (read, before) = the_second_read(&db, &scope);
+
+        let dropped = list(&db)
+            .get_view_window(&unread_as_asked(scope.clone(), None), 0, 100)
+            .expect("window is readable");
+        assert!(
+            !shown_as(&dropped).contains(&read),
+            "{scope:?}: read on the server, it leaves a view that keeps nothing"
+        );
+        assert_eq!(dropped.total + 1, before.total, "{scope:?}");
+
+        let kept = list(&db)
+            .get_view_window(&unread_as_asked(scope.clone(), Some(read)), 0, 100)
+            .expect("window is readable");
+        assert_eq!(
+            shown_as(&kept),
+            shown_as(&before),
+            "{scope:?}: the one being read stays where it was"
+        );
+        assert_eq!(kept.total, before.total, "{scope:?}: and is counted");
+        assert!(!kept.rows[1].unread, "{scope:?}: shown as what it is, read");
+    }
+}
+
+#[test]
+fn a_message_kept_that_is_still_unread_is_shown_once() {
+    for (at, scope) in every_unread_scope().into_iter().enumerate() {
+        let db = two_accounts_with_unread_mail(&format!("kept-unread-{at}"));
+        let plain = list(&db)
+            .get_view_window(&unread_as_asked(scope.clone(), None), 0, 100)
+            .expect("window is readable");
+        let unread = plain.rows[1].message_id;
+
+        let kept = list(&db)
+            .get_view_window(&unread_as_asked(scope.clone(), Some(unread)), 0, 100)
+            .expect("window is readable");
+
+        assert_eq!(shown_as(&kept), shown_as(&plain), "{scope:?}");
+        assert_eq!(kept.total, plain.total, "{scope:?}");
+    }
+}
+
+#[test]
+fn windows_of_the_unread_view_keeping_a_message_add_up_to_the_whole_of_it() {
+    // Two at a time, so the kept message falls inside one window, on its edge, and above others:
+    // a window that counted it in one place and not in another would show it twice or drop a row.
+    for (at, scope) in every_unread_scope().into_iter().enumerate() {
+        let db = two_accounts_with_unread_mail(&format!("kept-paged-{at}"));
+        let (read, _) = the_second_read(&db, &scope);
+        let query = unread_as_asked(scope.clone(), Some(read));
+
+        let whole = list(&db)
+            .get_view_window(&query, 0, 100)
+            .expect("window is readable");
+        let mut paged = Vec::new();
+        for offset in (0..whole.total).step_by(2) {
+            let window = list(&db)
+                .get_view_window(&query, offset, 2)
+                .expect("window is readable");
+            assert_eq!(window.total, whole.total, "{scope:?}: at {offset}");
+            paged.extend(shown_as(&window));
+        }
+
+        assert_eq!(paged, shown_as(&whole), "{scope:?}");
+    }
+}
+
+#[test]
+fn selecting_every_message_of_the_unread_view_takes_the_one_being_read() {
+    for (at, scope) in every_unread_scope().into_iter().enumerate() {
+        let db = two_accounts_with_unread_mail(&format!("kept-chosen-{at}"));
+        let (read, before) = the_second_read(&db, &scope);
+
+        let members = list(&db)
+            .members(&unread_as_asked(scope.clone(), Some(read)))
+            .expect("readable");
+
+        assert_eq!(
+            members
+                .iter()
+                .map(|member| member.message)
+                .collect::<Vec<_>>(),
+            shown_as(&before),
+            "{scope:?}"
+        );
+    }
+}
+
+#[test]
+fn a_message_kept_outside_the_view_is_not_brought_into_it() {
+    let db = two_accounts_with_unread_mail("kept-outside");
+    db.add_folder(2, "Archive", FolderRole::Archive);
+    db.fill_folder(FolderId::new(2).expect("non-zero"), 100, 5);
+
+    let a_read_one_in = |folder: u64| {
+        list(&db)
+            .get_view_window(
+                &ViewQuery {
+                    scope: ViewScope::Folder(FolderId::new(folder).expect("non-zero")),
+                    unread_only: false,
+                    as_conversations: false,
+                    keeping: None,
+                },
+                0,
+                100,
+            )
+            .expect("window is readable")
+            .rows
+            .into_iter()
+            .find(|row| !row.unread)
+            .expect("the folder holds read mail")
+            .message_id
+    };
+    let of_the_other_account = a_read_one_in(9);
+    let in_no_inbox = a_read_one_in(2);
+
+    for (scope, kept) in [
+        // Another folder.
+        (ViewScope::Folder(folder()), of_the_other_account),
+        // Another account.
+        (ViewScope::Account(1), of_the_other_account),
+        // Mail that never arrived in an inbox, which no view spanning folders shows.
+        (ViewScope::Everything, in_no_inbox),
+        // Mail the search does not find.
+        (
+            ViewScope::Looking("nothing-is-called-this".to_owned()),
+            of_the_other_account,
+        ),
+    ] {
+        let plain = list(&db)
+            .get_view_window(&unread_as_asked(scope.clone(), None), 0, 100)
+            .expect("window is readable");
+        let keeping = list(&db)
+            .get_view_window(&unread_as_asked(scope.clone(), Some(kept)), 0, 100)
+            .expect("window is readable");
+
+        assert!(!shown_as(&keeping).contains(&kept), "{scope:?}");
+        assert_eq!(shown_as(&keeping), shown_as(&plain), "{scope:?}");
+        assert_eq!(keeping.total, plain.total, "{scope:?}");
+    }
+}
+
+#[test]
+fn keeping_a_message_changes_nothing_outside_the_unread_view() {
+    let db = two_accounts_with_unread_mail("kept-everything-shown");
+    let read = list(&db)
+        .get_view_window(&whole_folder(), 0, 100)
+        .expect("window is readable")
+        .rows
+        .into_iter()
+        .find(|row| !row.unread)
+        .expect("the folder holds read mail")
+        .message_id;
+
+    for scope in every_unread_scope() {
+        let query = |keeping| ViewQuery {
+            scope: scope.clone(),
+            unread_only: false,
+            as_conversations: true,
+            keeping,
+        };
+        let plain = list(&db)
+            .get_view_window(&query(None), 0, 100)
+            .expect("window is readable");
+        let keeping = list(&db)
+            .get_view_window(&query(Some(read)), 0, 100)
+            .expect("window is readable");
+
+        assert_eq!(shown_as(&keeping), shown_as(&plain), "{scope:?}");
+        assert_eq!(keeping.total, plain.total, "{scope:?}");
+    }
+}
+
+/// The unread view spanning folders is read through the index that holds unread mail alone, with
+/// a message kept as without one. Kept by an `OR`, it walked every message that arrived instead.
+#[test]
+fn the_unread_view_spanning_folders_keeps_its_index_while_it_keeps_a_message() {
+    let db = two_accounts_with_unread_mail("kept-plan");
+    let connection = db.pool.get().expect("connection");
+    let kept = Some(MessageId::new(1).expect("non-zero"));
+
+    for (scope, index) in [
+        (ViewScope::Account(1), "idx_messages_account_unread_arrived"),
+        (ViewScope::Everything, "idx_messages_unread_arrived"),
+    ] {
+        let statement = the_statement_behind(&unread_as_asked(scope.clone(), kept));
+        let mut explained = connection
+            .prepare(&format!("EXPLAIN QUERY PLAN {statement}"))
+            .expect("prepares");
+        let unbound: Vec<rusqlite::types::Value> = (0..explained.parameter_count())
+            .map(|_| rusqlite::types::Value::Null)
+            .collect();
+        let plan = explained
+            .query_map(rusqlite::params_from_iter(unbound), |row| {
+                row.get::<_, String>(3)
+            })
+            .expect("readable")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("readable")
+            .join(" | ");
+
+        assert!(plan.contains(index), "{scope:?}: {plan}");
+        assert!(!plan.contains("SCAN m"), "{scope:?}: {plan}");
+    }
 }

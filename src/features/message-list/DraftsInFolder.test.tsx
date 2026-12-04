@@ -131,12 +131,15 @@ beforeAll(() => {
   HTMLElement.prototype.scrollTo = () => {};
 });
 
-function show({ density }: { density?: DensityDto } = {}) {
+function show({
+  density,
+  unreadOnly,
+}: { density?: DensityDto; unreadOnly?: boolean } = {}) {
   const onOpenDraft = vi.fn();
   const onChanged = vi.fn();
   const onOpen = vi.fn();
   const onHolds = vi.fn();
-  render(
+  const folder = (only: boolean | undefined) => (
     <I18nProvider initial="en">
       {/* Where the focus goes when nothing in the folder is left to take it. */}
       <input data-search aria-label="Search" />
@@ -146,15 +149,24 @@ function show({ density }: { density?: DensityDto } = {}) {
           scope: { kind: "folder", folderId: "7" },
           generation: 0,
           density,
+          unreadOnly: only,
           onOpen,
           onHolds,
         }}
         onOpenDraft={onOpenDraft}
         onChanged={onChanged}
       />
-    </I18nProvider>,
+    </I18nProvider>
   );
-  return { onOpenDraft, onChanged, onOpen, onHolds };
+  const { rerender } = render(folder(unreadOnly));
+  return {
+    onOpenDraft,
+    onChanged,
+    onOpen,
+    onHolds,
+    /** Unread mail alone shown, or all of it, as the window asks. */
+    filter: (on: boolean) => rerender(folder(on)),
+  };
 }
 
 beforeEach(() => {
@@ -338,6 +350,47 @@ describe("the drafts folder", () => {
         messageId: "2",
         folderId: "7",
       }),
+    );
+  });
+
+  it("leaves out the drafts kept here while only unread mail is shown, and says nothing unread is here", async () => {
+    // A draft is not unread mail, and the server's drafts, saved read, go with the filter as well:
+    // shown in part, the folder had two of five drafts and no word of why.
+    windowFor.mockImplementation(async (request) =>
+      onTheServer(request.unreadOnly ? [] : ["From the phone"]),
+    );
+    const { onHolds } = show({ unreadOnly: true });
+
+    expect(await screen.findByText("Nothing unread here")).toBeTruthy();
+    expect(screen.queryByText("About Tuesday")).toBeNull();
+    expect(screen.queryByText("From the phone")).toBeNull();
+    expect(screen.queryByRole("heading")).toBeNull();
+    await waitFor(() => expect(onHolds).toHaveBeenLastCalledWith(0));
+  });
+
+  it("says nothing unread is here while only unread mail is shown, though what is kept here could not be read", async () => {
+    kept.mockRejectedValue({ code: "internal", message: "", path: null });
+    const { onHolds } = show({ unreadOnly: true });
+
+    expect(await screen.findByText("Nothing unread here")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(onHolds).toHaveBeenLastCalledWith(0));
+  });
+
+  it("hands the focus to the server's list when the filter on unread mail hides the draft it was on", async () => {
+    // A click on the control at the foot of the list takes no focus on macOS, and the menu's item
+    // never does: the focus can be on a draft kept here as the filter hides it.
+    windowFor.mockResolvedValue(onTheServer(["From the phone"]));
+    const { filter } = show();
+    const draft = (await screen.findByText("About Tuesday")).closest<HTMLElement>(
+      "[data-kept-draft]",
+    )!;
+    draft.focus();
+
+    filter(true);
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("listbox")),
     );
   });
 

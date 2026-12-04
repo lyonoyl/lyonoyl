@@ -56,6 +56,7 @@ const ENGLISH_MENU = {
   paste: "Paste",
   selectAll: "Select All",
   view: "View",
+  onlyUnread: "Only Unread Messages",
   window: "Window",
   minimize: "Minimize",
   zoom: "Zoom",
@@ -120,6 +121,7 @@ describe("the words the core shows by itself", () => {
         paste: "Вставить",
         selectAll: "Выбрать все",
         view: "Вид",
+        onlyUnread: "Только непрочитанные письма",
         window: "Окно",
         // A one-letter preposition kept with its word, as macOS writes it.
         minimize: "Убрать в\u00a0Dock",

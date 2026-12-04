@@ -49,12 +49,14 @@ import { useReadChanges } from "@/features/mailbox-tree/useReadChanges";
 import type { WhatChangedDto } from "@/shared/ipc/generated/WhatChangedDto";
 import type { Choice } from "@/features/message-list/chosen";
 import { FilingNotice } from "@/features/message-list/FilingNotice";
+import { ListFoot } from "@/features/message-list/ListFoot";
 import { Composer } from "@/features/composer/Composer";
 import { DraftsInFolder } from "@/features/message-list/DraftsInFolder";
 import { SentInFolder } from "@/features/message-list/SentInFolder";
 import { EmptyTrash } from "@/features/message-list/EmptyTrash";
 import { MessageList } from "@/features/message-list/MessageList";
 import { SearchBox } from "@/features/message-list/SearchBox";
+import { SearchFoundNothing } from "@/features/message-list/SearchFoundNothing";
 import { SettingsScreen } from "@/features/settings/SettingsScreen";
 import { MasterPasswordGate } from "@/features/secret-store/MasterPasswordGate";
 import { Onboarding } from "@/features/onboarding/Onboarding";
@@ -161,6 +163,8 @@ function App() {
   const [openInboxOf, setOpenInboxOf] = useState<string | null>(null);
   /** How many the open list holds, or `null` while it does not know yet. */
   const [holds, setHolds] = useState<number | null>(null);
+  /** Whether the list shows only unread mail, which holds from one mailbox to the next. */
+  const [unreadOnly, setUnreadOnly] = useState(false);
 
   /**
    * The account whose drafts are being looked at, when the drafts folder is the one open.
@@ -747,6 +751,7 @@ function App() {
     generation: listGeneration,
     scope: shown,
     density: preferences?.density ?? "comfortable",
+    unreadOnly,
     onOpen: openFromList,
     // The message the reader shows, which the list finds and marks as chosen without opening it
     // again; and the row that was at the top of this mailbox when it was left.
@@ -766,15 +771,7 @@ function App() {
     // has one, in a folder they had just emptied.
     emptyState:
       shown.kind === "looking" ? (
-        <div className="space-y-1 text-center">
-          <p>{t("search.nothing")}</p>
-          {/* Said here rather than nowhere: mail whose text is not on this device cannot be
-              searched by its text, and a person looking at an empty list deserves to know which
-              of the two happened. */}
-          <p className="text-xs text-muted-foreground">
-            {t("search.onlyWhatIsHere")}
-          </p>
-        </div>
+        <SearchFoundNothing unreadOnly={unreadOnly} t={t} />
       ) : undefined,
   } satisfies ComponentProps<typeof MessageList>;
 
@@ -1034,80 +1031,90 @@ function App() {
               width={columns.list}
               onResize={resize("list")}
               label={t("list.label")}
-              // The notice about a message just filed floats over this rather than sitting under
-              // it, so filing one does not shove the rows up and let them drop again.
-              className="relative min-h-0 border-e border-border"
+              className="min-h-0 border-e border-border"
             >
               <SearchBox
                 onLookFor={setLookingFor}
                 autoFocusKey={mailbox ? mailboxKey(mailbox) : "none"}
               />
-              {/* The drafts folder holds drafts from two places: what is being written here, which
-                  lives on this device where no listing of mail finds it, and what the server's
-                  folder holds, which is mail like any other. It shows both, and its list of mail
-                  is the very list any other folder gets. */}
-              {showingDrafts !== null ? (
-                <DraftsInFolder
-                  key={scopeKey(shown)}
-                  accountId={showingDrafts}
-                  list={folderList}
-                  onOpenDraft={(answer) => {
-                    setWriting(answer);
-                    setInFront("writing");
-                  }}
-                  onChanged={() =>
-                    setListGeneration((generation) => generation + 1)
-                  }
-                />
-              ) : showingSent !== null ? (
-                // The same for the folder for sent mail: what was sent from here and not read back
-                // yet, above the very list any other folder gets.
-                <SentInFolder
-                  key={scopeKey(shown)}
-                  accountId={showingSent}
-                  list={folderList}
-                  opened={openedHere?.id ?? null}
-                  onOpen={(sent) => {
-                    setOpenedHere(sent);
-                    setOpenedMessage(null);
-                  }}
-                />
-              ) : (
-                <MessageList
-                  // Keyed by what is being shown rather than by the mailbox, so a search is a list of
-                  // its own that starts at the top -- and stays one list while somebody types, rather
-                  // than throwing away its rows and its place on every letter.
-                  key={scopeKey(shown)}
-                  {...folderList}
-                />
-              )}
-              <FilingNotice
-                filed={filing.notice}
-                takeBackAsked={filing.takeBackAsked}
-                inFlight={filing.inFlight}
-                onTakenBack={filing.putBack}
-                onGone={filing.forgetWhatWasFiled}
-                onUnreadAgain={filing.markUnreadAgain}
-                t={t}
-              />
-              {/* Only where it means something, and never over the notice about a message just
-                  filed: two floating things in one corner is one of them hidden. The notice says
-                  when it has gone, so this comes back -- held for ever, it kept this corner after
-                  the first message anybody filed and never gave it up. */}
-              {filing.notice === null &&
-                mailbox?.kind === "folder" &&
-                mailbox.role === "trash" &&
-                holds !== null && (
-                  <EmptyTrash
-                    folderId={mailbox.folderId}
-                    holds={holds}
-                    onEmptied={() => {
-                      filing.trashEmptied();
-                      setListGeneration((generation) => generation + 1);
+              {/* The notice about a message just filed floats over the rows, so filing one does not
+                  shove them up and let them drop again, and above the strip at the foot, never over it. */}
+              <div className="relative flex min-h-0 flex-1 flex-col">
+                {/* The drafts folder holds drafts from two places: what is being written here, which
+                    lives on this device where no listing of mail finds it, and what the server's
+                    folder holds, which is mail like any other. It shows both, and its list of mail
+                    is the very list any other folder gets. */}
+                {showingDrafts !== null ? (
+                  <DraftsInFolder
+                    key={scopeKey(shown)}
+                    accountId={showingDrafts}
+                    list={folderList}
+                    onOpenDraft={(answer) => {
+                      setWriting(answer);
+                      setInFront("writing");
                     }}
-                    t={t}
+                    onChanged={() =>
+                      setListGeneration((generation) => generation + 1)
+                    }
+                  />
+                ) : showingSent !== null ? (
+                  // The same for the folder for sent mail: what was sent from here and not read back
+                  // yet, above the very list any other folder gets.
+                  <SentInFolder
+                    key={scopeKey(shown)}
+                    accountId={showingSent}
+                    list={folderList}
+                    opened={openedHere?.id ?? null}
+                    onOpen={(sent) => {
+                      setOpenedHere(sent);
+                      setOpenedMessage(null);
+                    }}
+                  />
+                ) : (
+                  <MessageList
+                    // Keyed by what is being shown rather than by the mailbox, so a search is a list of
+                    // its own that starts at the top -- and stays one list while somebody types, rather
+                    // than throwing away its rows and its place on every letter.
+                    key={scopeKey(shown)}
+                    {...folderList}
                   />
                 )}
+                <FilingNotice
+                  filed={filing.notice}
+                  takeBackAsked={filing.takeBackAsked}
+                  inFlight={filing.inFlight}
+                  onTakenBack={filing.putBack}
+                  onGone={filing.forgetWhatWasFiled}
+                  onUnreadAgain={filing.markUnreadAgain}
+                  t={t}
+                />
+                {/* Over the trash, not over a search, and never over the notice about a message
+                    just filed: two floating things in one corner is one of them hidden. The notice
+                    says when it has gone, so this comes back -- held for ever, it kept this corner
+                    after the first message anybody filed and never gave it up. */}
+                {filing.notice === null &&
+                  mailbox?.kind === "folder" &&
+                  mailbox.role === "trash" && shown.kind !== "looking" &&
+                  holds !== null && (
+                    <EmptyTrash
+                      folderId={mailbox.folderId}
+                      holds={holds}
+                      unreadOnly={unreadOnly}
+                      generation={listGeneration}
+                      onEmptied={() => {
+                        filing.trashEmptied();
+                        setListGeneration((generation) => generation + 1);
+                      }}
+                      t={t}
+                    />
+                  )}
+              </div>
+              <ListFoot
+                unreadOnly={unreadOnly}
+                onUnreadOnly={setUnreadOnly}
+                covered={covered || questionUp}
+                t={t}
+              />
             </ResizableColumn>
 
             <ReadingPane
@@ -1128,7 +1135,7 @@ function App() {
                 setInFront("writing");
               }}
               onFiled={filing.filedAway}
-              nothingToChoose={holds === 0}
+              nothingToChoose={holds !== 0 ? false : unreadOnly ? "nothingUnread" : "nothing"}
               showPictures={preferences?.showPictures ?? "whenAsked"}
               changed={changed}
               choice={choice}

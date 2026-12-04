@@ -200,13 +200,7 @@ pub async fn get_conversation(
     state: State<'_, AppState>,
     message_id: String,
 ) -> Result<Vec<ListRowDto>, CommandError> {
-    let message = message_id
-        .parse::<u64>()
-        .ok()
-        .and_then(|value| MessageId::new(value).ok())
-        .ok_or_else(|| {
-            CommandError::new(ErrorCode::InvalidRequest, "Message identifier is invalid.")
-        })?;
+    let message = a_message(&message_id)?;
 
     let profile = state.storage.profile()?;
     let indexes = state.storage.index_across()?;
@@ -220,16 +214,31 @@ pub async fn get_conversation(
     Ok(rows.into_iter().map(ListRowDto::from).collect())
 }
 
+/// A message the window names, as the core numbers it.
+fn a_message(named: &str) -> Result<MessageId, CommandError> {
+    named
+        .parse::<u64>()
+        .ok()
+        .and_then(|value| MessageId::new(value).ok())
+        .ok_or_else(|| {
+            CommandError::new(ErrorCode::InvalidRequest, "Message identifier is invalid.")
+        })
+}
+
 /// Reads one window of the message list.
+///
+/// `keeping` is the message read last, which the unread view goes on showing once it is read.
 #[tauri::command]
 pub async fn get_view_window(
     state: State<'_, AppState>,
     scope: ViewScopeDto,
     unread_only: bool,
+    keeping: Option<String>,
     offset: u32,
     limit: u32,
 ) -> Result<ViewWindowDto, CommandError> {
     a_window_this_build_will_read(limit)?;
+    let keeping = keeping.as_deref().map(a_message).transpose()?;
 
     let profile = state.storage.profile()?;
     let index = state.storage.index_across()?;
@@ -241,8 +250,10 @@ pub async fn get_view_window(
                 &ViewQuery {
                     scope,
                     unread_only,
-                    // Conversations wherever they can be answered. A folder keeps messages.
+                    // Conversations wherever they can be answered. A folder keeps messages, and so
+                    // does the unread view.
                     as_conversations: true,
+                    keeping,
                 },
                 offset,
                 limit,
@@ -277,13 +288,16 @@ impl From<Member> for MemberDto {
 }
 
 /// Every message a view shows, in the order it shows them: what selecting every message of it, or
-/// every row between two, names, without the window reading every row of the view.
+/// every row between two, names, without the window reading every row of the view. `keeping` is
+/// the message the window's pages keep, as `get_view_window` takes it.
 #[tauri::command]
 pub async fn get_view_members(
     state: State<'_, AppState>,
     scope: ViewScopeDto,
     unread_only: bool,
+    keeping: Option<String>,
 ) -> Result<Vec<MemberDto>, CommandError> {
+    let keeping = keeping.as_deref().map(a_message).transpose()?;
     let profile = state.storage.profile()?;
     let index = state.storage.index_across()?;
 
@@ -292,6 +306,7 @@ pub async fn get_view_members(
             scope: resolve(scope, &profile)?,
             unread_only,
             as_conversations: true,
+            keeping,
         };
 
         ListReadModel::spanning(index, profile)

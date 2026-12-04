@@ -261,6 +261,7 @@ beforeEach(() => {
       answer({
         scope: { kind: "folder", folderId: "1" },
         unreadOnly: false,
+        keeping: null,
         offset,
         limit: PAGE_SIZE,
       });
@@ -4817,6 +4818,227 @@ describe("selecting several messages", () => {
       view.unmount();
 
       expect(lastOffered()).toEqual(OFF);
+    });
+  });
+});
+
+describe("the unread view, and the message read in it", () => {
+  const ADDING_KEY =
+    systemHere() === "mac" ? { metaKey: true } : { ctrlKey: true };
+
+  /**
+   * Messages, every one unread until the list marks it read, and the unread view as the core
+   * answers it: the unread ones, and the one it is asked to keep.
+   */
+  function renderUnreadView({ unreadOnly = true, count = 6 } = {}) {
+    const read = new Set<string>();
+    marking.mockImplementation(async (messageId, _folderId, isRead) => {
+      if (isRead) read.add(messageId);
+      else read.delete(messageId);
+      return 1;
+    });
+    windowFor.mockImplementation(async (request) => {
+      const every = page(0, count, count).rows.map((row) => ({
+        ...row,
+        unread: !read.has(row.messageId),
+      }));
+      const shown = request.unreadOnly
+        ? every.filter((row) => row.unread || row.messageId === request.keeping)
+        : every;
+      return {
+        rows: shown.slice(request.offset, request.offset + request.limit),
+        total: shown.length,
+        viewEpoch: "1",
+        notAnswering: [],
+      };
+    });
+    const opened = vi.fn();
+    let scope = { kind: "folder" as const, folderId: "1" };
+    let only = unreadOnly;
+    let generation = 0;
+
+    const drawn = () => (
+      <I18nProvider initial="en">
+        <MessageList
+          // Rebuilt on every render, as the window builds the one it shows.
+          scope={{ ...scope }}
+          unreadOnly={only}
+          onOpen={opened}
+          generation={generation}
+        />
+      </I18nProvider>
+    );
+    const view = render(drawn());
+
+    return {
+      opened,
+      /** The core says the mail changed, and the list reads its pages again. */
+      changed: () => {
+        generation += 1;
+        view.rerender(drawn());
+      },
+      showOnlyUnread: (on: boolean) => {
+        only = on;
+        view.rerender(drawn());
+      },
+      openFolder: (folderId: string) => {
+        scope = { kind: "folder", folderId };
+        view.rerender(drawn());
+      },
+    };
+  }
+
+  it("tells a reader with no eyes on the screen that it holds unread mail alone", async () => {
+    const view = renderUnreadView({ unreadOnly: true });
+    expect(await screen.findByRole("listbox", { name: "Unread messages" })).toBeTruthy();
+
+    view.showOnlyUnread(false);
+
+    expect(await screen.findByRole("listbox", { name: "Messages" })).toBeTruthy();
+    expect(screen.queryByRole("listbox", { name: "Unread messages" })).toBeNull();
+  });
+
+  /** What the list asked the core for last. */
+  function askedLast() {
+    return windowFor.mock.calls[windowFor.mock.calls.length - 1]?.[0];
+  }
+
+  /** What the list told the reader to show, in order: a message, or nothing. */
+  function openedIn(opened: ReturnType<typeof vi.fn>) {
+    return opened.mock.calls.map(([one]) => one?.messageId ?? null);
+  }
+
+  /**
+   * The list, once what it asked for has landed and it has stopped asking, whichever rows it
+   * shows. A moment first, so an answer on its way lands before the asking is counted.
+   */
+  async function quiet() {
+    await act(() => new Promise((done) => setTimeout(done, 20)));
+    let asked = windowFor.mock.calls.length;
+    await waitFor(() => {
+      const now = windowFor.mock.calls.length;
+      const still = now === asked;
+      asked = now;
+      expect(still, "the list is still asking for windows").toBe(true);
+    });
+  }
+
+  /** The first message opened from the list, which opening marks read. */
+  async function readTheFirst() {
+    fireEvent.click(screen.getByText("Subject 0"));
+    await waitFor(() => expect(marking).toHaveBeenCalledWith("1", "1", true));
+  }
+
+  it("goes on showing the message being read once it is read", async () => {
+    const { opened, changed } = renderUnreadView();
+    await settled();
+    await readTheFirst();
+
+    changed();
+    await quiet();
+
+    expect(askedLast()).toMatchObject({ unreadOnly: true, keeping: "1" });
+    expect(screen.getByText("Subject 0")).toBeTruthy();
+    expect(openedIn(opened)).toEqual(["1"]);
+  });
+
+  it("lets the message read before go once another is read, and the one read now stays chosen", async () => {
+    const { opened } = renderUnreadView();
+    await settled();
+    await readTheFirst();
+
+    fireEvent.keyDown(screen.getByRole("listbox"), { key: "ArrowDown" });
+    await waitFor(() => expect(screen.queryByText("Subject 0")).toBeNull());
+    // Followed by name into the rows read again, as the list follows the message being read.
+    await waitFor(() =>
+      expect(
+        screen.getByRole("listbox").getAttribute("aria-activedescendant"),
+      ).toBe("message-list-row-0"),
+    );
+    await quiet();
+
+    expect(askedLast()).toMatchObject({ keeping: "2" });
+    expect(document.getElementById("message-list-row-0")?.textContent).toContain(
+      "Subject 1",
+    );
+    expect(openedIn(opened)).toEqual(["1", "2"]);
+  });
+
+  it("keeps the message read last while several messages are selected", async () => {
+    const { changed } = renderUnreadView();
+    await settled();
+    await readTheFirst();
+
+    fireEvent.click(screen.getByText("Subject 2"), ADDING_KEY);
+    changed();
+    await quiet();
+
+    expect(askedLast()).toMatchObject({ keeping: "1" });
+    expect(screen.getByText("Subject 0")).toBeTruthy();
+    expect(
+      document.getElementById("message-list-row-0")?.getAttribute("aria-selected"),
+    ).toBe("true");
+  });
+
+  it("takes the message read last when every message of the unread view is selected", async () => {
+    renderUnreadView({ count: PAGE_SIZE + 20 });
+    await settled();
+    await readTheFirst();
+
+    fireEvent.keyDown(screen.getByRole("listbox"), {
+      key: "a",
+      code: "KeyA",
+      ...ADDING_KEY,
+    });
+
+    await waitFor(() =>
+      expect(members).toHaveBeenCalledWith({
+        scope: { kind: "folder", folderId: "1" },
+        unreadOnly: true,
+        keeping: "1",
+      }),
+    );
+  });
+
+  it("keeps nothing where all mail is shown", async () => {
+    const { changed } = renderUnreadView({ unreadOnly: false });
+    await settled();
+    await readTheFirst();
+
+    changed();
+    await quiet();
+
+    expect(new Set(windowFor.mock.calls.map(([asked]) => asked.keeping))).toEqual(
+      new Set([null]),
+    );
+  });
+
+  it("keeps the message being read when unread mail alone comes to be shown", async () => {
+    const { opened, showOnlyUnread } = renderUnreadView({ unreadOnly: false });
+    await settled();
+    await readTheFirst();
+
+    showOnlyUnread(true);
+    expect(await screen.findByText("Subject 0")).toBeTruthy();
+    await quiet();
+
+    expect(askedLast()).toMatchObject({ unreadOnly: true, keeping: "1" });
+    expect(screen.getByText("Subject 0")).toBeTruthy();
+    expect(openedIn(opened)).toEqual(["1"]);
+  });
+
+  it("keeps nothing read in a folder left behind once nothing is being read", async () => {
+    const { openFolder } = renderUnreadView();
+    await settled();
+    await readTheFirst();
+    fireEvent.click(screen.getByText("Subject 2"), ADDING_KEY);
+
+    openFolder("2");
+    await quiet();
+
+    expect(askedLast()).toMatchObject({
+      scope: { kind: "folder", folderId: "2" },
+      keeping: null,
     });
   });
 });

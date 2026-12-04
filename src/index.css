@@ -513,10 +513,9 @@
   }
 
   /* The height of the row the search box sits in: an input of 2rem with 0.375rem above and below,
-     and a hairline under it. Written once because two places depend on it — the row itself, and
-     the "nothing here" line in the list below it, which has to be raised by half of this to sit on
-     the same line as the "nothing chosen" line in the pane beside it. Centred in what is left
-     under the search box, it sat half a search box lower than its neighbour. */
+     and a hairline under it. Written once because the strip at the foot of the list is as tall:
+     the "nothing here" line in the list, centred between the two, sits on the same line as the
+     "nothing chosen" line in the pane beside it. */
   :root {
     --search-row: 2.8125rem;
   }

@@ -53,14 +53,28 @@ fn unread_in_any_copy() -> String {
         .to_owned()
 }
 
-/// What a search asks of `messages` beyond the words: the words themselves, and the filter.
-fn what_a_search_matches(unread_only: bool) -> String {
+/// What a search asks of `messages` beyond the words: the words themselves, and the filter, which
+/// lets through the message being read where the view keeps it.
+fn what_a_search_matches(unread_only: bool, keeping: bool) -> String {
     let mut conditions =
         vec!["m.id IN (SELECT rowid FROM message_search WHERE message_search MATCH ?1)".to_owned()];
-    if unread_only {
-        conditions.push(unread_in_any_copy());
+    match (unread_only, keeping) {
+        (false, _) => {}
+        (true, false) => conditions.push(unread_in_any_copy()),
+        (true, true) => conditions.push(format!("({} OR m.id = {})", unread_in_any_copy(), kept())),
     }
     format!("WHERE {}", conditions.join(" AND "))
+}
+
+/// The number the message being read is bound under, in a statement that keeps it.
+///
+/// Past every number a statement here binds its own values under, so every statement names it
+/// alike without counting what it binds before it; [`Shape::bound`] fills the numbers between with
+/// nothing. A statement binds four at most.
+const KEPT_AT: usize = 9;
+
+fn kept() -> String {
+    format!("?{KEPT_AT}")
 }
 
 /// The least-read copy speaks for the message, the same way a folder's own rows are read.
@@ -125,16 +139,18 @@ fn where_the_window_starts(
 /// `NOT EXISTS` rather than a copy chosen by a nested `ORDER BY … LIMIT 1`: both name the same
 /// rows, and the second puts a sort inside the folder scan, which is the cost this is here to
 /// remove.
-fn the_copy_that_speaks(unread_only: bool) -> String {
+fn the_copy_that_speaks(unread_only: bool, keeping: bool) -> String {
     // The filter goes in twice, and both are needed. On the row, because only unread mail is
     // shown; and inside the search for a newer copy, because otherwise a message whose newest copy
-    // has been read would be represented by nothing and disappear from a list it belongs in.
-    let only_unread = |of: &str| {
-        if unread_only {
-            format!(" AND ({of}.flags & 1) = 0")
-        } else {
-            String::new()
-        }
+    // has been read would be represented by nothing and disappear from a list it belongs in. The
+    // message being read passes it in both, read or not, so its newest copy speaks for it as before.
+    let only_unread = |of: &str| match (unread_only, keeping) {
+        (false, _) => String::new(),
+        (true, false) => format!(" AND ({of}.flags & 1) = 0"),
+        (true, true) => format!(
+            " AND (({of}.flags & 1) = 0 OR {of}.message_id = {})",
+            kept()
+        ),
     };
 
     format!(
@@ -166,6 +182,54 @@ pub(super) struct Shape<'a> {
 impl<'a> Shape<'a> {
     pub(super) fn of(query: &'a ViewQuery) -> Self {
         Self { query }
+    }
+
+    /// Whether a row is a conversation: where the caller asked for them and the view can answer,
+    /// which the unread view cannot.
+    ///
+    /// A conversation's row is unread or read by its newest message, so one whose newest message
+    /// was read and an older one not would be missing from the very list asked for unread mail;
+    /// and nothing kept says which conversations hold unread mail, so finding fifty of them would
+    /// read every conversation there is. The unread view lists the unread messages themselves, as
+    /// a folder's does, through the indexes migration 020 adds for it.
+    fn lists_conversations(&self) -> bool {
+        self.query.as_conversations && !self.query.unread_only
+    }
+
+    /// The message being read, where this is the unread view and keeps one.
+    fn keeps(&self) -> Option<MessageId> {
+        self.query.keeping.filter(|_| self.query.unread_only)
+    }
+
+    /// `values`, and after them the message being read where the view keeps one, under the number
+    /// [`KEPT_AT`] names. Every statement of a view that keeps one names it, so every value list of
+    /// that view is passed through here.
+    pub(super) fn bound(&self, mut values: Vec<Value>) -> Vec<Value> {
+        if let Some(kept) = self.keeps() {
+            let between = (KEPT_AT - 1).saturating_sub(values.len());
+            values.extend(std::iter::repeat_n(Value::Null, between));
+            values.push(Value::Integer(kept.get() as i64));
+        }
+        values
+    }
+
+    /// The messages a view spanning folders shows, as `columns`: those `message_where` names,
+    /// and the message being read where the unread view keeps it and it is read.
+    ///
+    /// A second arm rather than an `OR` in the first. With `OR`, the unread view could not be read
+    /// through the index that holds unread mail alone, and walked every message that arrived to
+    /// find fifty unread ones: 52 ms for a window at two hundred thousand messages, against 0.1 with
+    /// the two arms merged, each read in order. The second arm holds the message only once it is
+    /// no longer unread, so the two never hold the same one.
+    fn messages_named(&self, columns: &str) -> String {
+        let first = format!("SELECT {columns} FROM messages m {}", self.message_where());
+        match self.keeps() {
+            None => first,
+            Some(_) => format!(
+                "{first} UNION ALL SELECT {columns} FROM messages m {}",
+                self.kept_where()
+            ),
+        }
     }
 
     /// Whether a position in this view is found through the map of days rather than by walking.
@@ -204,7 +268,7 @@ impl<'a> Shape<'a> {
             _ => arguments.push(Value::Integer(i64::from(offset))),
         }
 
-        Ok(arguments)
+        Ok(self.bound(arguments))
     }
 
     /// The value the scope is keyed by, as the statements below expect it: `?1` where there is
@@ -245,7 +309,7 @@ impl<'a> Shape<'a> {
                  FROM ({}) w
                  JOIN messages m ON m.id = w.message_id
                  ORDER BY w.received_at DESC, w.uid DESC",
-                the_copy_that_speaks(self.query.unread_only)
+                the_copy_that_speaks(self.query.unread_only, self.keeps().is_some())
             ),
             // A search answers with messages, and it comes before the conversations arm below so
             // that it keeps doing so however the caller asked. Grouping the hits would show one
@@ -264,13 +328,13 @@ impl<'a> Shape<'a> {
                  LIMIT ?2 OFFSET ?3",
                 unread_in_any_copy(),
                 the_inbox_copy(),
-                what_a_search_matches(self.query.unread_only)
+                what_a_search_matches(self.query.unread_only, self.keeps().is_some())
             ),
             // One row per conversation, read straight from the table that keeps them: which
             // message speaks for each and when it arrived are held there, so this is the same
             // window it would be over messages — ordered by an index, no grouping, no scan.
             ViewScope::Account(_) | ViewScope::Everything | ViewScope::Group(_)
-                if self.query.as_conversations =>
+                if self.lists_conversations() =>
             {
                 format!(
                     "SELECT m.id, m.subject, m.sender, m.preview, c.newest_at, {}, {}, c.messages,
@@ -291,15 +355,15 @@ impl<'a> Shape<'a> {
                 )
             }
             ViewScope::Account(_) | ViewScope::Everything | ViewScope::Group(_) => format!(
-                "SELECT m.id, m.subject, m.sender, m.preview, {}, {}, {}
-                 FROM messages m
-                 {}
+                "{}
                  ORDER BY {} DESC, m.id DESC
                  LIMIT {} OFFSET {}",
-                arrived_at(),
-                unread_in_the_inbox(),
-                the_inbox_copy(),
-                self.message_where(),
+                self.messages_named(&format!(
+                    "m.id, m.subject, m.sender, m.preview, {}, {}, {}",
+                    arrived_at(),
+                    unread_in_the_inbox(),
+                    the_inbox_copy()
+                )),
                 arrived_at(),
                 self.limit_marker(),
                 self.offset_marker()
@@ -327,7 +391,7 @@ impl<'a> Shape<'a> {
             ViewScope::Folder(_) => format!(
                 "SELECT w.message_id, w.received_at, w.message_id FROM ({}) w
                  ORDER BY w.received_at DESC, w.uid DESC",
-                the_copy_that_speaks(self.query.unread_only)
+                the_copy_that_speaks(self.query.unread_only, self.keeps().is_some())
             ),
             ViewScope::Looking(_) => format!(
                 "SELECT m.id, m.received_at, m.id
@@ -335,10 +399,10 @@ impl<'a> Shape<'a> {
                  {}
                  ORDER BY m.received_at DESC, m.id DESC
                  LIMIT ?2",
-                what_a_search_matches(self.query.unread_only)
+                what_a_search_matches(self.query.unread_only, self.keeps().is_some())
             ),
             ViewScope::Account(_) | ViewScope::Everything | ViewScope::Group(_)
-                if self.query.as_conversations =>
+                if self.lists_conversations() =>
             {
                 // The join only when an account has to be named. Everything the order and the keys
                 // need is in `conversations` and in the index over it, so joining `messages`
@@ -364,13 +428,10 @@ impl<'a> Shape<'a> {
                 )
             }
             ViewScope::Account(_) | ViewScope::Everything | ViewScope::Group(_) => format!(
-                "SELECT m.id, {}, m.id
-                 FROM messages m
-                 {}
+                "{}
                  ORDER BY {} DESC, m.id DESC
                  LIMIT {}",
-                arrived_at(),
-                self.message_where(),
+                self.messages_named(&format!("m.id, {}, m.id", arrived_at())),
                 arrived_at(),
                 self.limit_marker()
             ),
@@ -388,7 +449,7 @@ impl<'a> Shape<'a> {
     /// the thread does not, so a conversation whose newest message moved between the two reads is
     /// still found, and the window comes back the length it was asked for rather than one short.
     pub(super) fn fetched_by_the_thread(&self) -> bool {
-        self.query.as_conversations
+        self.lists_conversations()
             && matches!(
                 self.query.scope,
                 ViewScope::Account(_) | ViewScope::Everything | ViewScope::Group(_)
@@ -414,7 +475,7 @@ impl<'a> Shape<'a> {
                 the_inbox_copy()
             ),
             ViewScope::Account(_) | ViewScope::Everything | ViewScope::Group(_)
-                if self.query.as_conversations =>
+                if self.lists_conversations() =>
             {
                 format!(
                     "SELECT m.id, m.subject, m.sender, m.preview, c.newest_at, {}, {}, c.messages,
@@ -442,22 +503,21 @@ impl<'a> Shape<'a> {
             ViewScope::Folder(_) => format!(
                 "SELECT w.message_id FROM ({}) w
                  ORDER BY w.received_at DESC, w.uid DESC",
-                the_copy_that_speaks(self.query.unread_only)
+                the_copy_that_speaks(self.query.unread_only, self.keeps().is_some())
             ),
             ViewScope::Looking(_) => format!(
                 "SELECT m.id FROM messages m
                  {}
                  ORDER BY m.received_at DESC, m.id DESC
                  LIMIT ?2 OFFSET ?3",
-                what_a_search_matches(self.query.unread_only)
+                what_a_search_matches(self.query.unread_only, self.keeps().is_some())
             ),
+            // The date beside the number: two arms are put in order by what they select.
             ViewScope::Account(_) | ViewScope::Everything | ViewScope::Group(_) => format!(
-                "SELECT m.id
-                 FROM messages m
-                 {}
+                "{}
                  ORDER BY {} DESC, m.id DESC
                  LIMIT {} OFFSET {}",
-                self.message_where(),
+                self.messages_named(&format!("m.id, {}", arrived_at())),
                 arrived_at(),
                 self.limit_marker(),
                 self.offset_marker()
@@ -475,14 +535,21 @@ impl<'a> Shape<'a> {
             }
             // No join: nothing was ever read from `messages` here, and the join cost one lookup
             // by rowid for every unread placement in the folder.
-            ViewScope::Folder(_) => "SELECT count(DISTINCT message_id) FROM message_placements
-                 WHERE folder_id = ?1 AND (flags & 1) = 0"
-                .to_owned(),
+            ViewScope::Folder(_) => match self.keeps() {
+                None => "SELECT count(DISTINCT message_id) FROM message_placements
+                     WHERE folder_id = ?1 AND (flags & 1) = 0"
+                    .to_owned(),
+                Some(_) => format!(
+                    "SELECT count(DISTINCT message_id) FROM message_placements
+                     WHERE folder_id = ?1 AND ((flags & 1) = 0 OR message_id = {})",
+                    kept()
+                ),
+            },
             // The length of a list of conversations is the size of the table holding them, which
             // is what that table is for: counting them from the messages is a scan, 60 ms at two
             // hundred thousand against 0.04 here.
             ViewScope::Account(_) | ViewScope::Everything | ViewScope::Group(_)
-                if self.query.as_conversations =>
+                if self.lists_conversations() =>
             {
                 match self.query.scope {
                     ViewScope::Account(_) => "SELECT count(*) FROM conversations c
@@ -504,10 +571,19 @@ impl<'a> Shape<'a> {
             }
             ViewScope::Looking(_) => format!(
                 "SELECT count(*) FROM messages m {}",
-                what_a_search_matches(self.query.unread_only)
+                what_a_search_matches(self.query.unread_only, self.keeps().is_some())
             ),
             ViewScope::Account(_) | ViewScope::Everything | ViewScope::Group(_) => {
-                format!("SELECT count(*) FROM messages m {}", self.message_where())
+                match self.keeps() {
+                    None => format!("SELECT count(*) FROM messages m {}", self.message_where()),
+                    // Each arm counted on its own, the first through its index as before.
+                    Some(_) => format!(
+                        "SELECT (SELECT count(*) FROM messages m {})
+                              + (SELECT count(*) FROM messages m {})",
+                        self.message_where(),
+                        self.kept_where()
+                    ),
+                }
             }
         }
     }
@@ -573,6 +649,21 @@ impl<'a> Shape<'a> {
         if self.query.unread_only {
             conditions.push(unread_in_the_inbox());
         }
+
+        format!("WHERE {}", conditions.join(" AND "))
+    }
+
+    /// The message being read, in a view spanning folders, once it is no longer unread: in the
+    /// view's account where it has one, and arrived, as everything the view shows is.
+    fn kept_where(&self) -> String {
+        let mut conditions = vec![format!("m.id = {}", kept())];
+
+        if matches!(self.query.scope, ViewScope::Account(_)) {
+            conditions.push("m.account_id = ?1".to_owned());
+        }
+
+        conditions.push(arrived_in_an_inbox());
+        conditions.push("m.inbox_unread IS NOT 0".to_owned());
 
         format!("WHERE {}", conditions.join(" AND "))
     }

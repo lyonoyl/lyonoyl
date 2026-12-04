@@ -247,6 +247,7 @@ fn what_many_accounts_cost() {
             scope: ViewScope::Everything,
             unread_only: false,
             as_conversations: true,
+            keeping: None,
         };
         // The sidebar the window draws: every account's file, as `get_mailbox_tree` reads it.
         let sidebar = crate::read_model::mailboxes::MailboxReadModel::spanning(
@@ -563,11 +564,13 @@ fn what_this_build_costs() {
         scope: ViewScope::Folder(FolderId::new(1).expect("non-zero")),
         unread_only: false,
         as_conversations: false,
+        keeping: None,
     };
     let unread_only = ViewQuery {
         scope: ViewScope::Folder(FolderId::new(1).expect("non-zero")),
         unread_only: true,
         as_conversations: false,
+        keeping: None,
     };
 
     let top = timed(&|| {
@@ -595,6 +598,7 @@ fn what_this_build_costs() {
         scope: ViewScope::Everything,
         unread_only: false,
         as_conversations: true,
+        keeping: None,
     };
     let across_top = timed(&|| {
         list.get_view_window(&everything, 0, A_WINDOW)
@@ -606,18 +610,44 @@ fn what_this_build_costs() {
     });
 
     // Unread across every account: the one view the folder work above cannot reach, and the only
-    // reader of the partial indexes migration 020 adds. Unmeasured until now.
+    // reader of the partial indexes migration 020 adds. It lists messages, as the command asks for
+    // conversations and the unread view answers with messages, and it keeps the message being
+    // read, a read one, as the window asks while one is open.
+    let read_one: i64 = connection
+        .query_row(
+            "SELECT message_id FROM message_placements WHERE (flags & 1) = 1 LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .expect("a message is read");
+    let read_one = lyonoyl_domain::message::MessageId::new(read_one as u64).expect("non-zero");
     let unread_everywhere = ViewQuery {
         scope: ViewScope::Everything,
         unread_only: true,
         as_conversations: true,
+        keeping: Some(read_one),
     };
     let unread_across_top = timed(&|| {
         list.get_view_window(&unread_everywhere, 0, A_WINDOW)
             .expect("readable");
     });
+    // At its own bottom: the bottom of all mail is past the end of the unread, where a window is
+    // empty and costs nothing worth knowing.
+    let unread_across_deep_offset = list
+        .get_view_window(&unread_everywhere, 0, 1)
+        .expect("readable")
+        .total
+        .saturating_sub(A_WINDOW);
+    assert_eq!(
+        list.get_view_window(&unread_everywhere, unread_across_deep_offset, A_WINDOW)
+            .expect("readable")
+            .rows
+            .len(),
+        A_WINDOW as usize,
+        "the bottom of the unread view is a whole window"
+    );
     let unread_across_deep = timed(&|| {
-        list.get_view_window(&unread_everywhere, deep_offset, A_WINDOW)
+        list.get_view_window(&unread_everywhere, unread_across_deep_offset, A_WINDOW)
             .expect("readable");
     });
 
@@ -683,11 +713,13 @@ fn what_this_build_costs() {
         scope: ViewScope::Looking("message".to_owned()),
         unread_only: false,
         as_conversations: false,
+        keeping: None,
     };
     let one_sender = ViewQuery {
         scope: ViewScope::Looking("sender17@fake.invalid".to_owned()),
         unread_only: false,
         as_conversations: false,
+        keeping: None,
     };
 
     let search_wide = timed(&|| {
@@ -706,6 +738,7 @@ fn what_this_build_costs() {
         scope: ViewScope::Looking(format!("number {}", wanted / 2)),
         unread_only: false,
         as_conversations: false,
+        keeping: None,
     };
     let search_text = timed(&|| {
         list.get_view_window(&one_phrase, 0, A_WINDOW)
@@ -744,6 +777,15 @@ fn what_this_build_costs() {
         .saturating_sub(A_WINDOW);
     let unread_deep = timed(&|| {
         list.get_view_window(&unread_only, unread_deep_offset, A_WINDOW)
+            .expect("readable");
+    });
+    // The same keeping the message being read, which the window asks while one is open.
+    let unread_keeping = ViewQuery {
+        keeping: Some(read_one),
+        ..unread_only.clone()
+    };
+    let unread_kept_deep = timed(&|| {
+        list.get_view_window(&unread_keeping, unread_deep_offset, A_WINDOW)
             .expect("readable");
     });
 
@@ -849,6 +891,7 @@ fn what_this_build_costs() {
     said("a press marking every message read", press, "≤5 s");
     said("unread list window at the top", unread, "≤150 ms");
     said("unread list window at the bottom", unread_deep, "≤150 ms");
+    said("  the same, keeping one read", unread_kept_deep, "≤150 ms");
     said(
         "  of which the unread total",
         unread_total,
@@ -872,12 +915,12 @@ fn what_this_build_costs() {
         "≤150 ms",
     );
     said(
-        "unread everywhere, at the top",
+        "unread everywhere, at the top, keeping one",
         unread_across_top,
         "≤150 ms",
     );
     said(
-        "unread everywhere, at the bottom",
+        "unread everywhere, at the bottom, keeping one",
         unread_across_deep,
         "≤150 ms",
     );
@@ -1061,11 +1104,13 @@ fn list_windows_at_every_depth() {
         scope: ViewScope::Folder(folder()),
         unread_only: false,
         as_conversations: false,
+        keeping: None,
     };
     let unread = ViewQuery {
         scope: ViewScope::Folder(folder()),
         unread_only: true,
         as_conversations: false,
+        keeping: None,
     };
 
     // Warm the page cache so the first measurement is not the only slow one.

@@ -412,6 +412,8 @@ export function getConversation(messageId: string): Promise<ListRowDto[]> {
 export function getViewWindow(request: {
   scope: ViewScopeDto;
   unreadOnly: boolean;
+  /** The message read last, which the unread view goes on showing once it is read. */
+  keeping: string | null;
   offset: number;
   limit: number;
 }): Promise<ViewWindowDto> {
@@ -425,6 +427,8 @@ export function getViewWindow(request: {
 export function getViewMembers(request: {
   scope: ViewScopeDto;
   unreadOnly: boolean;
+  /** The message read last, as `getViewWindow` keeps it. */
+  keeping: string | null;
 }): Promise<MemberDto[]> {
   return invoke<MemberDto[]>("get_view_members", request);
 }
@@ -543,6 +547,22 @@ export function setMenuWords(words: MenuWordsDto): Promise<void> {
  */
 export function setMenuUndoOffered(offered: boolean): Promise<void> {
   return invoke("set_menu_undo_offered", { offered });
+}
+
+/**
+ * Says whether the list shows only unread mail, which the View menu's Only Unread Messages is
+ * checked by, and whether choosing it does anything now: not while the list is covered or gone.
+ */
+export function setMenuOnlyUnread(on: boolean, offered: boolean): Promise<void> {
+  return invoke("set_menu_only_unread", { on, offered });
+}
+
+/**
+ * Called when the View menu's Only Unread Messages is chosen: show the other of all mail and
+ * unread alone.
+ */
+export function onOnlyUnreadAsked(handle: () => void): Promise<() => void> {
+  return listen("only-unread:asked", () => handle());
 }
 
 /**

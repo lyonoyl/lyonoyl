@@ -7,7 +7,11 @@ export type MenuWordsDto = { settings: string, about: string, services: string, 
 /**
  * Close Window in the File menu.
  */
-fileClose: string, edit: string, undo: string, redo: string, cut: string, copy: string, paste: string, selectAll: string, view: string, window: string, minimize: string, zoom: string, 
+fileClose: string, edit: string, undo: string, redo: string, cut: string, copy: string, paste: string, selectAll: string, view: string, 
+/**
+ * Only Unread Messages in the View menu.
+ */
+onlyUnread: string, window: string, minimize: string, zoom: string, 
 /**
  * Close Window in the Window menu.
  */
