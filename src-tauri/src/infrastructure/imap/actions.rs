@@ -17,6 +17,10 @@
 //! refusal that came after a step the server carried out — the copy of a move, the deleted mark of
 //! an erase, the first of two flag changes — which a person taking the message back must not be
 //! told never happened.
+//!
+//! Making, renaming and deleting a mailbox go from here too, each over a conversation of its own,
+//! which the guard lets send those three and no other command that changes the server, and on which
+//! none of the commands above may go out.
 
 use async_imap::error::Error as ImapError;
 use async_imap::imap_proto::{MailboxDatum, Outcome, Response, ResponseCode, Status};
@@ -24,16 +28,19 @@ use async_imap::types::{Capabilities, Capability};
 use tokio::runtime::Handle;
 
 use super::answer::opens_with;
+use super::before_a_change::{divider_of, gone_or_refused, places_inside, still_the_one};
 use super::open_session;
 use crate::infrastructure::imap::read_only::ReadOnly;
 use crate::infrastructure::imap::ImapAccount;
-use crate::infrastructure::net::{Deadline, Silence, TransportPolicy};
+use crate::infrastructure::net::{Deadline, Silence, TransportPolicy, Waiting};
+use crate::ports::credential::Credential;
 use crate::ports::mail_actions::{
-    Acting, Filing, FilingError, MailActionError, MailActions, RefusedSearch, SentMail,
-    ServerAction,
+    Acting, Filing, FilingError, MailActionError, MailActions, MailboxChange, MailboxChangeError,
+    MailboxChanged, MailboxChanges, MailboxServers, RefusedSearch, SentMail, ServerAction,
 };
 use crate::ports::mail_provider::MailProviderError;
 use async_imap::types::NameAttribute;
+use lyonoyl_domain::account::MailAccount;
 use lyonoyl_domain::message::{Flags, UidValidity};
 use lyonoyl_domain::outgoing::Outgoing;
 
@@ -103,17 +110,34 @@ where
         };
 
         let outcome = self.runtime.block_on(carry_out_on(session, action));
+        self.closed_if_broken(&outcome);
+        outcome
+    }
 
-        // A conversation that failed without an answer — dropped, or gone silent — carries nothing
-        // further: whatever is sent down it next is sent into nothing. Closed where it is, inside
-        // the runtime its connection belongs to.
-        if outcome == Err(MailActionError::NotNow) {
+    fn holds(&mut self, mailbox: &str, named: &str) -> Result<bool, MailActionError> {
+        let Some(session) = self.session.as_mut() else {
+            return Err(MailActionError::NotNow);
+        };
+
+        let outcome = self.runtime.block_on(holds_on(session, mailbox, named));
+        self.closed_if_broken(&outcome);
+        outcome
+    }
+}
+
+impl<S> ImapActing<'_, S>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
+{
+    /// Closes a conversation that failed without an answer — dropped, or gone silent: it carries
+    /// nothing further, since whatever is sent down it next is sent into nothing. Closed where it
+    /// is, inside the runtime its connection belongs to.
+    fn closed_if_broken<T>(&mut self, outcome: &Result<T, MailActionError>) {
+        if matches!(outcome, Err(MailActionError::NotNow)) {
             if let Some(broken) = self.session.take() {
                 self.runtime.block_on(async move { drop(broken) });
             }
         }
-
-        outcome
     }
 }
 
@@ -419,7 +443,7 @@ where
 
 /// A mailbox name written as a quoted string, the way the client library writes one, or nothing
 /// for a name that a line cannot carry.
-fn quoted(name: &str) -> Option<String> {
+pub(super) fn quoted(name: &str) -> Option<String> {
     (!name.contains(['\r', '\n']))
         .then(|| format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\\\"")))
 }
@@ -700,6 +724,34 @@ where
     Ok(found)
 }
 
+/// Whether `mailbox` holds a message carrying the name `named`, opened to be read.
+///
+/// Asked of a move told before whose own folder is gone from this device. A server that will not
+/// open the mailbox or search it, or a name no line can carry, leaves what became of the move
+/// untold, which is a refusal: the person is shown the move. A search cut short or out of step is a
+/// conversation that broke.
+pub(crate) async fn holds_on<S>(
+    session: &mut async_imap::Session<S>,
+    mailbox: &str,
+    named: &str,
+) -> Result<bool, MailActionError>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
+{
+    session
+        .examine(mailbox)
+        .await
+        .map_err(|error| refused_or_not_now(&error))?;
+
+    match already_there(session, named).await {
+        Ok(Some(found)) => Ok(found),
+        Ok(None) | Err(FilingError::RefusedForNow | FilingError::RefusedForGood) => {
+            Err(MailActionError::Refused)
+        }
+        Err(FilingError::FolderUnreachable) => Err(MailActionError::NotNow),
+    }
+}
+
 /// Marks one message deleted and removes that one message.
 ///
 /// Refused outright on a server without `UIDPLUS`: see the note at the top of this file.
@@ -840,5 +892,279 @@ fn refused_or_not_now(error: &ImapError) -> MailActionError {
     match error {
         ImapError::No(_) | ImapError::Bad(_) => MailActionError::Refused,
         _ => MailActionError::NotNow,
+    }
+}
+
+/// Where an account's mailboxes are changed: its own server, reached as its actions are.
+pub struct ImapMailboxServers {
+    runtime: Handle,
+}
+
+impl ImapMailboxServers {
+    pub fn new(runtime: Handle) -> Self {
+        Self { runtime }
+    }
+}
+
+impl MailboxServers for ImapMailboxServers {
+    fn of(
+        &self,
+        account: &MailAccount,
+        credential: &Credential,
+    ) -> Result<Box<dyn MailboxChanges>, MailboxChangeError> {
+        Ok(Box::new(ImapMailboxChanges {
+            account: crate::infrastructure::imap::imap_account(account, credential),
+            policy: TransportPolicy::new().map_err(|_| MailboxChangeError::NotNow)?,
+            runtime: self.runtime.clone(),
+        }))
+    }
+}
+
+/// Changes one account's mailboxes themselves, over a conversation of its own for each change.
+///
+/// Apart from [`ImapMailActions`], which acts on messages: the two open different connections, and
+/// what changes about how one of them reaches the server does not change the other by accident.
+pub struct ImapMailboxChanges {
+    account: ImapAccount,
+    policy: TransportPolicy,
+    runtime: Handle,
+}
+
+impl MailboxChanges for ImapMailboxChanges {
+    fn change(&self, change: MailboxChange<'_>) -> Result<MailboxChanged, MailboxChangeError> {
+        self.runtime.block_on(async {
+            // A person is waiting on this, so it goes as the probe of a server paused after a round
+            // failed, rather than being refused without the server being asked.
+            let stream = self
+                .policy
+                .connect_retrying_for(&self.account.endpoint, Waiting::Person)
+                .await
+                .map_err(|_| MailboxChangeError::NotNow)?;
+
+            // The one kind of connection that may make, rename or delete a mailbox. It may send
+            // nothing else that changes the server, and opens no mailbox. Opened for this change
+            // and closed after it, under the same deadline every conversation has.
+            let client = async_imap::Client::new(Deadline::over(
+                ReadOnly::arranging(stream),
+                Silence::of(self.policy.read_timeout()),
+            ));
+
+            let session =
+                open_session(client, &self.account)
+                    .await
+                    .map_err(|error| match error {
+                        MailProviderError::Unauthorized => MailboxChangeError::Unauthorized,
+                        _ => MailboxChangeError::NotNow,
+                    })?;
+
+            change_and_leave(session, change).await
+        })
+    }
+}
+
+/// Makes, renames or deletes a mailbox on a session that is already open, and ends the
+/// conversation.
+///
+/// Ended the polite way only where the conversation is known to be whole: a change made, or one
+/// the server refused in so many words. A change the server could not be asked, or did not confirm,
+/// may be a conversation that broke, and one of those carries nothing further, the rule filing
+/// keeps (`file_and_leave`): a sign-out written into it is a minute spent waiting on a server that
+/// is not listening, or on one that will not stop talking, which the deadline on the connection
+/// never meets. Dropped instead, inside the runtime its connection belongs to. A server that said
+/// "not now" in so many words loses a goodbye and nothing else.
+pub(crate) async fn change_and_leave<S>(
+    mut session: async_imap::Session<S>,
+    change: MailboxChange<'_>,
+) -> Result<MailboxChanged, MailboxChangeError>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
+{
+    let outcome = change_on(&mut session, change).await;
+
+    match &outcome {
+        Ok(_)
+        | Err(
+            MailboxChangeError::Taken
+            | MailboxChangeError::NotThere
+            | MailboxChangeError::HoldsOthers
+            | MailboxChangeError::Replaced
+            | MailboxChangeError::Unauthorized
+            | MailboxChangeError::Refused,
+        ) => {
+            let _ = session.logout().await;
+        }
+        Err(MailboxChangeError::NotNow | MailboxChangeError::NotConfirmed) => drop(session),
+    }
+
+    outcome
+}
+
+/// Makes, renames or deletes a mailbox on a session that is already open.
+///
+/// Written out and read here rather than sent by the client library's own methods: those keep what
+/// a refusal says only as text made for a developer, and what a refusal says decides what the
+/// person is told — a name taken, a mailbox gone, a moment's matter. Generic over the stream so a
+/// scripted server can drive it.
+///
+/// A mailbox this device read is asked which it is first: one made again under the same name since
+/// is another, which the person has never been shown. A rename asks the character the server
+/// divides names by, which the mailboxes inside go on under the new name with, and a deletion what
+/// is inside (`before_a_change.rs`).
+pub(crate) async fn change_on<S>(
+    session: &mut async_imap::Session<S>,
+    change: MailboxChange<'_>,
+) -> Result<MailboxChanged, MailboxChangeError>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
+{
+    // A name a line cannot carry is one no server has, and nothing is sent for it. Nor for the
+    // inbox, whatever it is spelled like: nothing here asks to change it, and this is the line
+    // under that.
+    let spelled = |name: &str| {
+        if name.eq_ignore_ascii_case("INBOX") {
+            return Err(MailboxChangeError::Refused);
+        }
+        quoted(name).ok_or(MailboxChangeError::Refused)
+    };
+
+    match change {
+        MailboxChange::Make { name } => {
+            sent(
+                session,
+                &format!("CREATE {}", spelled(name)?),
+                Asked::Making,
+            )
+            .await?;
+            Ok(MailboxChanged::default())
+        }
+        MailboxChange::Rename { from, to, as_read } => {
+            let (old, new) = (spelled(from)?, spelled(to)?);
+            if let Some(read) = as_read {
+                still_the_one(session, &old, read).await?;
+            }
+            let divider = divider_of(session, from).await?;
+            match sent(session, &format!("RENAME {old} {new}"), Asked::Renaming).await {
+                Ok(()) => Ok(MailboxChanged { divider }),
+                Err(MailboxChangeError::NotThere) => Err(gone_or_refused(session, from).await),
+                Err(refused) => Err(refused),
+            }
+        }
+        MailboxChange::Delete { name, as_read } => {
+            let spelled_name = spelled(name)?;
+            if let Some(read) = as_read {
+                still_the_one(session, &spelled_name, read).await?;
+            }
+            for place in places_inside(session, name).await? {
+                let line = format!(
+                    "DELETE {}",
+                    quoted(&place).ok_or(MailboxChangeError::Refused)?
+                );
+                match sent(session, &line, Asked::Deleting).await {
+                    // Gone already: a server that keeps a place only over others takes it away
+                    // with the last of them.
+                    Ok(()) | Err(MailboxChangeError::NotThere) => {}
+                    Err(refused) => return Err(refused),
+                }
+            }
+            sent(session, &format!("DELETE {spelled_name}"), Asked::Deleting).await?;
+            Ok(MailboxChanged::default())
+        }
+    }
+}
+
+/// Which change a line asks for, which decides what a refusal of it can mean.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    Making,
+    Renaming,
+    Deleting,
+}
+
+/// Sends one change and reads the answer to the line that ends it.
+///
+/// Once the change is sent, an answer that does not come is a change the server may have made: it
+/// is said so, rather than taken for a server that was never reached.
+async fn sent<S>(
+    session: &mut async_imap::Session<S>,
+    command: &str,
+    asked_for: Asked,
+) -> Result<(), MailboxChangeError>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
+{
+    let asked = session
+        .run_command(command)
+        .await
+        // Written or not as far as this side can tell, the line may have reached the server.
+        .map_err(|_| MailboxChangeError::NotConfirmed)?;
+
+    for _ in 0..LINES_AN_ANSWER_IS_READ_IN {
+        let Some(line) = session
+            .read_response()
+            .await
+            .map_err(|_| MailboxChangeError::NotConfirmed)?
+        else {
+            return Err(MailboxChangeError::NotConfirmed);
+        };
+
+        match line.parsed() {
+            Response::Done {
+                tag,
+                status,
+                outcome: Outcome { information, .. },
+            } if tag == &asked => {
+                return match status {
+                    Status::Ok => Ok(()),
+                    Status::No | Status::Bad => {
+                        Err(refusal_of_a_change(information.as_deref(), asked_for))
+                    }
+                    _ => Err(MailboxChangeError::NotConfirmed),
+                };
+            }
+            Response::Data {
+                status: Status::Bye,
+                ..
+            } => return Err(MailboxChangeError::NotConfirmed),
+            _ => {}
+        }
+    }
+
+    // A server that keeps talking past any honest answer: a conversation that broke, with the
+    // change already sent.
+    Err(MailboxChangeError::NotConfirmed)
+}
+
+/// The code a refusal opens with when the name asked for is taken (RFC 5530).
+const TAKEN: [&str; 1] = ["[ALREADYEXISTS]"];
+
+/// The code a refusal of a deletion opens with when other mailboxes sit inside the one asked about
+/// (RFC 9051): made inside it since it was listed, in the moment before the deletion was sent.
+const HOLDS_OTHERS: [&str; 1] = ["[HASCHILDREN]"];
+
+/// The code a refusal opens with when the mailbox the change is about is not there (RFC 5530).
+pub(super) const NOT_THERE: [&str; 1] = ["[NONEXISTENT]"];
+
+/// The codes a refusal opens with when it is a moment's matter: a part of the server down, or the
+/// mailbox in use.
+pub(super) const NOT_NOW: [&str; 2] = ["[UNAVAILABLE]", "[INUSE]"];
+
+/// What a refusal of a change to a mailbox says about itself, by the code the server's words open
+/// with, read for the change it refuses: a deletion names no name to be taken, only a deletion has
+/// mailboxes inside the one it is about in its way, and a mailbox being made is none the server has
+/// to be gone, so a code saying a mailbox is not there is about a name it will not make one under.
+/// A refusal with no code, or one in none of the lists, is one asking again will not change: a name
+/// the server cannot take, a change it does not permit. One for a moment is a change the server did
+/// not make now, and the person is told to ask again in a moment as for one whose answer was lost.
+fn refusal_of_a_change(said: Option<&str>, asked: Asked) -> MailboxChangeError {
+    if asked != Asked::Deleting && opens_with(said, &TAKEN) {
+        MailboxChangeError::Taken
+    } else if asked == Asked::Deleting && opens_with(said, &HOLDS_OTHERS) {
+        MailboxChangeError::HoldsOthers
+    } else if asked != Asked::Making && opens_with(said, &NOT_THERE) {
+        MailboxChangeError::NotThere
+    } else if opens_with(said, &NOT_NOW) {
+        MailboxChangeError::NotConfirmed
+    } else {
+        MailboxChangeError::Refused
     }
 }

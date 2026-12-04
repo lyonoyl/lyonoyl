@@ -43,6 +43,14 @@ export const ERROR_MESSAGE_KEYS: Record<ErrorCode, TranslationKey> = {
   fileNotOpened: "error.fileNotOpened",
   fileNotThere: "error.fileNotThere",
   messageNotReadNow: "error.messageNotReadNow",
+  folderNameTaken: "error.folderNameTaken",
+  folderNameUnwritable: "error.folderNameUnwritable",
+  folderChangeRefused: "error.folderChangeRefused",
+  messagesStillLeaving: "error.messagesStillLeaving",
+  folderNotThere: "error.folderNotThere",
+  folderChangeNotConfirmed: "error.folderChangeNotConfirmed",
+  folderNameTooLong: "error.folderNameTooLong",
+  folderHoldsFolders: "error.folderHoldsFolders",
 };
 
 /**

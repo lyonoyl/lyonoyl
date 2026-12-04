@@ -182,6 +182,7 @@ beforeEach(() => {
             unread: 0,
             draftsHere: 0,
             canReceive: true,
+            canBeChanged: false,
           },
           {
             folderId: "8",
@@ -191,6 +192,7 @@ beforeEach(() => {
             unread: 0,
             draftsHere: 0,
             canReceive: true,
+            canBeChanged: true,
           },
           {
             folderId: "9",
@@ -200,6 +202,7 @@ beforeEach(() => {
             unread: 0,
             draftsHere: 0,
             canReceive: false,
+            canBeChanged: false,
           },
         ],
       },

@@ -4,10 +4,12 @@ use crate::ports::account_repository::AccountRepositoryError;
 use crate::ports::credential_store::CredentialError;
 use crate::ports::file_export::FileExportError;
 use crate::ports::file_opening::FileOpeningError;
+use crate::ports::mail_actions::MailboxChangeError;
 use crate::ports::mail_index::MailIndexError;
 use crate::ports::mail_provider::MailProviderError;
 use crate::ports::op_log::OperationLogError;
 use crate::ports::settings_repository::SettingsError;
+use lyonoyl_domain::folder::FolderNameError;
 
 /// What a use case can fail with.
 ///
@@ -131,6 +133,76 @@ pub enum UseCaseError {
     /// different question rather than the same one repeated.
     #[error("every place a message is read in is taken")]
     TooBusyToRead,
+
+    /// A folder with no name. The window lets nobody save an empty name, so this is a caller that
+    /// skipped it.
+    #[error("a folder name is required")]
+    FolderNameRequired,
+    #[error("that folder name is too long")]
+    FolderNameTooLong,
+    /// A line break or another control character, which no folder name holds.
+    #[error("a folder name may not hold a control character")]
+    FolderNameUnwritable,
+    /// The account has a folder under that name already, or the name is the inbox's.
+    #[error("that account has a folder of that name already")]
+    FolderNameTaken,
+    /// Named a folder of an account other than the one given.
+    #[error("that folder belongs to another account")]
+    UnknownFolder,
+    /// The inbox, or a folder the server marks for a purpose. The window never offers to change
+    /// one, so this is a caller that skipped it.
+    #[error("that folder is not one a person changes")]
+    FolderNotTheirs,
+    /// A message is still on its way out of the folder: a move or a delete the server has not
+    /// carried out yet, which a deletion now would take with the folder. A moment later it has.
+    #[error("a message is still on its way out of that folder")]
+    MessagesStillLeaving,
+    /// The server would not make, rename or delete the folder, and asking again will not change
+    /// that. Nothing was changed, on the server or here.
+    #[error("the server would not change that folder")]
+    FolderChangeRefused,
+    /// The folder is no longer on the server as this device knows it: deleted or renamed on another
+    /// device since this one last read the account, or replaced by another under the same name, or
+    /// gone from this device already, where a pass found it gone. Nothing was changed, and the next
+    /// pass shows what the server holds.
+    #[error("that folder is no longer on the server")]
+    FolderNotThere,
+    /// The server did not say the change was made: the answer was lost, or the server could not
+    /// do it, or say which folder the name is, at that moment. The next pass shows whether it was.
+    #[error("the server did not confirm the change to that folder")]
+    FolderChangeNotConfirmed,
+    /// Other folders sit inside the folder to be deleted, and none is deleted with another inside
+    /// it. Nothing was changed, and deleting those first is a way through.
+    #[error("other folders sit inside that folder")]
+    FolderHoldsFolders,
+}
+
+impl From<FolderNameError> for UseCaseError {
+    fn from(error: FolderNameError) -> Self {
+        match error {
+            FolderNameError::Empty => Self::FolderNameRequired,
+            FolderNameError::TooLong => Self::FolderNameTooLong,
+            FolderNameError::Unwritable => Self::FolderNameUnwritable,
+        }
+    }
+}
+
+impl From<MailboxChangeError> for UseCaseError {
+    fn from(error: MailboxChangeError) -> Self {
+        match error {
+            // A moment's matter, like a network that is not there: asking again later is another
+            // question.
+            MailboxChangeError::NotNow => Self::Offline,
+            MailboxChangeError::NotConfirmed => Self::FolderChangeNotConfirmed,
+            MailboxChangeError::Taken => Self::FolderNameTaken,
+            MailboxChangeError::Unauthorized => Self::Unauthorized,
+            // The folder the change is about is not on the server as this device knows it, so
+            // there is nothing to change, and the next pass shows what is there instead.
+            MailboxChangeError::NotThere | MailboxChangeError::Replaced => Self::FolderNotThere,
+            MailboxChangeError::HoldsOthers => Self::FolderHoldsFolders,
+            MailboxChangeError::Refused => Self::FolderChangeRefused,
+        }
+    }
 }
 
 impl From<MailProviderError> for UseCaseError {

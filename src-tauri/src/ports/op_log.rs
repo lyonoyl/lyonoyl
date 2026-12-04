@@ -453,3 +453,27 @@ impl<L: OperationLog + ?Sized> OperationLog for &L {
         (**self).record(account_id, replacing, operation)
     }
 }
+
+/// What removing a folder waits for.
+///
+/// Apart from [`OperationLog`] because only that one use case asks it, and the queue's own work
+/// never does.
+pub trait WaitingToLeave: Send + Sync {
+    /// Whether a filing out of this folder — a move, or a delete — is written down and the server
+    /// has not carried it out yet, or may not have.
+    ///
+    /// Removing the folder first would take the message with it, from a folder the person had
+    /// already filed it out of.
+    fn waiting_to_leave(
+        &self,
+        account_id: &str,
+        folder: FolderId,
+    ) -> Result<bool, OperationLogError>;
+
+    /// Tells every filing out of this folder that waits its turn — a move or a delete held back
+    /// after the server refused it for a moment — to go at the next push instead.
+    ///
+    /// Asked only while the account is held for the folder's change, when no round holds any of
+    /// them: a round holds what it is sending the same way, by its turn.
+    fn hurry(&self, account_id: &str, folder: FolderId) -> Result<(), OperationLogError>;
+}

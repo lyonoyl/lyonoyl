@@ -27,8 +27,9 @@ pub struct SyncReportDto {
 
 /// Reads one account: which mailboxes it has, then what is in each of them.
 ///
-/// Reading only. Nothing is created, renamed, moved or removed on the server; no folder and no
-/// message is removed here either.
+/// Reading only on the server: nothing is created, renamed, moved or deleted there. What changes
+/// here is what the server already has: a folder it no longer lists goes, with its copies, and one
+/// renamed elsewhere comes back under its new name.
 #[tauri::command]
 pub async fn sync_account(
     app: tauri::AppHandle,

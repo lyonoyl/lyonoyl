@@ -52,6 +52,7 @@ const FOLDERS = {
           unread: 0,
           draftsHere: 0,
           canReceive: true,
+          canBeChanged: false,
         },
         {
           folderId: "5",
@@ -61,6 +62,7 @@ const FOLDERS = {
           unread: 0,
           draftsHere: 0,
           canReceive: true,
+          canBeChanged: true,
         },
       ],
     },

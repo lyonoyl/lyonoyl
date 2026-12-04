@@ -162,6 +162,25 @@ refuses_each() {     # refuses_each <what the message should mention>...
 
 # The other half of a gate: what it must NOT refuse. A rule that catches everything catches nothing,
 # because the first false refusal is the day somebody adds an exemption and stops reading it.
+# A probe refused for one reason and not for another: what the gate says holds the first and never
+# the second, as a client made over the guard where no connection is opened is refused for where it
+# is, and not for what it is made over.
+refuses_but_not() {  # refuses_but_not <what the message should mention> <what it must not>
+  local said
+  said="$(bash scripts/check-layering.sh 2>&1)"
+
+  if printf '%s' "$said" | grep -qF "$1"; then
+    printf '  refused: %s\n' "$1"
+  else
+    printf '\033[31m  LET THROUGH: %s\033[0m\n' "$1"
+    missed=1
+  fi
+  if printf '%s' "$said" | grep -qF "$2"; then
+    printf '\033[31m  REFUSED WRONGLY: %s\033[0m\n' "$2"
+    missed=1
+  fi
+}
+
 allows() {           # allows <what was tried>
   local said
   said="$(bash scripts/check-layering.sh 2>&1)"
@@ -476,6 +495,37 @@ PLANTED
 allows "the purpose named, and the trait an acting session is driven through"
 rm -f "$PROBE_RS"
 
+# A connection opened to arrange anywhere but the file that makes, renames and deletes mailboxes, by
+# the same roads: on one of them the guard lets `CREATE`, `RENAME` and `DELETE` through.
+cat > "$PROBE_IMAP" <<'PLANTED'
+pub fn probe(stream: TcpStream) -> ReadOnly<TcpStream> {
+    ReadOnly::arranging(stream)
+}
+PLANTED
+cat > "$PROBE_RS" <<'PLANTED'
+pub fn probe(stream: TcpStream) -> ReadOnly<TcpStream> {
+    ReadOnly::<TcpStream>::arranging(stream)
+}
+PLANTED
+cat > "$PROBE_CMD_RS" <<'PLANTED'
+pub fn probe(stream: TcpStream) -> ReadOnly<TcpStream> {
+    <ReadOnly<TcpStream>>::r#arranging(stream)
+}
+PLANTED
+cat > "$PROBE_APP" <<'PLANTED'
+use crate::infrastructure::imap::read_only::ReadOnly as Guard;
+
+pub fn probe(stream: Option<TcpStream>) -> Option<Guard<TcpStream>> {
+    stream.map(Guard::arranging)
+}
+PLANTED
+refuses_each \
+  "a connection opened to arrange -> $PROBE_IMAP" \
+  "a connection opened to arrange -> $PROBE_RS" \
+  "a connection opened to arrange -> $PROBE_CMD_RS" \
+  "a connection opened to arrange -> $PROBE_APP"
+rm -f "$PROBE_IMAP" "$PROBE_RS" "$PROBE_CMD_RS" "$PROBE_APP"
+
 # A client of the IMAP library made where no connection is opened, by each road to it. The first is
 # a file that signs in on its own: the plain constructor, beside the reading code, with the deadline
 # every connection has and no guard, refused both for where it is and for what it is made over. The
@@ -561,6 +611,16 @@ refuses_each \
   "$imported -> $PROBE_CMD_RS:26:" \
   "$imported -> $PROBE_CMD_RS:27:"
 rm -f "$PROBE_IMAP" "$PROBE_RS" "$PROBE_CMD_RS"
+
+# A client made over a connection opened to arrange, beside the reading code: guarded, and in the
+# wrong file all the same.
+cat > "$PROBE_IMAP" <<'PLANTED'
+pub async fn probe(stream: TcpStream) {
+    let client = async_imap::Client::new(Deadline::over(ReadOnly::arranging(stream), Silence::of(WAIT)));
+}
+PLANTED
+refuses_but_not "$outside -> $PROBE_IMAP:2:" "$unguarded -> $PROBE_IMAP:2:"
+rm -f "$PROBE_IMAP"
 
 # And what only shares the library, beside the reading code that uses it: its errors and its types,
 # everything in one of its modules, on its own and inside a group from the root, a group from its

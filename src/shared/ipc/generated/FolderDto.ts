@@ -26,4 +26,9 @@ draftsHere: number,
  * a role is added. What the interface needs to know is whether to offer the folder, and that
  * is what it is told.
  */
-canReceive: boolean, };
+canReceive: boolean, 
+/**
+ * Whether the person may rename or delete it: a folder of their own, and not the inbox or one
+ * the server marks for a purpose. A flag for the same reason as the one above.
+ */
+canBeChanged: boolean, };

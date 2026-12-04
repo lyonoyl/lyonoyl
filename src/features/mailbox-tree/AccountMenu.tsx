@@ -1,3 +1,5 @@
+import { useRef } from "react";
+
 import type { AccountGroupDto } from "@/shared/ipc/generated/AccountGroupDto";
 import type { AccountNodeDto } from "@/shared/ipc/generated/AccountNodeDto";
 import { placeAccountInGroup } from "@/shared/ipc/client";
@@ -87,18 +89,34 @@ export type AccountActions = {
   settings: (accountId: string) => void;
   /** Its group changed, so the sidebar reads itself again. */
   regrouped: () => void;
+  /**
+   * A folder of it was made, renamed or deleted, or the server's answer to such a change showed
+   * the sidebar behind it. The sidebar and the list read the folders again, and the account is
+   * read again at once: what moved with the folder — the folders inside one renamed or deleted, the
+   * messages one deleted held — settles now rather than at the next pass.
+   */
+  foldersChanged: (account: AccountNodeDto) => void;
 };
 
 export function AccountMenu({
   account,
   actions,
+  onNewFolder,
   t,
 }: {
   account: AccountNodeDto;
   actions: AccountActions;
+  /** Opens the panel making a folder in this account, once the menu has closed. */
+  onNewFolder: () => void;
   t: Translator;
 }) {
   const { groups } = actions;
+  /**
+   * Whether a new folder was chosen, its panel opened once the menu has closed and given the focus
+   * back: opened at the press, the panel's field had the focus taken from it by the menu on its way
+   * out.
+   */
+  const making = useRef(false);
   const { language } = useI18n();
   const email = account.email;
   const holding =
@@ -106,9 +124,23 @@ export function AccountMenu({
     NO_GROUP;
 
   return (
-    <ContextMenuContent aria-label={t("account.menuFor", { email })}>
+    <ContextMenuContent
+      aria-label={t("account.menuFor", { email })}
+      onCloseAutoFocus={() => {
+        if (!making.current) return;
+        making.current = false;
+        onNewFolder();
+      }}
+    >
       <ContextMenuItem onSelect={() => actions.sync(account)}>
         {t("account.getMail")}
+      </ContextMenuItem>
+      <ContextMenuItem
+        onSelect={() => {
+          making.current = true;
+        }}
+      >
+        {t("account.newFolder")}
       </ContextMenuItem>
 
       {/* Offered only where there is somewhere to move to. A submenu whose one entry is "not in a

@@ -1134,10 +1134,22 @@ fn a_mailbox_that_is_already_there_keeps_its_identifier() {
     let db = TempIndex::new("record-existing");
     let recorded = db
         .index
-        .record_folders(1, &[record("INBOX", FolderRole::Inbox)])
+        .record_folders(
+            1,
+            &[
+                record("INBOX", FolderRole::Inbox),
+                record("Archive", FolderRole::Archive),
+            ],
+        )
         .expect("the listing is recorded");
 
-    assert_eq!(recorded[0].1, folder(1));
+    assert_eq!(
+        recorded,
+        vec![
+            ("INBOX".to_owned(), folder(1)),
+            ("Archive".to_owned(), folder(2))
+        ]
+    );
     assert_eq!(
         db.count("SELECT count(*) FROM folders WHERE account_id = 1"),
         2
@@ -1210,21 +1222,406 @@ fn two_accounts_may_both_have_a_mailbox_of_the_same_name() {
 }
 
 #[test]
-fn a_mailbox_missing_from_a_listing_is_left_alone() {
-    // A partial answer from a server is not proof that a mailbox is gone, and the mail in it
-    // is the only copy on this device.
+fn a_mailbox_missing_from_a_whole_listing_goes_with_its_copies_and_its_messages_stay() {
+    // Removed on another device, or by the provider's own pages: the listing is whole, so what it
+    // does not hold the server does not have. The messages wait for the end of the pass, where one
+    // found in another folder keeps its name.
     use lyonoyl_domain::folder::FolderRole;
 
-    let db = TempIndex::new("record-no-removal");
+    let db = TempIndex::new("record-removal");
+    db.index
+        .apply(
+            &delta(
+                2,
+                vec![arrival(10, Some("<kept@example.com>"), Flags::NONE)],
+            ),
+            &[],
+            &SyncCursor::new("11"),
+            FlagScope::Placement,
+        )
+        .expect("a message in the archive");
+    assert_eq!(
+        db.count("SELECT count(*) FROM message_placements WHERE folder_id = 2"),
+        1,
+        "the fixture did not file anything where this test is about"
+    );
+
     db.index
         .record_folders(1, &[record("INBOX", FolderRole::Inbox)])
         .expect("the listing is recorded");
 
     assert_eq!(
         db.count("SELECT count(*) FROM folders WHERE account_id = 1"),
-        2,
-        "the archive that was not listed is still there"
+        1,
+        "the archive the server no longer lists is still here"
     );
+    assert_eq!(db.count("SELECT count(*) FROM message_placements"), 0);
+    assert_eq!(db.count("SELECT count(*) FROM messages"), 1);
+    assert_eq!(
+        db.index.unplaced(1).expect("readable").len(),
+        1,
+        "the message waits to be found again, or forgotten at the end of the pass"
+    );
+}
+
+#[test]
+fn a_mailbox_renamed_elsewhere_is_a_new_folder_under_its_new_name() {
+    use lyonoyl_domain::folder::FolderRole;
+
+    let db = TempIndex::new("record-renamed-elsewhere");
+    let recorded = db
+        .index
+        .record_folders(
+            1,
+            &[
+                record("INBOX", FolderRole::Inbox),
+                record("Archive 2026", FolderRole::Archive),
+            ],
+        )
+        .expect("the listing is recorded");
+
+    assert_eq!(recorded[0], ("INBOX".to_owned(), folder(1)));
+    assert_eq!(recorded[1].0, "Archive 2026");
+    assert_ne!(
+        recorded[1].1,
+        folder(2),
+        "a name the server never listed is not this folder"
+    );
+    assert_eq!(
+        db.count("SELECT count(*) FROM folders WHERE account_id = 1 AND name = 'Archive'"),
+        0
+    );
+}
+
+#[test]
+fn a_listing_without_the_inbox_removes_nothing() {
+    // Every server has an inbox, so a listing that names none is not a list of what a server
+    // holds, whatever its last line said, and nothing is taken from it.
+    use lyonoyl_domain::folder::FolderRole;
+
+    let db = TempIndex::new("record-no-inbox");
+    db.index
+        .record_folders(1, &[record("Projects", FolderRole::Custom)])
+        .expect("the listing is recorded");
+
+    assert_eq!(
+        db.count("SELECT count(*) FROM folders WHERE account_id = 1"),
+        3,
+        "the inbox and the archive were taken on the word of a listing without an inbox"
+    );
+}
+
+#[test]
+fn a_listing_of_one_account_takes_nothing_from_another() {
+    use lyonoyl_domain::folder::FolderRole;
+
+    let db = TempIndex::new("record-other-account");
+    db.index
+        .record_folders(2, &[record("INBOX", FolderRole::Inbox)])
+        .expect("the listing is recorded");
+
+    assert_eq!(
+        db.count("SELECT count(*) FROM folders WHERE account_id = 1"),
+        2,
+        "the first account lost a folder to the second one's listing"
+    );
+}
+
+#[test]
+fn a_folder_made_here_is_recorded_as_the_persons_and_found_by_its_name() {
+    use crate::ports::mail_index::{KnownFolder, KnownFolders};
+    use lyonoyl_domain::folder::FolderRole;
+
+    let db = TempIndex::new("folder-made");
+    let made = db.index.made(1, "Projects").expect("recorded");
+
+    assert_eq!(db.index.named(1, "Projects").expect("readable"), Some(made));
+    assert_eq!(db.index.named(2, "Projects").expect("readable"), None);
+    assert_eq!(
+        db.index.known(made).expect("readable"),
+        Some(KnownFolder {
+            account: 1,
+            name: "Projects".to_owned(),
+            role: FolderRole::Custom,
+            uid_validity: None,
+        })
+    );
+    assert_eq!(
+        db.index.made(1, "Projects").expect("recorded"),
+        made,
+        "a folder a pass recorded a moment ago is the folder"
+    );
+    assert_eq!(db.index.known(folder(99)).expect("readable"), None);
+}
+
+#[test]
+fn a_folder_read_here_is_known_by_the_reading_it_was_read_under() {
+    // What a rename or a deletion asks the server about first: a mailbox under the same name with
+    // another reading is not this folder.
+    use crate::ports::mail_index::KnownFolders;
+
+    let db = TempIndex::new("folder-known-reading");
+    assert_eq!(
+        db.index
+            .known(folder(2))
+            .expect("readable")
+            .map(|known| known.uid_validity),
+        Some(None),
+        "a folder never read has no reading"
+    );
+
+    db.index
+        .apply(
+            &delta(2, Vec::new()),
+            &[],
+            &SyncCursor::new("1"),
+            FlagScope::Placement,
+        )
+        .expect("the folder is read");
+
+    assert_eq!(
+        db.index
+            .known(folder(2))
+            .expect("readable")
+            .map(|known| known.uid_validity),
+        Some(Some(generation(7)))
+    );
+}
+
+#[test]
+fn a_folder_renamed_here_keeps_its_identifier_its_copies_and_its_reading() {
+    use crate::ports::mail_index::KnownFolders;
+
+    let db = TempIndex::new("folder-renamed");
+    db.index
+        .apply(
+            &delta(
+                2,
+                vec![arrival(10, Some("<kept@example.com>"), Flags::NONE)],
+            ),
+            &[],
+            &SyncCursor::new("11"),
+            FlagScope::Placement,
+        )
+        .expect("a message in the folder");
+
+    db.index
+        .renamed(folder(2), "&BCAEMAQxBD4EQgQw-", None)
+        .expect("renamed");
+
+    assert_eq!(
+        db.index.named(1, "&BCAEMAQxBD4EQgQw-").expect("readable"),
+        Some(folder(2))
+    );
+    assert_eq!(db.index.named(1, "Archive").expect("readable"), None);
+    assert_eq!(
+        db.count("SELECT count(*) FROM message_placements WHERE folder_id = 2"),
+        1
+    );
+    let state = db.index.folder_state(folder(2)).expect("readable");
+    assert_eq!(state.name, "&BCAEMAQxBD4EQgQw-");
+    assert_eq!(state.cursor.expect("kept").as_str(), "11");
+    assert_eq!(state.uid_validity, Some(generation(7)));
+}
+
+#[test]
+fn a_rename_into_a_name_a_stale_folder_holds_takes_the_stale_one_away() {
+    use crate::ports::mail_index::KnownFolders;
+
+    let db = TempIndex::new("folder-renamed-over");
+    let stale = db.index.made(1, "Jobs").expect("recorded");
+
+    db.index.renamed(folder(2), "Jobs", None).expect("renamed");
+
+    assert_eq!(
+        db.index.named(1, "Jobs").expect("readable"),
+        Some(folder(2))
+    );
+    assert_eq!(db.index.known(stale).expect("readable"), None);
+}
+
+#[test]
+fn the_folders_inside_a_renamed_folder_are_renamed_with_it_and_keep_everything_else() {
+    use crate::ports::mail_index::KnownFolders;
+
+    // `Archive` is folder 2; inside it on a server that divides names by `/`, one folder holding a
+    // message, one inside that, and beside it two whose names only begin as its name does, one of
+    // them spelled with the wildcards a statement's pattern would take for anything.
+    let db = TempIndex::new("folder-renamed-inside");
+    let inside = db.index.made(1, "Archive/2026").expect("recorded");
+    let deeper = db.index.made(1, "Archive/2026/May").expect("recorded");
+    let beside = db.index.made(1, "Archives").expect("recorded");
+    let wild = db.index.made(1, "Archive%_old").expect("recorded");
+    let stale = db.index.made(1, "Old/2026").expect("recorded");
+    db.index
+        .apply(
+            &delta(
+                inside.get(),
+                vec![arrival(10, Some("<inside@example.com>"), Flags::NONE)],
+            ),
+            &[],
+            &SyncCursor::new("11"),
+            FlagScope::Placement,
+        )
+        .expect("a message in the folder inside");
+
+    db.index
+        .renamed(folder(2), "Old", Some("/"))
+        .expect("renamed");
+
+    for (id, name) in [
+        (folder(2), "Old"),
+        (inside, "Old/2026"),
+        (deeper, "Old/2026/May"),
+        (beside, "Archives"),
+        (wild, "Archive%_old"),
+    ] {
+        assert_eq!(
+            db.index.named(1, name).expect("readable"),
+            Some(id),
+            "{name}"
+        );
+    }
+    assert_eq!(db.index.known(stale).expect("readable"), None);
+    assert_eq!(
+        db.count(&format!(
+            "SELECT count(*) FROM message_placements WHERE folder_id = {}",
+            inside.get()
+        )),
+        1
+    );
+    assert_eq!(
+        db.index
+            .folder_state(inside)
+            .expect("readable")
+            .cursor
+            .expect("kept")
+            .as_str(),
+        "11"
+    );
+}
+
+#[test]
+fn a_rename_of_a_folder_a_pass_took_away_meanwhile_changes_nothing() {
+    use crate::ports::mail_index::KnownFolders;
+
+    let db = TempIndex::new("folder-renamed-gone");
+    let recorded_by_the_pass = db.index.made(1, "Jobs").expect("recorded");
+
+    db.index
+        .renamed(folder(99), "Jobs", Some("/"))
+        .expect("nothing to rename");
+
+    assert_eq!(
+        db.index.named(1, "Jobs").expect("readable"),
+        Some(recorded_by_the_pass),
+        "the folder the pass recorded under the new name was taken away"
+    );
+}
+
+#[test]
+fn a_folder_removed_here_goes_with_its_copies_and_its_messages_wait() {
+    use crate::ports::mail_index::KnownFolders;
+
+    let db = TempIndex::new("folder-removed");
+    db.index
+        .apply(
+            &delta(
+                2,
+                vec![arrival(10, Some("<kept@example.com>"), Flags::NONE)],
+            ),
+            &[],
+            &SyncCursor::new("11"),
+            FlagScope::Placement,
+        )
+        .expect("a message in the folder");
+
+    db.index.removed(folder(2)).expect("removed");
+
+    assert_eq!(db.index.known(folder(2)).expect("readable"), None);
+    assert_eq!(db.count("SELECT count(*) FROM message_placements"), 0);
+    assert_eq!(db.count("SELECT count(*) FROM folder_days"), 0);
+    assert_eq!(db.count("SELECT count(*) FROM messages"), 1);
+    assert_eq!(db.index.unplaced(1).expect("readable").len(), 1);
+}
+
+/// Two copies of one message in the archive: a message filed there twice, or delivered twice under
+/// one Message-ID, which the index keeps as one message with two places in one folder.
+fn an_archive_holding_one_message_twice(name: &str) -> TempIndex {
+    let db = TempIndex::new(name);
+    db.index
+        .apply(
+            &delta(
+                2,
+                vec![
+                    arrival(10, Some("<twice@example.com>"), Flags::NONE),
+                    arrival(11, Some("<twice@example.com>"), Flags::NONE),
+                ],
+            ),
+            &[],
+            &SyncCursor::new("12"),
+            FlagScope::Placement,
+        )
+        .expect("two copies of one message");
+    assert_eq!(
+        (
+            db.count("SELECT count(*) FROM message_placements WHERE folder_id = 2"),
+            db.count("SELECT count(*) FROM messages"),
+        ),
+        (2, 1),
+        "the fixture did not file one message twice"
+    );
+    db
+}
+
+/// What is left of the archive once it is gone: nothing of it, and the message waiting.
+fn assert_the_archive_went_whole(db: &TempIndex) {
+    assert_eq!(db.count("SELECT count(*) FROM folders WHERE id = 2"), 0);
+    assert_eq!(db.count("SELECT count(*) FROM message_placements"), 0);
+    assert_eq!(db.count("SELECT count(*) FROM folder_days"), 0);
+    assert_eq!(db.count("SELECT count(*) FROM messages"), 1);
+}
+
+#[test]
+fn a_folder_holding_one_message_twice_goes_when_a_whole_listing_leaves_it_out() {
+    use lyonoyl_domain::folder::FolderRole;
+
+    let db = an_archive_holding_one_message_twice("record-removal-twice");
+
+    db.index
+        .record_folders(1, &[record("INBOX", FolderRole::Inbox)])
+        .expect("the listing is recorded, and the account can be read on");
+
+    assert_the_archive_went_whole(&db);
+}
+
+#[test]
+fn a_folder_holding_one_message_twice_is_removed_here() {
+    use crate::ports::mail_index::KnownFolders;
+
+    let db = an_archive_holding_one_message_twice("folder-removed-twice");
+
+    db.index.removed(folder(2)).expect("removed");
+
+    assert_the_archive_went_whole(&db);
+}
+
+#[test]
+fn a_stale_folder_holding_one_message_twice_is_taken_away_by_a_rename_into_its_name() {
+    use crate::ports::mail_index::KnownFolders;
+
+    let db = an_archive_holding_one_message_twice("folder-renamed-over-twice");
+    let projects = db.index.made(1, "Projects").expect("recorded");
+
+    db.index
+        .renamed(projects, "Archive", None)
+        .expect("renamed");
+
+    assert_eq!(
+        db.index.named(1, "Archive").expect("readable"),
+        Some(projects)
+    );
+    assert_the_archive_went_whole(&db);
 }
 
 /// A conversation stored by a synchronisation carries the date its message arrived.

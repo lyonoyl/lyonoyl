@@ -356,9 +356,9 @@ fi
 
 # Reading, everywhere but one file. A mail client that can change the server while its
 # synchronisation is still being debugged is one bug away from deleting someone's mail, so in what
-# ships, a command that changes a mailbox is sent from `actions.rs` alone, and only two things ask
-# it to: the operation log, which makes a change retryable and reversible, and the outbox, filing a
-# copy of what it sent.
+# ships, a command that changes a mailbox is sent from `actions.rs` alone, and only three things ask
+# it to: the operation log, which makes a change retryable and reversible, the outbox, filing a copy
+# of what it sent, and a person making, renaming or removing one of their folders.
 if [ -d src-tauri/src ]; then
   while IFS= read -r hit; do
     # The guard names every one of these commands: it is what refuses them on the wire, and its
@@ -385,7 +385,8 @@ if [ -d src-tauri/src ]; then
   # The five belong to one file in what ships: the one the stream guard opens an acting connection
   # for, and a rule below keeps it the only one. Every other command on the guard's list is refused
   # on the wire on every connection, whatever calls it, but for the `SELECT` an acting connection
-  # opens its mailbox with — see `read_only.rs` and the tests beside it.
+  # opens its mailbox with, and the `CREATE`, `RENAME` and `DELETE` a connection opened to arrange
+  # sends — see `read_only.rs` and the tests beside it.
   while IFS= read -r hit; do
     case "$hit" in
       src-tauri/src/infrastructure/imap/actions.rs:*) continue ;;
@@ -419,7 +420,7 @@ if [ -d src-tauri/src ]; then
   while IFS= read -r hit; do
     case "$hit" in
       src-tauri/src/infrastructure/imap/actions.rs:*) continue ;;
-      # The guard, which defines what a connection is for and tests both kinds.
+      # The guard, which defines what a connection is for and tests all three kinds.
       src-tauri/src/infrastructure/imap/read_only.rs:*) continue ;;
       # Both `#[cfg(test)]`, so none of either ships: the corpus filler adds mail to a test's own
       # mailbox on the development server, and the transcripts prove what `actions.rs` sends.
@@ -429,10 +430,25 @@ if [ -d src-tauri/src ]; then
     violation "a connection opened to act -> $hit"
   done < <(grep -rnE '::(r#)?acting\b' src-tauri/src 2>/dev/null)
 
+  # The same for the three that change the mailboxes themselves, `CREATE`, `RENAME` and `DELETE`:
+  # the guard lets them through on a connection opened to arrange and on no other, so that is opened
+  # in `actions.rs` alone, once for each change a person asks for. They are not looked for spelled
+  # out or called by name, as the five are, because each is a word SQL and this code use for other
+  # things as well: what holds whatever the spelling is the connection they would go out on.
+  while IFS= read -r hit; do
+    case "$hit" in
+      src-tauri/src/infrastructure/imap/actions.rs:*) continue ;;
+      src-tauri/src/infrastructure/imap/read_only.rs:*) continue ;;
+      src-tauri/src/transcript_tests.rs:*) continue ;;
+    esac
+    violation "a connection opened to arrange -> $hit"
+  done < <(grep -rnE '::(r#)?arranging\b' src-tauri/src 2>/dev/null)
+
   # A connection is a client of the IMAP library, and the library makes one over whatever stream it
   # is handed. Over a stream the guard never saw, nothing is refused at all — not the five, and not a
   # mailbox deleted. So in what ships a client is made in two files, `mod.rs` for the connection that
-  # reads and `actions.rs` for the one that acts, and three rules hold that, read by one script:
+  # reads and `actions.rs` for the ones that act and arrange, and three rules hold that, read by one
+  # script:
   #
   # - Where. The library's client is named by its path in no other file. That is the path every
   #   spelling of the constructor writes: the type with its parameter, in angle brackets or as a raw
@@ -443,7 +459,7 @@ if [ -d src-tauri/src ]; then
   #   Each statement is read to its semicolon, however many lines it takes, and a comment in one is
   #   read as the space it stands for. Written out, the client is what the other two read.
   # - Over the guard. Where one is made, it is made over the guard, written into the call where a
-  #   reader sees it: either kind, around the stream the client is handed, read to the closing
+  #   reader sees it: any kind, around the stream the client is handed, read to the closing
   #   bracket however many lines rustfmt spreads the call over. The constructor handed on as a value
   #   shows no stream, and is refused for it.
   #
@@ -473,11 +489,11 @@ reaches = re.compile(
     r"|\basync_imap\s+as\b"
     r"|async_imap\s*::\s*\{[^;]*\bself\s+as\b"
 )
-# The constructor, however its type is written out, and the guard of either kind.
+# The constructor, however its type is written out, and the guard of any kind.
 made = re.compile(
     r"async_imap\s*::\s*(?:r#)?Client\b(?:\s*::)?\s*(?:<[^()]*>)?\s*::\s*(?:r#)?new\b"
 )
-guarded = re.compile(r"ReadOnly\s*::\s*(?:<[^()]*>\s*::\s*)?(?:r#)?(?:guarding|acting)\s*\(")
+guarded = re.compile(r"ReadOnly\s*::\s*(?:<[^()]*>\s*::\s*)?(?:r#)?(?:guarding|acting|arranging)\s*\(")
 
 
 # A statement from where it starts to the semicolon that ends it, however many lines it takes, with

@@ -11,7 +11,9 @@
 //! shown as it arrived, reads as line noise.
 //!
 //! This decodes it **for showing**. The wire name is kept exactly as it came and is what every
-//! command is given: decoding what is sent would address a mailbox nobody has.
+//! command is given: decoding what is sent would address a mailbox nobody has. The one name written
+//! the other way is a name a person types for a folder they make or rename, encoded once by
+//! [`on_the_wire`] and kept as the server is given it.
 //!
 //! RFC 9051 (IMAP4rev2) and RFC 6855 (UTF8=ACCEPT) let a server send UTF-8 directly. Such a name
 //! has no `&` in it and passes through untouched, which is what makes one rule serve both.
@@ -97,6 +99,76 @@ fn sextet(character: char) -> Option<u8> {
     }
 }
 
+/// The name a server is given for a name a person wrote: the way back from [`readable`].
+///
+/// Printable US-ASCII stands for itself, `&` is written `&-`, and every run of anything else goes
+/// as modified BASE64 of its UTF-16 between `&` and `-` (RFC 3501 §5.1.3). Every name has exactly
+/// one such spelling, and [`readable`] gives back the name it was made from: a folder made here
+/// is shown under the name it was given.
+///
+/// Nothing is decided here about what a name may hold. That is the folder's rule, and a name it
+/// lets through is written whatever it holds.
+pub fn on_the_wire(name: &str) -> String {
+    let mut wire = String::with_capacity(name.len());
+    let mut run: Vec<u16> = Vec::new();
+
+    for character in name.chars() {
+        if (' '..='~').contains(&character) {
+            encoded_run(&mut wire, &mut run);
+            match character {
+                '&' => wire.push_str("&-"),
+                other => wire.push(other),
+            }
+        } else {
+            let mut units = [0u16; 2];
+            run.extend_from_slice(character.encode_utf16(&mut units));
+        }
+    }
+    encoded_run(&mut wire, &mut run);
+
+    wire
+}
+
+/// Writes one run of characters outside printable US-ASCII as `&…-`, and empties it.
+fn encoded_run(wire: &mut String, run: &mut Vec<u16>) {
+    if run.is_empty() {
+        return;
+    }
+
+    wire.push('&');
+    let mut bits: u32 = 0;
+    let mut held = 0u32;
+    for unit in run.drain(..) {
+        bits = (bits << 16) | u32::from(unit);
+        held += 16;
+        while held >= 6 {
+            held -= 6;
+            wire.push(character_of((bits >> held) & 0x3F));
+        }
+        // Only what is still to be written is kept, so the next unit never pushes it out of range.
+        bits &= (1 << held) - 1;
+    }
+    // What is left over is padded with zeros to a whole character, which is what `decoded` reads
+    // as the end of a run.
+    if held > 0 {
+        wire.push(character_of((bits << (6 - held)) & 0x3F));
+    }
+    wire.push('-');
+}
+
+/// The character of modified BASE64 standing for a value under 64.
+fn character_of(value: u32) -> char {
+    // The value is six bits wide by construction, so every arm below is a character in range.
+    let value = value as u8;
+    match value {
+        0..=25 => char::from(b'A' + value),
+        26..=51 => char::from(b'a' + value - 26),
+        52..=61 => char::from(b'0' + value - 52),
+        62 => '+',
+        _ => ',',
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,5 +223,67 @@ mod tests {
         // Two runs and a delimiter between them: `&A5Y-` is the Greek capital zeta and `&A7Y-` the
         // small one, worked out from the code points rather than guessed.
         assert_eq!(readable("&A5Y-/&A7Y-"), "Ζ/ζ");
+    }
+
+    #[test]
+    fn a_name_written_for_the_server_is_spelled_as_the_standard_spells_it() {
+        // The spellings above, written rather than read: each is the one encoding of its name.
+        assert_eq!(on_the_wire("INBOX/Work"), "INBOX/Work");
+        assert_eq!(
+            on_the_wire("~zeta/mail/台北/日本語"),
+            "~zeta/mail/&U,BTFw-/&ZeVnLIqe-"
+        );
+        assert_eq!(
+            on_the_wire("Отправленные"),
+            "&BB4EQgQ,BEAEMAQyBDsENQQ9BD0ESwQ1-"
+        );
+        assert_eq!(on_the_wire("Ζ/ζ"), "&A5Y-/&A7Y-");
+    }
+
+    #[test]
+    fn an_ampersand_is_written_out_and_never_opens_a_run() {
+        assert_eq!(on_the_wire("Black & White"), "Black &- White");
+        assert_eq!(on_the_wire("&"), "&-");
+        assert_eq!(on_the_wire("&&"), "&-&-");
+    }
+
+    #[test]
+    fn a_character_beyond_the_first_plane_goes_as_its_two_halves() {
+        // U+1F4EC is D83D DCEC in UTF-16: the bytes D8 3D DC EC, six bits at a time 54 3 55 28
+        // 59 and 0, counted by hand from the code point.
+        assert_eq!(on_the_wire("📬"), "&2D3c7A-");
+        assert_eq!(readable("&2D3c7A-"), "📬");
+    }
+
+    #[test]
+    fn a_run_ends_before_a_hyphen_that_belongs_to_the_name() {
+        assert_eq!(on_the_wire("Ж-"), "&BBY--");
+        assert_eq!(readable("&BBY--"), "Ж-");
+    }
+
+    #[test]
+    fn whatever_is_written_reads_back_as_the_name_it_was_made_from() {
+        for name in [
+            "",
+            "Work",
+            "Работа & отдых",
+            "a&b Ж c &",
+            "-&-",
+            "Ζήτα/Κάππα/Σίγμα",
+            "台北 2026",
+            "Mail 📬 and 📨",
+            "Ж",
+            "ЖЖ",
+            "ЖЖЖ",
+            "tab\there",
+        ] {
+            let wire = on_the_wire(name);
+            assert!(
+                wire.chars()
+                    .all(|character| (' '..='~').contains(&character)),
+                "{name:?} went out as {wire:?}, which is not printable ASCII"
+            );
+            assert_eq!(readable(&wire), name, "{name:?} went out as {wire:?}");
+        }
     }
 }

@@ -7,7 +7,9 @@
 //! The commands that do change a mailbox live in `actions.rs` and are sent on a connection the
 //! stream guard opened for that purpose: the four UID forms, which get there only through the
 //! operation log — which knows how to try again and what to show a person when it cannot — and
-//! `APPEND`, which files the copy of a message the outbox has handed to a submission server.
+//! `APPEND`, which files the copy of a message the outbox has handed to a submission server. So do
+//! `CREATE`, `RENAME` and `DELETE`, which make, rename and delete the mailboxes themselves, each on
+//! a connection opened to arrange them and on no other.
 
 // Reached from the composition root once an account can be added. Until then the module is
 // exercised by its tests, including two that talk to the development server.
@@ -22,6 +24,7 @@ pub(crate) use envelope::described_whole;
 pub(crate) use pass::one_pass;
 
 pub mod actions;
+mod before_a_change;
 pub mod read_only;
 
 use std::ops::RangeInclusive;
@@ -1031,6 +1034,9 @@ mod tests;
 pub(crate) mod corpus_mailbox;
 
 #[cfg(test)]
+mod arranging_tests;
+
+#[cfg(test)]
 mod not_you_or_not_now {
     use super::*;
 
@@ -1070,8 +1076,8 @@ mod not_you_or_not_now {
 /// Opens a session, by whichever command the credential calls for.
 ///
 /// The one place the two kinds part company, and it is one place on purpose: a password goes in
-/// `LOGIN`, a token in `AUTHENTICATE XOAUTH2`, and every connection this application opens — the
-/// one that reads and the one that acts — comes through here. Two copies of this would be two
+/// `LOGIN`, a token in `AUTHENTICATE XOAUTH2`, and every connection this application opens — to
+/// read, to act or to arrange — comes through here. Two copies of this would be two
 /// answers to "how does this build sign in", and one of them would go stale.
 pub(crate) async fn open_session<T>(
     client: async_imap::Client<T>,

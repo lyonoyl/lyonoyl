@@ -113,6 +113,29 @@ pub enum ErrorCode {
     /// The message was not read this time: every place a message is read in was taken, or reading
     /// it ran past what this build allows. Asking again in a moment is a different question.
     MessageNotReadNow,
+    /// The account has a folder under the name typed already.
+    FolderNameTaken,
+    /// The name typed holds a tab or another character no folder name holds, which a person sees as
+    /// nothing at all or as a space.
+    FolderNameUnwritable,
+    /// The server would not make, rename or delete the folder, and asking again will not change
+    /// that. Nothing was changed, on the server or here.
+    FolderChangeRefused,
+    /// A message is still on its way out of the folder, so the folder was not deleted. A moment
+    /// later it can be.
+    MessagesStillLeaving,
+    /// The folder is no longer on the server as this device knows it. Nothing was changed, and the
+    /// next pass shows what the server holds.
+    FolderNotThere,
+    /// The server did not confirm the change: its answer was lost, or it said to ask again in a
+    /// moment. The next pass shows what it holds.
+    FolderChangeNotConfirmed,
+    /// The name is longer than a folder name may be here: one kept from a folder made elsewhere,
+    /// since the window takes no longer one as it is typed.
+    FolderNameTooLong,
+    /// Other folders sit inside the folder to be deleted, and none is deleted with another inside
+    /// it. Deleting those first is a way through.
+    FolderHoldsFolders,
 }
 
 impl CommandError {
@@ -247,6 +270,50 @@ impl From<UseCaseError> for CommandError {
             UseCaseError::GroupNameTooLong => {
                 Self::new(ErrorCode::InvalidRequest, "That group name is too long.")
             }
+            // The window saves no empty name, so that is a caller that skipped it.
+            UseCaseError::FolderNameRequired => {
+                Self::new(ErrorCode::InvalidRequest, "A folder needs a name.")
+            }
+            UseCaseError::FolderNameTooLong => Self::new(
+                ErrorCode::FolderNameTooLong,
+                "That folder name is too long.",
+            ),
+            UseCaseError::FolderNameUnwritable => Self::new(
+                ErrorCode::FolderNameUnwritable,
+                "That folder name holds a control character.",
+            ),
+            UseCaseError::FolderNameTaken => Self::new(
+                ErrorCode::FolderNameTaken,
+                "That account has a folder of that name already.",
+            ),
+            UseCaseError::UnknownFolder => Self::new(
+                ErrorCode::InvalidRequest,
+                "That folder belongs to another account.",
+            ),
+            UseCaseError::FolderNotTheirs => Self::new(
+                ErrorCode::InvalidRequest,
+                "That folder is not one a person changes.",
+            ),
+            UseCaseError::MessagesStillLeaving => Self::new(
+                ErrorCode::MessagesStillLeaving,
+                "A message is still on its way out of that folder.",
+            ),
+            UseCaseError::FolderChangeRefused => Self::new(
+                ErrorCode::FolderChangeRefused,
+                "The mail server would not change that folder.",
+            ),
+            UseCaseError::FolderNotThere => Self::new(
+                ErrorCode::FolderNotThere,
+                "That folder is no longer on the mail server.",
+            ),
+            UseCaseError::FolderChangeNotConfirmed => Self::new(
+                ErrorCode::FolderChangeNotConfirmed,
+                "The mail server did not confirm the change to that folder.",
+            ),
+            UseCaseError::FolderHoldsFolders => Self::new(
+                ErrorCode::FolderHoldsFolders,
+                "Other folders sit inside that folder.",
+            ),
             UseCaseError::SignatureTooLong => {
                 Self::new(ErrorCode::InvalidRequest, "That signature is too long.")
             }

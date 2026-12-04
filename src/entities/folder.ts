@@ -133,6 +133,12 @@ export function withReadChanges(
   });
 }
 
+/**
+ * The longest name the core takes for a folder, in characters: `LONGEST_FOLDER_NAME` in the
+ * domain's `folder.rs`, which a test reads so the two cannot drift apart.
+ */
+export const LONGEST_FOLDER_NAME = 200;
+
 /** An account's own row, and the row for all inboxes at once: both already count only inboxes. */
 export function unreadBadge(count: number): FolderBadge | null {
   return count > 0 ? { count, label: "folder.unread" } : null;

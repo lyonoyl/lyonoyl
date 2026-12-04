@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import {
+  LONGEST_FOLDER_NAME,
   folderBadge,
   unreadBadge,
   whereItCanGo,
@@ -103,6 +107,7 @@ describe("counts with what a person marked laid over them", () => {
           unread: 3,
           draftsHere: 0,
           canReceive: true,
+          canBeChanged: false,
         },
         {
           folderId: "2",
@@ -112,6 +117,7 @@ describe("counts with what a person marked laid over them", () => {
           unread: 1,
           draftsHere: 0,
           canReceive: true,
+          canBeChanged: true,
         },
       ],
     },
@@ -193,6 +199,7 @@ describe("where a message can be moved", () => {
     unread: 0,
     draftsHere: 0,
     canReceive,
+    canBeChanged: true,
   });
   const TREE = {
     accounts: [
@@ -208,5 +215,19 @@ describe("where a message can be moved", () => {
 
   it("offers nothing for a folder no account holds", () => {
     expect(whereItCanGo(TREE, "99")).toEqual([]);
+  });
+});
+
+describe("LONGEST_FOLDER_NAME", () => {
+  it("is the core's own bound on a folder's name", () => {
+    // One rule written twice, in two languages: read from the core's source so the field never
+    // lets through a name the core refuses for its length.
+    const domain = readFileSync(
+      join(__dirname, "..", "..", "crates/lyonoyl-domain/src/folder.rs"),
+      "utf8",
+    );
+    const core = /pub const LONGEST_FOLDER_NAME: usize = ([\d_]+);/.exec(domain);
+
+    expect(Number(core?.[1].replace(/_/g, ""))).toBe(LONGEST_FOLDER_NAME);
   });
 });

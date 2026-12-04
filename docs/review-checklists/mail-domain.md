@@ -9,7 +9,7 @@ The guiding question: **will the user's mail be lost or corrupted?** Mistakes he
 ## Checklist
 
 1. **Identity.** Has a `uid` appeared where a `MessageId` belongs—especially in `op_log`, UI DTOs, the router, or the body cache? `(folder_id, uid)` is valid only with the current `uid_validity`; is that checked at the point of use?
-2. **Deletions.** Can this code delete local data on `VanishedReport::Unknown`, or outside an `AuthoritativeSet` window? Is the `max(50, 20%)` threshold respected?
+2. **Deletions.** Can this code delete local data on `VanishedReport::Unknown`, or outside an `AuthoritativeSet` window, or remove a folder on a listing cut short or one without the inbox? Is the `max(50, 20%)` threshold respected?
 3. **Transactions.** Is the sync cursor written before the delta commits? Is the delta applied in one transaction? Does a writing transaction open as `BEGIN IMMEDIATE`? Does any transaction survive an `.await`?
 4. **UIDVALIDITY.** What happens to pending operations on a change? Do they move to `needs_reresolve`, and do unresolved ones become `conflicted` and surface to the user rather than being dropped silently?
 5. **Flags.** Does every copy of a message carry its own flags, and is `FlagScope` honored?

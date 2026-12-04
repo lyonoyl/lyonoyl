@@ -89,6 +89,22 @@ pub fn mail_actions(
     Ok(crate::infrastructure::scene::Agrees)
 }
 
+/// Where a person's folders are made, renamed and removed: each account's own server, over a
+/// connection opened for that change alone.
+#[cfg(not(feature = "screenshots"))]
+pub fn mailbox_servers(
+    runtime: tokio::runtime::Handle,
+) -> crate::infrastructure::imap::actions::ImapMailboxServers {
+    crate::infrastructure::imap::actions::ImapMailboxServers::new(runtime)
+}
+
+/// The same in the build made for screenshots: the scene, which takes every change and passes
+/// none of it on.
+#[cfg(feature = "screenshots")]
+pub fn mailbox_servers(_runtime: tokio::runtime::Handle) -> crate::infrastructure::scene::Agrees {
+    crate::infrastructure::scene::Agrees
+}
+
 /// What carries a written message out: the account's sending server.
 #[cfg(not(feature = "screenshots"))]
 pub fn mail_submission(

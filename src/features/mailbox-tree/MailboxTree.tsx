@@ -1,5 +1,12 @@
 import { CircleAlert, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import {
   unreadBadge,
@@ -25,6 +32,7 @@ import {
   syncAccount,
 } from "@/shared/ipc/client";
 import { ColumnHeading } from "@/shared/ui/ColumnHeading";
+import { FocusFallback } from "@/shared/ui/focusFallback";
 import { PointerHint } from "@/shared/ui/PointerHint";
 import { AccountBranch } from "./AccountBranch";
 import { movedWithin, type AccountActions } from "./AccountMenu";
@@ -77,6 +85,7 @@ export function MailboxTree({
   onSelect,
   onAddAccount,
   onArrangementChanged,
+  onFoldersChanged,
   onReconnect,
   openInboxOf = null,
   onInboxOpened,
@@ -107,6 +116,8 @@ export function MailboxTree({
   onAddAccount: () => void;
   /** Called when the groups change here, so the settings beside this read them again. */
   onArrangementChanged?: () => void;
+  /** Called when a folder is made, renamed or removed here, so the list reads the folders again. */
+  onFoldersChanged?: () => void;
   /** Asked for an account whose password is no longer in the store this device keeps it in. */
   onReconnect: (accountId: string) => void;
   /**
@@ -172,6 +183,9 @@ export function MailboxTree({
    */
   const reading = useRef({ now: false, behind: false });
   const [readAgain, setReadAgain] = useState(0);
+  /** The rows, and the last of them to have the focus, for the focus to come back to the rows. */
+  const nav = useRef<HTMLElement>(null);
+  const lastFocused = useRef<Element | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -345,6 +359,73 @@ export function MailboxTree({
     onSelect({ kind: "everything" });
   }, [groups, onSelect, selected]);
 
+  // A folder that was open and is gone: removed here, or removed or renamed on another device and
+  // found so by a pass. Its row is gone from the sidebar, so the list goes to the account's inbox
+  // rather than staying on a folder nothing shows. An account being read draws no folders at all,
+  // which is not every folder gone, and is waited out.
+  useEffect(() => {
+    if (selected?.kind !== "folder") return;
+    const holding = accounts.find(
+      (account) => account.accountId === selected.accountId,
+    );
+    if (holding === undefined || holding.folders.length === 0) return;
+    if (
+      holding.folders.some((folder) => folder.folderId === selected.folderId)
+    )
+      return;
+
+    const inbox = inboxOf(holding);
+    onSelect(
+      inbox
+        ? {
+            kind: "folder",
+            accountId: holding.accountId,
+            folderId: inbox.folderId,
+            role: inbox.role,
+          }
+        : { kind: "account", accountId: holding.accountId },
+    );
+  }, [accounts, onSelect, selected]);
+
+  // The row of what is selected takes the focus, or the first row when nothing is: where the
+  // focus goes when the control a panel was opened from is gone by the time the panel closes.
+  const focusSelected = useCallback(() => {
+    const rows = nav.current;
+    if (rows === null) return;
+    (
+      rows.querySelector<HTMLElement>('[aria-current="true"]') ??
+      rows.querySelector<HTMLElement>("button")
+    )?.focus();
+  }, []);
+
+  useEffect(() => {
+    const rows = nav.current;
+    if (rows === null) return;
+    const noted = (event: FocusEvent) => {
+      lastFocused.current = event.target instanceof Element ? event.target : null;
+    };
+    rows.addEventListener("focusin", noted);
+    return () => rows.removeEventListener("focusin", noted);
+  }, []);
+
+  // A row that had the focus and is gone with what it showed: a folder deleted here, or deleted or
+  // renamed on another device. The focus falls to the document, and the next Tab would start again
+  // from the top of the window, so it goes to the row of what is selected instead — the account's
+  // inbox, where the folder was what was open — once that row is drawn. Focus somebody has put
+  // anywhere else since is left where it is.
+  useLayoutEffect(() => {
+    const gone = lastFocused.current;
+    if (gone === null || gone.isConnected) return;
+    const now = document.activeElement;
+    if (now !== null && now !== document.body) {
+      lastFocused.current = null;
+      return;
+    }
+    if (nav.current?.querySelector('[aria-current="true"]') == null) return;
+    lastFocused.current = null;
+    focusSelected();
+  });
+
   // A mailbox that was just connected opens on its inbox. Waiting until this knows its folders,
   // because until then there is no inbox to name -- and a mailbox that shows nothing after being
   // connected is a person wondering whether it worked.
@@ -506,6 +587,12 @@ export function MailboxTree({
     onArrangementChanged?.();
   };
 
+  const foldersChanged = (account: AccountNodeDto) => {
+    setReloads((count) => count + 1);
+    onFoldersChanged?.();
+    void sync([account]);
+  };
+
   /**
    * Shows a move at once, so a row does not snap back on the way, and writes it down: where the
    * mailbox now belongs first, then the order it landed in, which names it there.
@@ -609,6 +696,7 @@ export function MailboxTree({
     sync: (account) => void sync([account]),
     settings: onReconnect,
     regrouped,
+    foldersChanged,
     move: (accountId, by) => {
       const { run, ordered } = reordered(accountId, by);
       if (ordered !== null) land({ run: { ids: ordered, groupId: run.groupId } });
@@ -655,183 +743,186 @@ export function MailboxTree({
   };
 
   return (
-    <div
-      className={`flex min-h-0 flex-col gap-1 ${folded ? "w-full items-center" : ""}`}
-    >
-      {folded ? (
-        // Under Compose, where the heading stood: the heading is words, and the plus beside it
-        // adds a mailbox or a group, which is something done with the sidebar open.
-        accounts.length > 0 && (
-          <>
-            <RailButton
-              label={syncing ? t("shell.refreshing") : t("shell.refresh")}
-              busy={syncing}
-              onClick={getMail}
-            >
-              <RefreshCw className={syncing ? "animate-spin" : undefined} />
-            </RailButton>
-            {/* What the heading did: the two buttons above are things to do, and the icons below
-                are places to read. */}
-            <RailRule />
-          </>
-        )
-      ) : (
-        <ColumnHeading title={t("shell.mailboxes")}>
-          <div className="flex items-center gap-0.5">
-            {/* Nothing to refresh, so nothing to press. Hidden rather than left unavailable: a
-                control that cannot do anything is one a person tries anyway, and being unavailable
-                for a good reason still costs them the press. */}
-            {accounts.length > 0 && (
-              <PointerHint
+    <FocusFallback value={focusSelected}>
+      <div
+        className={`flex min-h-0 flex-col gap-1 ${folded ? "w-full items-center" : ""}`}
+      >
+        {folded ? (
+          // Under Compose, where the heading stood: the heading is words, and the plus beside it
+          // adds a mailbox or a group, which is something done with the sidebar open.
+          accounts.length > 0 && (
+            <>
+              <RailButton
                 label={syncing ? t("shell.refreshing") : t("shell.refresh")}
-                side={dir === "rtl" ? "left" : "right"}
-              >
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={syncing ? t("shell.refreshing") : t("shell.refresh")}
-                // Not disabled while it works. Disabling the button somebody has just pressed blurs
-                // it in every engine this ships on, so the focus fell to the top of the window and
-                // the wait itself was announced by nothing. The second press is refused instead.
-                aria-busy={syncing}
-                disabled={accounts.length === 0}
+                busy={syncing}
                 onClick={getMail}
               >
                 <RefreshCw className={syncing ? "animate-spin" : undefined} />
-              </Button>
-              </PointerHint>
-            )}
-            <AddMenu onAddAccount={onAddAccount} onGroupAdded={actions.regrouped} />
-          </div>
-        </ColumnHeading>
-      )}
-
-      {/* The wait and its end, for somebody who cannot see the turning circle. */}
-      <span role="status" className="sr-only">
-        {syncing ? t("shell.refreshing") : ""}
-      </span>
-
-      {syncFailure &&
-        (folded ? (
-          <div role="alert">
-            <RailButton
-              label={failureSentence(syncFailure, accounts, t)}
-              // The sentences about a password name the account themselves.
-              hints={
-                asksForThePasswordAgain(syncFailure.error)
-                  ? []
-                  : [emailOf(syncFailure.accountId, accounts)]
-              }
-              tone="alert"
-              onClick={() => onUnfold?.()}
-            >
-              <CircleAlert />
-            </RailButton>
-          </div>
+              </RailButton>
+              {/* What the heading did: the two buttons above are things to do, and the icons below
+                  are places to read. */}
+              <RailRule />
+            </>
+          )
         ) : (
-          <SyncFailure
-            failure={syncFailure}
-            accounts={accounts}
-            onReconnect={onReconnect}
-            t={t}
-          />
-        ))}
-
-      {/* The one part of the column that scrolls, and it scrolls because a handful of mailboxes
-          with their folders is taller than the window. It stays a scroller -- the wheel, the
-          trackpad and the focus moving from row to row all carry it -- and only the bar is not
-          drawn: a bar beside the rows is a gutter the rows and the grey behind the chosen one
-          stop short of. Never sideways: a scroller that is one way only in the stylesheet is
-          both ways in the engine, and a badge a pixel too wide for a narrow column would slide
-          the whole tree under the pointer.
-
-          Folded, a column of icons the width of the rail, with room around each for the ring the
-          focus draws: the scroller cuts off whatever reaches past its edges. */}
-      <nav
-        aria-label={t("shell.mailboxes")}
-        className={`no-gutter flex flex-col gap-0.5 overflow-x-hidden overflow-y-auto text-sm ${
-          folded ? "w-full items-center py-1" : ""
-        }`}
-        // Rows that take a drop keep their drag to themselves, so one that reaches here is over a
-        // folder or the space between rows, where nothing lands.
-        onDragOver={actions.drag.away}
-      >
-        {folded ? (
-          <Rail
-            accounts={counted}
-            selected={selected}
-            onSelect={onSelect}
-            onUnfold={onUnfold}
-            t={t}
-          />
-        ) : (
-          <>
-            {accounts.length > 1 && (
-              <Row
-                label={t("shell.allInboxes")}
-                badge={unreadBadge(
-                  counted.reduce((sum, account) => sum + account.unread, 0),
-                )}
-                selected={selected?.kind === "everything"}
-                onSelect={() => onSelect({ kind: "everything" })}
-                t={t}
-              />
-            )}
-
-            {arrangement.map((entry) =>
-              entry.kind === "group" ? (
-                <GroupBranch
-                  key={entry.id}
-                  group={entry}
-                  accounts={entry.accounts}
-                  selected={selected}
-                  onSelect={onSelect}
-                  onFold={foldGroup}
-                  onToggleAccount={toggle}
-                  actions={actions}
-                  t={t}
-                />
-              ) : (
-                <AccountBranch
-                  key={entry.id}
-                  account={entry.account}
-                  single={single}
-                  actions={actions}
-                  selected={selected}
-                  onSelect={onSelect}
-                  onToggle={toggle}
-                  t={t}
-                />
-              ),
-            )}
-
-            {/* Below everything at the top, while something is carried: a drop here puts it
-                last. No row above can offer that place when the last thing is an open group,
-                whose row has its mailboxes below it. Drawn under the rows, so none of them
-                moves when it appears. */}
-            {carried !== null && (
-              <div
-                aria-hidden="true"
-                data-end=""
-                className={`min-h-6 flex-1 ${landingMark(over?.id === END ? "before" : null)}`}
-                onDragOver={(event) => {
-                  event.stopPropagation();
-                  if (!actions.drag.hover({ kind: "end" }, null)) return;
-                  event.preventDefault();
-                  event.dataTransfer.dropEffect = "move";
-                }}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  actions.drag.drop();
-                }}
-              />
-            )}
-          </>
+          <ColumnHeading title={t("shell.mailboxes")}>
+            <div className="flex items-center gap-0.5">
+              {/* Nothing to refresh, so nothing to press. Hidden rather than left unavailable: a
+                  control that cannot do anything is one a person tries anyway, and being unavailable
+                  for a good reason still costs them the press. */}
+              {accounts.length > 0 && (
+                <PointerHint
+                  label={syncing ? t("shell.refreshing") : t("shell.refresh")}
+                  side={dir === "rtl" ? "left" : "right"}
+                >
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={syncing ? t("shell.refreshing") : t("shell.refresh")}
+                  // Not disabled while it works. Disabling the button somebody has just pressed blurs
+                  // it in every engine this ships on, so the focus fell to the top of the window and
+                  // the wait itself was announced by nothing. The second press is refused instead.
+                  aria-busy={syncing}
+                  disabled={accounts.length === 0}
+                  onClick={getMail}
+                >
+                  <RefreshCw className={syncing ? "animate-spin" : undefined} />
+                </Button>
+                </PointerHint>
+              )}
+              <AddMenu onAddAccount={onAddAccount} onGroupAdded={actions.regrouped} />
+            </div>
+          </ColumnHeading>
         )}
-      </nav>
-    </div>
+
+        {/* The wait and its end, for somebody who cannot see the turning circle. */}
+        <span role="status" className="sr-only">
+          {syncing ? t("shell.refreshing") : ""}
+        </span>
+
+        {syncFailure &&
+          (folded ? (
+            <div role="alert">
+              <RailButton
+                label={failureSentence(syncFailure, accounts, t)}
+                // The sentences about a password name the account themselves.
+                hints={
+                  asksForThePasswordAgain(syncFailure.error)
+                    ? []
+                    : [emailOf(syncFailure.accountId, accounts)]
+                }
+                tone="alert"
+                onClick={() => onUnfold?.()}
+              >
+                <CircleAlert />
+              </RailButton>
+            </div>
+          ) : (
+            <SyncFailure
+              failure={syncFailure}
+              accounts={accounts}
+              onReconnect={onReconnect}
+              t={t}
+            />
+          ))}
+
+        {/* The one part of the column that scrolls, and it scrolls because a handful of mailboxes
+            with their folders is taller than the window. It stays a scroller -- the wheel, the
+            trackpad and the focus moving from row to row all carry it -- and only the bar is not
+            drawn: a bar beside the rows is a gutter the rows and the grey behind the chosen one
+            stop short of. Never sideways: a scroller that is one way only in the stylesheet is
+            both ways in the engine, and a badge a pixel too wide for a narrow column would slide
+            the whole tree under the pointer.
+
+            Folded, a column of icons the width of the rail, with room around each for the ring the
+            focus draws: the scroller cuts off whatever reaches past its edges. */}
+        <nav
+          ref={nav}
+          aria-label={t("shell.mailboxes")}
+          className={`no-gutter flex flex-col gap-0.5 overflow-x-hidden overflow-y-auto text-sm ${
+            folded ? "w-full items-center py-1" : ""
+          }`}
+          // Rows that take a drop keep their drag to themselves, so one that reaches here is over a
+          // folder or the space between rows, where nothing lands.
+          onDragOver={actions.drag.away}
+        >
+          {folded ? (
+            <Rail
+              accounts={counted}
+              selected={selected}
+              onSelect={onSelect}
+              onUnfold={onUnfold}
+              t={t}
+            />
+          ) : (
+            <>
+              {accounts.length > 1 && (
+                <Row
+                  label={t("shell.allInboxes")}
+                  badge={unreadBadge(
+                    counted.reduce((sum, account) => sum + account.unread, 0),
+                  )}
+                  selected={selected?.kind === "everything"}
+                  onSelect={() => onSelect({ kind: "everything" })}
+                  t={t}
+                />
+              )}
+
+              {arrangement.map((entry) =>
+                entry.kind === "group" ? (
+                  <GroupBranch
+                    key={entry.id}
+                    group={entry}
+                    accounts={entry.accounts}
+                    selected={selected}
+                    onSelect={onSelect}
+                    onFold={foldGroup}
+                    onToggleAccount={toggle}
+                    actions={actions}
+                    t={t}
+                  />
+                ) : (
+                  <AccountBranch
+                    key={entry.id}
+                    account={entry.account}
+                    single={single}
+                    actions={actions}
+                    selected={selected}
+                    onSelect={onSelect}
+                    onToggle={toggle}
+                    t={t}
+                  />
+                ),
+              )}
+
+              {/* Below everything at the top, while something is carried: a drop here puts it
+                  last. No row above can offer that place when the last thing is an open group,
+                  whose row has its mailboxes below it. Drawn under the rows, so none of them
+                  moves when it appears. */}
+              {carried !== null && (
+                <div
+                  aria-hidden="true"
+                  data-end=""
+                  className={`min-h-6 flex-1 ${landingMark(over?.id === END ? "before" : null)}`}
+                  onDragOver={(event) => {
+                    event.stopPropagation();
+                    if (!actions.drag.hover({ kind: "end" }, null)) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    actions.drag.drop();
+                  }}
+                />
+              )}
+            </>
+          )}
+        </nav>
+      </div>
+    </FocusFallback>
   );
 }
 

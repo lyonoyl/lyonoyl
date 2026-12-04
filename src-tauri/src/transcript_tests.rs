@@ -1691,7 +1691,7 @@ async fn a_server_that_cannot_push_is_not_asked_to() {
 /// expunging from, acts on a message nobody chose.
 mod acting {
     use super::*;
-    use crate::infrastructure::imap::actions::{carry_out_on, file_and_leave, file_on};
+    use crate::infrastructure::imap::actions::{carry_out_on, file_and_leave, file_on, holds_on};
     use crate::infrastructure::imap::read_only::ReadOnly;
     use crate::ports::mail_actions::{
         Filing, FilingError, MailActionError, RefusedSearch, ServerAction,
@@ -3438,6 +3438,69 @@ mod acting {
         script
     }
 
+    /// Whether the archive holds the message, asked once the folder a move was told from is gone:
+    /// the archive opened to be read, and searched for the name the message carries.
+    fn asked_whether_the_archive_holds_it(answer: &[u8]) -> Builder {
+        let mut script = opening(Builder::new());
+        script
+            .write(b"A0002 EXAMINE \"Archive\"\r\n")
+            .read(b"* OK [UIDVALIDITY 3] .\r\n")
+            .read(b"A0002 OK [READ-ONLY] EXAMINE completed\r\n")
+            .write(b"A0003 UID SEARCH HEADER Message-ID \"<one@example.com>\"\r\n")
+            .read(answer);
+        script
+    }
+
+    #[tokio::test]
+    async fn a_move_whose_folder_is_gone_is_looked_for_where_it_was_going() {
+        for (answer, expected) in [
+            (
+                &b"* SEARCH 9\r\nA0003 OK SEARCH completed\r\n"[..],
+                Ok(true),
+            ),
+            (&b"* SEARCH\r\nA0003 OK SEARCH completed\r\n"[..], Ok(false)),
+            (
+                &b"A0003 NO [CANNOT] Search not permitted\r\n"[..],
+                Err(MailActionError::Refused),
+            ),
+            (
+                &b"* BYE Shutting down\r\n"[..],
+                Err(MailActionError::NotNow),
+            ),
+        ] {
+            let outcome = holds_on(
+                &mut acting_session(asked_whether_the_archive_holds_it(answer)).await,
+                "Archive",
+                "one@example.com",
+            )
+            .await;
+
+            assert_eq!(
+                outcome,
+                expected,
+                "{:?} was read wrong",
+                String::from_utf8_lossy(answer)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_destination_the_server_will_not_open_leaves_the_move_untold() {
+        let mut script = opening(Builder::new());
+        script
+            .write(b"A0002 EXAMINE \"Archive\"\r\n")
+            .read(b"A0002 NO [NONEXISTENT] No such mailbox\r\n");
+
+        let outcome = holds_on(
+            &mut acting_session(script).await,
+            "Archive",
+            "one@example.com",
+        )
+        .await;
+
+        assert_eq!(outcome, Err(MailActionError::Refused));
+    }
+
     /// The destination asked for a message of the name the original carries.
     const SEARCHED_FOR_THE_COPY: &[u8] =
         b"A0005 UID SEARCH HEADER Message-ID \"<one@example.com>\"\r\n";
@@ -4096,5 +4159,1005 @@ mod answers {
             .expect_err("noise past room for two lines");
 
         assert_eq!(failure, MailProviderError::Protocol);
+    }
+}
+
+/// What the application sends when it makes, renames or deletes a person's folder.
+///
+/// Asserted byte for byte over the guard such a conversation really goes through, so the transcript
+/// proves the three commands and what lets them out together.
+mod arranging {
+    use super::*;
+    use crate::infrastructure::imap::actions::{change_and_leave, change_on};
+    use crate::infrastructure::imap::read_only::ReadOnly;
+    use crate::ports::mail_actions::{MailboxChange, MailboxChangeError, MailboxChanged};
+    use lyonoyl_domain::message::UidValidity;
+
+    async fn arranging_session(
+        script: Builder,
+    ) -> async_imap::Session<ReadOnly<tokio_test::io::Mock>> {
+        let mut script = script;
+
+        async_imap::Client::new(ReadOnly::arranging(script.build()))
+            .login("person", "secret")
+            .await
+            .map_err(|(error, _client)| error)
+            .expect("the scripted server accepts the login")
+    }
+
+    /// The conversation up to one command, and the server's answer to it.
+    fn answered(command: &[u8], answer: &[u8]) -> Builder {
+        let mut script = opening(Builder::new());
+        script.write(command).read(answer);
+        script
+    }
+
+    /// The conversation up to a question about which mailbox `Work` is, and the server's answer.
+    fn asked_about_work(answer: &[u8]) -> Builder {
+        answered(b"A0002 STATUS \"Work\" (UIDVALIDITY)\r\n", answer)
+    }
+
+    /// The reading this device has of `Work`.
+    fn as_read() -> Option<UidValidity> {
+        Some(UidValidity::new(7).expect("non-zero"))
+    }
+
+    /// What `Work` is and what is inside it, asked from the command tagged `tag` on: a mailbox on a
+    /// server that divides its names by `.`, with nothing inside it.
+    fn nothing_inside_work(script: &mut Builder, tag: u32) {
+        script
+            .write(format!("A{tag:04} LIST \"\" \"Work\"\r\n").as_bytes())
+            .read(
+                format!("* LIST (\\HasNoChildren) \".\" Work\r\nA{tag:04} OK LIST completed\r\n")
+                    .as_bytes(),
+            )
+            .write(format!("A{:04} LIST \"\" \"Work.%\"\r\n", tag + 1).as_bytes())
+            .read(format!("A{:04} OK LIST completed\r\n", tag + 1).as_bytes());
+    }
+
+    /// The conversation up to the rename of `Work` to `Jobs`, on a server that divides its names by
+    /// `.`, and the server's answer to the rename.
+    fn renaming_work(answer: &[u8]) -> Builder {
+        let mut script = opening(Builder::new());
+        script
+            .write(b"A0002 LIST \"\" \"Work\"\r\n")
+            .read(b"* LIST (\\HasNoChildren) \".\" Work\r\nA0002 OK LIST completed\r\n")
+            .write(b"A0003 RENAME \"Work\" \"Jobs\"\r\n")
+            .read(answer);
+        script
+    }
+
+    #[tokio::test]
+    async fn a_rename_refused_as_not_there_is_gone_only_where_the_folder_is_no_longer_listed() {
+        // Said of the folder, or of a folder the new name goes under that the server will not
+        // make. Told it is gone while it is still there, the person would look for it elsewhere.
+        for (listing, expected) in [
+            (
+                &b"* LIST (\\HasNoChildren) \".\" Work\r\nA0004 OK LIST completed\r\n"[..],
+                MailboxChangeError::Refused,
+            ),
+            // A place that holds nothing, kept over the folders inside it, is no folder.
+            (
+                &b"* LIST (\\Noselect \\HasChildren) \".\" Work\r\nA0004 OK LIST completed\r\n"[..],
+                MailboxChangeError::NotThere,
+            ),
+            (
+                &b"A0004 OK LIST completed\r\n"[..],
+                MailboxChangeError::NotThere,
+            ),
+        ] {
+            let mut script =
+                renaming_work(b"A0003 NO [NONEXISTENT] Parent mailbox doesn't exist\r\n");
+            script.write(b"A0004 LIST \"\" \"Work\"\r\n").read(listing);
+
+            let outcome = change_on(
+                &mut arranging_session(script).await,
+                MailboxChange::Rename {
+                    from: "Work",
+                    to: "Jobs",
+                    as_read: None,
+                },
+            )
+            .await;
+
+            assert_eq!(
+                outcome,
+                Err(expected),
+                "{:?} was read wrong",
+                String::from_utf8_lossy(listing)
+            );
+        }
+    }
+
+    /// What a change that is not a rename says it did.
+    fn made_or_deleted() -> Result<MailboxChanged, MailboxChangeError> {
+        Ok(MailboxChanged::default())
+    }
+
+    /// What a rename on a server that divides its names by `.` says it did.
+    fn renamed_dividing_by_a_dot() -> Result<MailboxChanged, MailboxChangeError> {
+        Ok(MailboxChanged {
+            divider: Some(".".to_owned()),
+        })
+    }
+
+    /// The conversation up to the deletion of `Work`, which has nothing inside it, and the server's
+    /// answer to the deletion.
+    fn deleting_work(answer: &[u8]) -> Builder {
+        let mut script = opening(Builder::new());
+        nothing_inside_work(&mut script, 2);
+        script.write(b"A0004 DELETE \"Work\"\r\n").read(answer);
+        script
+    }
+
+    #[tokio::test]
+    async fn a_folder_is_made_under_the_name_the_server_is_given() {
+        let script = answered(
+            b"A0002 CREATE \"&BB8EQAQ+BDUEOgRCBEs-\"\r\n",
+            b"A0002 OK CREATE completed\r\n",
+        );
+
+        let outcome = change_on(
+            &mut arranging_session(script).await,
+            MailboxChange::Make {
+                name: "&BB8EQAQ+BDUEOgRCBEs-",
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, made_or_deleted());
+    }
+
+    #[tokio::test]
+    async fn a_folder_is_renamed_from_its_own_name_to_the_new_one() {
+        let mut script = opening(Builder::new());
+        script
+            .write(b"A0002 LIST \"\" \"Work\"\r\n")
+            .read(b"* LIST (\\HasNoChildren) \".\" Work\r\nA0002 OK LIST completed\r\n")
+            .write(b"A0003 RENAME \"Work\" \"Jobs 2026\"\r\n")
+            .read(b"A0003 OK RENAME completed\r\n");
+
+        let outcome = change_on(
+            &mut arranging_session(script).await,
+            MailboxChange::Rename {
+                from: "Work",
+                to: "Jobs 2026",
+                as_read: None,
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, renamed_dividing_by_a_dot());
+    }
+
+    #[tokio::test]
+    async fn a_folder_is_deleted_by_its_own_name() {
+        let script = deleting_work(b"A0004 OK DELETE completed\r\n");
+
+        let outcome = change_on(
+            &mut arranging_session(script).await,
+            MailboxChange::Delete {
+                name: "Work",
+                as_read: None,
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, made_or_deleted());
+    }
+
+    #[tokio::test]
+    async fn a_folder_read_before_is_asked_which_it_is_and_then_renamed_or_deleted() {
+        let read_as_work = b"* STATUS \"Work\" (UIDVALIDITY 7)\r\nA0002 OK STATUS completed\r\n";
+        let mut renaming = asked_about_work(read_as_work);
+        renaming
+            .write(b"A0003 LIST \"\" \"Work\"\r\n")
+            .read(b"* LIST (\\HasNoChildren) \".\" Work\r\nA0003 OK LIST completed\r\n")
+            .write(b"A0004 RENAME \"Work\" \"Jobs\"\r\n")
+            .read(b"A0004 OK RENAME completed\r\n");
+        let mut deleting = asked_about_work(read_as_work);
+        nothing_inside_work(&mut deleting, 3);
+        deleting
+            .write(b"A0005 DELETE \"Work\"\r\n")
+            .read(b"A0005 OK DELETE completed\r\n");
+
+        for (change, script, expected) in [
+            (
+                MailboxChange::Rename {
+                    from: "Work",
+                    to: "Jobs",
+                    as_read: as_read(),
+                },
+                renaming,
+                renamed_dividing_by_a_dot(),
+            ),
+            (
+                MailboxChange::Delete {
+                    name: "Work",
+                    as_read: as_read(),
+                },
+                deleting,
+                made_or_deleted(),
+            ),
+        ] {
+            let outcome = change_on(&mut arranging_session(script).await, change).await;
+
+            assert_eq!(outcome, expected, "{change:?} was not carried out");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_folder_made_again_under_its_name_is_neither_renamed_nor_deleted() {
+        // Renamed on another device, and a new one made under the old name: the server's mailbox of
+        // that name is one this device never showed, and the script holds no line for a change.
+        for change in [
+            MailboxChange::Rename {
+                from: "Work",
+                to: "Jobs",
+                as_read: as_read(),
+            },
+            MailboxChange::Delete {
+                name: "Work",
+                as_read: as_read(),
+            },
+        ] {
+            let script = asked_about_work(
+                b"* STATUS \"Work\" (UIDVALIDITY 8)\r\nA0002 OK STATUS completed\r\n",
+            );
+
+            let outcome = change_on(&mut arranging_session(script).await, change).await;
+
+            assert_eq!(outcome, Err(MailboxChangeError::Replaced), "{change:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_server_that_cannot_say_which_mailbox_a_name_is_is_asked_to_change_nothing() {
+        for (answer, expected) in [
+            (
+                &b"A0002 NO [NONEXISTENT] Mailbox doesn't exist\r\n"[..],
+                MailboxChangeError::NotThere,
+            ),
+            (
+                &b"A0002 NO [UNAVAILABLE] Try again later\r\n"[..],
+                MailboxChangeError::NotConfirmed,
+            ),
+            (
+                &b"A0002 NO [INUSE] Mailbox is in use\r\n"[..],
+                MailboxChangeError::NotConfirmed,
+            ),
+            (
+                &b"A0002 OK STATUS completed\r\n"[..],
+                MailboxChangeError::Refused,
+            ),
+            (
+                &b"* STATUS \"Work\" (MESSAGES 3)\r\nA0002 OK STATUS completed\r\n"[..],
+                MailboxChangeError::Refused,
+            ),
+            (
+                &b"A0002 NO Mailbox is not selectable\r\n"[..],
+                MailboxChangeError::Refused,
+            ),
+            (&b"* BYE Shutting down\r\n"[..], MailboxChangeError::NotNow),
+        ] {
+            let script = asked_about_work(answer);
+
+            let outcome = change_on(
+                &mut arranging_session(script).await,
+                MailboxChange::Delete {
+                    name: "Work",
+                    as_read: as_read(),
+                },
+            )
+            .await;
+
+            assert_eq!(
+                outcome,
+                Err(expected),
+                "{:?} was read wrong",
+                String::from_utf8_lossy(answer)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_inbox_is_neither_renamed_nor_deleted_whatever_it_is_spelled_like() {
+        for change in [
+            MailboxChange::Delete {
+                name: "INBOX",
+                as_read: None,
+            },
+            MailboxChange::Delete {
+                name: "Inbox",
+                as_read: as_read(),
+            },
+            MailboxChange::Rename {
+                from: "inbox",
+                to: "Old mail",
+                as_read: None,
+            },
+            MailboxChange::Rename {
+                from: "Work",
+                to: "INBOX",
+                as_read: None,
+            },
+        ] {
+            let script = opening(Builder::new());
+
+            let outcome = change_on(&mut arranging_session(script).await, change).await;
+
+            assert_eq!(outcome, Err(MailboxChangeError::Refused), "{change:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_quote_or_a_backslash_in_a_name_is_quoted_as_the_protocol_quotes_it() {
+        let script = answered(
+            b"A0002 CREATE \"Say \\\"no\\\" \\\\ yes\"\r\n",
+            b"A0002 OK CREATE completed\r\n",
+        );
+
+        let outcome = change_on(
+            &mut arranging_session(script).await,
+            MailboxChange::Make {
+                name: "Say \"no\" \\ yes",
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, made_or_deleted());
+    }
+
+    #[tokio::test]
+    async fn a_refusal_says_what_it_is_about_by_the_code_it_opens_with() {
+        for (answer, expected) in [
+            (
+                &b"A0002 NO [ALREADYEXISTS] Mailbox already exists\r\n"[..],
+                MailboxChangeError::Taken,
+            ),
+            (
+                &b"A0002 NO [alreadyexists] Mailbox already exists\r\n"[..],
+                MailboxChangeError::Taken,
+            ),
+            (
+                &b"A0002 NO [UNAVAILABLE] Try again later\r\n"[..],
+                MailboxChangeError::NotConfirmed,
+            ),
+            (
+                &b"A0002 NO [HASCHILDREN] Mailbox has children\r\n"[..],
+                MailboxChangeError::Refused,
+            ),
+            // A mailbox being made is none the server has to be gone: the code is about a name it
+            // will not make one under.
+            (
+                &b"A0002 NO [NONEXISTENT] Parent mailbox doesn't exist\r\n"[..],
+                MailboxChangeError::Refused,
+            ),
+        ] {
+            let script = answered(b"A0002 CREATE \"Work\"\r\n", answer);
+
+            let outcome = change_on(
+                &mut arranging_session(script).await,
+                MailboxChange::Make { name: "Work" },
+            )
+            .await;
+
+            assert_eq!(
+                outcome,
+                Err(expected),
+                "{:?} was read wrong for a folder being made",
+                String::from_utf8_lossy(answer)
+            );
+        }
+
+        for (answer, expected) in [
+            (
+                &b"A0003 NO [ALREADYEXISTS] Mailbox already exists\r\n"[..],
+                MailboxChangeError::Taken,
+            ),
+            (
+                &b"A0003 NO [HASCHILDREN] Mailbox has children\r\n"[..],
+                MailboxChangeError::Refused,
+            ),
+            (
+                &b"A0003 NO [INUSE] Mailbox is in use\r\n"[..],
+                MailboxChangeError::NotConfirmed,
+            ),
+        ] {
+            let outcome = change_on(
+                &mut arranging_session(renaming_work(answer)).await,
+                MailboxChange::Rename {
+                    from: "Work",
+                    to: "Jobs",
+                    as_read: None,
+                },
+            )
+            .await;
+
+            assert_eq!(
+                outcome,
+                Err(expected),
+                "{:?} was read wrong for a folder being renamed",
+                String::from_utf8_lossy(answer)
+            );
+        }
+
+        for (answer, expected) in [
+            (
+                &b"A0004 NO [NONEXISTENT] Mailbox doesn't exist\r\n"[..],
+                MailboxChangeError::NotThere,
+            ),
+            (
+                &b"A0004 NO [HASCHILDREN] Mailbox has children, delete them first\r\n"[..],
+                MailboxChangeError::HoldsOthers,
+            ),
+            (
+                &b"A0004 NO [haschildren] Mailbox has children\r\n"[..],
+                MailboxChangeError::HoldsOthers,
+            ),
+            (
+                &b"A0004 NO [ALREADYEXISTS] Mailbox has children\r\n"[..],
+                MailboxChangeError::Refused,
+            ),
+            (
+                &b"A0004 NO [INUSE] Mailbox is in use\r\n"[..],
+                MailboxChangeError::NotConfirmed,
+            ),
+            (
+                &b"A0004 NO [UNAVAILABLE] Try again later\r\n"[..],
+                MailboxChangeError::NotConfirmed,
+            ),
+            (
+                &b"A0004 NO Mailbox has children, delete them first\r\n"[..],
+                MailboxChangeError::Refused,
+            ),
+            (
+                &b"A0004 NO [NOPERM] Permission denied\r\n"[..],
+                MailboxChangeError::Refused,
+            ),
+            (
+                &b"A0004 BAD Invalid mailbox name\r\n"[..],
+                MailboxChangeError::Refused,
+            ),
+        ] {
+            let script = deleting_work(answer);
+
+            let outcome = change_on(
+                &mut arranging_session(script).await,
+                MailboxChange::Delete {
+                    name: "Work",
+                    as_read: None,
+                },
+            )
+            .await;
+
+            assert_eq!(
+                outcome,
+                Err(expected),
+                "{:?} was read wrong for a folder being deleted",
+                String::from_utf8_lossy(answer)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn what_the_server_says_before_its_answer_is_read_past() {
+        let script = deleting_work(
+            b"* OK [ALERT] Housekeeping tonight\r\n* 3 EXISTS\r\nA0004 OK DELETE completed\r\n",
+        );
+
+        let outcome = change_on(
+            &mut arranging_session(script).await,
+            MailboxChange::Delete {
+                name: "Work",
+                as_read: None,
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, made_or_deleted());
+    }
+
+    #[tokio::test]
+    async fn a_server_that_leaves_or_falls_silent_after_the_change_is_sent_has_not_confirmed_it() {
+        // The change may have been made all the same: what the person is told sends them to look,
+        // not to a network that works.
+        for answer in [
+            &b"* BYE Shutting down\r\n"[..],
+            &b"* OK still thinking\r\n"[..],
+        ] {
+            let script = deleting_work(answer);
+
+            let outcome = change_on(
+                &mut arranging_session(script).await,
+                MailboxChange::Delete {
+                    name: "Work",
+                    as_read: None,
+                },
+            )
+            .await;
+
+            assert_eq!(
+                outcome,
+                Err(MailboxChangeError::NotConfirmed),
+                "{:?} was read as an answer",
+                String::from_utf8_lossy(answer)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_folder_with_another_inside_it_is_deleted_on_no_server() {
+        // Whatever the server would make of the deletion, the script holds no line for one. This
+        // server divides its names by `/`, and is asked inside the folder by that.
+        let mut script = opening(Builder::new());
+        script
+            .write(b"A0002 LIST \"\" \"Projects\"\r\n")
+            .read(b"* LIST (\\HasChildren) \"/\" Projects\r\nA0002 OK LIST completed\r\n")
+            .write(b"A0003 LIST \"\" \"Projects/%\"\r\n")
+            .read(b"* LIST (\\HasNoChildren) \"/\" Projects/2026\r\nA0003 OK LIST completed\r\n");
+
+        let outcome = change_on(
+            &mut arranging_session(script).await,
+            MailboxChange::Delete {
+                name: "Projects",
+                as_read: None,
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, Err(MailboxChangeError::HoldsOthers));
+    }
+
+    /// What `Work` is and what is inside it, on a server that divides its names by `.`: one place
+    /// one step inside it, `Work.2025`, which holds nothing and is shown nowhere, and nothing else.
+    fn one_place_inside_work(script: &mut Builder) {
+        script
+            .write(b"A0002 LIST \"\" \"Work\"\r\n")
+            .read(b"* LIST (\\HasChildren) \".\" Work\r\nA0002 OK LIST completed\r\n")
+            .write(b"A0003 LIST \"\" \"Work.%\"\r\n")
+            .read(b"* LIST (\\Noselect \\HasNoChildren) \".\" Work.2025\r\nA0003 OK LIST completed\r\n")
+            .write(b"A0004 LIST \"\" \"Work.*\"\r\n")
+            .read(b"* LIST (\\Noselect \\HasNoChildren) \".\" Work.2025\r\nA0004 OK LIST completed\r\n");
+    }
+
+    #[tokio::test]
+    async fn places_inside_a_folder_that_hold_nothing_go_before_it_the_deepest_first() {
+        // Names the server keeps over others, with nothing of their own: the sidebar shows none of
+        // them, so the person could delete none of them first. A server deletes such a place only
+        // once nothing is inside it, so the deepest goes first.
+        let mut script = opening(Builder::new());
+        script
+            .write(b"A0002 LIST \"\" \"Work\"\r\n")
+            .read(b"* LIST (\\HasChildren) \".\" Work\r\nA0002 OK LIST completed\r\n")
+            .write(b"A0003 LIST \"\" \"Work.%\"\r\n")
+            .read(b"* LIST (\\Noselect \\HasChildren) \".\" Work.2025\r\nA0003 OK LIST completed\r\n")
+            .write(b"A0004 LIST \"\" \"Work.*\"\r\n")
+            .read(
+                b"* LIST (\\Noselect \\HasChildren) \".\" Work.2025\r\n* LIST (\\NonExistent \\HasNoChildren) \".\" Work.2025.Q1\r\nA0004 OK LIST completed\r\n",
+            )
+            .write(b"A0005 DELETE \"Work.2025.Q1\"\r\n")
+            .read(b"A0005 OK DELETE completed\r\n")
+            .write(b"A0006 DELETE \"Work.2025\"\r\n")
+            .read(b"A0006 OK DELETE completed\r\n")
+            .write(b"A0007 DELETE \"Work\"\r\n")
+            .read(b"A0007 OK DELETE completed\r\n");
+
+        let outcome = change_on(
+            &mut arranging_session(script).await,
+            MailboxChange::Delete {
+                name: "Work",
+                as_read: None,
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, made_or_deleted());
+    }
+
+    #[tokio::test]
+    async fn a_folder_below_a_place_inside_a_folder_holds_its_deletion_back() {
+        // The sidebar shows the folder below the place, and the person deletes that first. Nothing
+        // is deleted, the place included: the script holds no line for a deletion.
+        let mut script = opening(Builder::new());
+        script
+            .write(b"A0002 LIST \"\" \"Work\"\r\n")
+            .read(b"* LIST (\\HasChildren) \".\" Work\r\nA0002 OK LIST completed\r\n")
+            .write(b"A0003 LIST \"\" \"Work.%\"\r\n")
+            .read(b"* LIST (\\Noselect \\HasChildren) \".\" Work.2025\r\nA0003 OK LIST completed\r\n")
+            .write(b"A0004 LIST \"\" \"Work.*\"\r\n")
+            .read(
+                b"* LIST (\\Noselect \\HasChildren) \".\" Work.2025\r\n* LIST (\\HasNoChildren) \".\" Work.2025.May\r\nA0004 OK LIST completed\r\n",
+            );
+
+        let outcome = change_on(
+            &mut arranging_session(script).await,
+            MailboxChange::Delete {
+                name: "Work",
+                as_read: None,
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, Err(MailboxChangeError::HoldsOthers));
+    }
+
+    #[tokio::test]
+    async fn a_place_the_server_says_is_gone_already_is_passed_over() {
+        // A server that keeps a place only over others may take it away with the last of them.
+        let mut script = opening(Builder::new());
+        one_place_inside_work(&mut script);
+        script
+            .write(b"A0005 DELETE \"Work.2025\"\r\n")
+            .read(b"A0005 NO [NONEXISTENT] Mailbox doesn't exist\r\n")
+            .write(b"A0006 DELETE \"Work\"\r\n")
+            .read(b"A0006 OK DELETE completed\r\n");
+
+        let outcome = change_on(
+            &mut arranging_session(script).await,
+            MailboxChange::Delete {
+                name: "Work",
+                as_read: None,
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, made_or_deleted());
+    }
+
+    #[tokio::test]
+    async fn a_place_the_server_will_not_delete_keeps_the_folder_where_it_is() {
+        // The scripts end at the answer about the place, and hold no line for the folder.
+        for (answer, expected) in [
+            (
+                &b"A0005 NO [HASCHILDREN] Mailbox has children\r\n"[..],
+                MailboxChangeError::HoldsOthers,
+            ),
+            (
+                &b"A0005 NO Not permitted\r\n"[..],
+                MailboxChangeError::Refused,
+            ),
+            (
+                &b"A0005 NO [INUSE] Mailbox is in use\r\n"[..],
+                MailboxChangeError::NotConfirmed,
+            ),
+            (
+                &b"* BYE Shutting down\r\n"[..],
+                MailboxChangeError::NotConfirmed,
+            ),
+        ] {
+            let mut script = opening(Builder::new());
+            one_place_inside_work(&mut script);
+            script.write(b"A0005 DELETE \"Work.2025\"\r\n").read(answer);
+
+            let outcome = change_on(
+                &mut arranging_session(script).await,
+                MailboxChange::Delete {
+                    name: "Work",
+                    as_read: None,
+                },
+            )
+            .await;
+
+            assert_eq!(
+                outcome,
+                Err(expected),
+                "{:?} was read wrong",
+                String::from_utf8_lossy(answer)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_rename_says_what_the_server_divides_names_by_and_nothing_where_it_divides_none() {
+        // The folders inside the renamed one go on under the new name with it.
+        for (listed, expected) in [
+            (
+                &b"* LIST (\\HasChildren) \"/\" Work\r\nA0002 OK LIST completed\r\n"[..],
+                Some("/"),
+            ),
+            (
+                &b"* LIST () NIL Work\r\nA0002 OK LIST completed\r\n"[..],
+                None,
+            ),
+            (&b"A0002 OK LIST completed\r\n"[..], None),
+        ] {
+            let mut script = opening(Builder::new());
+            script
+                .write(b"A0002 LIST \"\" \"Work\"\r\n")
+                .read(listed)
+                .write(b"A0003 RENAME \"Work\" \"Jobs\"\r\n")
+                .read(b"A0003 OK RENAME completed\r\n");
+
+            let outcome = change_on(
+                &mut arranging_session(script).await,
+                MailboxChange::Rename {
+                    from: "Work",
+                    to: "Jobs",
+                    as_read: None,
+                },
+            )
+            .await;
+
+            assert_eq!(
+                outcome,
+                Ok(MailboxChanged {
+                    divider: expected.map(str::to_owned),
+                }),
+                "{:?} was read wrong",
+                String::from_utf8_lossy(listed)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_server_that_cannot_say_how_it_divides_names_is_asked_to_rename_nothing() {
+        // None of the rename has been sent, and the scripts hold no line for it.
+        for (answer, expected) in [
+            (
+                &b"A0002 NO [UNAVAILABLE] Try again later\r\n"[..],
+                MailboxChangeError::NotConfirmed,
+            ),
+            (
+                &b"A0002 NO Listing is not permitted\r\n"[..],
+                MailboxChangeError::Refused,
+            ),
+            (&b"* BYE Shutting down\r\n"[..], MailboxChangeError::NotNow),
+        ] {
+            let script = answered(b"A0002 LIST \"\" \"Work\"\r\n", answer);
+
+            let outcome = change_on(
+                &mut arranging_session(script).await,
+                MailboxChange::Rename {
+                    from: "Work",
+                    to: "Jobs",
+                    as_read: None,
+                },
+            )
+            .await;
+
+            assert_eq!(
+                outcome,
+                Err(expected),
+                "{:?} was read wrong",
+                String::from_utf8_lossy(answer)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_change_answered_to_the_end_is_signed_out_of() {
+        // Whole, the conversation is ended the polite way, and the script fails on a line it holds
+        // that was never written.
+        for (answer, expected) in [
+            (&b"A0002 OK CREATE completed\r\n"[..], made_or_deleted()),
+            (
+                &b"A0002 NO [ALREADYEXISTS] Mailbox already exists\r\n"[..],
+                Err(MailboxChangeError::Taken),
+            ),
+            (
+                &b"A0002 NO Not permitted\r\n"[..],
+                Err(MailboxChangeError::Refused),
+            ),
+        ] {
+            let mut script = answered(b"A0002 CREATE \"Work\"\r\n", answer);
+            script
+                .write(b"A0003 LOGOUT\r\n")
+                .read(b"* BYE\r\nA0003 OK LOGOUT completed\r\n");
+
+            let outcome = change_and_leave(
+                arranging_session(script).await,
+                MailboxChange::Make { name: "Work" },
+            )
+            .await;
+
+            assert_eq!(
+                outcome,
+                expected,
+                "{:?} was read wrong",
+                String::from_utf8_lossy(answer)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_change_not_asked_or_not_confirmed_ends_the_conversation_without_a_sign_out() {
+        // The conversation may be one that broke: a server that will not stop talking, which the
+        // deadline on the connection never meets, or one no longer listening. A sign-out written
+        // into it waits on that. Dropped instead: each script ends where its answer does, and fails
+        // on a line written after that.
+        let make = MailboxChange::Make { name: "Work" };
+        let delete = MailboxChange::Delete {
+            name: "Work",
+            as_read: as_read(),
+        };
+        let mut endings = Vec::new();
+
+        let mut kept_talking = opening(Builder::new());
+        kept_talking.write(b"A0002 CREATE \"Work\"\r\n");
+        for _ in 0..crate::infrastructure::imap::actions::LINES_AN_ANSWER_IS_READ_IN {
+            kept_talking.read(b"* OK still thinking\r\n");
+        }
+        endings.push((
+            "a change answered by talk",
+            kept_talking,
+            make,
+            MailboxChangeError::NotConfirmed,
+        ));
+        endings.push((
+            "a goodbye to the change",
+            answered(b"A0002 CREATE \"Work\"\r\n", b"* BYE Shutting down\r\n"),
+            make,
+            MailboxChangeError::NotConfirmed,
+        ));
+        endings.push((
+            "a change refused for a moment",
+            answered(
+                b"A0002 CREATE \"Work\"\r\n",
+                b"A0002 NO [UNAVAILABLE] Try again later\r\n",
+            ),
+            make,
+            MailboxChangeError::NotConfirmed,
+        ));
+        endings.push((
+            "a goodbye to the question before the change",
+            asked_about_work(b"* BYE Shutting down\r\n"),
+            delete,
+            MailboxChangeError::NotNow,
+        ));
+
+        for (ending, script, change, expected) in endings {
+            let outcome = change_and_leave(arranging_session(script).await, change).await;
+
+            assert_eq!(outcome, Err(expected), "{ending}");
+        }
+    }
+
+    #[tokio::test]
+    async fn names_a_pattern_answers_for_are_neither_the_folder_nor_inside_it() {
+        // `%` is a wildcard in a listing's pattern, so asking after `50%` brings `50x` as well, with
+        // a divider of its own and something inside it. Neither is the folder, or inside it.
+        let mut script = opening(Builder::new());
+        script
+            .write(b"A0002 LIST \"\" \"50%\"\r\n")
+            .read(
+                b"* LIST (\\HasChildren) \".\" 50x\r\n* LIST (\\HasNoChildren) \"/\" \"50%\"\r\nA0002 OK LIST completed\r\n",
+            )
+            .write(b"A0003 LIST \"\" \"50%/%\"\r\n")
+            .read(b"* LIST (\\HasNoChildren) \"/\" 50x/May\r\nA0003 OK LIST completed\r\n")
+            .write(b"A0004 DELETE \"50%\"\r\n")
+            .read(b"A0004 OK DELETE completed\r\n");
+
+        let outcome = change_on(
+            &mut arranging_session(script).await,
+            MailboxChange::Delete {
+                name: "50%",
+                as_read: None,
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, made_or_deleted());
+    }
+
+    #[tokio::test]
+    async fn a_folder_on_a_server_that_divides_no_names_is_deleted_without_looking_inside() {
+        let mut script = opening(Builder::new());
+        script
+            .write(b"A0002 LIST \"\" \"Work\"\r\n")
+            .read(b"* LIST () NIL Work\r\nA0002 OK LIST completed\r\n")
+            .write(b"A0003 DELETE \"Work\"\r\n")
+            .read(b"A0003 OK DELETE completed\r\n");
+
+        let outcome = change_on(
+            &mut arranging_session(script).await,
+            MailboxChange::Delete {
+                name: "Work",
+                as_read: None,
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, made_or_deleted());
+    }
+
+    #[tokio::test]
+    async fn a_folder_the_server_does_not_list_is_still_asked_to_go_and_heard_to_be_gone() {
+        let mut script = opening(Builder::new());
+        script
+            .write(b"A0002 LIST \"\" \"Work\"\r\n")
+            .read(b"A0002 OK LIST completed\r\n")
+            .write(b"A0003 DELETE \"Work\"\r\n")
+            .read(b"A0003 NO [NONEXISTENT] Mailbox doesn't exist\r\n");
+
+        let outcome = change_on(
+            &mut arranging_session(script).await,
+            MailboxChange::Delete {
+                name: "Work",
+                as_read: None,
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, Err(MailboxChangeError::NotThere));
+    }
+
+    #[tokio::test]
+    async fn a_server_that_cannot_say_what_is_inside_a_folder_is_asked_to_delete_nothing() {
+        // None of the deletion has been sent, and the scripts hold no line for it.
+        for (answer, expected) in [
+            (
+                &b"A0003 NO [UNAVAILABLE] Try again later\r\n"[..],
+                MailboxChangeError::NotConfirmed,
+            ),
+            (
+                &b"A0003 NO [INUSE] Mailbox is in use\r\n"[..],
+                MailboxChangeError::NotConfirmed,
+            ),
+            (
+                &b"A0003 NO Listing is not permitted\r\n"[..],
+                MailboxChangeError::Refused,
+            ),
+            (
+                &b"A0003 BAD Invalid pattern\r\n"[..],
+                MailboxChangeError::Refused,
+            ),
+            (&b"* BYE Shutting down\r\n"[..], MailboxChangeError::NotNow),
+            (&b"* OK still thinking\r\n"[..], MailboxChangeError::NotNow),
+        ] {
+            let mut script = opening(Builder::new());
+            script
+                .write(b"A0002 LIST \"\" \"Work\"\r\n")
+                .read(b"* LIST (\\HasNoChildren) \".\" Work\r\nA0002 OK LIST completed\r\n")
+                .write(b"A0003 LIST \"\" \"Work.%\"\r\n")
+                .read(answer);
+
+            let outcome = change_on(
+                &mut arranging_session(script).await,
+                MailboxChange::Delete {
+                    name: "Work",
+                    as_read: None,
+                },
+            )
+            .await;
+
+            assert_eq!(
+                outcome,
+                Err(expected),
+                "{:?} was read wrong",
+                String::from_utf8_lossy(answer)
+            );
+        }
+
+        let script = answered(
+            b"A0002 LIST \"\" \"Work\"\r\n",
+            b"A0002 NO [UNAVAILABLE] Try again later\r\n",
+        );
+
+        let outcome = change_on(
+            &mut arranging_session(script).await,
+            MailboxChange::Delete {
+                name: "Work",
+                as_read: None,
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, Err(MailboxChangeError::NotConfirmed));
+    }
+
+    #[tokio::test]
+    async fn a_name_no_line_can_carry_sends_nothing() {
+        let script = opening(Builder::new());
+
+        let outcome = change_on(
+            &mut arranging_session(script).await,
+            MailboxChange::Make {
+                name: "Work\r\na3 DELETE INBOX",
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, Err(MailboxChangeError::Refused));
     }
 }

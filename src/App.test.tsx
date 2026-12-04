@@ -26,6 +26,7 @@ import {
 
 import { I18nProvider } from "@/shared/i18n";
 import { systemHere } from "@/shared/platform";
+import { CARRYING_MAIL } from "@/shared/ui/carriedMail";
 import type { AccountNodeDto } from "@/shared/ipc/generated/AccountNodeDto";
 import type { MailboxTreeDto } from "@/shared/ipc/generated/MailboxTreeDto";
 import type { MessageDetailsDto } from "@/shared/ipc/generated/MessageDetailsDto";
@@ -62,6 +63,8 @@ vi.mock("@/shared/ipc/client", async () => {
     deleteMessage: vi.fn(),
     undoAction: vi.fn(),
     archiveMessages: vi.fn(),
+    moveMessage: vi.fn(),
+    makeFolder: vi.fn(),
     undoActions: vi.fn(),
     emptyFolder: vi.fn(),
     getAccountSettings: vi.fn(),
@@ -123,6 +126,8 @@ const answering = vi.mocked(client.answerAudience);
 const forwarding = vi.mocked(client.forwardMessage);
 const undoing = vi.mocked(client.undoAction);
 const archivingMany = vi.mocked(client.archiveMessages);
+const moving = vi.mocked(client.moveMessage);
+const makingFolder = vi.mocked(client.makeFolder);
 const undoingMany = vi.mocked(client.undoActions);
 const emptying = vi.mocked(client.emptyFolder);
 const reading = vi.mocked(client.getMessage);
@@ -183,6 +188,7 @@ const INBOX = {
   unread: 1,
   draftsHere: 0,
   canReceive: true,
+  canBeChanged: false,
 };
 
 const ACCOUNT = {
@@ -1114,6 +1120,7 @@ describe("application shell", () => {
               unread: 0,
               draftsHere: 0,
               canReceive: false,
+              canBeChanged: false,
             },
             {
               folderId: "11",
@@ -1123,6 +1130,7 @@ describe("application shell", () => {
               unread: 3,
               draftsHere: 0,
               canReceive: true,
+              canBeChanged: false,
             },
           ],
         },
@@ -2302,6 +2310,7 @@ describe("App, the folder for sent mail", () => {
     unread: 0,
     draftsHere: 0,
     canReceive: false,
+    canBeChanged: false,
   };
 
   /** Sent from here a moment ago, and not taken by a server yet. */
@@ -2424,6 +2433,7 @@ describe("App, the drafts folder", () => {
     unread: 0,
     draftsHere: 0,
     canReceive: false,
+    canBeChanged: false,
   };
 
   it("shows the draft the server holds, which the count beside it counts", async () => {
@@ -2570,6 +2580,7 @@ describe("App, a new message asked for over one being written", () => {
     unread: 0,
     draftsHere: 1,
     canReceive: false,
+    canBeChanged: false,
   };
   /** What an account whose drafts hold as much as they may answers every keep with. */
   const NO_ROOM = { code: "invalidRequest" as const, message: "", path: null };
@@ -2880,6 +2891,7 @@ describe("reading, as the window does it", () => {
     unread: 0,
     draftsHere: 0,
     canReceive: true,
+    canBeChanged: false,
   };
 
   /** A row of the list, unread, under the subject given. */
@@ -3006,6 +3018,79 @@ describe("reading, as the window does it", () => {
   function leaving(): HTMLElement | null {
     return document.querySelector<HTMLElement>("[data-leaving]");
   }
+
+  it("files a message dragged from the list onto a folder in the sidebar, as Move To does", async () => {
+    // The list and the sidebar know nothing of each other: what one picks up, the other hears of
+    // through the window's one carried value, and a folder takes it where Move To would offer it.
+    moving.mockResolvedValue(true);
+    renderApp();
+    const row = (await screen.findByText("About m-1")).closest<HTMLElement>(
+      "[role=option]",
+    )!;
+    const folder = (
+      await screen.findAllByRole("button", { name: "Archive" })
+    ).find((one) => one.closest("nav") !== null)!;
+    // Until the list has read the folders its Move To offers nowhere, and neither does a drag.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    const began = fireEvent.dragStart(row, {
+      dataTransfer: { setData: vi.fn(), effectAllowed: "" },
+    });
+    const taken = !fireEvent.dragOver(folder, {
+      dataTransfer: { types: [CARRYING_MAIL], dropEffect: "" },
+    });
+    fireEvent.drop(folder, { dataTransfer: { types: [CARRYING_MAIL] } });
+
+    expect(began, "the row could not be picked up").toBe(true);
+    expect(taken, "the folder did not take the drop").toBe(true);
+    await waitFor(() => expect(moving).toHaveBeenCalledWith("m-1", "1", "2"));
+    expect(moving).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers a folder made in the sidebar among the places the list's Move To files to", async () => {
+    makingFolder.mockResolvedValue(undefined);
+    renderApp();
+    await screen.findByText("About m-1");
+    const inbox = (await screen.findAllByRole("button", { name: /Inbox/ })).find(
+      (one) => one.closest("nav") !== null,
+    )!;
+
+    fireEvent.contextMenu(inbox);
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "New folder in this account…",
+      }),
+    );
+    const field = await screen.findByRole("textbox", { name: "Folder name" });
+    tree.mockResolvedValue(
+      sidebar([
+        {
+          ...ACCOUNT,
+          folders: [
+            INBOX,
+            ARCHIVE,
+            { ...ARCHIVE, folderId: "12", name: "Receipts", role: "custom", canBeChanged: true },
+          ],
+        },
+      ]),
+    );
+    fireEvent.change(field, { target: { value: "Receipts" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() =>
+      expect(makingFolder).toHaveBeenCalledWith("acc-1", "Receipts"),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    // The list reads its own copy of the folders, which only the window tells it to read again.
+    fireEvent.contextMenu(screen.getByText("About m-1"));
+    fireEvent.keyDown(
+      await screen.findByRole("menuitem", { name: "Move to" }),
+      { key: "ArrowRight" },
+    );
+    expect(
+      await screen.findByRole("menuitem", { name: "Receipts" }),
+    ).toBeTruthy();
+  });
 
   it("slides the message filed away out over the next one, which opens under it", async () => {
     reading.mockImplementation(async (messageId: string) => details(messageId));
@@ -3492,6 +3577,7 @@ describe("reading, as the window does it", () => {
       unread: 0,
       draftsHere: 0,
       canReceive: true,
+      canBeChanged: false,
     };
 
     beforeEach(() => {
@@ -3512,6 +3598,20 @@ describe("reading, as the window does it", () => {
     /** A moment for anything the press set going to land. */
     function settle() {
       return act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    }
+
+    /** Opens the panel for a new folder from the inbox in the sidebar, and answers with it. */
+    async function openANewFoldersPanel() {
+      const inbox = screen
+        .getAllByRole("button", { name: /Inbox/ })
+        .find((one) => one.closest("nav") !== null)!;
+      fireEvent.contextMenu(inbox);
+      fireEvent.click(
+        await screen.findByRole("menuitem", {
+          name: "New folder in this account…",
+        }),
+      );
+      return screen.findByRole("dialog", { name: "New folder" });
     }
 
     /** Throws the first message away from the list, and waits for the next one to open. */
@@ -3722,6 +3822,29 @@ describe("reading, as the window does it", () => {
       expect(screen.getByRole("dialog")).toBe(panel);
     });
 
+    it("acts on nothing behind a folder's panel, wherever the focus went under it", async () => {
+      // A press can leave the focus on the document under a panel. A key the window heard then
+      // would act on mail nobody sees: the message being read thrown away, the last one put back.
+      await throwTheFirstAway();
+      const panel = await openANewFoldersPanel();
+      (document.activeElement as HTMLElement | null)?.blur();
+
+      pressUndo(window);
+      fireEvent.keyDown(window, {
+        key: "Backspace",
+        code: "Backspace",
+        metaKey: true,
+      });
+      fireEvent.keyDown(window, { key: "c" });
+      fireEvent.keyDown(window, { key: "?" });
+      await settle();
+
+      expect(undoing).not.toHaveBeenCalled();
+      expect(deleting).toHaveBeenCalledTimes(1);
+      expect(screen.queryByLabelText(/^subject$/i)).toBeNull();
+      expect(screen.getAllByRole("dialog")).toEqual([panel]);
+    });
+
     describe("Undo chosen from the menu bar", () => {
       /** The engine's own undo, which the menu's first Undo asked for. */
       let typingUndone = vi.fn(() => true);
@@ -3799,6 +3922,19 @@ describe("reading, as the window does it", () => {
         fireEvent.input(search, { target: { value: "a" } });
 
         await waitFor(() => expect(offered()).toBe(true));
+      });
+
+      it("is greyed out under a folder's panel, wherever the focus went under it", async () => {
+        await throwTheFirstAway();
+        await waitFor(() => expect(offered()).toBe(true));
+
+        const panel = await openANewFoldersPanel();
+        // Out of the panel's field, where Undo is the field's own typing undone.
+        act(() => (document.activeElement as HTMLElement | null)?.blur());
+        await settle();
+
+        expect(offered()).toBe(false);
+        expect(screen.getAllByRole("dialog")).toEqual([panel]);
       });
 
       it("is greyed out under the list of keys, where it does nothing", async () => {

@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useTranslation } from "@/shared/i18n";
-import { GroupNameField } from "@/shared/ui/GroupNameField";
-import { GroupNotSaved } from "@/shared/ui/GroupNotSaved";
+import { NameField } from "@/shared/ui/NameField";
 import { Panel } from "@/shared/ui/Panel";
+import { RefusalLine } from "@/shared/ui/RefusalLine";
+import { sameName } from "@/shared/ui/sameName";
 import { useOneAnswer } from "@/shared/ui/useOneAnswer";
 import { Button } from "@/shared/ui/primitives/button";
+import { SendButton } from "@/shared/ui/SendButton";
 
 /**
  * Removing a group, once its name is typed.
@@ -31,58 +33,60 @@ export function RemoveGroup({
   onClose: () => void;
 }) {
   const t = useTranslation();
+  const moving = useId();
+  const asking = useId();
+  const shown = useId();
   const [typed, setTyped] = useState("");
   const { busy, refused, send } = useOneAnswer(onClose);
-  const ready = sameName(typed, name) && !busy;
+  const named = sameName(typed, name);
+  const ready = named && !busy;
 
   return (
     <Panel
       // The name is not in the title: it stands below, on its own, where it is typed from.
       title={t("group.removeTitle")}
+      describedBy={
+        mailboxes > 0 ? `${moving} ${asking} ${shown}` : `${asking} ${shown}`
+      }
+      busy={busy}
       onCancel={onClose}
       onSubmit={() => {
         if (ready) send(onRemove);
       }}
     >
       {mailboxes > 0 && (
-        <p className="text-sm text-muted-foreground">
+        <p id={moving} className="text-sm text-muted-foreground">
           {t("group.removeMovesMailboxes")}
         </p>
       )}
-      <p className="text-sm text-muted-foreground">
+      <p id={asking} className="text-sm text-muted-foreground">
         {t("group.removeTypeName")}
       </p>
       {/* The name to type, set apart from the sentence asking for it so every letter of it can be
           seen — a space at its end included. It is the person's own word, not a sentence of ours,
           and runs the way its own letters do. */}
       <p
+        id={shown}
         dir="auto"
+        data-selectable=""
         className="max-w-full self-start rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-xs break-all whitespace-pre-wrap"
       >
         {name}
       </p>
-      <GroupNameField
+      <NameField
         label={t("group.removeName")}
         value={typed}
         onChange={setTyped}
       />
-      {refused && <GroupNotSaved>{t("group.removeNotSaved")}</GroupNotSaved>}
+      {refused && <RefusalLine>{t("group.removeNotSaved")}</RefusalLine>}
       <div className="flex gap-2">
-        <Button type="submit" variant="destructive" disabled={!ready}>
+        <SendButton variant="destructive" ready={named} waiting={busy}>
           {t("group.remove")}
-        </Button>
-        <Button type="button" variant="ghost" onClick={onClose}>
+        </SendButton>
+        <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
           {t("group.removeCancel")}
         </Button>
       </div>
     </Panel>
   );
-}
-
-/**
- * The name as it is shown, setting aside only the spaces around it and how its letters were
- * composed. A near miss in any letter is a different group as far as the press knows.
- */
-function sameName(typed: string, name: string): boolean {
-  return typed.trim().normalize("NFC") === name.trim().normalize("NFC");
 }

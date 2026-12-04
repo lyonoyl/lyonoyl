@@ -342,6 +342,18 @@ where
             .pass(&account, &Credential::password(password))?;
         let provider: &dyn MailPass = &*for_the_pass;
 
+        // What no folder held before this pass changed anything, which is what a pass that then
+        // cannot read every folder may forget. Asked before the listing is recorded: a folder the
+        // server no longer lists goes then with every copy it held, and a message that lost its last
+        // copy that way may be in a folder this pass has yet to read — moved there on another device
+        // before the folder was removed. After it, that message looks like one that had no copy to
+        // begin with.
+        let unplaced_before: Option<std::collections::HashSet<_>> = self
+            .index
+            .unplaced(number)
+            .ok()
+            .map(|unplaced| unplaced.into_iter().collect());
+
         let recorded = SyncMailboxes::new(provider, self.index.clone()).execute(number)?;
 
         let mut pass = AccountPass {
@@ -358,16 +370,6 @@ where
         let mut read_whole: Vec<FolderId> = Vec::new();
         let mut a_folder_failed = false;
         let mut a_folder_stopped_short = false;
-
-        // What no folder held before this pass read anything, which is what a pass that then
-        // cannot read every folder may forget. Asked before the first folder for the same reason
-        // the queue is: after it, what lost its last copy while this pass read looks the same as
-        // what had none to begin with.
-        let unplaced_before: Option<std::collections::HashSet<_>> = self
-            .index
-            .unplaced(number)
-            .ok()
-            .map(|unplaced| unplaced.into_iter().collect());
 
         // Said before the reading rather than after it: a bar that learns the size of the job only
         // when the job is done is a bar that goes from nothing to full in one frame.
@@ -1174,6 +1176,9 @@ mod tests {
             /// What no folder holds, answered in turn each time the pass asks, and nothing once
             /// these have run out.
             unplaced: std::sync::Arc<Mutex<Vec<Vec<u64>>>>,
+            /// Messages whose last copy was in a folder the server no longer lists: recording the
+            /// listing leaves them in no folder, so every answer above given after it names them.
+            taken_by_the_listing: Vec<u64>,
             /// Folders whose last pass, as the index has it, stopped short of their newest mail.
             recorded_short: Vec<u64>,
             /// Folders the pass told the index no longer to take as having stopped short.
@@ -1266,6 +1271,9 @@ mod tests {
                 _account: i64,
                 _folders: &[FolderRecord],
             ) -> Result<Vec<(String, FolderId)>, MailIndexError> {
+                for answer in self.unplaced.lock().expect("test lock").iter_mut() {
+                    answer.extend(&self.taken_by_the_listing);
+                }
                 Ok(self.folders.clone())
             }
 
@@ -1894,6 +1902,7 @@ mod tests {
                 stopping_short,
                 &[],
                 &[],
+                &[],
             );
             (pass, forgotten)
         }
@@ -1913,6 +1922,7 @@ mod tests {
             stopping_short: &[u64],
             recorded_short: &[u64],
             failing_once: &[u64],
+            taken_by_the_listing: &[u64],
         ) -> (
             (AccountPass, Queue, Vec<String>, Vec<&'static str>, Watching),
             Option<Swept>,
@@ -1963,6 +1973,7 @@ mod tests {
                     holding: holding.to_vec(),
                     forgotten: forgotten.clone(),
                     unplaced: std::sync::Arc::new(Mutex::new(unplaced)),
+                    taken_by_the_listing: taken_by_the_listing.to_vec(),
                     recorded_short: recorded_short.to_vec(),
                     forgot_short: forgot_short.clone(),
                     continuing: false,
@@ -2328,6 +2339,7 @@ mod tests {
                 &[],
                 &[],
                 failing_once,
+                &[],
             );
             let done = told
                 .said
@@ -2404,6 +2416,36 @@ mod tests {
         }
 
         #[test]
+        fn what_a_folder_gone_from_the_listing_took_is_kept_while_another_cannot_be_read() {
+            // Message 5 was moved to Archive on another device, and the folder it was in was then
+            // removed there: recording the listing takes its last copy here, and Archive, where it
+            // is now, refuses this pass. Taken for a message that had no copy before the pass
+            // began, it is forgotten now and comes back from Archive under a new name, read whole
+            // again, with nothing asked about it finding it.
+            let ((pass, _, _, _, _), forgotten, _) = pass_after_one_that_stopped_short(
+                7,
+                7,
+                Queue::default(),
+                &["INBOX", "Archive"],
+                std::time::Duration::ZERO,
+                &[2],
+                &[],
+                vec![Vec::new(), Vec::new()],
+                &[],
+                &[],
+                &[],
+                &[5],
+            );
+
+            assert_eq!(pass.folders_failed, 1);
+            assert_eq!(
+                forgotten.map(|(_, kept)| kept),
+                Some(vec![5]),
+                "what the listing took was forgotten while the folder it may be in was unread"
+            );
+        }
+
+        #[test]
         fn a_move_into_a_folder_read_one_window_short_is_still_owed_and_its_message_kept() {
             // Archive is more than a window behind its newest number, and message 1, filed into it
             // a moment ago, has the newest number there is. The inbox has given it up and Archive's
@@ -2475,6 +2517,7 @@ mod tests {
                 &[],
                 &[2],
                 &[],
+                &[],
             );
 
             assert_eq!(pass.folders_failed, 1);
@@ -2501,6 +2544,7 @@ mod tests {
                 vec![vec![4], vec![4]],
                 &[],
                 &[2],
+                &[],
                 &[],
             );
 
@@ -2730,6 +2774,7 @@ mod tests {
                     holding: Vec::new(),
                     forgotten: std::sync::Arc::new(Mutex::new(None)),
                     unplaced: std::sync::Arc::new(Mutex::new(Vec::new())),
+                    taken_by_the_listing: Vec::new(),
                     recorded_short: Vec::new(),
                     forgot_short: std::sync::Arc::default(),
                     continuing: true,

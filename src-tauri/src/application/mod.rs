@@ -5,6 +5,7 @@ pub mod announce_mail;
 pub mod answer_message;
 pub mod apply_operations;
 pub mod arrange_accounts;
+pub mod arrange_folders;
 pub mod deliver_outbox;
 pub mod error;
 pub mod find_server_settings;

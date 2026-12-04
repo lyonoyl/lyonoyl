@@ -1,0 +1,128 @@
+# Using Lyonoyl Mail
+
+This guide takes you from installing Lyonoyl Mail to reading and writing mail, and says what is left to you to keep your mail safe. How each protection works is in [the threat model](../security/threat-model.md).
+
+## Install it
+
+**On macOS 13 Ventura or later**, download the disk image from [the latest release](https://github.com/lyonoyl/lyonoyl/releases/latest): the file ending in `macos-arm64.dmg` for a Mac with Apple silicon, or the one ending in `macos-x64.dmg` for a Mac with an Intel processor. Open it, drag Lyonoyl Mail onto Applications as its window shows, and start it from there. The release is signed and notarized.
+
+**On Windows 11 and on Linux**, Lyonoyl Mail is built from its source on the machine that runs it. [The development guide](../development/guide.md#what-a-build-needs) lists what each system needs and says where the build leaves the application, and [the platform differences](../platforms/differences.md#what-is-supported) say which versions it runs on and what another Linux distribution needs.
+
+## The first start
+
+On a Linux desktop with no keyring, Lyonoyl Mail asks you to choose a master password. It locks the file that holds your mailbox passwords and the key your mail is encrypted under, so no mailbox can be added or read until you choose one. It takes at least 12 characters, and nothing can recover it: without it, nothing Lyonoyl Mail keeps on this device opens again. Every later start asks for it once to unlock your mail. On macOS, on Windows, and on a Linux desktop with a keyring, the system's own store holds these instead—Keychain, Credential Manager, or the keyring—and no master password is needed.
+
+A short welcome then shows how Lyonoyl Mail protects you and asks for a few choices, among them whether to check for updates and, where your system lets it change, which icon Lyonoyl Mail shows. The update check stays off unless you tick it. Every choice can be changed later in the settings.
+
+## Connect a mailbox
+
+Lyonoyl Mail reads mail over IMAP and sends it over SMTP, so it works with any provider that offers them.
+
+1. Press **Connect an email account** on the first screen. For another mailbox, press the + beside **Mailboxes** at the top of the sidebar, then **Add account**.
+2. Type your **Email address** and **Password**. **Display name** is optional: the sidebar shows it in place of the address, and mail you write carries it as the sender. **Group** puts the mailbox in a group you made.
+3. Press **Continue**. Lyonoyl Mail looks up the server settings: it knows those of common providers, and for any other address it asks the domain in the address, at the two places a domain may publish them, and nobody else. When it finds them, it connects and adds the mailbox.
+4. When it cannot find them, it shows **Connection details**. Fill in **Incoming mail (IMAP)** and **Outgoing mail (SMTP)** from your provider's help pages, then press **Check connection** and **Add account**. **Same servers as** copies the servers of a mailbox you already added, and a blank sending server adds the mailbox for reading only.
+
+**Gmail, iCloud, Yahoo, and Fastmail take an app password**, made in your account's security settings with the provider, rather than the password you sign in with. Lyonoyl Mail says so under the address when it knows your provider needs one.
+
+For encryption, choose **TLS** or **STARTTLS**: **None** is accepted only for a server on this device. Your password goes straight to the store described above and is never written to Lyonoyl Mail's database or to its log.
+
+## Read mail
+
+The sidebar lists your mailboxes and their folders, with **All inboxes** and your groups. **Get new mail** asks every server at once. Your mail is kept on this device, so what has arrived can be read offline.
+
+Select a message in the list to read it. The reader offers **Reply**, **Reply to everybody**, **Forward**, **Forward as attachment**, **Archive**, **Move to trash**, and **Move to…**, and shows a message **As sent**, as **Text**, or as its **Source**. The arrow keys ← and → expand and collapse a conversation.
+
+- **Pictures from the web wait for you.** A message that points at pictures kept elsewhere says how many were not loaded, and **Show pictures** fetches them. Fetching one tells whoever keeps it that the message was opened just then.
+- **Links ask first.** Clicking a link shows **Open this link?** with the real address it leads to, and when the name in it is spelled with letters that look like others, how the link itself writes it.
+- **Files are listed under Files**, by their real name and size. **Save…** puts a file where you choose through the system's dialog. **Open** is offered only for a PDF or a picture, judged by what the file is rather than what it is called, and shows a read-only copy in the application your system uses for it.
+
+## Find mail
+
+Type in **Search mail**, or press `/`. Message text is searched only in mail held on this device.
+
+## Sort and clear mail
+
+Select several messages with ⇧↑ and ⇧↓, with Space, or with ⌘A, and **Archive**, **Move to trash**, **Delete for good…**, **Mark as read**, **Mark as unread**, and **Move to…** act on all of them. After messages are moved, **Undo** in the notice that follows, or ⌘Z, puts them back. **Delete for good…** and **Empty the trash** ask before they act, because neither can be undone.
+
+**Groups** keep mailboxes together in the sidebar and show their mail as one list. A mailbox is in one group at a time, and removing a group leaves its mailboxes in place.
+
+## Folders
+
+Right-click a folder in the sidebar for **New folder in this account…**, **Rename…**, and **Delete…**, or, with more than one mailbox, right-click a mailbox's row for **New folder…**. Lyonoyl Mail makes, renames, and deletes a folder on your mail server, so every device that reads the account sees the change, and a folder made, renamed, or deleted on another device changes here too the next time the account is checked. Renaming a folder takes the folders inside it along. The inbox and the folders your mail server marks for a purpose, such as sent mail and the trash, can be neither renamed nor deleted.
+
+Deleting a folder asks you to type its name, and takes the messages in it for good, from the mail server and from this device: a message that is also in another folder stays there. A folder with other folders inside it can be deleted only once they are out of it: delete them, or rename them so they are no longer inside it.
+
+To file mail in another folder of the same mailbox, drag it from the list onto that folder in the sidebar, or use **Move to…**. Picking up one of several messages selected in one folder carries them all, and picking up any other message carries it alone.
+
+## Write mail
+
+Press **Compose**, `c`, or ⌘N. Choose the mailbox in **From**, fill in **To** and **Subject**, and write in **Message**. **Add copies** opens **Copy to** and **Blind copy to**, whose addresses nobody else sees. **Attach a file** adds a file, and **Send** sends the message.
+
+A signature belongs to a mailbox: set it with **Add signature…** in the composer or in the settings, and it goes below what you write in every message you start from that mailbox. Closing a message you have not sent asks whether to **Save as draft**, where it waits in Drafts, or **Discard** it.
+
+## Keyboard shortcuts
+
+`?` shows this list in the window.
+
+| macOS | Windows and Linux | What it does |
+| --- | --- | --- |
+| `c` or `⌘N` | `c` or `Ctrl+N` | Write a message |
+| `r` or `⌘R` | `r` or `Ctrl+R` | Reply to the message being read |
+| `a` or `⇧⌘R` | `a` or `Ctrl+Shift+R` | Reply to everybody on the message being read |
+| `f` or `⇧⌘F` | `f` or `Ctrl+Shift+F` | Forward the message being read |
+| `/` | `/` | Search |
+| `u` | `u` | Mark read or unread |
+| `↑` `↓` | `↑` `↓` | Move through the list |
+| `⇧↑` `⇧↓` | `Shift+↑` `Shift+↓` | Extend the selection up or down |
+| `⌥↑` `⌥↓` | `Alt+↑` `Alt+↓` | Move the outline without opening a message |
+| Space | Space | Add the outlined message to the selection, or take it out |
+| `⌘A` | `Ctrl+A` | Select every message in the list |
+| `←` `→` | `←` `→` | Expand or collapse a conversation |
+| `↩` | `Enter` | Open the message |
+| `⌫` or `⌘⌫` | `Delete` or `Ctrl+Delete` | Move to the trash, or delete for good if already there |
+| `⌘Z` | `Ctrl+Z` | Put back what you moved last |
+| `⎋` | `Esc` | Close the open screen |
+| `?` | `?` | Show this list |
+| `⌘,` | `Ctrl+,` | Open the settings |
+
+## Settings
+
+Every choice in the settings takes effect at once and is kept.
+
+- **Appearance**: light, dark, or following the system, the colors for each, how tightly mail is listed, and, where your system lets it change, the app icon.
+- **Language**: the language of the application itself. Mail is shown in the language it was written in.
+- **Reading**: whether pictures a message keeps elsewhere wait for **Show pictures** or load as you read.
+- **Notifications**: whether new mail is announced, and whether a notification shows who it is from, what it is about, and how it begins.
+- **Mailboxes**: each mailbox's connection, signature, and group, and **Remove this account**, which takes its mail, its password, and anything waiting to be sent off this device and leaves the mail on the server.
+- **Storage**: how much the mail on this device takes. Nothing is cleared on its own.
+- **Updates**: the update check, and the version you run.
+- **Problems and questions**: **Write a report**, and **Show the log folder**.
+
+## Updates
+
+On macOS, with **Check for updates automatically** on, Lyonoyl Mail asks the project's site once a day whether a newer version is out and offers it with its size. It installs one only when you press **Install**, and only when the download carries the project's signature. **Restart now** then starts the new version, and its notes say what changed. [The privacy notes](../../PRIVACY.md) say what the check sends. A copy built from source is brought up to date by building it again from the latest source.
+
+## Keep your mail safe
+
+What Lyonoyl Mail does on its own is in [What it protects you from](../../README.md#what-it-protects-you-from). What is left to you:
+
+- **Keep encryption on.** Choose TLS or STARTTLS for both servers.
+- **Use an app password where your provider offers one**, so it can be revoked without changing the password you sign in with.
+- **Read the address before you open a link**, and press **Cancel** when it is not the site you expected.
+- **Leave pictures on Ask me**, so a sender does not learn when you opened a message.
+- **Save a file you did not expect, and leave it closed.** On macOS and Windows a saved file carries the mark of a download, so the system warns before it runs.
+- **Keep the master password somewhere safe.** Nothing recovers it, and the account settings, drafts, and unsent messages it locks exist nowhere else.
+- **Keep the update check on**, or download each new release yourself, so fixes reach you.
+- **Choose what a notification shows** if others can see your screen, which your system may light even while it is locked.
+- **Lock your computer when you leave it.** Anything running as you can read what Lyonoyl Mail holds, and nothing in it defends against a compromised system.
+
+The limits of each protection are in [What is not covered](../security/threat-model.md#what-is-not-covered), and what holds differently on Windows and Linux is in [the platform differences](../platforms/differences.md).
+
+## Where your data is
+
+Your mail, your accounts, and your settings are kept in a folder [the platform differences](../platforms/differences.md#where-data-is-kept) name for each system, and every page of every database is encrypted. The log records what the application did and never an address, a subject, or a word of a message: **Show the log folder** in the settings opens it.
+
+## Get help
+
+A question or a problem goes to [the issue forms](../../SUPPORT.md), and the log sent with a report helps find the cause. A security flaw is reported privately, as [the security policy](../../SECURITY.md) says.

@@ -92,13 +92,67 @@ pub struct FolderRecord {
     pub role: FolderRole,
 }
 
+/// A folder as this device has it recorded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnownFolder {
+    /// The number the index knows the account by.
+    pub account: i64,
+    /// The name on the server, spelled as the server spells it.
+    pub name: String,
+    pub role: FolderRole,
+    /// The `UIDVALIDITY` this device last read the folder under, or nothing when it has not read
+    /// it.
+    pub uid_validity: Option<UidValidity>,
+}
+
+/// The folders a person makes, renames and deletes, as this device records them.
+///
+/// Written only once the server has done it. The name recorded for a folder is the one the server
+/// answers to, and a name written ahead of the server's word would address a mailbox nobody has.
+pub trait KnownFolders: Send + Sync {
+    fn known(&self, folder: FolderId) -> Result<Option<KnownFolder>, MailIndexError>;
+
+    /// The folder of an account recorded under this name, spelled as the server spells it.
+    fn named(&self, account: i64, name: &str) -> Result<Option<FolderId>, MailIndexError>;
+
+    /// Records a folder the server has just made, and answers with its identifier.
+    fn made(&self, account: i64, name: &str) -> Result<FolderId, MailIndexError>;
+
+    /// Records the name the server has just given a folder, and the names it gave the folders
+    /// inside it with it: those whose names go on from the old name with `divider`, the character
+    /// the server divides names by there, go on from the new name with it. Without one, nothing is
+    /// inside.
+    ///
+    /// Everything else stays each folder's: its identifier, every copy it holds, how far it has
+    /// been read. Read anew under its new name, it would be read whole again, and every message only
+    /// in it would come back under a name nothing else knows.
+    fn renamed(
+        &self,
+        folder: FolderId,
+        name: &str,
+        divider: Option<&str>,
+    ) -> Result<(), MailIndexError>;
+
+    /// Forgets a folder the server has deleted, with every copy it held.
+    ///
+    /// The messages themselves stay until a pass has been through every folder, so one that pass
+    /// finds in another folder keeps the name it has.
+    fn removed(&self, folder: FolderId) -> Result<(), MailIndexError>;
+}
+
 /// The write side of the mail index.
 pub trait MailIndex: Send + Sync {
-    /// Records the mailboxes an account has, and answers with the identifier of each.
+    /// Records the mailboxes an account has, as the server listed them, and answers with the
+    /// identifier of each.
     ///
-    /// Nothing is removed. A mailbox missing from one listing is not proof that it is gone — a
-    /// server can answer a partial list, and the messages in a folder are the only copy on this
-    /// device until a pass says otherwise. Removing a folder is a separate, deliberate act.
+    /// The listing is whole: one cut short is no listing at all, refused before it reaches here. So
+    /// a mailbox this device has and the listing does not hold is one the server no longer has —
+    /// deleted or renamed elsewhere — and it goes, with every copy it held, once the listing holds
+    /// the inbox. One without the inbox removes nothing: every server has one, so it is not a list
+    /// of what the server holds (`lyonoyl_domain::folder::lists_every_mailbox`). A renamed one
+    /// comes back under its new name as a new folder. Its messages stay until the pass has been through every
+    /// folder ([`MailIndex::forget_the_unplaced`]), so one the pass finds in another folder keeps the
+    /// name it has.
     fn record_folders(
         &self,
         account: i64,

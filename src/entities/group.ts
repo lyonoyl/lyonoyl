@@ -1,6 +1,12 @@
 import type { Mailbox } from "@/entities/mailbox";
 
 /**
+ * The longest name the core takes for a group, in characters: `LONGEST_NAME` in the domain's
+ * `account_group/mod.rs`, which a test reads so the two cannot drift apart.
+ */
+export const LONGEST_GROUP_NAME = 64;
+
+/**
  * Groups in the order of their names, as the person's language sorts them.
  *
  * Wherever a mailbox's group is chosen — the settings, a mailbox's menu, the panel that adds one —

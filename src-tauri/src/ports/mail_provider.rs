@@ -48,6 +48,11 @@ pub struct DiscoveredMailbox {
 }
 
 /// Listing the mailboxes of an account and what each one is for.
+///
+/// Whole or not at all. A mailbox missing from what this answers is taken for one the account no
+/// longer has, and goes from this device with every copy it held, so a listing cut short, refused
+/// halfway or ended by the connection is an error rather than a shorter list. A listing without the
+/// inbox, which every server has, removes nothing.
 pub trait MailboxDiscovery: Send + Sync {
     fn list_mailboxes(&self) -> Result<Vec<DiscoveredMailbox>, MailProviderError>;
 }

@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -17,11 +18,17 @@ import {
 
 import { useState } from "react";
 
+import { applyNativeFeel } from "@/app/native-feel";
 import { I18nProvider } from "@/shared/i18n";
 import type { ChosenDto } from "@/shared/ipc/generated/ChosenDto";
 import type { MessageAskedDto } from "@/shared/ipc/generated/MessageAskedDto";
 import type { ViewWindowDto } from "@/shared/ipc/generated/ViewWindowDto";
 import { systemHere } from "@/shared/platform";
+import {
+  CARRYING_MAIL,
+  carriedMail,
+  putMailDown,
+} from "@/shared/ui/carriedMail";
 import type { Choice } from "./chosen";
 import { MessageList } from "./MessageList";
 import { LEAVING_MS, LIST_GUTTER, ROW_HEIGHT } from "./rows";
@@ -295,6 +302,7 @@ beforeEach(() => {
             unread: 0,
             draftsHere: 0,
             canReceive: true,
+            canBeChanged: false,
           },
           {
             folderId: "3",
@@ -304,6 +312,7 @@ beforeEach(() => {
             unread: 0,
             draftsHere: 0,
             canReceive: true,
+            canBeChanged: false,
           },
           {
             folderId: "4",
@@ -313,6 +322,7 @@ beforeEach(() => {
             unread: 0,
             draftsHere: 0,
             canReceive: true,
+            canBeChanged: true,
           },
         ],
       },
@@ -3899,6 +3909,7 @@ describe("selecting several messages", () => {
                 unread: 0,
                 draftsHere: 0,
                 canReceive: true,
+                canBeChanged: false,
               },
               {
                 folderId: "3",
@@ -3908,6 +3919,7 @@ describe("selecting several messages", () => {
                 unread: 0,
                 draftsHere: 0,
                 canReceive: true,
+                canBeChanged: false,
               },
             ],
           },
@@ -4032,6 +4044,7 @@ describe("selecting several messages", () => {
                 unread: 0,
                 draftsHere: 0,
                 canReceive: true,
+                canBeChanged: false,
               },
             ],
           },
@@ -4197,6 +4210,7 @@ describe("selecting several messages", () => {
                 unread: 0,
                 draftsHere: 0,
                 canReceive: true,
+                canBeChanged: false,
               },
               {
                 folderId: "4",
@@ -4206,6 +4220,7 @@ describe("selecting several messages", () => {
                 unread: 0,
                 draftsHere: 0,
                 canReceive: true,
+                canBeChanged: true,
               },
             ],
           },
@@ -4534,6 +4549,119 @@ describe("selecting several messages", () => {
         ),
       );
       expect(moving).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("picking a row up", () => {
+    afterEach(putMailDown);
+
+    /** Starts a drag on the row under a subject, the way the engine does. */
+    function pickUp(subject: string) {
+      const row = screen.getByText(subject).closest<HTMLElement>("[role=option]")!;
+      const setData = vi.fn();
+      const began = fireEvent.dragStart(row, {
+        dataTransfer: { setData, effectAllowed: "" },
+      });
+      return { row, setData, began };
+    }
+
+    it("carries the message of a row to the folders its Move To offers, and files it there as Move To does", async () => {
+      const { filedOut } = renderSeveral();
+      await settled();
+      await waitFor(() => expect(tree).toHaveBeenCalledTimes(1));
+
+      const { began, setData } = pickUp("Subject 2");
+
+      expect(began).toBe(true);
+      expect(carriedMail()?.into).toEqual(["3", "4"]);
+      // Under the window's own type alone: dropped on another application, it hands over nothing
+      // that application reads.
+      expect(setData.mock.calls).toEqual([[CARRYING_MAIL, "3"]]);
+
+      act(() => carriedMail()!.fileInto("4"));
+
+      await waitFor(() => expect(moving).toHaveBeenCalledWith("3", "1", "4"));
+      await waitFor(() =>
+        expect(filedOut).toHaveBeenCalledWith({
+          messageId: "3",
+          folderId: "1",
+          what: "moved",
+        }),
+      );
+    });
+
+    it("carries every selected message from a row among them, and files them as one press", async () => {
+      renderSeveral();
+      await settled();
+      await waitFor(() => expect(tree).toHaveBeenCalledTimes(1));
+      click(1);
+      click(3, ADDING);
+
+      pickUp("Subject 3");
+      act(() => carriedMail()!.fileInto("4"));
+
+      await waitFor(() =>
+        expect(movingMany).toHaveBeenCalledWith(
+          [
+            { messageId: "2", folderId: "1" },
+            { messageId: "4", folderId: "1" },
+          ],
+          "4",
+        ),
+      );
+      expect(moving).not.toHaveBeenCalled();
+    });
+
+    it("carries only its own message from a row outside the selection, as its menu does", async () => {
+      renderSeveral();
+      await settled();
+      await waitFor(() => expect(tree).toHaveBeenCalledTimes(1));
+      click(1);
+      click(3, ADDING);
+
+      pickUp("Subject 2");
+      act(() => carriedMail()!.fileInto("4"));
+
+      await waitFor(() => expect(moving).toHaveBeenCalledWith("3", "1", "4"));
+      expect(movingMany).not.toHaveBeenCalled();
+    });
+
+    it("can still be picked up with the window behaving like an application", async () => {
+      // The window cancels every drag at the document, so that nothing in it can be carried out.
+      // A row that does not say it is the window's own is cancelled there, above every handler.
+      const undo = applyNativeFeel();
+      renderSeveral();
+      await settled();
+      await waitFor(() => expect(tree).toHaveBeenCalledTimes(1));
+
+      const { began } = pickUp("Subject 2");
+
+      expect(began, "the drag was cancelled before it began").toBe(true);
+      expect(carriedMail()).not.toBeNull();
+      undo();
+    });
+
+    it("picks nothing up while Move To offers nowhere, as before the folders are read", async () => {
+      tree.mockReturnValue(new Promise(() => {}));
+      renderSeveral();
+      await settled();
+
+      const { began, setData } = pickUp("Subject 2");
+
+      expect(began).toBe(false);
+      expect(setData).not.toHaveBeenCalled();
+      expect(carriedMail()).toBeNull();
+    });
+
+    it("puts it down when the drag ends, dropped or not", async () => {
+      renderSeveral();
+      await settled();
+      await waitFor(() => expect(tree).toHaveBeenCalledTimes(1));
+      const { row } = pickUp("Subject 2");
+
+      fireEvent.dragEnd(row);
+
+      expect(carriedMail()).toBeNull();
     });
   });
 

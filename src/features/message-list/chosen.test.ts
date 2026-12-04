@@ -65,6 +65,7 @@ function folder(
     unread: 0,
     draftsHere: 0,
     canReceive,
+    canBeChanged: role === "custom",
   };
 }
 

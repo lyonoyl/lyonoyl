@@ -11,6 +11,7 @@
 ![Windows](https://img.shields.io/badge/Windows-0078D4?logo=windows&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue)](LICENSE)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17446/badge)](https://www.bestpractices.dev/projects/17446)
 
 </div>
 
@@ -87,6 +88,7 @@ npm run app:build
 | [Review checklists](docs/review-checklists/README.md) | What a review checks in mail handling, security, architecture and responsiveness |
 | [Sponsors](docs/sponsors/README.md) | The sponsor levels, and the badge that shows each |
 | [Threat model](docs/security/threat-model.md) | What Lyonoyl Mail trusts, what it does not, and how each defense works |
+| [User guide](docs/user-guide/overview.md) | How to install Lyonoyl Mail, connect a mailbox, read and write mail, and keep it safe |
 
 ## Contributing
 

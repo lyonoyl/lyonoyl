@@ -9,7 +9,9 @@ import type { DensityDto } from "@/shared/ipc/generated/DensityDto";
 import type { FolderIdDto } from "@/shared/ipc/generated/FolderIdDto";
 import type { ListRowDto } from "@/shared/ipc/generated/ListRowDto";
 import type { MailboxTreeDto } from "@/shared/ipc/generated/MailboxTreeDto";
+import { CARRYING_MAIL, carryMail, putMailDown } from "@/shared/ui/carriedMail";
 
+import { carriedBy } from "./carrying";
 import type { Choice } from "./chosen";
 import { ConversationSize } from "./ConversationSize";
 import { RowMenu } from "./RowMenu";
@@ -128,6 +130,32 @@ export const MessageRow = memo(function MessageRow({
       aria-selected={active}
       aria-busy={row === undefined}
       onClick={(event) => onSelect(index, event)}
+      // Picked up to be dropped on a folder in the sidebar, which files it as Move To does. Marked
+      // as something the window drags itself, or the drag is cancelled before it starts.
+      draggable={row !== undefined && inFolder !== null}
+      data-drags={row !== undefined && inFolder !== null ? "" : undefined}
+      onDragStart={(event) => {
+        const mail =
+          row === undefined || inFolder === null
+            ? null
+            : carriedBy({
+                messageId: row.messageId,
+                folderId: inFolder,
+                together,
+                tree,
+                onMove,
+              });
+        if (row === undefined || mail === null) {
+          event.preventDefault();
+          return;
+        }
+        // Something has to be carried or nothing is ever dropped. Under a type only this window
+        // knows, so a row dropped on another application hands it nothing it reads.
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData(CARRYING_MAIL, row.messageId);
+        carryMail(mail);
+      }}
+      onDragEnd={putMailDown}
       style={{
         transform: `translateY(${offset}px)`,
         height: `${ROW_HEIGHT[density]}px`,

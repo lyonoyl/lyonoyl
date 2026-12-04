@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ReadChange } from "@/entities/folder";
 import type { Mailbox } from "@/entities/mailbox";
@@ -16,6 +16,12 @@ import type { AccountNodeDto } from "@/shared/ipc/generated/AccountNodeDto";
 import type { MailboxTreeDto } from "@/shared/ipc/generated/MailboxTreeDto";
 import type { SyncReportDto } from "@/shared/ipc/generated/SyncReportDto";
 import { applyNativeFeel } from "@/app/native-feel";
+import {
+  CARRYING_MAIL,
+  carriedMail,
+  carryMail,
+  putMailDown,
+} from "@/shared/ui/carriedMail";
 import { movedWithin } from "./AccountMenu";
 import { MailboxTree } from "./MailboxTree";
 
@@ -37,6 +43,9 @@ vi.mock("@/shared/ipc/client", async () => {
     removeAccountGroup: vi.fn(),
     renameAccountGroup: vi.fn(),
     sortAccountGroup: vi.fn(),
+    makeFolder: vi.fn(),
+    renameFolder: vi.fn(),
+    deleteFolder: vi.fn(),
   };
 });
 
@@ -53,6 +62,9 @@ const makeGroup = vi.mocked(client.createAccountGroup);
 const dropGroup = vi.mocked(client.removeAccountGroup);
 const renameGroup = vi.mocked(client.renameAccountGroup);
 const sortGroup = vi.mocked(client.sortAccountGroup);
+const makingFolder = vi.mocked(client.makeFolder);
+const renamingFolder = vi.mocked(client.renameFolder);
+const deletingFolder = vi.mocked(client.deleteFolder);
 
 /** The sidebar as the core answers it, read before anything was asked for. */
 function sidebar(accounts: AccountNodeDto[]): MailboxTreeDto {
@@ -86,6 +98,7 @@ const INBOX = {
   unread: 2,
   draftsHere: 0,
   canReceive: true,
+  canBeChanged: false,
 };
 const ARCHIVE = {
   folderId: "2",
@@ -95,6 +108,7 @@ const ARCHIVE = {
   unread: 0,
   draftsHere: 0,
   canReceive: true,
+  canBeChanged: false,
 };
 const OTHER_INBOX = {
   folderId: "9",
@@ -104,6 +118,7 @@ const OTHER_INBOX = {
   unread: 1,
   draftsHere: 0,
   canReceive: true,
+  canBeChanged: false,
 };
 const SENT = {
   folderId: "3",
@@ -113,6 +128,7 @@ const SENT = {
   unread: 2,
   draftsHere: 0,
   canReceive: false,
+  canBeChanged: false,
 };
 const DRAFTS = {
   folderId: "4",
@@ -122,6 +138,7 @@ const DRAFTS = {
   unread: 0,
   draftsHere: 0,
   canReceive: false,
+  canBeChanged: false,
 };
 
 function renderTree(selected: Mailbox | null = null, language = "en") {
@@ -165,6 +182,12 @@ beforeEach(() => {
   renameGroup.mockResolvedValue(undefined);
   sortGroup.mockReset();
   sortGroup.mockResolvedValue(undefined);
+  makingFolder.mockReset();
+  makingFolder.mockResolvedValue(undefined);
+  renamingFolder.mockReset();
+  renamingFolder.mockResolvedValue(undefined);
+  deletingFolder.mockReset();
+  deletingFolder.mockResolvedValue(undefined);
   sync.mockReset();
   sync.mockResolvedValue({
     folders: 0,
@@ -577,6 +600,7 @@ describe("MailboxTree", () => {
       unread: 0,
       draftsHere: 0,
       canReceive: true,
+      canBeChanged: true,
     };
     tree.mockResolvedValue(
       sidebar([account("acc-1", "user@example.com", [projects])]),
@@ -2174,7 +2198,7 @@ describe("MailboxTree, when a group stops existing", () => {
     expect(
       await screen.findByRole("menu", { name: "Actions for the group Work" }),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Remove" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove…" }));
     const field = await screen.findByRole("textbox", { name: "Group name" });
     // The menu takes the focus back on its way out, a moment after it closes. Opened at the press,
     // the panel lost its field's focus to it.
@@ -2419,6 +2443,7 @@ describe("MailboxTree, folded into a rail", () => {
             unread: 0,
             draftsHere: 0,
             canReceive: true,
+            canBeChanged: false,
           })),
         ),
       ]),
@@ -2691,5 +2716,421 @@ describe("MailboxTree, folded into a rail", () => {
     const mark = within(await screen.findByRole("alert")).getByRole("button");
     fireEvent.click(mark);
     expect(onUnfold).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("MailboxTree, the folders of an account", () => {
+  /** The inbox of the one account, open in the list, so its row is the one the sidebar marks. */
+  const INBOX_OPEN: Mailbox = {
+    kind: "folder",
+    accountId: "acc-1",
+    folderId: INBOX.folderId,
+    role: "inbox",
+  };
+  const PROJECTS = {
+    folderId: "7",
+    name: "Projects 2026",
+    role: "custom" as const,
+    total: 1,
+    unread: 0,
+    draftsHere: 0,
+    canReceive: true,
+    canBeChanged: true,
+  };
+
+  /** Where the folder that was open was. */
+  const GONE: Mailbox = {
+    kind: "folder",
+    accountId: "acc-1",
+    folderId: PROJECTS.folderId,
+    role: "custom",
+  };
+
+  afterEach(putMailDown);
+
+  /** The tree with the callback the list hears a change of folders through. */
+  function renderFolders(selected: Mailbox | null = { kind: "everything" }) {
+    const onSelect = vi.fn();
+    const onFoldersChanged = vi.fn();
+    const onReconnect = vi.fn();
+    render(
+      <I18nProvider initial="en">
+        <MailboxTree
+          selected={selected}
+          onSelect={onSelect}
+          onAddAccount={vi.fn()}
+          onReconnect={onReconnect}
+          onFoldersChanged={onFoldersChanged}
+        />
+      </I18nProvider>,
+    );
+    return { onSelect, onFoldersChanged, onReconnect };
+  }
+
+  /** What the menu that is open offers, in its order. */
+  function offered(): string[] {
+    return screen.getAllByRole("menuitem").map((item) => item.textContent ?? "");
+  }
+
+  async function aMoment() {
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  }
+
+  it("offers a new folder on every folder, and a new name and deleting only on one the person made", async () => {
+    tree.mockResolvedValue(
+      sidebar([account("acc-1", "one@example.com", [INBOX, PROJECTS])]),
+    );
+    renderFolders();
+
+    fireEvent.contextMenu(
+      await screen.findByRole("button", { name: /Projects 2026/ }),
+    );
+    expect(
+      await screen.findByRole("menu", {
+        name: "Actions for the folder Projects 2026",
+      }),
+    ).toBeTruthy();
+    expect(offered()).toEqual([
+      "New folder in this account…",
+      "Rename…",
+      "Delete…",
+    ]);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    // The inbox, and every folder a server marks for a purpose, are what the window files mail by.
+    fireEvent.contextMenu(screen.getByRole("button", { name: /Inbox/ }));
+    expect(
+      await screen.findByRole("menu", { name: "Actions for the folder Inbox" }),
+    ).toBeTruthy();
+    expect(offered()).toEqual(["New folder in this account…"]);
+  });
+
+  it("renames a folder from its row, starting from its name, and reads the folders again", async () => {
+    tree.mockResolvedValue(
+      sidebar([account("acc-1", "one@example.com", [INBOX, PROJECTS])]),
+    );
+    const { onFoldersChanged } = renderFolders();
+
+    fireEvent.contextMenu(
+      await screen.findByRole("button", { name: /Projects 2026/ }),
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+    const field = (await screen.findByRole("textbox", {
+      name: "Folder name",
+    })) as HTMLInputElement;
+    expect(field.value).toBe("Projects 2026");
+    // The menu takes the focus back on its way out, a moment after it closes. Opened at the press,
+    // the panel lost its field's focus to it.
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    await aMoment();
+    expect(document.activeElement).toBe(field);
+    tree.mockResolvedValue(
+      sidebar([
+        account("acc-1", "one@example.com", [
+          INBOX,
+          { ...PROJECTS, name: "Projects 2027" },
+        ]),
+      ]),
+    );
+
+    fireEvent.change(field, { target: { value: "Projects 2027" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+
+    await waitFor(() =>
+      expect(renamingFolder).toHaveBeenCalledWith("acc-1", "7", "Projects 2027"),
+    );
+    expect(
+      await screen.findByRole("button", { name: /Projects 2027/ }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(onFoldersChanged).toHaveBeenCalledTimes(1);
+    // Read again at once: a folder inside the renamed one has a new name on the server too, and
+    // only a pass finds it.
+    await waitFor(() => expect(sync).toHaveBeenCalledWith("acc-1"));
+    expect(sync).toHaveBeenCalledTimes(1);
+  });
+
+  it("deletes a folder from its row once its name is typed, reads the folders again, and keeps the focus in the sidebar", async () => {
+    tree.mockResolvedValue(
+      sidebar([account("acc-1", "one@example.com", [INBOX, PROJECTS])]),
+    );
+    const { onFoldersChanged } = renderFolders(INBOX_OPEN);
+    const row = await screen.findByRole("button", { name: /Projects 2026/ });
+    // From the keyboard: the row has the focus, and gets it back when the panel goes.
+    row.focus();
+
+    fireEvent.contextMenu(row);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+    const field = await screen.findByRole("textbox", { name: "Folder name" });
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    expect(deletingFolder).not.toHaveBeenCalled();
+    tree.mockResolvedValue(
+      sidebar([account("acc-1", "one@example.com", [INBOX])]),
+    );
+
+    fireEvent.change(field, { target: { value: "Projects 2026" } });
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+    await waitFor(() =>
+      expect(deletingFolder).toHaveBeenCalledWith("acc-1", "7"),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /Projects 2026/ })).toBeNull(),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(onFoldersChanged).toHaveBeenCalledTimes(1);
+    // The row that had the focus is gone with the folder: the focus goes to the row of what is
+    // open, not to the document, where the next Tab would start from the top of the window.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: /Inbox/ }),
+      ),
+    );
+  });
+
+  it("keeps a folder's panel up to say why when the folder leaves the sidebar under it", async () => {
+    // Deleted on another device since the sidebar was read: the server says so, the folders are
+    // read again, and the folder goes from the sidebar while its panel says what happened.
+    tree.mockResolvedValue(
+      sidebar([account("acc-1", "one@example.com", [INBOX, PROJECTS])]),
+    );
+    deletingFolder.mockRejectedValue({
+      code: "folderNotThere",
+      message: "",
+      path: null,
+    });
+    const { onFoldersChanged } = renderFolders(INBOX_OPEN);
+    const row = await screen.findByRole("button", { name: /Projects 2026/ });
+    row.focus();
+    fireEvent.contextMenu(row);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+    const field = await screen.findByRole("textbox", { name: "Folder name" });
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    tree.mockResolvedValue(
+      sidebar([account("acc-1", "one@example.com", [INBOX])]),
+    );
+
+    fireEvent.change(field, { target: { value: "Projects 2026" } });
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "This folder has already been deleted, renamed or replaced on the mail server, so Lyonoyl\u00a0Mail changed nothing. The sidebar will show what is on the server in a moment",
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /Projects 2026/ })).toBeNull(),
+    );
+    expect(onFoldersChanged).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(sync).toHaveBeenCalledWith("acc-1"));
+    expect(screen.getByRole("dialog", { name: "Delete folder" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /Inbox/ }),
+    );
+  });
+
+  it("makes a folder in the account whose row it was asked on", async () => {
+    tree.mockResolvedValue(
+      sidebar([
+        account("acc-1", "one@example.com", [INBOX]),
+        account("acc-2", "two@example.com", [OTHER_INBOX]),
+      ]),
+    );
+    const { onFoldersChanged } = renderFolders();
+
+    fireEvent.contextMenu(await screen.findByTitle("two@example.com"));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "New folder…" }),
+    );
+    const field = await screen.findByRole("textbox", { name: "Folder name" });
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    expect(screen.getByText("In two@example.com")).toBeTruthy();
+    tree.mockResolvedValue(
+      sidebar([
+        account("acc-1", "one@example.com", [INBOX]),
+        account("acc-2", "two@example.com", [
+          OTHER_INBOX,
+          { ...PROJECTS, folderId: "12", name: "Receipts" },
+        ]),
+      ]),
+    );
+
+    fireEvent.change(field, { target: { value: "Receipts" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() =>
+      expect(makingFolder).toHaveBeenCalledWith("acc-2", "Receipts"),
+    );
+    expect(await screen.findByRole("button", { name: /Receipts/ })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(onFoldersChanged).toHaveBeenCalledTimes(1);
+    // That account, and no other.
+    await waitFor(() => expect(sync).toHaveBeenCalledWith("acc-2"));
+    expect(sync).not.toHaveBeenCalledWith("acc-1");
+  });
+
+  it("asks for the account's password from a folder's panel when the server would not take it", async () => {
+    tree.mockResolvedValue(
+      sidebar([
+        account("acc-1", "one@example.com", [INBOX]),
+        account("acc-2", "two@example.com", [OTHER_INBOX]),
+      ]),
+    );
+    makingFolder.mockRejectedValue({ code: "unauthorized", message: "", path: null });
+    const { onReconnect, onFoldersChanged } = renderFolders();
+    fireEvent.contextMenu(await screen.findByTitle("two@example.com"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "New folder…" }));
+    const field = await screen.findByRole("textbox", { name: "Folder name" });
+    fireEvent.change(field, { target: { value: "Receipts" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The server would not take the password for two@example.com",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Enter the password again" }));
+
+    // The account's own screen, where the password is typed, for that account.
+    expect(onReconnect).toHaveBeenCalledWith("acc-2");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(onFoldersChanged).not.toHaveBeenCalled();
+  });
+
+  it("makes a folder from a folder's row where one account is the whole sidebar", async () => {
+    // With one account there is no row for the account, so a folder's row is the way in.
+    tree.mockResolvedValue(sidebar([account("acc-1", "one@example.com", [INBOX])]));
+    renderFolders();
+
+    fireEvent.contextMenu(await screen.findByRole("button", { name: /Inbox/ }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "New folder in this account…",
+      }),
+    );
+    const field = await screen.findByRole("textbox", { name: "Folder name" });
+    expect(screen.getByText("In one@example.com")).toBeTruthy();
+
+    fireEvent.change(field, { target: { value: "Receipts" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() =>
+      expect(makingFolder).toHaveBeenCalledWith("acc-1", "Receipts"),
+    );
+  });
+
+  it("opens the account's inbox when the folder open in it is gone", async () => {
+    // Removed here, or removed or renamed on another device and found so by a pass: either way
+    // nothing in the sidebar shows it any more.
+    tree.mockResolvedValue(
+      sidebar([account("acc-1", "one@example.com", [INBOX, ARCHIVE])]),
+    );
+    const { onSelect } = renderFolders(GONE);
+
+    await waitFor(() =>
+      expect(onSelect).toHaveBeenCalledWith({
+        kind: "folder",
+        accountId: "acc-1",
+        folderId: INBOX.folderId,
+        role: "inbox",
+      }),
+    );
+  });
+
+  it("opens the account itself when the folder open in it is gone and it has no inbox", async () => {
+    tree.mockResolvedValue(
+      sidebar([
+        account("acc-1", "one@example.com", [ARCHIVE]),
+        account("acc-2", "two@example.com", [OTHER_INBOX]),
+      ]),
+    );
+    const { onSelect } = renderFolders(GONE);
+
+    await waitFor(() =>
+      expect(onSelect).toHaveBeenCalledWith({
+        kind: "account",
+        accountId: "acc-1",
+      }),
+    );
+  });
+
+  it("stays on a folder the account still has", async () => {
+    tree.mockResolvedValue(
+      sidebar([account("acc-1", "one@example.com", [INBOX, PROJECTS])]),
+    );
+    const { onSelect } = renderFolders(GONE);
+
+    await screen.findByRole("button", { name: /Projects 2026/ });
+    await aMoment();
+
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("waits for an account being read rather than taking its folder for gone", async () => {
+    tree.mockResolvedValue(sidebar([account("acc-1", "one@example.com", [])]));
+    const { onSelect } = renderFolders(GONE);
+
+    await screen.findByText("Reading folders…");
+    await aMoment();
+
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  /** What a drag of mail carries over a row, as far as a row is let see it. */
+  const MAIL = { types: [CARRYING_MAIL], dropEffect: "" };
+
+  it("files mail dropped on a folder it may go to, the way Move To files it", async () => {
+    tree.mockResolvedValue(
+      sidebar([account("acc-1", "one@example.com", [INBOX, PROJECTS])]),
+    );
+    renderFolders();
+    const projects = await screen.findByRole("button", { name: /Projects 2026/ });
+    const fileInto = vi.fn();
+    carryMail({ into: [PROJECTS.folderId], fileInto });
+
+    const taken = !fireEvent.dragOver(projects, { dataTransfer: MAIL });
+    fireEvent.drop(projects, { dataTransfer: MAIL });
+
+    expect(taken, "the folder did not take the drop").toBe(true);
+    expect(fileInto).toHaveBeenCalledTimes(1);
+    expect(fileInto).toHaveBeenCalledWith(PROJECTS.folderId);
+    // Put down at the drop: the row it came from may be gone by then, and say nothing more.
+    expect(carriedMail()).toBeNull();
+  });
+
+  it("takes no mail on a folder its Move To does not offer", async () => {
+    tree.mockResolvedValue(
+      sidebar([account("acc-1", "one@example.com", [INBOX, PROJECTS])]),
+    );
+    renderFolders();
+    const inbox = await screen.findByRole("button", { name: /Inbox/ });
+    const fileInto = vi.fn();
+    carryMail({ into: [PROJECTS.folderId], fileInto });
+
+    const taken = !fireEvent.dragOver(inbox, { dataTransfer: MAIL });
+    fireEvent.drop(inbox, { dataTransfer: MAIL });
+
+    expect(taken).toBe(false);
+    expect(fileInto).not.toHaveBeenCalled();
+  });
+
+  it("takes nothing that is not mail, whatever was carried last", async () => {
+    // Files from another application, say, over a folder mail was carried to a moment ago by a
+    // drag whose row went away before it could say the drag had ended.
+    tree.mockResolvedValue(
+      sidebar([account("acc-1", "one@example.com", [INBOX, PROJECTS])]),
+    );
+    renderFolders();
+    const projects = await screen.findByRole("button", { name: /Projects 2026/ });
+    const fileInto = vi.fn();
+    carryMail({ into: [PROJECTS.folderId], fileInto });
+    const files = { types: ["Files"], dropEffect: "" };
+
+    const taken = !fireEvent.dragOver(projects, { dataTransfer: files });
+    fireEvent.drop(projects, { dataTransfer: files });
+
+    expect(taken).toBe(false);
+    expect(fileInto).not.toHaveBeenCalled();
   });
 });

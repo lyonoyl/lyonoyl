@@ -6,7 +6,7 @@
 //! read, and a command that would change the mailbox never leaves the machine — whoever wrote it,
 //! whether it came from this adapter or from inside the client library.
 //!
-//! There are two kinds of connection, and they are guarded differently.
+//! There are three kinds of connection, and they are guarded differently.
 //!
 //! A connection opened to **read** — a pass, a watch, fetching a body — may change no mailbox and
 //! no message at all. That is where an accident happens: the most likely severe incident of this
@@ -28,8 +28,16 @@
 //!   ones another client marked and has not finished with. `UID EXPUNGE` removes the ones named
 //!   and nothing else.
 //!
-//! So there is no build, and no environment variable, in which this application can create, rename
-//! or delete a mailbox, or expunge anything it did not name.
+//! A connection opened to **arrange** makes, renames or deletes one of the person's folders, on
+//! their word, and of the commands that change the server may send exactly `CREATE`, `RENAME` and
+//! `DELETE`: no message is changed on it and no message is added. Nor is a mailbox opened on it, to
+//! be read or written: `EXAMINE` is refused it as well as `SELECT`, and it asks which mailbox a
+//! name is with `STATUS`, which opens none. One is opened for each such change and closed after it,
+//! and nothing else in this application opens one.
+//!
+//! So there is no build, and no environment variable, in which a pass, a watch or an instruction
+//! about a message can create, rename or delete a mailbox, or in which anything expunges a message
+//! it did not name.
 //!
 //! What an acting connection can still do that the list does not hold is fetch a whole message in a
 //! mailbox it opened for writing, and so mark the message read. The guard reads no further than the
@@ -94,6 +102,9 @@ pub enum Purpose {
     /// Carrying out what a person asked for. The four UID forms below, `APPEND`, and the `SELECT`
     /// the four need may leave, and nothing else on the list.
     Acting,
+    /// Making, renaming or deleting one of the person's folders. The three commands below may
+    /// leave, nothing else on the list, and no command that opens a mailbox.
+    Arranging,
 }
 
 /// The only commands an acting connection may send that change messages already there.
@@ -118,6 +129,14 @@ const WHAT_ACTING_MAY_ADD: &str = "APPEND";
 /// and a server refuses every one of them in a mailbox opened only to be read.
 const WHAT_ACTING_MAY_OPEN: &str = "SELECT";
 
+/// The only commands an arranging connection may send: the three that change the mailboxes
+/// themselves. None of them names a message, and none has a UID form.
+const WHAT_ARRANGING_MAY_SEND: [&str; 3] = ["CREATE", "RENAME", "DELETE"];
+
+/// How a mailbox is opened to be read: refused on an arranging connection, which opens none at all.
+/// `SELECT`, which opens one to be written, is refused it by the list above.
+const OPENS_A_MAILBOX_TO_READ: &str = "EXAMINE";
+
 /// The command a line carries, and whether it was addressed by UID.
 ///
 /// A line arrives as `tag COMMAND arguments`, and `UID` is a prefix rather than a command of its
@@ -139,14 +158,23 @@ fn command_of(line: &[u8]) -> Option<(bool, String)> {
 fn refuses(line: &[u8], purpose: Purpose) -> Option<String> {
     let (by_uid, command) = command_of(line)?;
 
+    if purpose == Purpose::Arranging && command == OPENS_A_MAILBOX_TO_READ {
+        return Some(command);
+    }
+
     if !CHANGES_THE_SERVER.contains(&command.as_str()) {
         return None;
     }
 
-    let permitted = purpose == Purpose::Acting
-        && ((by_uid && WHAT_ACTING_MAY_SEND.contains(&command.as_str()))
-            || command == WHAT_ACTING_MAY_ADD
-            || command == WHAT_ACTING_MAY_OPEN);
+    let permitted = match purpose {
+        Purpose::Reading => false,
+        Purpose::Acting => {
+            (by_uid && WHAT_ACTING_MAY_SEND.contains(&command.as_str()))
+                || command == WHAT_ACTING_MAY_ADD
+                || command == WHAT_ACTING_MAY_OPEN
+        }
+        Purpose::Arranging => !by_uid && WHAT_ARRANGING_MAY_SEND.contains(&command.as_str()),
+    };
 
     (!permitted).then_some(command)
 }
@@ -321,6 +349,11 @@ impl<S> ReadOnly<S> {
         Self::with(inner, Purpose::Acting)
     }
 
+    /// A connection that makes, renames or removes one of the person's folders.
+    pub fn arranging(inner: S) -> Self {
+        Self::with(inner, Purpose::Arranging)
+    }
+
     fn with(inner: S, purpose: Purpose) -> Self {
         Self {
             inner,
@@ -367,6 +400,7 @@ impl<S> std::fmt::Debug for ReadOnly<S> {
         formatter.write_str(match self.purpose {
             Purpose::Reading => "ReadOnly::guarding",
             Purpose::Acting => "ReadOnly::acting",
+            Purpose::Arranging => "ReadOnly::arranging",
         })
     }
 }
@@ -685,7 +719,7 @@ mod tests {
     async fn a_bare_expunge_is_refused_on_every_connection_there_is() {
         // It removes every message in the mailbox marked `\Deleted`, including ones another client
         // marked and has not finished with. `UID EXPUNGE` removes the ones named and nothing else.
-        for purpose in [Purpose::Reading, Purpose::Acting] {
+        for purpose in [Purpose::Reading, Purpose::Acting, Purpose::Arranging] {
             let (outcome, written) = written_through(&["a1 EXPUNGE\r\n"], purpose).await;
 
             assert_eq!(
@@ -699,12 +733,78 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn nothing_may_make_unmake_or_rename_a_mailbox_whatever_it_was_opened_for() {
-        // Not one of these is something this application does, on any connection, in any build.
+    async fn only_a_connection_opened_to_arrange_makes_renames_or_deletes_a_mailbox() {
+        // A pass that could delete a mailbox is a pass that can do it by accident, and so is an
+        // instruction about a message. The one connection that may is opened for one change a
+        // person asked for, and asks which mailbox a name is with a command that opens none.
+        let conversation = [
+            "a1 CREATE Holiday\r\n",
+            "a2 STATUS Holiday (UIDVALIDITY)\r\n",
+            "a3 RENAME Holiday \"Holiday 2026\"\r\n",
+            "a4 DELETE \"Holiday 2026\"\r\n",
+            "a5 LOGOUT\r\n",
+        ];
+
+        let (allowed, written) = written_through(&conversation, Purpose::Arranging).await;
+        assert!(
+            allowed.is_ok(),
+            "an arranging connection was refused its work"
+        );
+        assert_eq!(written, conversation.concat());
+
         for command in [
             "a1 CREATE Holiday\r\n",
             "a1 DELETE INBOX\r\n",
+            "a1 delete inbox\r\n",
             "a1 RENAME INBOX Gone\r\n",
+        ] {
+            for purpose in [Purpose::Reading, Purpose::Acting] {
+                let (outcome, written) = written_through(&[command], purpose).await;
+
+                assert_eq!(
+                    outcome
+                        .expect_err(&format!("{command:?} was allowed on {purpose:?}"))
+                        .kind(),
+                    io::ErrorKind::PermissionDenied
+                );
+                assert_eq!(written, "");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_connection_opened_to_arrange_changes_no_message_and_opens_no_mailbox() {
+        for command in [
+            "a1 SELECT INBOX\r\n",
+            "a1 EXAMINE INBOX\r\n",
+            "a1 examine \"Holiday\"\r\n",
+            "a1 UID STORE 42 +FLAGS (\\Deleted)\r\n",
+            "a1 UID MOVE 42 Archive\r\n",
+            "a1 UID COPY 42 Trash\r\n",
+            "a1 UID EXPUNGE 42\r\n",
+            "a1 STORE 3 +FLAGS (\\Deleted)\r\n",
+            "a1 APPEND \"Sent\" {310}\r\n",
+            "a1 UID CREATE Holiday\r\n",
+            "a1 UID DELETE INBOX\r\n",
+        ] {
+            let (outcome, written) = written_through(&[command], Purpose::Arranging).await;
+
+            assert_eq!(
+                outcome
+                    .expect_err(&format!(
+                        "{command:?} was allowed on an arranging connection"
+                    ))
+                    .kind(),
+                io::ErrorKind::PermissionDenied
+            );
+            assert_eq!(written, "");
+        }
+    }
+
+    #[tokio::test]
+    async fn nothing_may_change_who_reaches_a_mailbox_or_how_much_it_holds() {
+        // Not one of these is something this application does, on any connection, in any build.
+        for command in [
             "a1 SETACL INBOX anyone lr\r\n",
             "a1 DELETEACL INBOX anyone\r\n",
             "a1 SETQUOTA \"\" (STORAGE 512)\r\n",
@@ -712,7 +812,7 @@ mod tests {
             "a1 SETANNOTATION INBOX \"/comment\" (\"value.priv\" \"x\")\r\n",
             "a1 CLOSE\r\n",
         ] {
-            for purpose in [Purpose::Reading, Purpose::Acting] {
+            for purpose in [Purpose::Reading, Purpose::Acting, Purpose::Arranging] {
                 let (outcome, written) = written_through(&[command], purpose).await;
 
                 assert_eq!(
@@ -735,7 +835,7 @@ mod tests {
             "a1 REPLACE 3 Sent {310}\r\n",
             "a1 UID REPLACE 42 Sent {310}\r\n",
         ] {
-            for purpose in [Purpose::Reading, Purpose::Acting] {
+            for purpose in [Purpose::Reading, Purpose::Acting, Purpose::Arranging] {
                 let (outcome, written) = written_through(&[command], purpose).await;
 
                 assert_eq!(
