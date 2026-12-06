@@ -137,7 +137,8 @@ DASHED = re.compile(r"(?<![A-Za-z0-9-])(?:[A-Za-z]-)?-(?:Users|home)-([A-Za-z0-9
 
 # A signing identity as the tools print it and their settings hold it -- the certificate's name, the
 # team it belongs to, and the keys App Store Connect issues -- and identifiers a real system minted
-# for somebody: a Windows account's SID, a Microsoft tenant, an Exchange recipient's directory name.
+# for somebody: a Windows account's SID, a Microsoft tenant, an Exchange recipient's directory name,
+# a client Google issued a project and its secret.
 # Invariant 22 asks for one of the same shape that counts from zero, and that is what may stand.
 # A certificate's kind, and its holder's name: with the team in brackets after it, as the tools print
 # it, or in quotes on its own, as a setting holds it -- never a sentence that only mentions the kind.
@@ -160,6 +161,11 @@ TENANT = re.compile(
     r"(?i)(?:Tenant-?Id|--issuer|APPLE_API_ISSUER)[^\n:=]*[:= ][ \t\"']*(" + GUID + ")"
 )
 DIRECTORY_NAME = re.compile(r"(?i)/CN=RECIPIENTS/CN=([^\s/>\"'<]+)")
+# The client Google issues a project, which a build signs people in as: its identifier, which names
+# the project and through it whoever registered it, and the secret that goes with it. Both live in
+# the identity file outside the tree, as every other value a build compiles in does.
+GOOGLE_CLIENT = re.compile(r"(?<![0-9])([0-9]{6,})-([a-z0-9]{32})\.apps\.googleusercontent\.com")
+GOOGLE_SECRET = re.compile(r"GOCSPX-([A-Za-z0-9_-]{28})(?![A-Za-z0-9_-])")
 
 # --------------------------------------------------------------------------------------------------
 # What may stand.
@@ -791,6 +797,16 @@ class Judge:
             for found in near(said, lowered, ("tenant", "issuer"), TENANT, before=24):
                 if not guid_counts_from_zero(found.group(1)):
                     self.refuse("an identifier a real system minted", where(found), found.group(1))
+        if "googleusercontent" in lowered:
+            for found in GOOGLE_CLIENT.finditer(said):
+                if not counts_from_zero(*found.groups()):
+                    self.refuse("an identifier a real system minted", where(found), found.group(0))
+        if "gocspx-" in lowered:
+            for found in GOOGLE_SECRET.finditer(said):
+                if not counts_from_zero(found.group(1)):
+                    # Said by what it is and never by what it holds: a secret printed by the gate
+                    # that refuses it is a secret in every log of the run.
+                    self.refuse("a client secret Google issued", where(found), "GOCSPX-…")
         if "cn=" in lowered:
             for found in DIRECTORY_NAME.finditer(said):
                 name = found.group(1)

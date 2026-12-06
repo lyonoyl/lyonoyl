@@ -132,9 +132,10 @@ async fn a_mailbox_that_was_renumbered_is_read_from_its_first_message() {
         // A cursor the numbering could plausibly hold: what decides here is the generation the
         // server reports, not a stored position that is obviously past the end.
         .read(examined("A0002", 77, 1, 2_000).as_bytes())
-        // A first pass again, from the newest window of the numbering the server now has — not
-        // from the stored position, which belongs to a numbering that no longer exists.
-        .write(b"A0003 UID FETCH 1500:* (UID FLAGS MODSEQ RFC822.SIZE INTERNALDATE BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.2048>)\r\n")
+        // A first pass again over the numbering the server now has, which holds one message and
+        // is read whole — not from the stored position, which belongs to a numbering that no
+        // longer exists.
+        .write(b"A0003 UID FETCH 1:* (UID FLAGS MODSEQ RFC822.SIZE INTERNALDATE BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.2048>)\r\n")
         .read(b"A0003 OK FETCH completed\r\n");
 
     let asked = SyncRequest {
@@ -797,14 +798,14 @@ async fn mail_numbered_after_a_first_pass_opened_the_mailbox_is_left_for_the_nex
 
 #[tokio::test]
 async fn a_line_about_a_message_below_a_first_pass_floor_is_not_mail_arriving() {
-    // A first pass reads the newest five hundred numbers, and a phone marks an old message read
-    // while it does. The line saying so names 3 by its UID; taken for an answer, it is a row with
-    // nothing in it, put in the place of a message the reading further back would have stored
-    // whole.
+    // A first pass over a folder of more messages than a window reads the newest five hundred
+    // numbers, and a phone marks an old message read while it does. The line saying so names 3 by
+    // its UID; taken for an answer, it is a row with nothing in it, put in the place of a message
+    // the reading further back would have stored whole.
     let mut script = opening(Builder::new());
     script
         .write(b"A0002 EXAMINE \"INBOX\"\r\n")
-        .read(examined("A0002", 1, 2, 1_000).as_bytes())
+        .read(examined("A0002", 1, 600, 1_000).as_bytes())
         .write(format!("A0003 UID FETCH 500:* {PASS_QUERY}\r\n").as_bytes())
         .read(
             format!(
@@ -829,16 +830,140 @@ async fn a_line_about_a_message_below_a_first_pass_floor_is_not_mail_arriving() 
 
 #[tokio::test]
 async fn a_folder_whose_newest_message_is_below_a_first_pass_floor_shows_it_on_that_pass() {
-    // An inbox kept empty, or a folder of drafts a phone saves over and over: sixty thousand
-    // numbers spent, and three messages left far below the newest five hundred. `59500:*` names the
-    // newest of them, 30, and says every number from it to the floor holds nothing. Read from the
-    // floor, the folder shows nothing until the reading further back has walked down to 30 five
-    // hundred numbers a pass — four hours. Read from 30, it arrives now, and the reading further
-    // back takes up below it.
+    // An archive of seven hundred messages up to 3000, and fifty-seven thousand numbers spent since
+    // on mail that passed through it and left. `59500:*` names the newest of them, 3000, and says
+    // every number from it to the floor holds nothing. Read from the floor, the folder shows nothing
+    // until the reading further back has walked down to 3000 five hundred numbers a pass — four
+    // hours. Read from 3000, it arrives now, and the reading further back takes up below it.
+    let mut script = opening(Builder::new());
+    script
+        .write(b"A0002 EXAMINE \"INBOX\"\r\n")
+        .read(examined("A0002", 1, 700, 60_000).as_bytes())
+        .write(format!("A0003 UID FETCH 59500:* {PASS_QUERY}\r\n").as_bytes())
+        .read(
+            format!(
+                "{}A0003 OK FETCH completed\r\n",
+                arriving(700, 3_000, "Three thousand", "")
+            )
+            .as_bytes(),
+        );
+
+    let batch = pass_against(script, &request())
+        .await
+        .expect("the first pass completes");
+
+    assert_eq!(arrived_in(&batch), vec![3_000]);
+    assert_eq!(
+        batch.per_mailbox[0].arrived[0].envelope.subject.as_deref(),
+        Some("Three thousand")
+    );
+    assert_eq!(
+        batch.per_mailbox[0].covered_from,
+        Uid::new(3_000).ok(),
+        "the reading further back starts below the newest message, not below the floor"
+    );
+    // Nothing between 3000 and the newest number there was is mail, and the next pass asks from
+    // past it.
+    assert_eq!(batch.cursor_after, SyncCursor::new("59999".to_owned()));
+}
+
+#[tokio::test]
+async fn a_folder_whose_newest_message_below_a_first_pass_floor_is_refused_shows_it_on_that_pass() {
+    // The same folder, and the server will not describe 3000. Its facts are what say it is there,
+    // and it is kept as a row of them like any other message the server will not describe: read
+    // from the floor instead, the folder shows nothing for four hours, and a refused message never
+    // arrives before the reading further back walks down to it.
+    let mut script = opening(Builder::new());
+    script
+        .write(b"A0002 EXAMINE \"INBOX\"\r\n")
+        .read(examined("A0002", 1, 700, 60_000).as_bytes())
+        .write(format!("A0003 UID FETCH 59500:* {PASS_QUERY}\r\n").as_bytes())
+        .read(b"A0003 NO [SERVERBUG] Internal error occurred\r\n")
+        .write(format!("A0004 UID FETCH 59500:* {FACTS_QUERY}\r\n").as_bytes())
+        .read(
+            b"* 700 FETCH (UID 3000 FLAGS () RFC822.SIZE 4096 INTERNALDATE \"17-Jul-1996 02:44:25 -0700\")\r\n\
+              A0004 OK FETCH completed\r\n",
+        );
+
+    let batch = pass_against(script, &request())
+        .await
+        .expect("the first pass completes");
+
+    assert_eq!(arrived_in(&batch), vec![3_000]);
+    let refused = &batch.per_mailbox[0].arrived[0].envelope;
+    assert_eq!(refused.subject, None, "nothing was read from it");
+    assert_eq!(refused.rfc822_size, Some(4096));
+    assert_eq!(
+        batch.per_mailbox[0].covered_from,
+        Uid::new(3_000).ok(),
+        "the reading further back starts below the newest message, not below the floor"
+    );
+    assert_eq!(batch.cursor_after, SyncCursor::new("59999".to_owned()));
+}
+
+#[tokio::test]
+async fn a_first_pass_over_a_folder_of_a_few_messages_reads_them_all_whatever_it_numbered() {
+    // Three messages, and sixty thousand numbers spent on mail that has since left. Read from the
+    // newest window of numbers, the newest arrives and the other two wait for the reading further
+    // back to walk down to them, five hundred numbers a pass. All of a folder this small is one
+    // answer, and nothing is left to read further back.
     let mut script = opening(Builder::new());
     script
         .write(b"A0002 EXAMINE \"INBOX\"\r\n")
         .read(examined("A0002", 1, 3, 60_000).as_bytes())
+        .write(format!("A0003 UID FETCH 1:* {PASS_QUERY}\r\n").as_bytes())
+        .read(
+            format!(
+                "{}{}{}A0003 OK FETCH completed\r\n",
+                arriving(1, 10, "Ten", ""),
+                arriving(2, 20, "Twenty", ""),
+                arriving(3, 30, "Thirty", "")
+            )
+            .as_bytes(),
+        );
+
+    let batch = pass_against(script, &request())
+        .await
+        .expect("the first pass completes");
+
+    assert_eq!(arrived_in(&batch), vec![10, 20, 30]);
+    assert_eq!(
+        batch.per_mailbox[0].covered_from,
+        Uid::new(1).ok(),
+        "read from the first number, so nothing is left to read further back"
+    );
+    assert_eq!(batch.cursor_after, SyncCursor::new("59999".to_owned()));
+}
+
+#[tokio::test]
+async fn a_first_pass_over_a_folder_holding_nothing_leaves_nothing_to_read_further_back() {
+    // A junk folder its server empties, sixty thousand numbers in. Taken for a folder read down to
+    // its floor, it is read further back five hundred numbers a pass, asking about nothing each
+    // time.
+    let mut script = opening(Builder::new());
+    script
+        .write(b"A0002 EXAMINE \"INBOX\"\r\n")
+        .read(examined("A0002", 1, 0, 60_000).as_bytes())
+        .write(format!("A0003 UID FETCH 59500:* {PASS_QUERY}\r\n").as_bytes())
+        .read(b"A0003 OK FETCH completed\r\n");
+
+    let batch = pass_against(script, &request())
+        .await
+        .expect("the first pass completes");
+
+    assert!(arrived_in(&batch).is_empty());
+    assert_eq!(batch.per_mailbox[0].covered_from, Uid::new(1).ok());
+    assert_eq!(batch.cursor_after, SyncCursor::new("59999".to_owned()));
+}
+
+#[tokio::test]
+async fn a_folder_said_to_hold_nothing_that_names_its_newest_message_is_still_read_further_back() {
+    // A server that never said how many messages a mailbox holds reads as saying it holds none. Its
+    // answer names the newest message all the same, and what is below it is read further back.
+    let mut script = opening(Builder::new());
+    script
+        .write(b"A0002 EXAMINE \"INBOX\"\r\n")
+        .read(examined("A0002", 1, 0, 60_000).as_bytes())
         .write(format!("A0003 UID FETCH 59500:* {PASS_QUERY}\r\n").as_bytes())
         .read(
             format!(
@@ -854,51 +979,10 @@ async fn a_folder_whose_newest_message_is_below_a_first_pass_floor_shows_it_on_t
 
     assert_eq!(arrived_in(&batch), vec![30]);
     assert_eq!(
-        batch.per_mailbox[0].arrived[0].envelope.subject.as_deref(),
-        Some("Thirty")
-    );
-    assert_eq!(
         batch.per_mailbox[0].covered_from,
         Uid::new(30).ok(),
-        "the reading further back starts below the newest message, not below the floor"
+        "the reading further back starts below it, not at the first number"
     );
-    // Nothing between 30 and the newest number there was is mail, and the next pass asks from
-    // past it.
-    assert_eq!(batch.cursor_after, SyncCursor::new("59999".to_owned()));
-}
-
-#[tokio::test]
-async fn a_folder_whose_newest_message_below_a_first_pass_floor_is_refused_shows_it_on_that_pass() {
-    // The same folder, and the server will not describe 30. Its facts are what say it is there,
-    // and it is kept as a row of them like any other message the server will not describe: read
-    // from the floor instead, the folder shows nothing for four hours, and a refused message never
-    // arrives before the reading further back walks down to it.
-    let mut script = opening(Builder::new());
-    script
-        .write(b"A0002 EXAMINE \"INBOX\"\r\n")
-        .read(examined("A0002", 1, 3, 60_000).as_bytes())
-        .write(format!("A0003 UID FETCH 59500:* {PASS_QUERY}\r\n").as_bytes())
-        .read(b"A0003 NO [SERVERBUG] Internal error occurred\r\n")
-        .write(format!("A0004 UID FETCH 59500:* {FACTS_QUERY}\r\n").as_bytes())
-        .read(
-            b"* 3 FETCH (UID 30 FLAGS () RFC822.SIZE 4096 INTERNALDATE \"17-Jul-1996 02:44:25 -0700\")\r\n\
-              A0004 OK FETCH completed\r\n",
-        );
-
-    let batch = pass_against(script, &request())
-        .await
-        .expect("the first pass completes");
-
-    assert_eq!(arrived_in(&batch), vec![30]);
-    let refused = &batch.per_mailbox[0].arrived[0].envelope;
-    assert_eq!(refused.subject, None, "nothing was read from it");
-    assert_eq!(refused.rfc822_size, Some(4096));
-    assert_eq!(
-        batch.per_mailbox[0].covered_from,
-        Uid::new(30).ok(),
-        "the reading further back starts below the newest message, not below the floor"
-    );
-    assert_eq!(batch.cursor_after, SyncCursor::new("59999".to_owned()));
 }
 
 /// The line a server answers a pass's question about one message with: its flags, its size, its

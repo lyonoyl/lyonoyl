@@ -648,6 +648,11 @@ fn deliver_saying(address: &str, subject: &str, body: &str) -> u32 {
 
 /// Hands one message to the server, the way a delivery does.
 fn save(address: &str, message: &str) {
+    save_into(address, "INBOX", message);
+}
+
+/// The same, into `mailbox`.
+fn save_into(address: &str, mailbox: &str, message: &str) {
     let mut child = std::process::Command::new("docker")
         .args([
             "exec",
@@ -658,7 +663,7 @@ fn save(address: &str, message: &str) {
             "-u",
             address,
             "-m",
-            "INBOX",
+            mailbox,
         ])
         .stdin(std::process::Stdio::piped())
         .spawn()
@@ -2118,4 +2123,541 @@ fn a_message_archived_and_taken_back_at_once_ends_up_home_with_nothing_stopped()
         )
         .expect("readable");
     assert_eq!(stopped, 0);
+}
+
+/// A message with nothing in it but what tells it apart, as a delivery would hand it over.
+fn a_message(subject: &str) -> String {
+    [
+        "From: Someone <someone@example.com>".to_owned(),
+        "To: someone@example.org".to_owned(),
+        format!("Subject: {subject}"),
+        format!("Message-ID: <{subject}@example.com>"),
+        "Date: Tue, 14 Nov 2023 22:13:20 +0000".to_owned(),
+        String::new(),
+        "Body.".to_owned(),
+        String::new(),
+    ]
+    .join("\r\n")
+}
+
+/// The account on the development server at `address`, added to a profile of its own and read once
+/// from nothing over `servers`, with how many messages each of its folders then holds, by name.
+fn read_from_nothing<F: crate::ports::mail_provider::ProviderFactory>(
+    name: &str,
+    address: &str,
+    servers: F,
+) -> (crate::application::sync::AccountPass, Held) {
+    read_from_nothing_at(name, development_account("acc-1", address), servers)
+}
+
+/// The same, for an account whose server is wherever `account` says.
+fn read_from_nothing_at<F: crate::ports::mail_provider::ProviderFactory>(
+    name: &str,
+    account: MailAccount,
+    servers: F,
+) -> (crate::application::sync::AccountPass, Held) {
+    let (mut passes, held) = passes_from_nothing(name, account, servers, 1);
+    (passes.remove(0).0, held)
+}
+
+/// Passes over one account, each with how long it took.
+type Passes = Vec<(crate::application::sync::AccountPass, std::time::Duration)>;
+
+/// What an account's index holds, folder by folder: its name, how many messages are in it, and
+/// whether it has been read as far back as it goes.
+type Held = Vec<(String, i64, bool)>;
+
+/// The same, read `passes` times one after another.
+fn passes_from_nothing<F: crate::ports::mail_provider::ProviderFactory>(
+    name: &str,
+    account: MailAccount,
+    servers: F,
+    passes: usize,
+) -> (Passes, Held) {
+    use crate::application::sync::SyncAccount;
+    use crate::infrastructure::fake_provider::SeededIndex;
+    use crate::infrastructure::secure_storage::message_key::MessageKey;
+    use crate::infrastructure::sqlite::mail_index::SqliteMailIndex;
+    use crate::infrastructure::sqlite::message_bodies::SqliteMessageBodies;
+    use crate::infrastructure::sqlite::op_log::SqliteOperationLog;
+
+    let index = SeededIndex::with(
+        name,
+        lyonoyl_domain::message::FolderId::new(1).expect("non-zero"),
+        0,
+    );
+    let profile = Profile::new(name);
+    AddAccount::new(
+        SqliteAccountRepository::new(profile.pool.clone()),
+        FakeCredentials::default(),
+        factory(),
+    )
+    .execute(account, SecretString::from("lyonoyl".to_owned()))
+    .expect("the server accepts the account");
+    let number: i64 = profile
+        .pool
+        .get()
+        .expect("connection")
+        .query_row(
+            "SELECT index_id FROM mail_accounts WHERE id = 'acc-1'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("the account knows its number");
+
+    let reading = SyncAccount::new(
+        SqliteAccountRepository::new(profile.pool.clone()),
+        DevelopmentPassword,
+        servers,
+        SqliteMailIndex::new(index.pool.clone()),
+        SqliteOperationLog::new(profile.pool.clone()),
+        SqliteMessageBodies::new(
+            index.pool.clone(),
+            MessageKey::from(&[7; 32]).expect("a key"),
+        ),
+        (),
+    );
+    let read: Vec<_> = (0..passes)
+        .map(|_| {
+            let began = std::time::Instant::now();
+            let pass = reading
+                .execute("acc-1", number)
+                .expect("the account is read");
+            (pass, began.elapsed())
+        })
+        .collect();
+
+    let connection = index.pool.get().expect("connection");
+    let mut asking = connection
+        .prepare(
+            "SELECT f.name, count(p.folder_id), f.full_history_synced FROM folders f
+             LEFT JOIN message_placements p ON p.folder_id = f.id
+             GROUP BY f.id ORDER BY f.name",
+        )
+        .expect("a question the index answers");
+    let held = asking
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .expect("answered")
+        .collect::<Result<Held, _>>()
+        .expect("every row reads");
+
+    (read, held)
+}
+
+/// Has the server give `mailbox` no number below `next` from now on, as numbers spent on mail that
+/// has since left it would.
+fn spend_numbers(address: &str, mailbox: &str, next: u32) {
+    let next = next.to_string();
+    on_the_server(&[
+        "mailbox",
+        "update",
+        "-u",
+        address,
+        "--min-next-uid",
+        &next,
+        mailbox,
+    ]);
+    let said = on_the_server(&["mailbox", "status", "-u", address, "uidnext", mailbox]);
+    assert_eq!(
+        said.trim(),
+        format!("{mailbox} uidnext={next}"),
+        "the server spent the numbers"
+    );
+}
+
+/// Numbers a folder has spent on mail that has since left it cost a first pass nothing: it reads all
+/// of a folder of a few messages and finishes one holding none, rather than leaving either to the
+/// reading further back, five hundred numbers a pass.
+#[test]
+fn a_first_pass_reads_all_of_a_small_folder_whatever_numbers_it_spent() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    let address = crate::infrastructure::imap::corpus_mailbox::holding_nothing("spent-numbers");
+    on_the_server(&["mailbox", "create", "-u", &address, "Kept"]);
+    on_the_server(&["mailbox", "create", "-u", &address, "Emptied"]);
+    save_into(&address, "Kept", &a_message("spent-numbers-first"));
+    save_into(&address, "Kept", &a_message("spent-numbers-second"));
+    spend_numbers(&address, "Kept", 5_000);
+    save_into(&address, "Kept", &a_message("spent-numbers-newest"));
+    spend_numbers(&address, "Emptied", 5_000);
+
+    let (pass, held) = read_from_nothing("spent-numbers", &address, factory());
+
+    assert!(
+        held.contains(&("Kept".to_owned(), 3, true)),
+        "every message arrived with the first pass: {held:?}"
+    );
+    assert!(held.contains(&("Emptied".to_owned(), 0, true)));
+    assert_eq!(pass.folders_failed, 0);
+    assert!(
+        held.iter()
+            .all(|(_, _, as_far_back_as_it_goes)| *as_far_back_as_it_goes),
+        "a folder was left to be read further back: {held:?}"
+    );
+}
+
+/// What reading folders side by side is for is time, and what it must not cost is mail: a pass with
+/// room for conversations beside its own writes down, folder by folder, what a pass reading every
+/// folder on one conversation writes down, and gives back every place it took.
+#[test]
+fn a_pass_with_room_reads_its_folders_side_by_side_and_writes_down_what_one_conversation_does() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    use crate::infrastructure::imap::ImapProviderFactory;
+
+    let address =
+        crate::infrastructure::imap::corpus_mailbox::holding_nothing("readers-side-by-side");
+    for (mailbox, holding) in [
+        ("INBOX", 3),
+        ("Projects", 2),
+        ("Receipts", 2),
+        ("Travel", 1),
+        ("Family", 2),
+        ("Notes", 1),
+    ] {
+        if mailbox != "INBOX" {
+            on_the_server(&["mailbox", "create", "-u", &address, mailbox]);
+        }
+        for one in 0..holding {
+            save_into(&address, mailbox, &a_message(&format!("{mailbox}-{one}")));
+        }
+    }
+
+    let (alone, alone_holds) = read_from_nothing("readers-alone", &address, factory());
+    let room = std::sync::Arc::new(tokio::sync::Semaphore::new(16));
+    let (side_by_side, side_by_side_holds) = read_from_nothing(
+        "readers-beside",
+        &address,
+        ImapProviderFactory::for_a_refresh(runtime().handle().clone())
+            .with_room(std::sync::Arc::clone(&room)),
+    );
+
+    assert!(
+        alone_holds
+            .iter()
+            .any(|(name, held, _)| name == "Projects" && *held == 2),
+        "the mailbox holds what the test put there: {alone_holds:?}"
+    );
+    assert_eq!(
+        alone.readers, 1,
+        "servers with no room open nothing beside a pass"
+    );
+    assert!(
+        side_by_side.readers > 1,
+        "no conversation was opened beside the pass: {side_by_side:?}"
+    );
+    assert_eq!(side_by_side.folders_failed, 0);
+    assert_eq!(
+        side_by_side_holds, alone_holds,
+        "folder by folder, what the two ways of reading wrote down"
+    );
+    assert_eq!(side_by_side.arrived, alone.arrived);
+    assert_eq!(
+        room.available_permits(),
+        16,
+        "every place taken beside the pass is given back when it ends"
+    );
+}
+
+/// A conversation beside a pass is open when it is handed over, and holds its place among the
+/// connections every reading shares for exactly as long as it lasts.
+#[test]
+fn a_conversation_beside_a_pass_holds_a_place_for_as_long_as_it_lasts() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    use crate::infrastructure::imap::{sessions_opened_here, ImapProviderFactory};
+    use crate::ports::mail_provider::ProviderFactory;
+
+    let address =
+        crate::infrastructure::imap::corpus_mailbox::holding_nothing("beside-holds-a-place");
+    let room = std::sync::Arc::new(tokio::sync::Semaphore::new(2));
+    let servers = ImapProviderFactory::for_a_refresh(runtime().handle().clone())
+        .with_room(std::sync::Arc::clone(&room));
+
+    let beside = servers
+        .alongside(
+            &development_account("acc-1", &address),
+            &Credential::password(SecretString::from("lyonoyl".to_owned())),
+        )
+        .expect("a place is free and the server takes the conversation");
+    assert_eq!(room.available_permits(), 1);
+
+    let (opened, _) = sessions_opened_here();
+    beside.list_mailboxes().expect("the server answers");
+    assert_eq!(
+        sessions_opened_here().0,
+        opened,
+        "it was open when it was handed over, and asking it opened nothing more"
+    );
+
+    drop(beside);
+    assert_eq!(room.available_permits(), 2);
+}
+
+/// One the server will not sign in is never handed over, and the place it took goes back.
+#[test]
+fn a_conversation_the_server_will_not_sign_in_gives_its_place_back() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    use crate::infrastructure::imap::ImapProviderFactory;
+    use crate::ports::mail_provider::ProviderFactory;
+
+    let address = crate::infrastructure::imap::corpus_mailbox::holding_nothing("beside-refused");
+    let room = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
+    let servers = ImapProviderFactory::for_a_refresh(runtime().handle().clone())
+        .with_room(std::sync::Arc::clone(&room));
+
+    let refused = servers.alongside(
+        &development_account("acc-1", &address),
+        &Credential::password(SecretString::from("not the password".to_owned())),
+    );
+
+    assert!(refused.is_none());
+    assert_eq!(room.available_permits(), 1);
+}
+
+/// With no place free, or no places at all, nothing is opened: not a connection, not a hello.
+#[test]
+fn no_conversation_is_opened_beside_a_pass_without_a_place_free() {
+    use crate::infrastructure::imap::{sessions_opened_here, ImapProviderFactory};
+    use crate::ports::mail_provider::ProviderFactory;
+
+    let account = development_account("acc-1", "nobody@lyonoyl.local");
+    let credential = Credential::password(SecretString::from("lyonoyl".to_owned()));
+    let (opened, _) = sessions_opened_here();
+
+    let full = ImapProviderFactory::for_a_refresh(runtime().handle().clone())
+        .with_room(std::sync::Arc::new(tokio::sync::Semaphore::new(0)));
+    assert!(full.alongside(&account, &credential).is_none());
+    assert!(factory().alongside(&account, &credential).is_none());
+    assert_eq!(sessions_opened_here().0, opened);
+}
+
+/// The development server as one farther away: everything either side says arrives `delay` after it
+/// was said, as over a network to a server across the world, and nothing else changes. Answers with
+/// the port it listens on.
+fn farther_away(delay: std::time::Duration) -> u16 {
+    let listener = runtime()
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .expect("a port to listen on");
+    let port = listener.local_addr().expect("a port").port();
+    let endpoint = development_endpoint();
+
+    runtime().spawn(async move {
+        while let Ok((near, _)) = listener.accept().await {
+            let (host, port) = (endpoint.host.clone(), endpoint.port);
+            tokio::spawn(async move {
+                let Ok(far) = tokio::net::TcpStream::connect((host.as_str(), port)).await else {
+                    return;
+                };
+                let (near_reads, near_writes) = near.into_split();
+                let (far_reads, far_writes) = far.into_split();
+                tokio::spawn(late(near_reads, far_writes, delay));
+                tokio::spawn(late(far_reads, near_writes, delay));
+            });
+        }
+    });
+
+    port
+}
+
+/// Carries what one side says to the other, each piece `delay` after it was said.
+async fn late(
+    mut from: tokio::net::tcp::OwnedReadHalf,
+    mut to: tokio::net::tcp::OwnedWriteHalf,
+    delay: std::time::Duration,
+) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let (said, mut to_carry) =
+        tokio::sync::mpsc::unbounded_channel::<(tokio::time::Instant, Vec<u8>)>();
+    let carrying = tokio::spawn(async move {
+        while let Some((due, piece)) = to_carry.recv().await {
+            tokio::time::sleep_until(due).await;
+            if to.write_all(&piece).await.is_err() {
+                return;
+            }
+        }
+        let _ = to.shutdown().await;
+    });
+
+    let mut piece = vec![0; 64 * 1024];
+    while let Ok(read @ 1..) = from.read(&mut piece).await {
+        if said
+            .send((tokio::time::Instant::now() + delay, piece[..read].to_vec()))
+            .is_err()
+        {
+            break;
+        }
+    }
+    drop(said);
+    let _ = carrying.await;
+}
+
+/// How long a first pass takes over a server a fifth of a second away for every command, the way a
+/// large provider answered one when it was measured, on one conversation and with room beside it.
+///
+/// A measurement rather than a check, so it runs only when asked for: `cargo test -p lyonoyl --lib
+/// -- --ignored --nocapture first_pass_over_a_slow_server`.
+#[test]
+#[ignore = "a measurement of about half a minute, run by hand"]
+fn first_pass_over_a_slow_server_on_one_conversation_and_beside_it() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    use crate::infrastructure::imap::ImapProviderFactory;
+
+    let address = crate::infrastructure::imap::corpus_mailbox::holding_nothing("slow-first-pass");
+    for (mailbox, holding) in [
+        ("INBOX", 3),
+        ("Projects", 1),
+        ("Receipts", 1),
+        ("Travel", 1),
+        ("Family", 1),
+    ] {
+        if mailbox != "INBOX" {
+            on_the_server(&["mailbox", "create", "-u", &address, mailbox]);
+        }
+        for one in 0..holding {
+            save_into(
+                &address,
+                mailbox,
+                &a_message(&format!("slow-{mailbox}-{one}")),
+            );
+        }
+    }
+
+    let port = farther_away(std::time::Duration::from_millis(100));
+    let account = || {
+        MailAccount::new(
+            MailAccountSummary::new("acc-1", &address, "Test", "imap").expect("valid summary"),
+            ServerSettings::new("127.0.0.1", port, Encryption::None).expect("valid server"),
+            &address,
+        )
+        .expect("valid account")
+    };
+
+    let began = std::time::Instant::now();
+    let (alone, alone_holds) = read_from_nothing_at("slow-alone", account(), factory());
+    let alone_took = began.elapsed();
+
+    let began = std::time::Instant::now();
+    let (beside, beside_holds) = read_from_nothing_at(
+        "slow-beside",
+        account(),
+        ImapProviderFactory::for_a_refresh(runtime().handle().clone())
+            .with_room(std::sync::Arc::new(tokio::sync::Semaphore::new(16))),
+    );
+    let beside_took = began.elapsed();
+
+    eprintln!(
+        "{} folders; one conversation: {alone_took:?} ({:?} saying hello); {} side by side: \
+         {beside_took:?} ({:?} saying hello, added up)",
+        alone.folders, alone.opening_took, beside.readers, beside.opening_took
+    );
+    assert_eq!(beside_holds, alone_holds);
+    assert!(
+        beside_took * 3 < alone_took * 2,
+        "side by side took {beside_took:?} against {alone_took:?} on one conversation"
+    );
+}
+
+/// How long the first two passes take over a mailbox shaped like a large provider's, on a server a
+/// fifth of a second away for every command: eight folders, a few messages, and more numbers spent
+/// in each than a first pass's window, on one conversation and with room beside it.
+///
+/// A measurement rather than a check, so it runs only when asked for: `cargo test -p lyonoyl --lib
+/// -- --ignored --nocapture first_passes_over_spent_numbers`.
+#[test]
+#[ignore = "a measurement of about a minute, run by hand"]
+fn first_passes_over_spent_numbers_on_a_slow_server() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    use crate::infrastructure::imap::ImapProviderFactory;
+
+    let address =
+        crate::infrastructure::imap::corpus_mailbox::holding_nothing("slow-spent-numbers");
+    for (mailbox, old, new) in [
+        ("INBOX", 3, 4),
+        ("Sent", 0, 2),
+        ("Archive", 5, 4),
+        ("Drafts", 0, 0),
+        ("Junk", 0, 0),
+        ("Trash", 0, 0),
+        ("Starred", 0, 0),
+        ("Important", 0, 0),
+    ] {
+        if ["Starred", "Important"].contains(&mailbox) {
+            on_the_server(&["mailbox", "create", "-u", &address, mailbox]);
+        }
+        for one in 0..old {
+            save_into(
+                &address,
+                mailbox,
+                &a_message(&format!("spent-{mailbox}-old-{one}")),
+            );
+        }
+        spend_numbers(&address, mailbox, 1_200);
+        for one in 0..new {
+            save_into(
+                &address,
+                mailbox,
+                &a_message(&format!("spent-{mailbox}-new-{one}")),
+            );
+        }
+    }
+
+    let port = farther_away(std::time::Duration::from_millis(100));
+    let account = || {
+        MailAccount::new(
+            MailAccountSummary::new("acc-1", &address, "Test", "imap").expect("valid summary"),
+            ServerSettings::new("127.0.0.1", port, Encryption::None).expect("valid server"),
+            &address,
+        )
+        .expect("valid account")
+    };
+    let told = |how: &str, passes: &Passes, held: &Held| {
+        for (at, (pass, took)) in passes.iter().enumerate() {
+            eprintln!(
+                "{how}, pass {}: {took:?}, {} arrived, reading further back {:?}, inbox written at \
+                 {:?}",
+                at + 1,
+                pass.arrived,
+                pass.spent.backfill,
+                pass.inbox_written,
+            );
+        }
+        let short = held.iter().filter(|(_, _, whole)| !whole).count();
+        eprintln!("{how}: {short} folders still to read further back after the passes");
+    };
+
+    let (alone, alone_held) = passes_from_nothing("slow-spent-alone", account(), factory(), 2);
+    told("one conversation", &alone, &alone_held);
+    let (beside, beside_held) = passes_from_nothing(
+        "slow-spent-beside",
+        account(),
+        ImapProviderFactory::for_a_refresh(runtime().handle().clone())
+            .with_room(std::sync::Arc::new(tokio::sync::Semaphore::new(16))),
+        2,
+    );
+    told("side by side", &beside, &beside_held);
+
+    assert_eq!(beside_held, alone_held);
 }

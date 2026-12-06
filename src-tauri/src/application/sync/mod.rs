@@ -2,12 +2,13 @@
 // by its tests.
 #![allow(dead_code)]
 
+use std::sync::{Mutex, PoisonError};
+
 use crate::application::error::UseCaseError;
 use crate::application::mailboxes::SyncMailboxes;
 use crate::ports::account_repository::AccountRepository;
 use crate::ports::account_sync::AccountChanged;
-use crate::ports::credential::Credential;
-use crate::ports::credential_store::{CredentialPurpose, CredentialRef, CredentialStore};
+use crate::ports::credential_store::CredentialStore;
 use crate::ports::mail_index::{AppliedSummary, MailIndex, Reading, UidScope};
 use crate::ports::mail_provider::{
     MailFetch, MailPass, MailProviderError, MailSync, ProviderFactory, SyncIntent, SyncRequest,
@@ -20,6 +21,10 @@ use lyonoyl_domain::message::{Flags, FolderId, MessageId, Uid};
 use lyonoyl_domain::sync::{
     deletions_for, verify_uid_validity, Deletions, DeltaVerdict, FolderDelta, VanishedReport,
 };
+
+mod side_by_side;
+
+use side_by_side::{held, FoldersToRead, Reader, Tally, READING_AT_ONCE};
 
 /// What one pass over one folder did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,6 +188,9 @@ pub struct OpenedBy {
 /// is the one that was missing: a phase that opens no connection of its own still sends commands
 /// over the one it was handed, and every one of those is a wait on the network that nothing here
 /// could see.
+///
+/// Added up over the conversations a pass reads its folders on, so where it read over several at
+/// once its phases add up to more than the pass took.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SpentOn {
     pub discovery: std::time::Duration,
@@ -222,6 +230,9 @@ pub struct AccountPass {
     pub bodies_failed: u32,
     /// Where this pass's conversations with the server went, phase by phase.
     pub opened: OpenedBy,
+    /// How many conversations read this pass's folders: its own, and those opened beside it where
+    /// there was room.
+    pub readers: u32,
     /// How long this pass spent opening connections and signing in, out of its whole.
     pub opening_took: std::time::Duration,
     /// Where the rest of it went.
@@ -250,7 +261,8 @@ pub struct AccountPass {
 }
 
 /// What reading the inbox changed, in the words a pass's whole answer uses: its mail, and no
-/// folder found and no message read whole, which the rest of the pass says.
+/// message read whole, which the rest of the pass says. The folders found are told of with it only
+/// where the window has none ([`FoldersToRead::found`]).
 fn inbox_changed(outcome: &SyncOutcome) -> AccountChanged {
     AccountChanged {
         arrived: outcome.summary.added as u32,
@@ -264,8 +276,9 @@ fn inbox_changed(outcome: &SyncOutcome) -> AccountChanged {
 /// Reads one account: which mailboxes it has, then what is in each of them.
 ///
 /// The order and the bounds are the point. Mailboxes first, because a folder that is not recorded
-/// cannot be read. Then one folder at a time, and a folder that fails does not stop the others: a
-/// single mailbox a server refuses must not leave the rest of the account unread.
+/// cannot be read. Then the folders, the inbox first, one at a time on each conversation the pass
+/// reads over — its own, and where there is room a few beside it — and a folder that fails does not
+/// stop the others: a single mailbox a server refuses must not leave the rest of the account unread.
 pub struct SyncAccount<R, C, F, I, L, B, P>
 where
     R: AccountRepository,
@@ -327,19 +340,16 @@ where
             .find(account_id)?
             .ok_or(UseCaseError::UnknownAccount)?;
 
-        // Read at the moment it is needed and handed straight to the adapter that sends it.
-        let password = self.credentials.read(&CredentialRef::new(
-            account_id.to_owned(),
-            CredentialPurpose::ImapPassword,
-        ))?;
+        // Read at the moment it is needed and handed straight to the adapter that sends it: the
+        // password, or for an account signed in through a browser, a token fresh enough to use.
+        let credential = self.credentials.credential_for(&account)?;
 
         // One provider for the whole pass, because a provider keeps its session: the listing, every
         // folder and every message read whole are one conversation with the server, where three
         // providers would be three. A provider's firewall counts every connection this machine
-        // opens, whichever mailbox it is for.
-        let for_the_pass = self
-            .providers
-            .pass(&account, &Credential::password(password))?;
+        // opens, whichever mailbox it is for. The conversations opened beside it for the folders,
+        // where there is room, are a provider each (`read_beside`).
+        let for_the_pass = self.providers.pass(&account, &credential)?;
         let provider: &dyn MailPass = &*for_the_pass;
 
         // What no folder held before this pass changed anything, which is what a pass that then
@@ -356,7 +366,7 @@ where
 
         let recorded = SyncMailboxes::new(provider, self.index.clone()).execute(number)?;
 
-        let mut pass = AccountPass {
+        let pass = AccountPass {
             folders: recorded.folders.len() as u32,
             ..AccountPass::default()
         };
@@ -367,9 +377,6 @@ where
         // message went. A queue that cannot be asked is a pass that settles nothing, which the
         // next pass does instead.
         let owed = self.operations.owed_a_read(account_id).unwrap_or_default();
-        let mut read_whole: Vec<FolderId> = Vec::new();
-        let mut a_folder_failed = false;
-        let mut a_folder_stopped_short = false;
 
         // Said before the reading rather than after it: a bar that learns the size of the job only
         // when the job is done is a bar that goes from nothing to full in one frame.
@@ -378,27 +385,14 @@ where
         // Where the conversations with the server go, phase by phase. `opened` on its own says a
         // pass cost sixty of them and not which sixty, and the three phases below are three
         // different defects if any of them is the one doing it.
-        let mut spent = SpentOn::default();
-        let mut opened = OpenedBy {
+        let opened = OpenedBy {
             // Everything before this point is the mailbox listing and nothing else.
             discovery: self.providers.conversations().0 - opened_before,
             ..OpenedBy::default()
         };
-        spent.discovery = began_pass.elapsed();
-        let mut clock = std::time::Instant::now();
-        let took = |clock: &mut std::time::Instant| {
-            let now = std::time::Instant::now();
-            let spent = now - *clock;
-            *clock = now;
-            spent
-        };
-
-        let mut mark = self.providers.conversations().0;
-        let since_mark = |mark: &mut u64| {
-            let now = self.providers.conversations().0;
-            let grew = now - *mark;
-            *mark = now;
-            grew
+        let spent = SpentOn {
+            discovery: began_pass.elapsed(),
+            ..SpentOn::default()
         };
 
         // The inbox first, whatever order the server listed its mailboxes in. Dovecot lists it
@@ -408,150 +402,65 @@ where
         let mut ordered: Vec<_> = recorded.folders.iter().map(|(_, folder)| *folder).collect();
         ordered.sort_by_key(|folder| Some(*folder) != recorded.inbox);
 
+        // An inbox no pass has read is an account whose folders the window has never been told of:
+        // one just added, or one whose mail was dropped and is read again. They are told of with the
+        // inbox, so the sidebar shows them then, an empty inbox included — left for the end of the
+        // pass, it says it is reading folders this pass wrote down long before.
+        let found = match recorded
+            .inbox
+            .and_then(|inbox| self.index.folder_state(inbox).ok())
+        {
+            Some(state) if state.cursor.is_none() => pass.folders,
+            _ => 0,
+        };
+
         // Every folder once, and one that fails once more at the end. What fails a reading is most
         // often a server that went quiet or a connection that broke, and a second reading on a
         // fresh connection a few seconds later goes through; left for the next round, mail that
         // arrived in the inbox waited for minutes and for as long again each time it failed.
-        let mut queue: std::collections::VecDeque<(FolderId, bool)> =
-            ordered.iter().map(|folder| (*folder, false)).collect();
+        let reading = FoldersToRead {
+            queue: Mutex::new(ordered.iter().map(|folder| (*folder, false)).collect()),
+            tally: Mutex::new(Tally {
+                pass,
+                spent,
+                opened,
+                readers: 1,
+                ..Tally::default()
+            }),
+            inbox: recorded.inbox,
+            found,
+            began_pass,
+        };
 
-        while let Some((folder, again)) = queue.pop_front() {
-            match SyncFolder::new(provider, self.index.clone()).execute(folder) {
-                Ok(outcome) => {
-                    // Read to its end, or only as far as one window of new mail. A folder that
-                    // stopped short may hold, past where it stopped, exactly the message another
-                    // folder just gave up: filed into it a moment ago, it has the newest number
-                    // there is.
-                    match outcome.stopped_short {
-                        false => read_whole.push(folder),
-                        true => a_folder_stopped_short = true,
-                    }
-                    pass.arrived += outcome.summary.added as u32;
-                    pass.updated += outcome.summary.updated as u32;
-                    pass.removed += outcome.summary.removed as u32;
-
-                    // Only the inbox. `recorded.inbox` is computed on every pass and was read by
-                    // nothing until now.
-                    let the_inbox = recorded.inbox == Some(folder);
-                    if the_inbox {
-                        pass.unseen_in_inbox += outcome.unseen_arrivals;
-                    }
-
-                    opened.folders += since_mark(&mut mark);
-
-                    // The folder's UID space was thrown away and read again, so every position in
-                    // it now names a different message. Anything waiting to be carried out there
-                    // has to be found again before it is, and skipping that is how a deferred
-                    // `\Deleted` lands on a stranger's message.
-                    //
-                    // A failure here is not a reason to abandon the pass — the mail is already
-                    // applied — but it is a reason not to carry anything out, and the operations
-                    // stay `pending` only until the next pass moves them.
-                    if outcome.resynced {
-                        pass.folders_reset += 1;
-                        pass.operations_to_reresolve +=
-                            self.operations
-                                .folder_reset(account_id, folder)
-                                .unwrap_or(0) as u32;
-                    } else if !outcome.stopped_short {
-                        // A pass that read the folder to its end without throwing its numbering
-                        // away has just written where every message is. That is what anything sent
-                        // back to be found again was waiting for, and nothing else was ever going
-                        // to say so. One that stopped short has not: let go now, an instruction
-                        // about a message past where it stopped finds no message and stops.
-                        pass.operations_found += self
-                            .operations
-                            .folder_found(account_id, folder)
-                            .unwrap_or(0) as u32;
-                    }
-
-                    // Said the moment the inbox is written down, before its older mail, its
-                    // messages read whole and every other folder: mail a server has just said
-                    // arrived is on screen when the inbox is written rather than when the pass
-                    // ends.
-                    if the_inbox {
-                        pass.inbox_written = Some(began_pass.elapsed());
-                        self.progress
-                            .inbox_read(account_id, inbox_changed(&outcome));
-                    }
-                }
-                Err(_) if !again => {
-                    pass.folders_read_again += 1;
-                    queue.push_back((folder, true));
-                    continue;
-                }
-                Err(_) => {
-                    pass.folders_failed += 1;
-                    a_folder_failed = true;
-                    // A folder whose last pass stopped short has not been seen to its end, and
-                    // failing now it is still unseen: what another device filed into it past the
-                    // window may be what lost its last copy, and nothing is forgotten while it may
-                    // be. Once, and said so in the index — a folder that then fails on every pass
-                    // must not keep every message the account ever deleted.
-                    if self
-                        .index
-                        .folder_state(folder)
-                        .is_ok_and(|state| state.stopped_short)
-                    {
-                        a_folder_stopped_short = true;
-                        let _ = self.index.forget_it_stopped_short(folder);
-                    }
-                    // A folder this pass could not read is a folder it is finished with. Left
-                    // uncounted, `folders_done` can never reach `folders`, and an account holding
-                    // one mailbox its server refuses draws a bar that stops short of full and
-                    // stays there for every round it ever runs.
-                    self.progress.folder_read(account_id);
-                    continue;
-                }
+        // Read over this pass's conversation and, where there is room, a few opened beside it,
+        // each on a thread of its own and each taking the next folder waiting. Every command on a
+        // conversation waits for its answer, so over a server slow to answer it is the number of
+        // conversations that decides how long the folders take. The inbox is this conversation's,
+        // taken before any other is asked for: it is open already, and reads the inbox while the
+        // others are saying hello.
+        let beside = READING_AT_ONCE.min(ordered.len()).saturating_sub(1);
+        let first = held(&reading.queue).pop_front();
+        std::thread::scope(|scope| {
+            for _ in 0..beside {
+                scope.spawn(|| self.read_beside(account_id, &account, &credential, &reading));
             }
+            self.read_folders(account_id, provider, Reader::Own, &reading, first);
+        });
+        // A folder a conversation beside the pass gave back once this one had found none left:
+        // read here, now that every other conversation has finished.
+        self.read_folders(account_id, provider, Reader::Own, &reading, None);
 
-            // The forward pass ends here, and so does its share of the clock. Without this mark
-            // every phase below is stamped with the one before it: the reading of whole messages
-            // is recorded as backfill, and the bodies figure is about zero on every pass there is.
-            spent.folders += took(&mut clock);
-
-            // One round of older mail per folder per pass. Reading a whole mailbox in one go would
-            // hold everything else for as long as the mailbox is large.
-            match BackfillFolder::new(provider, self.index.clone()).execute(folder) {
-                Ok(round) => {
-                    pass.arrived += round.summary.added as u32;
-                    if !round.complete {
-                        pass.folders_incomplete += 1;
-                    }
-                }
-                Err(_) => pass.folders_failed += 1,
-            }
-            spent.backfill += took(&mut clock);
-            opened.backfill += since_mark(&mut mark);
-
-            // One round of reading messages whole. What the pass above brought is a description of
-            // each message and its opening; this is the message. Last of the three because it is
-            // the one nothing waits for: mail that has arrived is on the screen either way, and
-            // this is what makes it open without a network and findable by what it says.
-            match FetchBodies::new(provider, self.index.clone(), self.bodies.clone())
-                .execute(folder)
-            {
-                Ok(round) => {
-                    pass.bodies_read += round.fetched;
-                    // Counted too. A pass that tried fifty times and got nothing looked exactly
-                    // like a pass that had nothing to try, and the two are opposite things: one is
-                    // a quiet account, the other is fifty conversations with a server that ended
-                    // in nothing.
-                    pass.bodies_failed += round.failed;
-                    if !round.complete {
-                        pass.folders_incomplete += 1;
-                    }
-                }
-                Err(_) => pass.folders_failed += 1,
-            }
-            spent.bodies += took(&mut clock);
-            opened.bodies += since_mark(&mut mark);
-
-            // One more done, said as it happens. Folders finish one after another while nine
-            // accounts read at once, so this is the only thing in a round that moves steadily —
-            // counted by mailbox, "how far" is nought for five seconds and then everything.
-            self.progress.folder_read(account_id);
-        }
+        let FoldersToRead { tally, .. } = reading;
+        let Tally {
+            mut pass,
+            read_whole,
+            a_folder_failed,
+            a_folder_stopped_short,
+            spent,
+            opened,
+            readers,
+            opening_beside,
+        } = tally.into_inner().unwrap_or_else(PoisonError::into_inner);
 
         // What this pass has read both ends of, each to its end, and what the index now agrees
         // with, stops being laid over it. Both, because a folder can be read without a word about
@@ -633,10 +542,12 @@ where
 
         pass.opened = opened;
         pass.spent = spent;
+        pass.readers = readers;
         // How much of the pass was hello and goodbye, rather than mail. The count says how many
         // times; this says what they cost, which is the number that decides whether the connection
-        // or the server is the slow part.
-        pass.opening_took = self.providers.conversations().1 - opening_before;
+        // or the server is the slow part. The conversations beside the pass's own said hello while
+        // it read, and are counted all the same: what they cost decides whether they are worth it.
+        pass.opening_took = self.providers.conversations().1 - opening_before + opening_beside;
 
         Ok(pass)
     }
@@ -1084,7 +995,9 @@ mod tests {
 
         use super::*;
         use crate::ports::account_repository::AccountRepositoryError;
+        use crate::ports::credential::Credential;
         use crate::ports::credential_store::CredentialError;
+        use crate::ports::credential_store::CredentialRef;
         use crate::ports::mail_index::{AppliedSummary, FolderRecord, FolderSyncState, UidScope};
         use crate::ports::mail_provider::{
             DiscoveredMailbox, MailFetch, MailProviderError, MailWatch, MailboxDiscovery,
@@ -2870,6 +2783,555 @@ mod tests {
                     "bodies of INBOX",
                     "acc-1 read one",
                 ],
+            );
+        }
+
+        /// What the conversations of one pass were seen to do: which read each folder, and how many
+        /// were reading at the same moment.
+        #[derive(Default)]
+        struct Seen {
+            /// Which conversation began reading each folder, in the order the readings began: 0 is
+            /// the pass's own.
+            read_by: Mutex<Vec<(usize, FolderId)>>,
+            /// How many readings are under way now, and the most there ever were at once.
+            under_way: Mutex<(usize, usize)>,
+            moved: std::sync::Condvar,
+            /// Whether a reading waits, a third of a second at most, for another to be under way
+            /// beside it: readings that can overlap then do, and ones that cannot are seen not to.
+            meeting: bool,
+            /// Folders the server will not let be read the first time, whichever conversation asks.
+            failing_once: Mutex<Vec<FolderId>>,
+            /// The conversation every reading on which fails, and how long each takes to fail.
+            broken: Option<(usize, std::time::Duration)>,
+            /// How long every other reading takes.
+            slow: std::time::Duration,
+        }
+
+        /// One conversation of a pass, as the factory below hands it over.
+        struct Conversation {
+            number: usize,
+            inner: Box<dyn MailPass>,
+            seen: Arc<Seen>,
+        }
+
+        impl MailboxDiscovery for Conversation {
+            fn list_mailboxes(&self) -> Result<Vec<DiscoveredMailbox>, MailProviderError> {
+                self.inner.list_mailboxes()
+            }
+        }
+
+        impl MailSync for Conversation {
+            fn flag_scope(&self) -> FlagScope {
+                self.inner.flag_scope()
+            }
+
+            fn fetch(&self, request: &SyncRequest) -> Result<SyncBatch, MailProviderError> {
+                self.seen
+                    .read_by
+                    .lock()
+                    .expect("test lock")
+                    .push((self.number, request.folder_id));
+
+                let mut under_way = self.seen.under_way.lock().expect("test lock");
+                under_way.0 += 1;
+                under_way.1 = under_way.1.max(under_way.0);
+                self.seen.moved.notify_all();
+                if self.seen.meeting {
+                    under_way = self
+                        .seen
+                        .moved
+                        .wait_timeout_while(
+                            under_way,
+                            std::time::Duration::from_millis(300),
+                            |now| now.0 < 2,
+                        )
+                        .expect("test lock")
+                        .0;
+                }
+                drop(under_way);
+
+                let answer = match self.seen.broken {
+                    Some((number, after)) if number == self.number => {
+                        std::thread::sleep(after);
+                        Err(MailProviderError::Protocol)
+                    }
+                    _ => {
+                        let mut failing = self.seen.failing_once.lock().expect("test lock");
+                        match failing.iter().position(|one| *one == request.folder_id) {
+                            Some(at) => {
+                                failing.remove(at);
+                                Err(MailProviderError::Protocol)
+                            }
+                            None => {
+                                drop(failing);
+                                std::thread::sleep(self.seen.slow);
+                                self.inner.fetch(request)
+                            }
+                        }
+                    }
+                };
+
+                self.seen.under_way.lock().expect("test lock").0 -= 1;
+                self.seen.moved.notify_all();
+                answer
+            }
+        }
+
+        impl MailFetch for Conversation {
+            fn whole_message(
+                &self,
+                mailbox: &str,
+                uid_validity: UidValidity,
+                uid: Uid,
+            ) -> Result<Vec<u8>, MailProviderError> {
+                self.inner.whole_message(mailbox, uid_validity, uid)
+            }
+        }
+
+        /// The factory above, with `offered` conversations to hand over beside a pass's own.
+        struct Roomy {
+            inner: Factory,
+            offered: usize,
+            /// How many times a conversation beside the pass's own was asked for.
+            asked: Arc<Mutex<usize>>,
+            seen: Arc<Seen>,
+            /// The thread the pass's own conversation was asked for on.
+            own: Mutex<Option<std::thread::ThreadId>>,
+        }
+
+        impl ProviderFactory for Roomy {
+            fn sync(
+                &self,
+                a: &MailAccount,
+                p: &Credential,
+            ) -> Result<Box<dyn MailSync>, MailProviderError> {
+                self.inner.sync(a, p)
+            }
+
+            fn discovery(
+                &self,
+                a: &MailAccount,
+                p: &Credential,
+            ) -> Result<Box<dyn MailboxDiscovery>, MailProviderError> {
+                self.inner.discovery(a, p)
+            }
+
+            fn reading(
+                &self,
+                a: &MailAccount,
+                p: &Credential,
+            ) -> Result<Box<dyn MailFetch>, MailProviderError> {
+                self.inner.reading(a, p)
+            }
+
+            fn watch(
+                &self,
+                a: &MailAccount,
+                p: &Credential,
+            ) -> Result<Box<dyn MailWatch>, MailProviderError> {
+                self.inner.watch(a, p)
+            }
+
+            /// Slow to count on the pass's own thread alone: a conversation beside it is then at the
+            /// line of folders first, so the inbox is the pass's own only where it was taken before
+            /// any other conversation was asked for.
+            fn conversations(&self) -> (u64, std::time::Duration) {
+                if *self.own.lock().expect("test lock") == Some(std::thread::current().id()) {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                (0, std::time::Duration::ZERO)
+            }
+
+            fn pass(
+                &self,
+                a: &MailAccount,
+                p: &Credential,
+            ) -> Result<Box<dyn MailPass>, MailProviderError> {
+                *self.own.lock().expect("test lock") = Some(std::thread::current().id());
+                Ok(Box::new(Conversation {
+                    number: 0,
+                    inner: self.inner.pass(a, p)?,
+                    seen: Arc::clone(&self.seen),
+                }))
+            }
+
+            fn alongside(&self, a: &MailAccount, p: &Credential) -> Option<Box<dyn MailPass>> {
+                let number = {
+                    let mut asked = self.asked.lock().expect("test lock");
+                    *asked += 1;
+                    *asked
+                };
+                if number > self.offered {
+                    return None;
+                }
+                Some(Box::new(Conversation {
+                    number,
+                    inner: self.inner.pass(a, p).ok()?,
+                    seen: Arc::clone(&self.seen),
+                }))
+            }
+        }
+
+        /// What the inbox was told with, as many folders as each telling named.
+        #[derive(Default)]
+        struct FoldersTold(Mutex<Vec<u32>>);
+
+        impl crate::ports::progress::Progress for FoldersTold {
+            fn reading(&self, _account_id: &str, _folders: u32) {}
+            fn folder_read(&self, _account_id: &str) {}
+
+            fn inbox_read(&self, _account_id: &str, changed: AccountChanged) {
+                self.0.lock().expect("test lock").push(changed.folders);
+            }
+        }
+
+        /// What a pass with a beside-the-pass factory brought, and what was seen of its readings.
+        struct Beside {
+            pass: AccountPass,
+            /// Which conversation began reading which folder, by name, in the order they began.
+            read_by: Vec<(usize, String)>,
+            /// The most readings under way at one moment.
+            most_at_once: usize,
+            /// How many times a conversation beside the pass's own was asked for.
+            asked: usize,
+        }
+
+        /// How the conversations of a pass read.
+        #[derive(Default)]
+        struct Readings<'a> {
+            /// Whether a reading waits for another to be under way beside it.
+            meeting: bool,
+            /// Folders refused the first time they are asked for.
+            failing_once: &'a [&'a str],
+            /// The conversation every reading on which fails, and how long each takes to fail.
+            broken: Option<(usize, std::time::Duration)>,
+            /// How long every other reading takes.
+            slow: std::time::Duration,
+        }
+
+        /// A pass over an account whose server lists `named`, offering `offered` conversations
+        /// beside the pass's own, with one unseen letter arriving in each of `arriving` and
+        /// `failing_once` refused the first time it is asked for.
+        fn pass_beside(
+            named: &[&str],
+            offered: usize,
+            meeting: bool,
+            failing_once: &[&str],
+            arriving: &[&str],
+            continuing: bool,
+            progress: impl crate::ports::progress::Progress,
+        ) -> Beside {
+            pass_beside_with(
+                named,
+                offered,
+                Readings {
+                    meeting,
+                    failing_once,
+                    ..Readings::default()
+                },
+                arriving,
+                continuing,
+                progress,
+            )
+        }
+
+        /// The same, with the conversations reading as `readings` says.
+        fn pass_beside_with(
+            named: &[&str],
+            offered: usize,
+            readings: Readings<'_>,
+            arriving: &[&str],
+            continuing: bool,
+            progress: impl crate::ports::progress::Progress,
+        ) -> Beside {
+            let folders: Vec<(String, FolderId)> = named
+                .iter()
+                .enumerate()
+                .map(|(at, name)| {
+                    (
+                        (*name).to_owned(),
+                        FolderId::new(at as u64 + 1).expect("non-zero"),
+                    )
+                })
+                .collect();
+            let ids = |chosen: &[&str]| -> Vec<FolderId> {
+                folders
+                    .iter()
+                    .filter(|(name, _)| chosen.contains(&name.as_str()))
+                    .map(|(_, id)| *id)
+                    .collect()
+            };
+            let seen = Arc::new(Seen {
+                meeting: readings.meeting,
+                failing_once: Mutex::new(ids(readings.failing_once)),
+                broken: readings.broken,
+                slow: readings.slow,
+                ..Seen::default()
+            });
+            let asked = Arc::new(Mutex::new(0));
+            let factory = Roomy {
+                inner: Factory {
+                    generation: generation(7),
+                    named: named.iter().map(|name| (*name).to_owned()).collect(),
+                    built: Arc::default(),
+                    refusing: Vec::new(),
+                    failing_once: Vec::new(),
+                    stopping_short: Vec::new(),
+                    arriving: ids(arriving),
+                },
+                offered,
+                asked: Arc::clone(&asked),
+                seen: Arc::clone(&seen),
+                own: Mutex::new(None),
+            };
+
+            let pass = SyncAccount::new(
+                Accounts,
+                Credentials,
+                factory,
+                Index {
+                    generation: generation(7),
+                    folders: folders.clone(),
+                    visited: Arc::default(),
+                    bodies_take: std::time::Duration::ZERO,
+                    holding: Vec::new(),
+                    forgotten: Arc::new(Mutex::new(None)),
+                    unplaced: Arc::new(Mutex::new(Vec::new())),
+                    taken_by_the_listing: Vec::new(),
+                    recorded_short: Vec::new(),
+                    forgot_short: Arc::default(),
+                    continuing,
+                    said: None,
+                },
+                Queue::default(),
+                NoBodies,
+                progress,
+            )
+            .execute("acc-1", 1)
+            .expect("the pass runs");
+
+            let name_of = |id: FolderId| {
+                folders
+                    .iter()
+                    .find(|(_, folder)| *folder == id)
+                    .map(|(name, _)| name.clone())
+                    .unwrap_or_default()
+            };
+            let read_by = seen
+                .read_by
+                .lock()
+                .expect("test lock")
+                .iter()
+                .map(|(number, id)| (*number, name_of(*id)))
+                .collect();
+            let most_at_once = seen.under_way.lock().expect("test lock").1;
+            let asked = *asked.lock().expect("test lock");
+
+            Beside {
+                pass,
+                read_by,
+                most_at_once,
+                asked,
+            }
+        }
+
+        const SIX: [&str; 6] = ["Archive", "Trash", "Junk", "Sent", "Drafts", "INBOX"];
+
+        /// Every folder's name, each as many times as it was read, in order of name.
+        fn every_reading(read_by: &[(usize, String)]) -> Vec<String> {
+            let mut names: Vec<String> = read_by.iter().map(|(_, name)| name.clone()).collect();
+            names.sort();
+            names
+        }
+
+        #[test]
+        fn folders_are_read_side_by_side_where_there_is_room() {
+            // Every command on a conversation waits for its answer, so it is how many folders are
+            // read at the same moment that decides how long a pass over a slow server takes. Each
+            // reading here waits a moment for another to be under way beside it.
+            let beside = pass_beside(&SIX, 3, true, &[], &[], true, ());
+
+            assert!(
+                beside.most_at_once >= 2,
+                "no two folders were ever read at once: {:?}",
+                beside.read_by
+            );
+            assert_eq!(beside.pass.readers, 4, "the pass's own and three beside it");
+        }
+
+        #[test]
+        fn every_folder_is_read_once_whichever_conversation_reads_it() {
+            let beside = pass_beside(&SIX, 3, false, &[], &[], true, ());
+
+            let mut expected: Vec<String> = SIX.iter().map(|name| (*name).to_owned()).collect();
+            expected.sort();
+            assert_eq!(every_reading(&beside.read_by), expected);
+            assert_eq!(beside.pass.folders_failed, 0);
+            assert_eq!(beside.pass.folders_read_again, 0);
+        }
+
+        #[test]
+        fn the_inbox_is_read_on_the_pass_s_own_conversation_before_any_other_folder_on_it() {
+            // The pass's own conversation is open already, having listed the mailboxes; one opened
+            // beside it is still saying hello. The inbox, which a person is looking at, goes to
+            // the one that can read it now.
+            let beside = pass_beside(&SIX, 3, false, &[], &[], true, ());
+
+            let own: Vec<&str> = beside
+                .read_by
+                .iter()
+                .filter(|(number, _)| *number == 0)
+                .map(|(_, name)| name.as_str())
+                .collect();
+            assert_eq!(own.first(), Some(&"INBOX"), "{:?}", beside.read_by);
+        }
+
+        #[test]
+        fn a_pass_with_no_room_beside_it_reads_every_folder_on_its_own() {
+            let beside = pass_beside(&SIX, 0, false, &[], &[], true, ());
+
+            assert_eq!(
+                beside.asked, 3,
+                "asked for as many as a pass takes, and given none"
+            );
+            assert_eq!(beside.pass.readers, 1);
+            assert!(beside.read_by.iter().all(|(number, _)| *number == 0));
+            assert_eq!(beside.read_by.len(), SIX.len());
+        }
+
+        #[test]
+        fn fewer_folders_than_a_pass_may_read_at_once_ask_for_no_more_conversations_than_folders() {
+            let one = pass_beside(&["INBOX"], 3, false, &[], &[], true, ());
+            let two = pass_beside(&["INBOX", "Sent"], 3, false, &[], &[], true, ());
+
+            assert_eq!(
+                one.asked, 0,
+                "one folder is the pass's own conversation's to read"
+            );
+            assert_eq!(one.pass.readers, 1);
+            assert_eq!(two.asked, 1);
+        }
+
+        #[test]
+        fn a_folder_that_fails_is_read_again_by_whichever_conversation_is_free() {
+            let beside = pass_beside(&SIX, 3, false, &["Junk"], &[], true, ());
+
+            assert_eq!(beside.pass.folders_read_again, 1);
+            assert_eq!(beside.pass.folders_failed, 0);
+            assert_eq!(
+                beside
+                    .read_by
+                    .iter()
+                    .filter(|(_, name)| name == "Junk")
+                    .count(),
+                2
+            );
+        }
+
+        #[test]
+        fn a_conversation_beside_the_pass_that_breaks_leaves_its_folders_to_the_others() {
+            // A conversation that broke fails at once: reading on, it would take folder after
+            // folder while the others are still reading theirs, each twice, and every one of them
+            // would be a folder that failed.
+            let beside = pass_beside_with(
+                &SIX,
+                3,
+                Readings {
+                    broken: Some((1, std::time::Duration::ZERO)),
+                    slow: std::time::Duration::from_millis(30),
+                    ..Readings::default()
+                },
+                &[],
+                true,
+                (),
+            );
+
+            assert_eq!(beside.pass.folders_failed, 0);
+            assert_eq!(
+                beside
+                    .read_by
+                    .iter()
+                    .filter(|(number, _)| *number == 1)
+                    .count(),
+                1,
+                "it read on after its first failure: {:?}",
+                beside.read_by
+            );
+            assert_eq!(beside.pass.folders_read_again, 1);
+            let mut read: Vec<String> = beside
+                .read_by
+                .iter()
+                .filter(|(number, _)| *number != 1)
+                .map(|(_, name)| name.clone())
+                .collect();
+            read.sort();
+            let mut expected: Vec<String> = SIX.iter().map(|name| (*name).to_owned()).collect();
+            expected.sort();
+            assert_eq!(
+                read, expected,
+                "every folder read once by a conversation that works"
+            );
+        }
+
+        #[test]
+        fn a_folder_given_back_once_the_pass_s_own_conversation_found_none_left_is_still_read() {
+            // The pass's own conversation reads the inbox while the one beside it takes Sent and
+            // breaks over it, and by the time Sent is given back the line was empty when the
+            // pass's own last looked.
+            let beside = pass_beside_with(
+                &["INBOX", "Sent"],
+                1,
+                Readings {
+                    broken: Some((1, std::time::Duration::from_millis(120))),
+                    slow: std::time::Duration::from_millis(40),
+                    ..Readings::default()
+                },
+                &[],
+                true,
+                (),
+            );
+
+            assert!(
+                beside.read_by.contains(&(0, "Sent".to_owned())),
+                "Sent was left unread: {:?}",
+                beside.read_by
+            );
+            assert_eq!(beside.pass.folders_failed, 0);
+        }
+
+        #[test]
+        fn what_conversations_side_by_side_find_adds_up_to_what_one_finds() {
+            let arriving = ["INBOX", "Junk", "Drafts"];
+            let alone = pass_beside(&SIX, 0, false, &[], &arriving, true, ());
+            let side_by_side = pass_beside(&SIX, 3, false, &[], &arriving, true, ());
+
+            assert_eq!(alone.pass.arrived, 3);
+            assert_eq!(side_by_side.pass.arrived, alone.pass.arrived);
+            assert_eq!(
+                side_by_side.pass.unseen_in_inbox, 1,
+                "only the inbox's unseen mail is news, whichever conversation read the others"
+            );
+            assert_eq!(
+                side_by_side.pass.unseen_in_inbox,
+                alone.pass.unseen_in_inbox
+            );
+        }
+
+        #[test]
+        fn the_first_pass_over_an_account_tells_its_folders_with_the_inbox() {
+            // A new mailbox with nothing in its inbox has nothing to say when its inbox is written
+            // down but its folders, and told only at the end the sidebar goes on reading folders
+            // this pass wrote down long before.
+            let first = FoldersTold::default();
+            pass_beside(&SIX, 3, false, &[], &[], false, &first);
+            let again = FoldersTold::default();
+            pass_beside(&SIX, 3, false, &[], &[], true, &again);
+
+            assert_eq!(*first.0.lock().expect("test lock"), vec![6]);
+            assert_eq!(
+                *again.0.lock().expect("test lock"),
+                vec![0],
+                "an account read before has had its folders told of"
             );
         }
 

@@ -1,29 +1,25 @@
-//! The project's own site, `lyonoyl.com`, over HTTPS.
+//! The project's own site, `lyonoyl.com`, over HTTPS: where a copy asks whether a newer version is
+//! out, and brings it down.
 //!
 //! It is asked for the manifest and its seal under `updates/`, and for a release's files under
-//! `releases/<version>/`. The site answers with each file or sends a copy on to wherever it keeps
-//! it, which is its own business, and a copy follows it for a chain of [`CHAIN`] addresses.
+//! `releases/<version>/` — the paths are in `wire.rs`. The site answers with each file or sends a
+//! copy on to wherever it keeps it, which is its own business, and a copy follows it for a chain of
+//! [`CHAIN`] addresses.
 //!
 //! One service over the client beside it, on the same road as pictures and server discovery: one
 //! address policy, one set of deadlines, and an attempt towards every address a name answers with.
 //! Every request names the product alone — not its version, which the question a person answers
-//! before the first look does not mention.
+//! before the first look does not mention. It is the updater's one place, an `UpdateProvider` in the
+//! list every copy asks.
 
 use tokio::runtime::Handle;
 
 use lyonoyl_domain::version::Version;
 
-use super::{Sealed, UpdateProvider};
 use crate::infrastructure::http::HttpClient;
-use crate::infrastructure::updates::the_manifest::LONGEST;
+use crate::infrastructure::updates::providers::{Sealed, UpdateProvider, LONGEST_MANIFEST};
 use crate::ports::updates::{UpdateError, Watching};
-
-/// The project's own site.
-///
-/// The product's own address, which names the product and nobody else. A literal rather than
-/// something read from the environment: a build that had to be told where to look is a build whose
-/// check is dead in every copy nobody configured.
-pub(super) const SITE: &str = "https://lyonoyl.com/";
+use wire::{Document, SITE};
 
 /// How many addresses a chain of redirects may ask, the first one included.
 ///
@@ -55,40 +51,17 @@ impl SiteProvider {
         }
     }
 
-    /// Where the manifest for this build is: the shape of manifest it reads, then the system it runs
-    /// on. A manifest of another shape, or for another system, is a file beside this one rather than
-    /// a change to it.
-    fn the_manifest_at(&self) -> String {
-        format!(
-            "{}updates/v1/{}/latest.json",
-            self.root,
-            std::env::consts::OS
-        )
-    }
-
-    /// Where a release keeps its files: under its version.
-    fn the_folder_of(&self, version: Version) -> String {
-        format!("{}releases/{version}/", self.root)
-    }
-
-    /// One small document, whole.
+    /// One small document, whole, as the text it came as.
     fn small(&self, from: &str) -> Result<String, UpdateError> {
         let got = self
             .runtime
-            .block_on(
-                self.client
-                    .get(from, "application/json, text/plain", LONGEST),
-            )
+            .block_on(self.client.get(from, wire::A_DOCUMENT, LONGEST_MANIFEST))
             .map_err(|_| UpdateError::CouldNotAsk)?;
 
-        String::from_utf8(got.bytes).map_err(|_| UpdateError::CouldNotAsk)
+        Document::read(got.bytes)
+            .map(|document| document.0)
+            .ok_or(UpdateError::CouldNotAsk)
     }
-}
-
-/// Where the seal over a file is: beside it, under its whole name with `.minisig` added, as the
-/// format names a seal.
-fn the_seal_over(file: &str) -> String {
-    format!("{file}.minisig")
 }
 
 impl UpdateProvider for SiteProvider {
@@ -97,11 +70,11 @@ impl UpdateProvider for SiteProvider {
     }
 
     fn the_manifest(&self) -> Result<Sealed, UpdateError> {
-        let at = self.the_manifest_at();
+        let at = wire::the_manifest_at(&self.root);
 
         Ok(Sealed {
             manifest: self.small(&at)?,
-            seal: self.small(&the_seal_over(&at))?,
+            seal: self.small(&wire::the_seal_over(&at))?,
         })
     }
 
@@ -116,8 +89,8 @@ impl UpdateProvider for SiteProvider {
         // answers a connection that ended early, and only the first is the person's own doing.
         let stopped = std::cell::Cell::new(false);
         let fetched = self.runtime.block_on(self.client.get_watching(
-            &format!("{}{name}", self.the_folder_of(version)),
-            "application/octet-stream",
+            &format!("{}{name}", wire::the_folder_of(&self.root, version)),
+            wire::A_FILE,
             at_most,
             &mut |so_far, whole| {
                 let going_on = watching(so_far as u64, whole.map(|whole| whole as u64));
@@ -135,6 +108,8 @@ impl UpdateProvider for SiteProvider {
         }
     }
 }
+
+mod wire;
 
 #[cfg(test)]
 mod tests;

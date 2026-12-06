@@ -134,6 +134,11 @@ pub enum Word {
     Quiet,
     CannotPush,
     Failed,
+    // What a sign-in page sent the browser back with: a code to exchange, the person's no, or an
+    // error the page could not get past.
+    ACode,
+    AccessDenied,
+    AnotherError,
 }
 
 impl Word {
@@ -171,6 +176,9 @@ impl Word {
             Self::Quiet => "quiet",
             Self::CannotPush => "cannotPush",
             Self::Failed => "failed",
+            Self::ACode => "aCode",
+            Self::AccessDenied => "accessDenied",
+            Self::AnotherError => "anotherError",
         }
     }
 }

@@ -9,6 +9,8 @@
 #![allow(dead_code)]
 
 pub mod cache;
+#[cfg(test)]
+mod cache_signing_in_tests;
 pub mod database_key;
 #[cfg(any(test, feature = "screenshots"))]
 pub mod in_memory;

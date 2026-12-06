@@ -9,6 +9,7 @@ import { sameName } from "@/shared/ui/sameName";
 import { useOneAnswer } from "@/shared/ui/useOneAnswer";
 import { Button } from "@/shared/ui/primitives/button";
 import { SendButton } from "@/shared/ui/SendButton";
+import type { SignInDto } from "@/shared/ipc/generated/SignInDto";
 import { FolderRefusal } from "./FolderRefusal";
 import { refusalOf, type Refusal } from "./refusal";
 import { WorkingLine } from "./WorkingLine";
@@ -30,6 +31,7 @@ import { WorkingLine } from "./WorkingLine";
 export function DeleteFolder({
   accountId,
   email,
+  signsIn,
   folderId,
   name,
   onChanged,
@@ -39,6 +41,8 @@ export function DeleteFolder({
   accountId: string;
   /** The account's address, which a refused password names. */
   email: string;
+  /** How the account signs in, which decides what signing it in again is called. */
+  signsIn: SignInDto;
   folderId: FolderIdDto;
   /** The name the folder has, as the sidebar shows it, which is what is typed. */
   name: string;
@@ -77,7 +81,7 @@ export function DeleteFolder({
               return true;
             },
             (reason: unknown) => {
-              const said = refusalOf(reason, email, t);
+              const said = refusalOf(reason, email, signsIn, t);
               setRefusal(said);
               if (said.refresh) onChanged();
               return false;

@@ -47,6 +47,11 @@ impl<R: AccountRepository, S: CredentialStore, F: MailFiles> RemoveAccount<R, S,
     /// listed with that file about to be made again from nothing, and the actions still waiting to
     /// reach the server dropped with the old one.
     ///
+    /// An account signed in through the browser lets go of its grant first: what it keeps comes out
+    /// of the store, then the grant is taken back where it was given — only tried, since a provider
+    /// out of reach must not keep an account somebody asked to remove, and once its token is gone
+    /// from this device nothing here can use the grant.
+    ///
     /// Removing the row takes the queue, the outbox, the drafts and the record of activity with it:
     /// they are the account's by a foreign key that cascades. Its number is not freed, because the
     /// counter that hands numbers out never goes back — an identifier that reached the interface or
@@ -56,6 +61,12 @@ impl<R: AccountRepository, S: CredentialStore, F: MailFiles> RemoveAccount<R, S,
             .accounts
             .number_of(account_id)?
             .ok_or(UseCaseError::UnknownAccount)?;
+
+        // A row that cannot be read back is still an account to remove: its secrets go below all
+        // the same, and only a grant it had is left given.
+        if let Ok(Some(account)) = self.accounts.find(account_id) {
+            self.secrets.let_go(&account)?;
+        }
 
         // A secret that is not there is a secret that is gone, which is what was asked for.
         for purpose in ITS_OWN_SECRETS {
@@ -83,7 +94,8 @@ mod tests {
     use crate::ports::account_repository::AccountRepositoryError;
     use crate::ports::credential_store::CredentialError;
     use crate::ports::mail_files::MailFilesError;
-    use lyonoyl_domain::account::{MailAccount, MailAccountSummary};
+    use lyonoyl_domain::account::{Encryption, MailAccount, MailAccountSummary, ServerSettings};
+    use lyonoyl_domain::sign_in::SignIn;
     use secrecy::SecretString;
     use std::sync::Mutex;
 
@@ -108,6 +120,28 @@ mod tests {
     struct FakeAccounts<'a> {
         written: &'a Written,
         number: Option<i64>,
+        /// What reading the account back answers.
+        found: fn() -> Result<Option<MailAccount>, AccountRepositoryError>,
+    }
+
+    fn an_account(provider: &str) -> Result<Option<MailAccount>, AccountRepositoryError> {
+        Ok(Some(
+            MailAccount::new(
+                MailAccountSummary::new("acc-1", "zeta@example.com", "Zeta Quorin", provider)
+                    .expect("well-formed"),
+                ServerSettings::new("imap.example.com", 993, Encryption::Tls).expect("valid"),
+                "zeta@example.com",
+            )
+            .expect("well-formed"),
+        ))
+    }
+
+    fn with_a_password() -> Result<Option<MailAccount>, AccountRepositoryError> {
+        an_account("imap")
+    }
+
+    fn signed_in_through_a_browser() -> Result<Option<MailAccount>, AccountRepositoryError> {
+        an_account("google")
     }
 
     impl AccountRepository for FakeAccounts<'_> {
@@ -118,7 +152,7 @@ mod tests {
             unreachable!("removing an account sends nothing")
         }
         fn find(&self, _: &str) -> Result<Option<MailAccount>, AccountRepositoryError> {
-            unreachable!("removing an account reads none back")
+            (self.found)()
         }
         fn find_by_email(&self, _: &str) -> Result<Option<String>, AccountRepositoryError> {
             unreachable!("removing an account looks up no address")
@@ -142,6 +176,8 @@ mod tests {
         written: &'a Written,
         /// What the store answers when asked to delete.
         answers: fn() -> Result<(), CredentialError>,
+        /// What taking an account's grant back answers.
+        letting_go: fn() -> Result<(), CredentialError>,
     }
 
     impl CredentialStore for FakeSecrets<'_> {
@@ -155,6 +191,17 @@ mod tests {
             (self.answers)()?;
             self.written
                 .note(&format!("secret {}", reference.purpose.as_str()));
+            Ok(())
+        }
+        fn let_go(&self, account: &MailAccount) -> Result<(), CredentialError> {
+            // As the store does: a password has nobody to tell, and a token comes out of the store
+            // before its grant is taken back.
+            if account.summary().sign_in() == SignIn::Password {
+                return Ok(());
+            }
+            (self.letting_go)()?;
+            self.written
+                .note(&format!("grant of {}", account.summary().id()));
             Ok(())
         }
     }
@@ -188,11 +235,32 @@ mod tests {
         refuses: bool,
         secrets_answer: fn() -> Result<(), CredentialError>,
     ) -> Result<(), UseCaseError> {
+        removing_signed_in(
+            written,
+            secrets_answer,
+            || Ok(()),
+            with_a_password,
+            (number, refuses),
+        )
+    }
+
+    fn removing_signed_in(
+        written: &Written,
+        secrets_answer: fn() -> Result<(), CredentialError>,
+        letting_go: fn() -> Result<(), CredentialError>,
+        found: fn() -> Result<Option<MailAccount>, AccountRepositoryError>,
+        (number, refuses): (Option<i64>, bool),
+    ) -> Result<(), UseCaseError> {
         RemoveAccount::new(
-            FakeAccounts { written, number },
+            FakeAccounts {
+                written,
+                number,
+                found,
+            },
             FakeSecrets {
                 written,
                 answers: secrets_answer,
+                letting_go,
             },
             FakeFiles { written, refuses },
         )
@@ -266,6 +334,59 @@ mod tests {
             "the row went although the mail could not: {:?}",
             written.so_far()
         );
+    }
+
+    #[test]
+    fn a_grant_is_let_go_of_before_the_mail_and_the_row() {
+        let written = Written::default();
+        removing_signed_in(
+            &written,
+            || Ok(()),
+            || Ok(()),
+            signed_in_through_a_browser,
+            (Some(7), false),
+        )
+        .expect("the account is removed");
+
+        let done = written.so_far();
+        let grant = done.iter().position(|what| what == "grant of acc-1");
+        let mail = done.iter().position(|what| what == "mail of 7");
+
+        assert!(grant.is_some(), "no grant was let go of: {done:?}");
+        assert!(grant < mail, "the mail went first: {done:?}");
+    }
+
+    #[test]
+    fn a_token_the_store_will_not_let_go_of_leaves_the_account_where_it_was() {
+        let written = Written::default();
+        let refused = removing_signed_in(
+            &written,
+            || Ok(()),
+            || Err(CredentialError::Unavailable),
+            signed_in_through_a_browser,
+            (Some(7), false),
+        )
+        .expect_err("the account stays");
+
+        assert!(matches!(refused, UseCaseError::CredentialsUnavailable));
+        assert!(written.so_far().is_empty(), "{:?}", written.so_far());
+    }
+
+    #[test]
+    fn a_row_that_cannot_be_read_back_is_still_removed() {
+        let written = Written::default();
+        removing_signed_in(
+            &written,
+            || Ok(()),
+            || Ok(()),
+            || Err(AccountRepositoryError::Corrupted),
+            (Some(7), false),
+        )
+        .expect("the account is removed");
+
+        let done = written.so_far();
+        assert!(!done.iter().any(|what| what.starts_with("grant")));
+        assert!(done.iter().any(|what| what == "row of acc-1"));
     }
 
     #[test]

@@ -10,8 +10,7 @@ use std::time::Duration;
 
 use crate::application::error::UseCaseError;
 use crate::ports::account_repository::AccountRepository;
-use crate::ports::credential::Credential;
-use crate::ports::credential_store::{CredentialPurpose, CredentialRef, CredentialStore};
+use crate::ports::credential_store::CredentialStore;
 use crate::ports::mail_index::MailIndex;
 use crate::ports::mail_provider::{MailWatch, ProviderFactory, WatchEnded, Watermark};
 
@@ -76,13 +75,10 @@ where
 
         // Asked for after the inbox rather than before it: an account whose mailboxes have not
         // been read yet has nothing to watch, and the store would be opened for nothing.
-        let password = self.credentials.read(&CredentialRef::new(
-            account_id.to_owned(),
-            CredentialPurpose::ImapPassword,
-        ))?;
+        let credential = self.credentials.credential_for(&account)?;
 
         self.providers
-            .watch(&account, &Credential::password(password))?
+            .watch(&account, &credential)?
             .watch(&inbox, since, A_WATCH_LASTS)
             .map_err(UseCaseError::from)
     }
@@ -96,7 +92,9 @@ mod tests {
 
     use super::*;
     use crate::ports::account_repository::AccountRepositoryError;
+    use crate::ports::credential::Credential;
     use crate::ports::credential_store::CredentialError;
+    use crate::ports::credential_store::CredentialRef;
     use crate::ports::mail_index::{
         AppliedSummary, FolderRecord, FolderSyncState, MailIndexError, UidScope,
     };

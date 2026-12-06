@@ -86,6 +86,14 @@ An email link, a `mailto:` link followed in a browser or another application, op
 
 A development build and the build made for screenshots offer neither the button in the settings nor the offer in the sidebar: either would hand every email link to a copy that is gone once the work stops. Where the system cannot say which application opens them, the settings offer no button either: making this one goes to the same system.
 
+## Signing in through the browser
+
+Adding a Google account shows Google's page in the browser the person chose for web addresses, asked through `tauri-plugin-opener`: `open` on macOS, the shell's own handler on Windows, and `xdg-open` on Linux. Where nothing opens it—a Linux desktop with no browser set—the window says no browser could be opened, and nothing waits. The page sends the browser back to `127.0.0.1`, at a port the system chose, which every system serves the same way, and a sign-in nobody finishes stops after fifteen minutes.
+
+When the sign-in ends, the window is brought forward the way a second start brings it. macOS does that. Windows keeps the foreground for the application the person last used and may flash the window's button on the taskbar instead, and on Wayland the compositor decides, and may only say the application wants attention.
+
+A build signs in to Google only when it was compiled with the project's client, which `npm run app` and `npm run app:build` read the same way on all three—[the development guide](../development/guide.md#signing-in-to-google) says how. **Reasoned** on all three.
+
 ## Window position and size
 
 The window stores its position, its size, and its mode (normal, maximized, full screen), and is **made** at that place and that size rather than made and then moved. A window created at one size and moved to another afterwards is a window a person watches change, and on macOS both the move and the maximize are animated. On Windows and Linux the mode is asked for as the window is built as well.

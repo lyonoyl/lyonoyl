@@ -124,7 +124,7 @@ impl ViewWindowDto {
             .not_answering
             .into_iter()
             .filter_map(|account| {
-                crate::read_model::mailboxes::account_named(profile, account)
+                crate::read_model::mailboxes::account_called(profile, account)
                     .ok()
                     .flatten()
             })
@@ -496,6 +496,28 @@ mod tests {
         assert_eq!(
             ViewWindowDto::of(window, &profile.pool).view_epoch,
             u64::MAX.to_string()
+        );
+    }
+
+    #[test]
+    fn an_account_that_would_not_answer_is_named_as_a_person_calls_it() {
+        // By its name, or its address where it has none: the id it is kept by tells nobody which
+        // of their mailboxes is missing.
+        let profile = crate::infrastructure::fake_provider::SeededProfile::new("not-answering");
+        profile.add_account("acc-named", "zeta@example.com", 1);
+        profile.add_account("acc-plain", "kappa@example.net", 2);
+        profile.name_account("acc-named", "Work");
+        let window = ViewWindow {
+            rows: Vec::new(),
+            total: 0,
+            view_epoch: 0,
+            // The third is a number no account has any longer.
+            not_answering: vec![1, 2, 3],
+        };
+
+        assert_eq!(
+            ViewWindowDto::of(window, &profile.pool).not_answering,
+            ["Work", "kappa@example.net"]
         );
     }
 }

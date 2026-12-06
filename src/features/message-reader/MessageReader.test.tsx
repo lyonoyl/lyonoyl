@@ -181,6 +181,7 @@ beforeEach(() => {
         email: "someone@example.com",
         displayName: "Someone",
         collapsed: false,
+        signsIn: "password" as const,
         answered: true,
         unread: 0,
         folders: [

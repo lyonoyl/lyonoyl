@@ -76,7 +76,7 @@ function account(
   email: string,
   canSend: boolean,
 ): MailAccountSummaryDto {
-  return { id, email, displayName: "", provider: "imap", canSend };
+  return { id, email, displayName: "", signsIn: "password" as const, canSend };
 }
 
 /**

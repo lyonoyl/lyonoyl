@@ -5,7 +5,9 @@ use secrecy::SecretString;
 
 use super::*;
 use crate::ports::account_repository::AccountRepositoryError;
+use crate::ports::credential::Credential;
 use crate::ports::credential_store::CredentialError;
+use crate::ports::credential_store::CredentialRef;
 use crate::ports::mail_actions::{MailboxChangeError, MailboxChanged};
 use crate::ports::mail_index::MailIndexError;
 use crate::ports::op_log::OperationLogError;

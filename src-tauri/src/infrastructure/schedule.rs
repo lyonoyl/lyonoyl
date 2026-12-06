@@ -1,8 +1,8 @@
 //! Reading every account on a timer, so mail arrives without anyone asking for it.
 //!
 //! The rules that keep a hundred accounts from becoming a hundred simultaneous connections live
-//! here: how many may be talking to their servers at once, and the promise that one account has one
-//! conversation at a time — not two rounds, not a round and a person pressing refresh, and not
+//! here: how many conversations may be reading mail at once, and the promise that one account is
+//! read by one pass at a time — not two rounds, not a round and a person pressing refresh, and not
 //! either of them and a change on its way to the server. Who waits for whom is [`turn`].
 //!
 //! Time and tasks are the reason this is infrastructure. What it decides is small enough to read in
@@ -20,7 +20,8 @@ use crate::ports::account_sync::{
 use crate::ports::journal::{Journal, Note, Value, Word};
 use crate::ports::progress::Progress;
 
-/// How many accounts may be talking to their servers at once.
+/// How many conversations may be reading mail at once: one for each account being read, and those a
+/// pass a person waits on opens beside its own for its folders, which take only places free.
 ///
 /// Not one — a single slow server would then hold up every other account. Not all of them either:
 /// a hundred mailboxes opening a hundred connections in the same moment is what
@@ -917,20 +918,22 @@ async fn read_now<S: AccountSync>(
     changed.is_anything().then_some(changed)
 }
 
-/// What a pass started by mail arriving has told the window before it ended: its inbox, the moment
-/// it was written down.
+/// What a pass has told the window before it ended: its inbox, the moment it was written down.
 ///
-/// The inbox is read first, and the mail the server spoke of is in it, so the window shows it then
-/// rather than after the inbox's older mail, its messages read whole and every other folder. The
-/// pass's own answer at its end is the rest and no more: each announcement carries only what is new,
-/// and the window and the bell hear of one letter once.
-struct InboxFirst {
+/// The inbox is read first, so the window shows it then rather than after the inbox's older mail,
+/// its messages read whole and every other folder. For a read a server's word about new mail
+/// started, that is the mail the server spoke of; for a read a person asked for, it is what they
+/// are waiting on — the inbox of a mailbox just added, which a pass over a server slow to answer
+/// each command writes down long before it ends. The pass's own answer at its end
+/// is the rest and no more: each announcement carries only what is new, and the window and the bell
+/// hear of one letter once.
+pub(crate) struct InboxFirst {
     announce: Announce,
     told: Mutex<AccountChanged>,
 }
 
 impl InboxFirst {
-    fn telling(announce: Announce) -> Self {
+    pub(crate) fn telling(announce: Announce) -> Self {
         Self {
             announce,
             told: Mutex::new(AccountChanged::default()),
@@ -942,7 +945,7 @@ impl InboxFirst {
     /// The folders as well, once the inbox was told of: they were written down before the inbox was
     /// read, so the window read them when it read the inbox, and told of them again it reads every
     /// list a second time for one letter.
-    fn rest_of(&self, whole: AccountChanged) -> AccountChanged {
+    pub(crate) fn rest_of(&self, whole: AccountChanged) -> AccountChanged {
         let told = *self.told.lock().expect("the lock is never poisoned");
         AccountChanged {
             arrived: whole.arrived.saturating_sub(told.arrived),
@@ -959,8 +962,8 @@ impl InboxFirst {
 }
 
 impl Progress for InboxFirst {
-    // How far a pass has got is the foot of the window's business, and only for a pass a person
-    // is waiting on. Nobody is waiting on this one.
+    // How far a pass has got is the bar's business: a pass a person is waiting on tells the bar
+    // beside this one, and a pass a server's word started tells nobody.
     fn reading(&self, _account_id: &str, _folders: u32) {}
     fn folder_read(&self, _account_id: &str) {}
 

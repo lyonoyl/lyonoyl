@@ -1,8 +1,8 @@
 //! Asking a domain where it keeps its mail, over the client beside it.
 //!
 //! One service over that client. What it adds is the part that is about mail rather than about
-//! HTTP: which two addresses a domain publishes at, what the document looks like, and which of the
-//! servers in it this build can use.
+//! HTTP: which of the servers a domain publishes this build can use. Where a domain publishes, and
+//! what its document says, element by element, is in `wire.rs`.
 //!
 //! Two addresses and no more. Both belong to the domain in the address a person typed, so what
 //! either of them learns is that somebody is setting up mail there — and the machine that learns
@@ -20,6 +20,7 @@ use crate::infrastructure::http::{HttpClient, HttpError};
 use crate::ports::provider_directory::{DirectoryError, ProviderDirectory, Published};
 use lyonoyl_domain::account::Encryption;
 use lyonoyl_domain::provider::{ServerSettings, Submission};
+use wire::{ClientConfig, ServerEntry};
 
 /// The largest document this build will read for one domain.
 ///
@@ -37,33 +38,18 @@ impl PublishedByTheDomain {
     pub fn new(client: Arc<HttpClient>, runtime: Handle) -> Self {
         Self { client, runtime }
     }
-
-    /// The two addresses a domain may publish at, in the order they are asked.
-    ///
-    /// The subdomain first because it is what almost every provider that publishes anything uses,
-    /// and the well-known path second because it is where the standard says to look. Asking the
-    /// second first would mean a request to the domain's own website for nearly everybody.
-    fn addresses(domain: &str) -> [String; 2] {
-        [
-            format!("https://autoconfig.{domain}/mail/config-v1.1.xml?emailaddress="),
-            format!("https://{domain}/.well-known/autoconfig/mail/config-v1.1.xml"),
-        ]
-    }
 }
 
 impl ProviderDirectory for PublishedByTheDomain {
     fn published_by(&self, domain: &str) -> Result<Published, DirectoryError> {
         let client = Arc::clone(&self.client);
-        let addresses = Self::addresses(domain);
+        let addresses = wire::addresses(domain);
 
         self.runtime.block_on(async move {
             let mut reached_nobody = true;
 
             for address in addresses {
-                match client
-                    .get(&address, "application/xml, text/xml", LARGEST)
-                    .await
-                {
+                match client.get(&address, wire::ACCEPTING, LARGEST).await {
                     Ok(fetched) => {
                         reached_nobody = false;
                         if let Some(settings) = settings_in(&fetched.bytes, domain) {
@@ -86,21 +72,25 @@ impl ProviderDirectory for PublishedByTheDomain {
 }
 
 /// The servers in one of these documents, if there are any this build can use.
+fn settings_in(document: &[u8], domain: &str) -> Option<ServerSettings> {
+    settings_from(&ClientConfig::read(document)?, domain)
+}
+
+/// What a document read says, as settings this build can connect with.
 ///
 /// A server with no encryption is not offered: this build refuses an unencrypted connection to
 /// anywhere but this machine, so offering one would be an answer that cannot connect.
-fn settings_in(document: &[u8], domain: &str) -> Option<ServerSettings> {
-    let text = std::str::from_utf8(document).ok()?;
-
+fn settings_from(config: &ClientConfig, domain: &str) -> Option<ServerSettings> {
     // A document that is about somebody else's domain is not an answer about this one. A host that
     // answers at `autoconfig.<domain>` is not necessarily under the control of whoever owns the
     // mail, so what it says about other domains is none of its business here.
-    if !mentions(text, domain) {
+    let wanted = domain.to_ascii_lowercase();
+    if !config.domains.contains(&wanted) {
         return None;
     }
 
-    let imap = server_in(text, "incomingServer", "imap", domain)?;
-    let smtp = server_in(text, "outgoingServer", "smtp", domain);
+    let imap = usable(config.imap.as_ref()?, domain)?;
+    let smtp = config.smtp.as_ref().and_then(|entry| usable(entry, domain));
 
     Some(ServerSettings {
         imap_host: imap.0,
@@ -114,39 +104,21 @@ fn settings_in(document: &[u8], domain: &str) -> Option<ServerSettings> {
     })
 }
 
-/// Whether the document says it is about this domain.
-fn mentions(text: &str, domain: &str) -> bool {
-    let wanted = format!("<domain>{domain}</domain>");
-    text.to_ascii_lowercase()
-        .contains(&wanted.to_ascii_lowercase())
-}
-
-/// One server block, as host, port and encryption.
-fn server_in(
-    text: &str,
-    element: &str,
-    kind: &str,
-    domain: &str,
-) -> Option<(String, u16, Encryption)> {
-    let opens = format!("<{element} type=\"{kind}\">");
-    let closes = format!("</{element}>");
-    let from = text.find(&opens)? + opens.len();
-    let to = from + text[from..].find(&closes)?;
-    let block = &text[from..to];
-
-    let host = between(block, "hostname")?.replace("%EMAILDOMAIN%", domain);
+/// One server, as host, port and encryption, if this build can use it.
+fn usable(entry: &ServerEntry, domain: &str) -> Option<(String, u16, Encryption)> {
+    let host = entry.hostname.as_ref()?.replace("%EMAILDOMAIN%", domain);
     // Anything else the document substitutes is a placeholder this build does not understand, and
     // a host name with a percent sign in it is not one.
     if host.contains('%') || !host.contains('.') {
         return None;
     }
 
-    let port: u16 = between(block, "port")?.parse().ok()?;
+    let port: u16 = entry.port.as_ref()?.parse().ok()?;
     if port == 0 {
         return None;
     }
 
-    let encryption = match between(block, "socketType")?.as_str() {
+    let encryption = match entry.socket_type.as_deref()? {
         "SSL" => Encryption::Tls,
         "STARTTLS" => Encryption::StartTls,
         // `plain`, or something this build has never heard of. Neither is offered.
@@ -156,14 +128,7 @@ fn server_in(
     Some((host, port, encryption))
 }
 
-/// What one element holds, trimmed.
-fn between(block: &str, element: &str) -> Option<String> {
-    let opens = format!("<{element}>");
-    let closes = format!("</{element}>");
-    let from = block.find(&opens)? + opens.len();
-    let to = from + block[from..].find(&closes)?;
-    Some(block[from..to].trim().to_owned())
-}
+mod wire;
 
 #[cfg(test)]
 mod tests;

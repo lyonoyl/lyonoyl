@@ -23,18 +23,22 @@ pub fn mail_servers(_runtime: tokio::runtime::Handle) -> crate::infrastructure::
 }
 
 /// The same servers, for a pass a person asked for: a refresh. Its connections go as the probe of
-/// a server that has stopped answering, rather than wait for its pause to end.
+/// a server that has stopped answering, rather than wait for its pause to end, and its folders are
+/// read over as many conversations as `room` has places free, up to what one pass takes.
 #[cfg(not(feature = "screenshots"))]
 pub fn mail_servers_for_a_refresh(
     runtime: tokio::runtime::Handle,
+    room: std::sync::Arc<tokio::sync::Semaphore>,
 ) -> crate::infrastructure::imap::ImapProviderFactory {
-    crate::infrastructure::imap::ImapProviderFactory::for_a_refresh(runtime)
+    crate::infrastructure::imap::ImapProviderFactory::for_a_refresh(runtime).with_room(room)
 }
 
-/// The same in the build made for screenshots: its scene, where nothing is ever paused.
+/// The same in the build made for screenshots: its scene, where nothing is ever paused and every
+/// folder is read on the one conversation.
 #[cfg(feature = "screenshots")]
 pub fn mail_servers_for_a_refresh(
     _runtime: tokio::runtime::Handle,
+    _room: std::sync::Arc<tokio::sync::Semaphore>,
 ) -> crate::infrastructure::scene::Servers {
     super::scene::played()
 }

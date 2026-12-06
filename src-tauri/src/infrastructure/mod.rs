@@ -31,6 +31,7 @@ pub mod relaunch;
 pub mod scene;
 pub mod schedule;
 pub mod secure_storage;
+pub mod sign_in;
 pub mod smtp;
 pub mod sqlite;
 pub mod title_bar;

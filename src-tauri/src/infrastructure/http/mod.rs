@@ -1,9 +1,13 @@
 //! The one HTTP client, and the policy every request in this application goes through.
 //!
 //! Low on purpose: it knows how to make a request and how to refuse one, and nothing about what the
-//! request is for. What a request is for lives in a service beside it — `pictures.rs` is the first
-//! — and a service is what a use case sees, through a port, so nothing above this module names a
-//! URL library or a status code.
+//! request is for. What a request is for lives in a network service beside it, one directory for
+//! each area of the application that reaches the network, each laid out alike: `mod.rs`, the
+//! service, which implements its port, asks through this client and turns what comes back into the
+//! application's own models; `wire.rs`, where the far side answers and what it writes, exactly as
+//! it writes it, which nothing outside the service reads; and `tests.rs`. A service is what a use
+//! case sees, through a port, so nothing above this module names a URL library, a status code or a
+//! field of somebody else's document.
 //!
 //! The policy is here rather than at each call site because the things it decides are the things
 //! that go wrong quietly: a redirect chain that ends somewhere else, a body that never ends, a
@@ -11,6 +15,9 @@
 
 use std::net::IpAddr;
 use std::sync::Arc;
+
+use secrecy::zeroize::Zeroizing;
+use url::form_urlencoded::byte_serialize;
 
 use crate::infrastructure::net;
 
@@ -53,6 +60,106 @@ pub struct Fetched {
     /// caller's decision — this module makes none.
     pub content_type: String,
     pub bytes: Vec<u8>,
+}
+
+/// What a host said to a form sent to it, whatever it said.
+///
+/// Every status comes back with its body. A service that sends a form reads the refusals too: a
+/// sign-in service answers a grant it no longer accepts with a status that means "bad request" and
+/// a document saying which refusal it is, and only the document tells "sign in again" from "try
+/// later".
+#[derive(Clone, PartialEq, Eq)]
+pub struct Reply {
+    pub status: u16,
+    /// As the host stated it, lowercased and without its parameters.
+    pub content_type: String,
+    /// Wiped when the reply is let go of: what comes back to a form is a token as often as not.
+    pub bytes: Zeroizing<Vec<u8>>,
+}
+
+/// The status and the kind, and never the body.
+impl std::fmt::Debug for Reply {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("Reply")
+            .field("status", &self.status)
+            .field("content_type", &self.content_type)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A form, encoded the way it is sent, in memory that is wiped when it is let go of.
+///
+/// What a service sends this way is a secret as often as not — a code, a token, a client's own
+/// secret — so it is never held anywhere a wipe does not reach.
+pub struct Form(Zeroizing<String>);
+
+impl Form {
+    /// A form of these fields, in this order.
+    pub fn of(fields: &[(&str, &str)]) -> Self {
+        // The room is counted before a byte is written, so the string is never grown: a string
+        // that grows moves what it already holds and lets go of the old place unwiped.
+        let room = fields
+            .iter()
+            .map(|(name, value)| encoded_length(name) + encoded_length(value) + 2)
+            .sum();
+        let mut encoded = Zeroizing::new(String::with_capacity(room));
+
+        for (at, (name, value)) in fields.iter().enumerate() {
+            if at > 0 {
+                encoded.push('&');
+            }
+            encoded.extend(byte_serialize(name.as_bytes()));
+            encoded.push('=');
+            encoded.extend(byte_serialize(value.as_bytes()));
+        }
+
+        Self(encoded)
+    }
+
+    fn encoded(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Never what the form holds.
+impl std::fmt::Debug for Form {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("Form(..)")
+    }
+}
+
+/// A token as the `Authorization` header of a request carries it, held where it is wiped.
+///
+/// Made only of what RFC 6750 lets a bearer token hold, and of at least one of it. Anything else — a
+/// line break above all, which would end the header and begin another that whoever gave the token
+/// wrote — is refused when it is made, so it is never written into a request.
+pub struct Bearer(Zeroizing<String>);
+
+impl Bearer {
+    pub fn of(token: &str) -> Option<Self> {
+        let one = !token.is_empty()
+            && token
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-._~+/=".contains(&byte));
+
+        one.then(|| Self(Zeroizing::new(token.to_owned())))
+    }
+
+    fn written(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Never the token.
+impl std::fmt::Debug for Bearer {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("Bearer(..)")
+    }
+}
+
+/// How long a value is once it is written into a form.
+fn encoded_length(value: &str) -> usize {
+    byte_serialize(value.as_bytes()).map(str::len).sum()
 }
 
 pub struct HttpClient {
@@ -166,6 +273,88 @@ impl HttpClient {
             .await
     }
 
+    /// Sends a form to one address, saying what kind of reply is wanted and reading no more than
+    /// `at_most` bytes of it, whatever it says.
+    ///
+    /// Only over encryption: a form carries what a service would not say in the clear, so an
+    /// address that is not `https` is refused before anything is sent. And never sent on: a
+    /// redirect comes back as the reply it is, for the service to judge, because a form sent again
+    /// to wherever a host points is a secret handed to whoever it points at.
+    pub async fn send_form(
+        &self,
+        url: &str,
+        form: &Form,
+        accepting: &str,
+        at_most: usize,
+    ) -> Result<Reply, HttpError> {
+        self.sending_a_secret(
+            url,
+            asking_a_host::Carrying::AForm(form),
+            accepting,
+            at_most,
+        )
+        .await
+    }
+
+    /// Asks one address with a token, saying what kind of reply is wanted and reading no more than
+    /// `at_most` bytes of it, whatever it says.
+    ///
+    /// Under the two rules a form keeps, for the same reasons: only over encryption, and never sent
+    /// on, since a token sent again to wherever a host points is a key handed to whoever it points
+    /// at.
+    pub async fn get_with_token(
+        &self,
+        url: &str,
+        token: &Bearer,
+        accepting: &str,
+        at_most: usize,
+    ) -> Result<Reply, HttpError> {
+        self.sending_a_secret(
+            url,
+            asking_a_host::Carrying::AToken(token),
+            accepting,
+            at_most,
+        )
+        .await
+    }
+
+    /// One request carrying a secret, a form or a token, and the reply, whatever it says.
+    async fn sending_a_secret(
+        &self,
+        url: &str,
+        carrying: asking_a_host::Carrying<'_>,
+        accepting: &str,
+        at_most: usize,
+    ) -> Result<Reply, HttpError> {
+        if !fetchable(url) || (self.judging_addresses && !host_is_reachable(url)) {
+            return Err(HttpError::Address);
+        }
+        let at = url::Url::parse(url).map_err(|_| HttpError::Address)?;
+        // Only this module's own tests are answered in the clear, by a host on this machine: the
+        // client every build makes asks for encryption whatever it is given.
+        if self.judging_addresses && at.scheme() != "https" {
+            return Err(HttpError::Address);
+        }
+
+        let answered = asking_a_host::ask(
+            &self.policy,
+            &at,
+            AGENT,
+            accepting,
+            carrying,
+            at_most,
+            self.judging_addresses,
+            &mut |_, _| true,
+        )
+        .await?;
+
+        Ok(Reply {
+            status: answered.status,
+            content_type: answered.content_type,
+            bytes: Zeroizing::new(answered.bytes),
+        })
+    }
+
     /// Where every request is made, saying it comes from `agent`.
     async fn asking_as(
         &self,
@@ -190,6 +379,7 @@ impl HttpClient {
                 &at,
                 agent,
                 accepting,
+                asking_a_host::Carrying::Nothing,
                 at_most,
                 self.judging_addresses,
                 watching,
@@ -304,9 +494,12 @@ pub fn fetchable(url: &str) -> bool {
     })
 }
 
+pub mod answering_the_browser;
 mod asking_a_host;
 pub mod autoconfig;
+pub mod google;
 pub mod pictures;
+pub mod update_site;
 
 /// A host that exists only while a test runs.
 #[cfg(test)]
@@ -338,9 +531,8 @@ pub(crate) mod testing {
                     return;
                 };
 
-                let mut request = [0u8; 2048];
-                let read = stream.read(&mut request).unwrap_or(0);
-                let _ = asked.send(String::from_utf8_lossy(&request[..read]).into_owned());
+                let _ =
+                    asked.send(String::from_utf8_lossy(&whole_request(&mut stream)).into_owned());
 
                 let _ = stream.write_all(answer.as_bytes());
                 let _ = stream.flush();
@@ -348,6 +540,40 @@ pub(crate) mod testing {
         });
 
         (format!("http://127.0.0.1:{port}/"), heard)
+    }
+
+    /// A request as it was sent, read to its end: the head, and the body its length names.
+    ///
+    /// Read whole because a form's body may arrive after its head, in a write of its own, and a
+    /// host that read once would remember a request without the part being checked.
+    fn whole_request(stream: &mut std::net::TcpStream) -> Vec<u8> {
+        let mut request = Vec::new();
+        let mut piece = [0u8; 2048];
+
+        while request.len() < 64 * 1024 {
+            let Ok(read) = stream.read(&mut piece) else {
+                break;
+            };
+            if read == 0 {
+                break;
+            }
+            request.extend_from_slice(&piece[..read]);
+
+            let Some(end) = request.windows(4).position(|four| four == b"\r\n\r\n") else {
+                continue;
+            };
+            let head = String::from_utf8_lossy(&request[..end]).to_ascii_lowercase();
+            let body = head
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length:"))
+                .and_then(|length| length.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            if request.len() >= end + 4 + body {
+                break;
+            }
+        }
+
+        request
     }
 
     /// The address of a place where nothing listens: a port the operating system handed out and
@@ -813,6 +1039,239 @@ mod tests {
     /// announcing a piece no sum can hold, never ending a line, stopping short of what it promised
     /// whether it stated a length or sent pieces. The last two are the ordinary answer, which has
     /// to keep arriving whole.
+    mod a_form_is_sent {
+        use super::super::testing::host_answering;
+        use super::*;
+
+        const FIELDS: &[(&str, &str)] = &[
+            ("grant_type", "authorization_code"),
+            ("code", "4/a+b&c=d e"),
+            ("name", "Ζήτα"),
+        ];
+
+        #[tokio::test]
+        async fn a_form_goes_as_a_post_with_its_kind_its_length_and_every_field_read_back() {
+            let (root, asked) = host_answering(vec![
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n\
+                 Content-Length: 11\r\n\r\n{\"ok\":true}"
+                    .to_owned(),
+            ]);
+
+            let reply = client()
+                .send_form(
+                    &format!("{root}token"),
+                    &Form::of(FIELDS),
+                    "application/json",
+                    1024,
+                )
+                .await
+                .expect("the host answered");
+            let request = asked.recv().expect("the host was asked");
+            let (head, body) = request.split_once("\r\n\r\n").expect("a head and a body");
+
+            assert!(head.starts_with("POST /token HTTP/1.1\r\n"), "{head}");
+            assert!(head.contains("\r\nContent-Type: application/x-www-form-urlencoded\r\n"));
+            assert!(head.contains(&format!("\r\nContent-Length: {}\r\n", body.len())));
+            assert!(head.contains("\r\nUser-Agent: LyonoylMail\r\n"));
+            // Every field arrives as it was given, however much of it is the form's own syntax.
+            let read_back: Vec<(String, String)> = url::form_urlencoded::parse(body.as_bytes())
+                .into_owned()
+                .collect();
+            let given: Vec<(String, String)> = FIELDS
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                .collect();
+            assert_eq!(read_back, given);
+
+            assert_eq!(reply.status, 200);
+            assert_eq!(reply.content_type, "application/json");
+            assert_eq!(reply.bytes.as_slice(), b"{\"ok\":true}");
+        }
+
+        #[tokio::test]
+        async fn a_refusal_comes_back_with_what_it_says() {
+            // A sign-in service says which refusal it is in the body of a 400, and that is the
+            // difference between signing in again and trying later.
+            let (root, _asked) = host_answering(vec![
+                "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n\
+                 Content-Length: 25\r\n\r\n{\"error\":\"invalid_grant\"}"
+                    .to_owned(),
+            ]);
+
+            let reply = client()
+                .send_form(&root, &Form::of(FIELDS), "application/json", 1024)
+                .await
+                .expect("a refusal is an answer");
+
+            assert_eq!(reply.status, 400);
+            assert_eq!(reply.bytes.as_slice(), b"{\"error\":\"invalid_grant\"}");
+        }
+
+        #[tokio::test]
+        async fn a_form_is_not_sent_on_to_wherever_a_host_points() {
+            let (elsewhere, sent_there) = host_answering(vec![
+                "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_owned(),
+            ]);
+            let (root, _asked) = host_answering(vec![format!(
+                "HTTP/1.1 307 Temporary Redirect\r\nLocation: {elsewhere}\r\nContent-Length: 0\r\n\r\n"
+            )]);
+
+            let reply = client()
+                .send_form(&root, &Form::of(FIELDS), "application/json", 1024)
+                .await
+                .expect("a redirect is an answer");
+
+            assert_eq!(reply.status, 307);
+            assert!(
+                sent_there
+                    .recv_timeout(std::time::Duration::from_millis(300))
+                    .is_err(),
+                "the form was sent on"
+            );
+        }
+
+        #[tokio::test]
+        async fn the_shipped_client_sends_a_form_only_over_encryption() {
+            // Refused before anything is looked up or opened: an answer of any other kind — a
+            // reply, or a host nobody reached — would mean a connection was attempted in the clear.
+            let road = Arc::new(net::TransportPolicy::new().expect("a policy"));
+
+            let sent = HttpClient::new(road)
+                .send_form(
+                    "http://example.com/token",
+                    &Form::of(FIELDS),
+                    "application/json",
+                    1024,
+                )
+                .await;
+
+            assert_eq!(sent, Err(HttpError::Address));
+        }
+
+        #[test]
+        fn neither_a_form_nor_a_reply_says_what_it_holds() {
+            let form = Form::of(&[("refresh_token", "1//secret-token")]);
+            let reply = Reply {
+                status: 200,
+                content_type: "application/json".to_owned(),
+                bytes: Zeroizing::new(b"{\"access_token\":\"ya29.secret\"}".to_vec()),
+            };
+
+            assert!(!format!("{form:?}").contains("secret"));
+            assert!(!format!("{reply:?}").contains("secret"));
+        }
+    }
+
+    /// A token goes in a header of a `GET`, under the rules a form keeps.
+    mod a_token_is_sent {
+        use super::super::testing::host_answering;
+        use super::*;
+
+        const TOKEN: &str = "ya29.a0-token_0~+/=";
+
+        fn bearer() -> Bearer {
+            Bearer::of(TOKEN).expect("a token")
+        }
+
+        #[tokio::test]
+        async fn a_token_goes_in_the_authorization_header_and_any_reply_comes_back() {
+            // A service reads Gmail's refusals too: a 403 is what says the project has the API
+            // turned off, and only the reply tells it from a host that could not be reached.
+            let (root, asked) = host_answering(vec![
+                "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\n\
+                 Content-Length: 2\r\n\r\n{}"
+                    .to_owned(),
+            ]);
+
+            let reply = client()
+                .get_with_token(
+                    &format!("{root}profile"),
+                    &bearer(),
+                    "application/json",
+                    1024,
+                )
+                .await
+                .expect("a refusal is an answer");
+            let request = asked.recv().expect("the host was asked");
+
+            assert!(
+                request.starts_with("GET /profile HTTP/1.1\r\n"),
+                "{request}"
+            );
+            assert!(
+                request.contains(&format!("\r\nAuthorization: Bearer {TOKEN}\r\n")),
+                "{request}"
+            );
+            assert!(request.contains("\r\nUser-Agent: LyonoylMail\r\n"));
+            assert!(
+                request.ends_with("\r\nConnection: close\r\n\r\n"),
+                "{request}"
+            );
+            assert_eq!(reply.status, 403);
+            assert_eq!(reply.bytes.as_slice(), b"{}");
+        }
+
+        #[tokio::test]
+        async fn a_token_is_not_sent_on_to_wherever_a_host_points() {
+            let (elsewhere, sent_there) = host_answering(vec![
+                "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_owned(),
+            ]);
+            let (root, _asked) = host_answering(vec![format!(
+                "HTTP/1.1 302 Found\r\nLocation: {elsewhere}\r\nContent-Length: 0\r\n\r\n"
+            )]);
+
+            let reply = client()
+                .get_with_token(&root, &bearer(), "application/json", 1024)
+                .await
+                .expect("a redirect is an answer");
+
+            assert_eq!(reply.status, 302);
+            assert!(
+                sent_there
+                    .recv_timeout(std::time::Duration::from_millis(300))
+                    .is_err(),
+                "the token was sent on"
+            );
+        }
+
+        #[tokio::test]
+        async fn the_shipped_client_sends_a_token_only_over_encryption() {
+            let road = Arc::new(net::TransportPolicy::new().expect("a policy"));
+
+            let sent = HttpClient::new(road)
+                .get_with_token(
+                    "http://example.com/profile",
+                    &bearer(),
+                    "application/json",
+                    1024,
+                )
+                .await;
+
+            assert_eq!(sent, Err(HttpError::Address));
+        }
+
+        #[test]
+        fn what_is_not_a_token_is_never_written_into_a_request() {
+            // A line break would end the header and begin one the token's giver wrote. Refused
+            // when the token is made, there is no request it could be written into.
+            for written in [
+                "ya29.a\r\nX-Added: 1",
+                "two words",
+                "ya29.\u{0}",
+                "ya29.é",
+                "",
+            ] {
+                assert!(Bearer::of(written).is_none(), "{written:?} was taken");
+            }
+            assert!(Bearer::of(TOKEN).is_some());
+        }
+
+        #[test]
+        fn a_token_never_says_what_it_holds() {
+            assert!(!format!("{:?}", bearer()).contains("ya29"));
+        }
+    }
+
     mod an_answer_is_held_to_its_limits {
         use super::*;
 

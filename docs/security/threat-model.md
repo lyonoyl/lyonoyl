@@ -12,6 +12,7 @@ Every defense named here, with the test or the gate that holds it, is in [the de
 | TB4 | a file this person chose ↔ the message going out | A file read from disk, held in the core and never handed to the window, then written into a message |
 | TB5 | the project's releases ↔ every installed copy | The manifest and the archive an update brings down: code that runs as the person |
 | TB6 | other applications ↔ a new message | A mail link the system hands over, from a page in a browser or any program on this machine: addresses, a subject, and text somebody else chose |
+| TB7 | the browser ↔ a sign-in | What arrives at the address on this machine a provider's page sends the browser back to, which any program running here can reach as well |
 
 ## Ranked by cost of failure
 
@@ -45,10 +46,11 @@ Defense is four independent layers: the sanitizer in Rust, a scheme of its own w
 ### 3. Secret leakage
 
 - **Message bodies kept on this device are sealed** with ChaCha20-Poly1305 under a key of their own, and **every database beside them is encrypted page by page** by SQLCipher under another, both kept in the store this device keeps its secrets in: subject, sender, recipients, dates, the search index over them, the drafts, and the outbox are inside that too. FileVault, BitLocker, or LUKS is the layer under this.
-- Passwords live only in the store this device keeps its secrets in: the OS keychain, or on a Linux desktop whose first start found none, the file its master password opens. Never in SQLite, logs, or error text.
+- Passwords live only in the store this device keeps its secrets in: the OS keychain, or on a Linux desktop whose first start found none, the file its master password opens. Never in SQLite, logs, or error text. The refresh token a sign-in through the browser leaves is kept the same way, and the access token it buys is held in memory alone.
+- **A sign-in through the browser proves itself** (TB7). Each makes a state and a proof of its own, Google's page is shown only the proof's hash, and the answer is taken only with that state, so a code another program on this machine catches on its way back is worth nothing without the proof. An account is added only for the mailbox the token opens, as Gmail names it, and signed in again only as itself.
 - Linux without Secret Service: an **explicit** master password plus Argon2id. No silent downgrade to a file.
 - Log redaction enforced by types (`secrecy::SecretString`, the journal's own value types), not by discipline.
-- **Account removal and uninstall:** a password left in the store is working access to the user's mail, sitting on the system indefinitely. Removing an account clears its secrets from the store this device keeps them in and deletes the account's mail file. Uninstalling clears neither: on macOS and Windows an uninstaller does not touch the keychain.
+- **Account removal and uninstall:** a password left in the store is working access to the user's mail, sitting on the system indefinitely. Removing an account clears its secrets from the store this device keeps them in and deletes the account's mail file. An account signed in through the browser has its token taken out of the store first, and then Google is asked to take back the access it granted; once Google does, the account is signed out of Lyonoyl Mail on every device. Uninstalling clears neither: on macOS and Windows an uninstaller does not touch the keychain.
 
 - **A mail link writes and does nothing more** (TB6). A page or a program can hand over a link to anybody, with any subject and text: it opens a new message, whose copies stand open when the link fills them and whose addresses are spelled in ASCII, and nothing goes until the person sends it. A file to attach is never read from a link, whatever it names, and nothing else a link names reaches the message.
 
@@ -97,6 +99,8 @@ A message that will not render can still be read as text or as its source, and s
 - Somebody who can read the files without the key learns how many accounts there are and how large each file is, and the log beside them, which is written in the clear, says when the application ran and nothing about one message unless somebody turned it up to `detail`.
 - Windows and Linux are built from source and not shipped, and what holds differently there is in [the platform differences](../platforms/differences.md): on Windows nothing refuses a link that got past the sanitizer, and a certificate check can send a request to an address the address policy never sees; logging out of a Linux desktop keeps only what was last saved of a message being written.
 - On Windows and Linux SQLCipher takes its ciphers from OpenSSL 3.6 compiled into the build, a line OpenSSL no longer supports, and openssl-sys, which builds it, vendors no newer one. None of the flaws published against 3.6 reaches what SQLCipher uses—AES, HMAC, PBKDF2, and the random generator—and the advisories the preflight reads stop at flaws fixed in OpenSSL 3.0.8, so `cargo audit` says nothing about this line. On macOS SQLCipher uses the system's CommonCrypto, as patched as the system is.
+- The client secret of a build that signs in to Google is inside the application, and anybody holding it can read the secret out: Google itself treats a desktop application's secret as no secret. What keeps a sign-in safe is the proof each one makes, not the secret.
+- An account signed in through the browser whose removal could not reach Google—offline, or answered with an error—keeps its grant with Google until the person takes it back in their Google Account, though no token for it is left on this device.
 - Everything the application holds is visible to any process running as the same user: the key is on that machine and unlocked for that person.
 - There is no defense against a compromised OS.
 

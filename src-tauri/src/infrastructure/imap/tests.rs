@@ -97,20 +97,51 @@ fn header(lines: &[&str]) -> Vec<u8> {
 #[test]
 fn a_first_pass_takes_the_newest_messages_rather_than_the_whole_mailbox() {
     // A hundred thousand messages of headers is minutes of transfer before anything appears.
-    assert_eq!(fetch_range(None, None, Some(10_000)), "9500:*");
+    assert_eq!(fetch_range(None, None, Some(10_000), 9_999), "9500:*");
 }
 
 #[test]
 fn a_first_pass_over_a_small_mailbox_takes_all_of_it() {
-    assert_eq!(fetch_range(None, None, Some(12)), "1:*");
-    assert_eq!(fetch_range(None, None, Some(1)), "1:*");
+    assert_eq!(fetch_range(None, None, Some(12), 11), "1:*");
+    assert_eq!(fetch_range(None, None, Some(1), 0), "1:*");
     // A server that does not report UIDNEXT leaves nothing to window by.
-    assert_eq!(fetch_range(None, None, None), "1:*");
+    assert_eq!(fetch_range(None, None, None, 0), "1:*");
+}
+
+#[test]
+fn a_first_pass_over_a_mailbox_of_no_more_than_a_window_takes_all_of_it_whatever_it_numbered() {
+    // Three messages sixty thousand numbers below the next one: read from the newest window of
+    // numbers, they would arrive as the reading further back walked down to them.
+    assert_eq!(fetch_range(None, None, Some(60_000), 3), "1:*");
+    assert_eq!(fetch_range(None, None, Some(60_000), 500), "1:*");
+    assert_eq!(fetch_range(None, None, Some(60_000), 501), "59500:*");
+    // Said to hold nothing, it is asked from its floor: a server that never said how many it holds
+    // reads as holding none, and what its answer names decides.
+    assert_eq!(fetch_range(None, None, Some(60_000), 0), "59500:*");
+    // How many a mailbox holds says nothing about a pass that continues from a position.
+    assert_eq!(fetch_range(Some(42), None, Some(60_000), 3), "43:*");
+}
+
+#[test]
+fn a_first_pass_finds_a_mailbox_empty_only_where_the_server_said_so_and_its_answer_named_nothing() {
+    let named = |uid: u32| answer::Fetched {
+        uid: Some(uid),
+        ..answer::Fetched::default()
+    };
+
+    assert!(held_nothing(0, &[], false));
+    // Said to hold nothing and naming a message all the same: one that arrived as the pass asked,
+    // or a server that never said how many it holds.
+    assert!(!held_nothing(0, &[named(30)], false));
+    // Said to hold mail and answering with none is not believed.
+    assert!(!held_nothing(3, &[], false));
+    // An answer refused names nothing whatever the mailbox holds.
+    assert!(!held_nothing(0, &[], true));
 }
 
 #[test]
 fn a_later_pass_continues_from_where_the_last_one_stopped() {
-    assert_eq!(fetch_range(Some(42), Some(99), Some(100)), "43:99");
+    assert_eq!(fetch_range(Some(42), Some(99), Some(100), 57), "43:99");
 }
 
 #[test]
@@ -121,7 +152,10 @@ fn a_later_pass_reads_a_window_past_where_the_last_one_stopped_rather_than_all_o
 
     assert!(needs_a_listing(42, 9_999));
     assert_eq!(window_end(42, 9_999, &waiting), 2_042);
-    assert_eq!(fetch_range(Some(42), Some(2_042), Some(10_000)), "43:2042");
+    assert_eq!(
+        fetch_range(Some(42), Some(2_042), Some(10_000), 9_957),
+        "43:2042"
+    );
 }
 
 #[test]
@@ -151,7 +185,7 @@ fn a_window_ends_at_the_last_number_the_server_had_issued() {
     assert_eq!(window_end(42, 9_999, &a_window), 9_999);
 
     // A server that names no next number leaves nothing to end a window at.
-    assert_eq!(fetch_range(Some(42), None, None), "43:*");
+    assert_eq!(fetch_range(Some(42), None, None, 57), "43:*");
 }
 
 #[test]

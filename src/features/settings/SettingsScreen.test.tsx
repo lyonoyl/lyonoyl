@@ -287,7 +287,7 @@ describe("SettingsScreen", () => {
         id: "acc-1",
         email: "only@example.com",
         displayName: "Only",
-        provider: "imap",
+        signsIn: "password" as const,
         canSend: false,
       },
     ]);
@@ -307,7 +307,7 @@ describe("SettingsScreen", () => {
         id: "acc-1",
         email: "zeta@example.com",
         displayName: "Zeta Quorin",
-        provider: "imap",
+        signsIn: "password" as const,
         canSend: true,
       },
       {
@@ -315,7 +315,7 @@ describe("SettingsScreen", () => {
         email: "kappa@example.net",
         // Blank, so the row is named by its address -- the same thing the row itself shows.
         displayName: "  ",
-        provider: "imap",
+        signsIn: "password" as const,
         canSend: true,
       },
     ]);
@@ -835,7 +835,7 @@ describe("SettingsScreen, arranging mailboxes into groups", () => {
     id: "acc-1",
     email: "one@example.com",
     displayName: "One",
-    provider: "imap",
+    signsIn: "password" as const,
     canSend: false,
   };
 
@@ -910,7 +910,7 @@ describe("SettingsScreen, arranging mailboxes into groups", () => {
         id: "acc-1",
         email: "only@example.com",
         displayName: "Only",
-        provider: "imap",
+        signsIn: "password" as const,
         canSend: false,
       },
     ]);
@@ -1185,7 +1185,7 @@ describe("SettingsScreen, arranging mailboxes into groups", () => {
         id: "acc-2",
         email: "sigma@example.org",
         displayName: "Sigma Ordrin",
-        provider: "imap",
+        signsIn: "password" as const,
         canSend: true,
       },
     ]);

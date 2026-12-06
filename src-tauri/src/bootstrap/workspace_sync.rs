@@ -24,8 +24,7 @@ use crate::ports::account_sync::{
     WatchEnded, Watermark,
 };
 use crate::ports::activity::{AccountActivity, WhyItStopped};
-use crate::ports::credential::Credential;
-use crate::ports::credential_store::{CredentialPurpose, CredentialRef, CredentialStore};
+use crate::ports::credential_store::CredentialStore;
 use crate::ports::journal::{Journal, Note, Value, Word};
 use crate::ports::mail_actions::SentMail;
 use crate::ports::mail_submission::MailSubmission;
@@ -79,27 +78,20 @@ impl WorkspaceSync {
     /// Tells the server what the person asked for, one round at a time.
     ///
     /// The only path in this application that changes a mailbox, and it starts here: an account,
-    /// its password, and a connection opened to act rather than to read.
+    /// its credential, and a connection opened to act rather than to read.
     fn empty_the_queue(&self, account_id: &str, number: i64) -> Result<Applied, AccountSyncError> {
         let account = SqliteAccountRepository::new(self.profile.clone())
             .find(account_id)
             .map_err(|_| AccountSyncError::Failed)?
             .ok_or(AccountSyncError::Failed)?;
 
-        let password = self
+        let credential = self
             .credentials
-            .read(&CredentialRef::new(
-                account_id.to_owned(),
-                CredentialPurpose::ImapPassword,
-            ))
+            .credential_for(&account)
             .map_err(|_| AccountSyncError::Failed)?;
 
-        let actions = super::mail_actions(
-            &account,
-            &Credential::password(password.clone()),
-            self.runtime.clone(),
-        )
-        .map_err(|_| AccountSyncError::Failed)?;
+        let actions = super::mail_actions(&account, &credential, self.runtime.clone())
+            .map_err(|_| AccountSyncError::Failed)?;
 
         ApplyOperations::new(
             SqliteOperationLog::new(self.profile.clone()),
@@ -149,23 +141,17 @@ impl WorkspaceSync {
             .map_err(|_| AccountSyncError::Failed)?
             .ok_or(AccountSyncError::Failed)?;
 
-        // The same secret the reading half uses: one password per account, for reading and sending.
-        let password = self
+        // The same credential the reading half uses: one password per account for reading and
+        // sending, or one token, which Gmail takes for both.
+        let credential = self
             .credentials
-            .read(&CredentialRef::new(
-                account_id.to_owned(),
-                CredentialPurpose::ImapPassword,
-            ))
+            .credential_for(&account)
             .map_err(|_| AccountSyncError::Failed)?;
 
         // The copy kept in the folder for sent mail goes over IMAP, on the same acting connection
-        // the other changes use, with the same password.
-        let keeping = super::mail_actions(
-            &account,
-            &Credential::password(password.clone()),
-            self.runtime.clone(),
-        )
-        .map_err(|_| AccountSyncError::Failed)?;
+        // the other changes use, with the same credential.
+        let keeping = super::mail_actions(&account, &credential, self.runtime.clone())
+            .map_err(|_| AccountSyncError::Failed)?;
 
         let outbox = SqliteOutbox::new(self.profile.clone());
         let drafts = crate::infrastructure::sqlite::drafts::SqliteDrafts::new(self.profile.clone());
@@ -173,11 +159,7 @@ impl WorkspaceSync {
         Ok(match account.submission() {
             Some(submission) => DeliverOutbox::new(
                 outbox,
-                super::mail_submission(
-                    submission,
-                    Credential::password(password),
-                    self.runtime.clone(),
-                ),
+                super::mail_submission(submission, credential, self.runtime.clone()),
                 keeping,
                 drafts,
             ),
@@ -525,6 +507,7 @@ impl WorkspaceSync {
             // Written down before the failure is passed on.
             Err(why) => {
                 a_pass_ended(&self.profile, account_id, Err(&why));
+                self.refused_by_the_server(account_id, &why);
                 return Err(for_the_schedule(&why));
             }
         };
@@ -594,8 +577,20 @@ impl AccountWatch for WorkspaceSync {
             if matches!(why, UseCaseError::Unauthorized) {
                 a_pass_ended(&self.profile, account_id, Err(&why));
             }
+            self.refused_by_the_server(account_id, &why);
             for_the_schedule(&why)
         })
+    }
+}
+
+impl WorkspaceSync {
+    /// A server that refused what it was sent is not sent it again: an access token held for the
+    /// account is let go of, and the next attempt buys another — which a grant taken back refuses,
+    /// and the person is asked to sign in again. A password has nothing held to let go of.
+    fn refused_by_the_server(&self, account_id: &str, why: &UseCaseError) {
+        if matches!(why, UseCaseError::Unauthorized) {
+            self.credentials.forget_what_was_bought(account_id);
+        }
     }
 }
 
@@ -617,6 +612,12 @@ pub(crate) fn for_the_schedule(why: &UseCaseError) -> AccountSyncError {
         | UseCaseError::CredentialsUnavailable
         | UseCaseError::CredentialsMissing
         | UseCaseError::AccountAlreadyAdded
+        | UseCaseError::SignInStopped
+        | UseCaseError::SignInNotGiven
+        | UseCaseError::SignInFailed
+        | UseCaseError::NoBrowser
+        | UseCaseError::SignedInAsAnother
+        | UseCaseError::SignInNotOffered
         | UseCaseError::NoNumbersLeftForAnAccount
         | UseCaseError::UnknownAccount
         | UseCaseError::MailboxesNotKnownYet
@@ -685,6 +686,7 @@ mod tests {
     use crate::infrastructure::secure_storage::SecretStore;
     use crate::infrastructure::sqlite::connection::open_profile;
     use crate::infrastructure::sqlite::migrations::migrate_profile;
+    use crate::ports::credential_store::{CredentialPurpose, CredentialRef};
     use crate::ports::outbox::Outbox;
     use lyonoyl_domain::account::{Encryption, MailAccount, MailAccountSummary, ServerSettings};
     use lyonoyl_domain::outgoing::{EmailAddress, Outgoing, Subject};

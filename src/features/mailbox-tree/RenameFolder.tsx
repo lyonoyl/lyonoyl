@@ -9,6 +9,7 @@ import { Panel } from "@/shared/ui/Panel";
 import { useOneAnswer } from "@/shared/ui/useOneAnswer";
 import { Button } from "@/shared/ui/primitives/button";
 import { SendButton } from "@/shared/ui/SendButton";
+import type { SignInDto } from "@/shared/ipc/generated/SignInDto";
 import { FolderRefusal } from "./FolderRefusal";
 import { refusalOf, type Refusal } from "./refusal";
 import { WorkingLine } from "./WorkingLine";
@@ -23,6 +24,7 @@ import { WorkingLine } from "./WorkingLine";
 export function RenameFolder({
   accountId,
   email,
+  signsIn,
   folderId,
   name,
   onChanged,
@@ -32,6 +34,8 @@ export function RenameFolder({
   accountId: string;
   /** The account's address, which a refused password names. */
   email: string;
+  /** How the account signs in, which decides what signing it in again is called. */
+  signsIn: SignInDto;
   folderId: FolderIdDto;
   /** The name the folder has now, as the sidebar shows it. */
   name: string;
@@ -69,7 +73,7 @@ export function RenameFolder({
               return true;
             },
             (reason: unknown) => {
-              const said = refusalOf(reason, email, t);
+              const said = refusalOf(reason, email, signsIn, t);
               setRefusal(said);
               if (said.refresh) onChanged();
               return false;

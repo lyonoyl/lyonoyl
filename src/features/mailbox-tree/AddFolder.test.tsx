@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LONGEST_FOLDER_NAME } from "@/entities/folder";
 import { I18nProvider } from "@/shared/i18n";
+import type { SignInDto } from "@/shared/ipc/generated/SignInDto";
 import { AddFolder } from "./AddFolder";
 
 vi.mock("@/shared/ipc/client", async () => {
@@ -24,9 +25,11 @@ beforeEach(() => {
 function Host({
   onChanged,
   onReconnect,
+  signsIn,
 }: {
   onChanged: () => void;
   onReconnect: () => void;
+  signsIn: SignInDto;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -38,6 +41,7 @@ function Host({
         <AddFolder
           accountId="acc-2"
           email="kappa@example.net"
+          signsIn={signsIn}
           onChanged={onChanged}
           onReconnect={() => {
             setOpen(false);
@@ -50,12 +54,12 @@ function Host({
   );
 }
 
-function openMaking() {
+function openMaking(signsIn: SignInDto = "password") {
   const onChanged = vi.fn();
   const onReconnect = vi.fn();
   render(
     <I18nProvider initial="en">
-      <Host onChanged={onChanged} onReconnect={onReconnect} />
+      <Host onChanged={onChanged} onReconnect={onReconnect} signsIn={signsIn} />
     </I18nProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Opener" }));
@@ -237,6 +241,26 @@ describe("making a folder", () => {
     );
     expect(screen.getByRole("button", { name: "Enter the password again" })).toBeTruthy();
   });
+
+  it.each(["unauthorized", "credentialsMissing"] as const)(
+    "asks an account signed in through the browser to sign in again rather than for a password (%s)",
+    async (code) => {
+      making.mockRejectedValue(refused(code));
+      const { onReconnect } = openMaking("google");
+      type("Receipts");
+      fireEvent.click(create());
+
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "kappa@example.net is no longer signed in",
+      );
+      expect(
+        screen.queryByRole("button", { name: "Enter the password again" }),
+      ).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
+
+      expect(onReconnect).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("says something went wrong inside the app when the bridge itself fails", async () => {
     making.mockRejectedValue(new Error("the bridge is down"));

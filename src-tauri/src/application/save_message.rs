@@ -10,8 +10,7 @@
 
 use crate::application::error::UseCaseError;
 use crate::ports::account_repository::AccountRepository;
-use crate::ports::credential::Credential;
-use crate::ports::credential_store::{CredentialPurpose, CredentialRef, CredentialStore};
+use crate::ports::credential_store::CredentialStore;
 use crate::ports::file_export::{FileExport, FileToSave, SavedFile};
 use crate::ports::mail_provider::ProviderFactory;
 use lyonoyl_domain::attachment::message_file_name;
@@ -66,14 +65,11 @@ where
             .find(account_id)?
             .ok_or(UseCaseError::UnknownAccount)?;
 
-        let password = self.credentials.read(&CredentialRef::new(
-            account_id.to_owned(),
-            CredentialPurpose::ImapPassword,
-        ))?;
+        let credential = self.credentials.credential_for(&account)?;
 
         let raw = self
             .providers
-            .reading(&account, &Credential::password(password))?
+            .reading(&account, &credential)?
             .whole_message(mailbox, uid_validity, uid)?;
 
         Ok(self.files.save(FileToSave {
@@ -91,7 +87,9 @@ mod tests {
 
     use super::*;
     use crate::ports::account_repository::AccountRepositoryError;
+    use crate::ports::credential::Credential;
     use crate::ports::credential_store::CredentialError;
+    use crate::ports::credential_store::CredentialRef;
     use crate::ports::file_export::FileExportError;
     use crate::ports::mail_provider::{
         MailFetch, MailProviderError, MailSync, MailWatch, MailboxDiscovery,

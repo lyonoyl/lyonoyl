@@ -82,6 +82,16 @@ pub enum ErrorCode {
     InvalidUsername,
     /// An account with this address is already on this device.
     AccountAlreadyAdded,
+    /// The person did not let the application read their mail, on the provider's sign-in page.
+    SignInNotGiven,
+    /// A sign-in through the browser did not complete. Another may.
+    SignInFailed,
+    /// The browser could not be asked to show the sign-in page.
+    NoBrowser,
+    /// An account was signed in again as another one. The window names the one it wanted.
+    SignedInAsAnother,
+    /// This build was made without what signing in this way needs.
+    SignInNotOffered,
     NoNumbersLeftForAnAccount,
     /// The master password did not open the secrets file. Only a Linux desktop whose first start
     /// found no credential store has one.
@@ -330,6 +340,30 @@ impl From<UseCaseError> for CommandError {
             UseCaseError::AccountAlreadyAdded => Self::new(
                 ErrorCode::AccountAlreadyAdded,
                 "This address is already on this device.",
+            ),
+            // Never shown: a sign-in somebody stopped is answered with nothing, and this is only
+            // what it would be if it reached the window another way.
+            UseCaseError::SignInStopped => {
+                Self::new(ErrorCode::Cancelled, "The sign-in was stopped.")
+            }
+            UseCaseError::SignInNotGiven => Self::new(
+                ErrorCode::SignInNotGiven,
+                "Access to the mail was not given on the sign-in page.",
+            ),
+            UseCaseError::SignInFailed => {
+                Self::new(ErrorCode::SignInFailed, "The sign-in did not complete.")
+            }
+            UseCaseError::NoBrowser => Self::new(
+                ErrorCode::NoBrowser,
+                "The browser could not be asked to show the sign-in page.",
+            ),
+            UseCaseError::SignedInAsAnother => Self::new(
+                ErrorCode::SignedInAsAnother,
+                "The sign-in was for another account.",
+            ),
+            UseCaseError::SignInNotOffered => Self::new(
+                ErrorCode::SignInNotOffered,
+                "This build cannot sign in this way.",
             ),
             UseCaseError::NoNumbersLeftForAnAccount => Self::new(
                 ErrorCode::NoNumbersLeftForAnAccount,

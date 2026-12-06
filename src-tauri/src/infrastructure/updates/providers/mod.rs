@@ -7,8 +7,9 @@
 //! the digest before anything is done with it, so a provider is trusted with nothing but being
 //! there, and nothing above this module knows which places there are or how they are reached.
 //!
-//! A place is added by a provider in a file beside the site's and a line in
-//! [`the_projects_providers`], and taken away by removing both. Nothing else changes.
+//! A place is a network service of its own in `infrastructure/http/`, laid out as every network
+//! service is, with a line in [`the_projects_providers`]; it is taken away by removing both.
+//! Nothing else changes. The project's own site is `infrastructure/http/update_site/`.
 
 use std::sync::Arc;
 
@@ -16,11 +17,14 @@ use tokio::runtime::Handle;
 
 use lyonoyl_domain::version::Version;
 
+use crate::infrastructure::http::update_site::SiteProvider;
 use crate::infrastructure::http::HttpClient;
 use crate::infrastructure::net::TransportPolicy;
 use crate::ports::updates::{UpdateError, Watching};
 
-pub mod the_site;
+/// The most a manifest, or the seal over it, may be: what a provider holds of either before it
+/// gives up. The updater's own ceiling, the same one it reads a manifest to.
+pub(crate) const LONGEST_MANIFEST: usize = super::the_manifest::LONGEST;
 
 /// A manifest as a provider hands it over, with the seal that came beside it, neither of them read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,7 +68,7 @@ pub fn the_projects_providers(
     policy: Arc<TransportPolicy>,
     runtime: Handle,
 ) -> Vec<Box<dyn UpdateProvider>> {
-    vec![Box::new(the_site::SiteProvider::new(
+    vec![Box::new(SiteProvider::new(
         HttpClient::new(policy),
         runtime,
     ))]

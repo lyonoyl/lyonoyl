@@ -31,6 +31,7 @@ function Host({ name, onChanged }: { name: string; onChanged: () => void }) {
         <RenameFolder
           accountId="acc-1"
           email="zeta@example.com"
+          signsIn="password"
           folderId="7"
           name={name}
           onChanged={onChanged}

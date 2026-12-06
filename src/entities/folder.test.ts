@@ -96,6 +96,7 @@ describe("counts with what a person marked laid over them", () => {
       email: "zeta@example.com",
       displayName: "",
       collapsed: false,
+      signsIn: "password" as const,
       answered: true,
       unread: 3,
       folders: [

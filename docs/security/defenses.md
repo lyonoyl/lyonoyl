@@ -70,6 +70,22 @@ Every defense Lyonoyl Mail has, each beside what holds it: a test that fails wit
 | The log holds numbers and words this build chose, never a word of a message | `nothing_a_message_wrote_reaches_the_journal` |
 | A password crosses a connection in the clear only to this machine | `a_server_off_this_machine_set_to_plain_text_is_refused_before_anything_is_opened`, `plain_text_may_go_to_this_machine_and_nowhere_else` |
 
+## A sign-in through the browser
+
+| Defense | Held by |
+| --- | --- |
+| The refresh token a sign-in leaves is kept only where passwords are, and the access token it buys only in memory, until shortly before it runs out by either of the machine's clocks | `an_account_signed_in_through_a_browser_is_sent_a_token_bought_with_what_it_keeps`, `a_token_close_to_running_out_is_bought_again`, `a_night_asleep_runs_a_token_out_though_the_steady_clock_stood_still`, `a_clock_set_back_does_not_keep_a_token_past_its_hour` |
+| Every sign-in makes a state and a proof of its own, the page is shown only the proof's hash, and the browser's answer is taken only with that state | `the_browser_comes_back_with_a_code_for_this_sign_in_and_its_proof_is_its_own`, `every_sign_in_makes_its_own_state_and_its_own_verifier`, `an_answer_for_another_sign_in_is_not_taken_for_this_one` |
+| The browser comes back to this machine alone, and a request that is not the answer, says nothing, or never ends does not hold up the wait | `it_listens_on_this_machine_alone`, `anything_else_is_answered_with_nothing_found_and_the_wait_goes_on`, `a_connection_that_says_nothing_does_not_hold_up_the_one_that_does`, `a_request_whose_head_never_ends_is_not_read_for_ever` |
+| The page the browser is left on shows its words as text, never as markup | `the_words_are_shown_as_text_and_never_as_markup` |
+| A code, a refresh token, and the client's secret go to Google itself in the body of a form, and never on to wherever an answer points | `the_service_every_build_makes_asks_google_itself`, `a_form_goes_as_a_post_with_its_kind_its_length_and_every_field_read_back`, `a_form_is_not_sent_on_to_wherever_a_host_points` |
+| An account is added only for the mailbox the token opens, as Gmail names it, with the mail among what was granted | `a_mailbox_gmail_will_not_name_is_not_added`, `a_sign_in_granted_without_the_mail_is_a_no` |
+| A token goes to Gmail itself, over encryption, in a header of its own, never on to wherever an answer points, and only when it is a token: nothing else is written into a request | `the_shipped_client_sends_a_token_only_over_encryption`, `a_token_is_not_sent_on_to_wherever_a_host_points`, `what_is_not_a_token_is_never_written_into_a_request` |
+| A sign-in is kept only once the mailbox opened with it, and an account is signed in again only as itself | `a_mailbox_that_will_not_open_with_the_token_keeps_nothing`, `signing_in_again_as_somebody_else_keeps_what_the_account_had` |
+| A sign-in that adds no account takes back no grant, and removing an account takes its token out of the store before its grant back | `a_sign_in_that_does_not_add_an_account_never_takes_a_grant_back`, `a_token_the_store_will_not_let_go_of_keeps_its_grant` |
+| Neither a grant, the client, nor a token on its way to Gmail says what it holds in a log line or an error | `neither_a_grant_nor_the_client_says_what_it_holds`, `a_token_never_says_what_it_holds` |
+| Gmail is read and sent over encryption from the first byte | `gmail_is_read_and_sent_over_encryption_from_the_first_byte` |
+
 ## Nothing leaks
 
 | Defense | Held by |

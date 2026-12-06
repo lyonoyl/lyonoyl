@@ -823,6 +823,31 @@ impl SeededProfile {
             .expect("the draft is kept");
     }
 
+    /// Gives an account the name it goes by, as the person types it.
+    pub fn name_account(&self, id: &str, name: &str) {
+        self.pool
+            .get()
+            .expect("connection")
+            .execute(
+                "UPDATE mail_accounts SET display_name = ?1 WHERE id = ?2",
+                (name, id),
+            )
+            .expect("the account is named");
+    }
+
+    /// Makes an account one signed in through the browser, as a sign-in to Google writes it.
+    #[cfg(test)]
+    pub fn signed_in_with_google(&self, id: &str) {
+        self.pool
+            .get()
+            .expect("connection")
+            .execute(
+                "UPDATE mail_accounts SET provider = 'google' WHERE id = ?1",
+                [id],
+            )
+            .expect("the account is changed");
+    }
+
     pub fn fold_away(&self, id: &str) {
         use crate::infrastructure::sqlite::account_repository::SqliteAccountRepository;
         use crate::ports::account_repository::AccountRepository;

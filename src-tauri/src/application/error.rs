@@ -9,6 +9,7 @@ use crate::ports::mail_index::MailIndexError;
 use crate::ports::mail_provider::MailProviderError;
 use crate::ports::op_log::OperationLogError;
 use crate::ports::settings_repository::SettingsError;
+use crate::ports::sign_in::SignInError;
 use lyonoyl_domain::folder::FolderNameError;
 
 /// What a use case can fail with.
@@ -48,6 +49,24 @@ pub enum UseCaseError {
     CredentialsMissing,
     #[error("an account with this address is already on this device")]
     AccountAlreadyAdded,
+    /// The person stopped waiting for a sign-in. Not a failure: nothing is said about it.
+    #[error("the sign-in was stopped")]
+    SignInStopped,
+    /// The person did not let this application read their mail, on the provider's page.
+    #[error("access to the mail was not given")]
+    SignInNotGiven,
+    /// The provider did not complete the sign-in, or answered it in a way this build cannot use.
+    #[error("the sign-in did not complete")]
+    SignInFailed,
+    /// The browser could not be asked to show the sign-in page.
+    #[error("the browser could not be used to sign in")]
+    NoBrowser,
+    /// An account was signed in again as somebody other than itself.
+    #[error("the sign-in was for another account")]
+    SignedInAsAnother,
+    /// This build was made without what signing in this way needs.
+    #[error("this build cannot sign in this way")]
+    SignInNotOffered,
     /// This device has numbered as many accounts as an identifier can carry.
     #[error("this device cannot number another account")]
     NoNumbersLeftForAnAccount,
@@ -298,11 +317,29 @@ impl From<SettingsError> for UseCaseError {
     }
 }
 
+impl From<SignInError> for UseCaseError {
+    fn from(error: SignInError) -> Self {
+        match error {
+            SignInError::Stopped => Self::SignInStopped,
+            SignInError::NotGiven => Self::SignInNotGiven,
+            // A grant the provider would not complete and an answer this build cannot read end the
+            // same way for a person: this sign-in did not work, and another may.
+            SignInError::Refused | SignInError::Protocol => Self::SignInFailed,
+            SignInError::Offline => Self::Offline,
+            SignInError::NoBrowser => Self::NoBrowser,
+        }
+    }
+}
+
 impl From<CredentialError> for UseCaseError {
     fn from(error: CredentialError) -> Self {
         match error {
             CredentialError::Unavailable => Self::CredentialsUnavailable,
             CredentialError::NotFound => Self::CredentialsMissing,
+            // The same next step as a password a server refused: the person signs in again.
+            CredentialError::Refused => Self::Unauthorized,
+            CredentialError::IssuerOffline => Self::Offline,
+            CredentialError::NotOffered => Self::SignInNotOffered,
         }
     }
 }

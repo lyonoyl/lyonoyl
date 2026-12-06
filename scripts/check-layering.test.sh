@@ -1061,6 +1061,15 @@ refuses_each "q73@nothing.zz" "q45@nothing.zz" "q46@nothing.zz" "q43@nothing.zz"
   "q49@nothing.zz"
 rm -f "$PROBE_RS" "$PROBE_EML" "$PROBE_BIN" "$PROBE_MD_TWO"
 
+# A Google client and its secret are put together as the test runs. Written out whole in this file,
+# either has the shape GitHub refuses to take in a push, whatever it holds, zeros included.
+google_client() { printf '%s-%s%s.apps.googleusercontent.com' "$1" "$2" "$3"; }
+google_secret() { printf 'GOCSPX-%s%s' "$1" "$2"; }
+MINTED_CLIENT="$(google_client 123456789012 abcdefghijklmnop qrstuvwxyz012345)"
+MINTED_SECRET="$(google_secret 'AbCdEfGhIjKlMn' 'OpQrStUvWxYz12')"
+ZEROED_CLIENT="$(google_client 000000000000 0000000000000000 0000000000000000)"
+ZEROED_SECRET="$(google_secret '00000000000000' '00000000000000')"
+
 # Somebody at a machine as each system's shell draws its prompt, one of them in colour; a home
 # directory however a system writes it; and identities a real system minted.
 {
@@ -1082,18 +1091,23 @@ rm -f "$PROBE_RS" "$PROBE_EML" "$PROBE_BIN" "$PROBE_MD_TWO"
   printf 'C:\\$Recycle.Bin\\S-1-5-21-1234567890-1234567890-1234567890-1001\\\n'
   printf 'X-MS-Exchange-CrossTenant-Id: 12345678-1234-4123-8123-123456789abc\n'
   printf '/O=EXCHANGELABS/OU=EXCHANGE ADMINISTRATIVE GROUP/CN=RECIPIENTS/CN=0a1b2c3d-somebodydn\n'
+  printf 'LYONOYL_GOOGLE_CLIENT_ID=%s\n' "$MINTED_CLIENT"
+  printf "LYONOYL_GOOGLE_CLIENT_SECRET='%s'\n" "$MINTED_SECRET"
 } > "$PROBE_MD"
 refuses_each "somebodydeb@buildbox" "somebodyfed@buildbox" "somebodymac@Somebodys-MacBook-Pro" \
   "somebodygit@LAPTOP-Q1" "somebodyansi@laptop" "/Users/somebodyjson" "/users/somebodylower" \
   "/c/users/somebodygitbash" "somebodyunc" "somebodysysdrive" "somebodywsl" "somebodyxp" \
   "somebodynfs" "somebodyrelative" "a signing identity" "S-1-5-21-1234567890" \
-  "12345678-1234-4123-8123-123456789abc" "somebodydn"
+  "12345678-1234-4123-8123-123456789abc" "somebodydn" \
+  "$MINTED_CLIENT" \
+  "a client secret Google issued"
 rm -f "$PROBE_MD"
 
 # What looks like those shapes and names nobody: an address at a reserved domain after a flag or a
 # variable, a forwarder's SRS around one, a placeholder path, an approximation, a handle in a cell
 # beside a network's name, a package's version after rsync, the cast in its own Greek at a
-# provider, a tenant that counts from zero and a team made of one letter.
+# provider, a tenant that counts from zero, a team made of one letter, and a Google client and its
+# secret that count from zero.
 {
   printf 'git send-email --to=zeta.quorin@example.com 0001.patch\n'
   printf 'LYONOYL_TEST_ACCOUNT=zeta.quorin@example.com cargo test\n'
@@ -1105,6 +1119,8 @@ rm -f "$PROBE_MD"
   printf 'Written to \316\266\316\256\317\204\316\261@gmail.com.\n'
   printf 'X-MS-Exchange-CrossTenant-Id: 00000000-0000-4000-8000-000000000006\n'
   printf 'Developer ID Application: Something (XXXXXXXXXX)\n'
+  printf 'LYONOYL_GOOGLE_CLIENT_ID=%s\n' "$ZEROED_CLIENT"
+  printf "LYONOYL_GOOGLE_CLIENT_SECRET='%s'\n" "$ZEROED_SECRET"
 } > "$PROBE_MD"
 allows "shapes that name nobody"
 rm -f "$PROBE_MD"

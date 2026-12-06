@@ -16,16 +16,27 @@ A short welcome then shows how Lyonoyl Mail protects you and asks for a few choi
 
 ## Connect a mailbox
 
-Lyonoyl Mail reads mail over IMAP and sends it over SMTP, so it works with any provider that offers them.
+Lyonoyl Mail reads mail over IMAP and sends it over SMTP, so it works with any provider that offers them, and a Gmail or Google Workspace mailbox can also sign in on Google's own page.
 
-1. Press **Connect an email account** on the first screen. For another mailbox, press the + beside **Mailboxes** at the top of the sidebar, then **Add account**.
-2. Type your **Email address** and **Password**. **Display name** is optional: the sidebar shows it in place of the address, and mail you write carries it as the sender. **Group** puts the mailbox in a group you made.
-3. Press **Continue**. Lyonoyl Mail looks up the server settings: it knows those of common providers, and for any other address it asks the domain in the address, at the two places a domain may publish them, and nobody else. When it finds them, it connects and adds the mailbox.
-4. When it cannot find them, it shows **Connection details**. Fill in **Incoming mail (IMAP)** and **Outgoing mail (SMTP)** from your provider's help pages, then press **Check connection** and **Add account**. **Same servers as** copies the servers of a mailbox you already added, and a blank sending server adds the mailbox for reading only.
+Press **Connect an email account** on the first screen. For another mailbox, press the + beside **Mailboxes** at the top of the sidebar, then **Add account**. The first question is where your mail is: choose **Google** or **Other mail server**, then press **Continue**. **Group**, on the same screen, puts the mailbox in a group you made.
 
-**Gmail, iCloud, Yahoo, and Fastmail take an app password**, made in your account's security settings with the provider, rather than the password you sign in with. Lyonoyl Mail says so under the address when it knows your provider needs one.
+### With Google
 
-For encryption, choose **TLS** or **STARTTLS**: **None** is accepted only for a server on this device. Your password goes straight to the store described above and is never written to Lyonoyl Mail's database or to its log.
+Google's page opens in your browser. Sign in there and allow Lyonoyl Mail access to your mail: the mailbox is added once you have allowed it, and Lyonoyl Mail never sees your Google password. **Cancel**, beside **Continue**, stops waiting for the browser. The mailbox's **Display name** is the name Gmail sends your mail under, or empty when Gmail has none; change it on the mailbox's screen in the settings and press **Save**. Its address is your Google account's, and stays as it is.
+
+Changing your Google password signs the mailbox out, and so does taking Lyonoyl Mail's access back in your Google Account. Lyonoyl Mail then asks you to sign in again: press **Sign in again** and sign in on Google's page with the same Google account.
+
+The release signs in to Google. A copy built from source does so only when it is built with the project's Google client, as [the development guide](../development/guide.md#signing-in-to-google) says; without it, adding a mailbox starts at the form below, with **Group** on it.
+
+### With another mail server
+
+1. Type your **Email address** and **Password**. **Display name** is optional: Lyonoyl Mail shows it in place of the address wherever it lists the mailbox.
+2. Press **Continue**. Lyonoyl Mail looks up the server settings: it knows those of common providers, and for any other address it asks the domain in the address, at the two places a domain may publish them, and nobody else. When it finds them, it connects and adds the mailbox.
+3. When it cannot find them, it shows **Connection details**. Fill in **Incoming mail (IMAP)** and **Outgoing mail (SMTP)** from your provider's help pages, then press **Check connection** and **Add account**. **Same servers as** copies the servers of a mailbox you already added, and a blank sending server adds the mailbox for reading only.
+
+**Gmail, iCloud, Yahoo, and Fastmail take an app password here**, made in your account's security settings with the provider, rather than the password you sign in with. Lyonoyl Mail says so under the address when it knows your provider needs one.
+
+For encryption, choose **TLS** or **STARTTLS**: **None** is accepted only for a server on this device. Your password goes straight to the store described above and is never written to Lyonoyl Mail's database or to its log. A mailbox signed in with Google keeps what Google gave it in the same store, in place of a password.
 
 ## Read mail
 
@@ -100,7 +111,7 @@ Every choice in the settings takes effect at once and is kept.
 - **Language**: the language of the application itself. Mail is shown in the language it was written in.
 - **Reading**: whether pictures a message keeps elsewhere wait for **Show pictures** or load as you read.
 - **Notifications**: whether new mail is announced, and whether a notification shows who it is from, what it is about, and how it begins.
-- **Mailboxes**: each mailbox's connection, signature, and group, and **Remove this account**, which takes its mail, its password, and anything waiting to be sent off this device and leaves the mail on the server.
+- **Mailboxes**: each mailbox's connection, signature, and group, and **Remove this account**, which takes its mail, its password, its drafts, and anything waiting to be sent off this device and leaves the mail on the server. For a mailbox signed in with Google, it also asks Google to take back the access you gave Lyonoyl Mail, which then signs that mailbox out of Lyonoyl Mail on every device.
 - **Storage**: how much the mail on this device takes. Nothing is cleared on its own.
 - **Updates**: the update check, and the version you run.
 - **Problems and questions**: **Write a report**, and **Show the log folder**.
@@ -114,7 +125,7 @@ On macOS, with **Check for updates automatically** on, Lyonoyl Mail asks the pro
 What Lyonoyl Mail does on its own is in [What it protects you from](../../README.md#what-it-protects-you-from). What is left to you:
 
 - **Keep encryption on.** Choose TLS or STARTTLS for both servers.
-- **Use an app password where your provider offers one**, so it can be revoked without changing the password you sign in with.
+- **Sign in with Google for a Gmail address, and use an app password where another provider offers one**, so either can be taken back without changing the password you sign in with.
 - **Read the address before you open a link**, and press **Cancel** when it is not the site you expected.
 - **Leave pictures on Ask me**, so a sender does not learn when you opened a message.
 - **Save a file you did not expect, and leave it closed.** On macOS and Windows a saved file carries the mark of a download, so the system warns before it runs.

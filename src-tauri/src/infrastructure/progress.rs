@@ -8,7 +8,8 @@ use crate::ports::progress::Progress;
 /// Two units, because a round is nine mailboxes read at the same moment: they start together and
 /// finish within a second of each other, so counted by mailbox the answer is nought for most of a
 /// round and then everything. What finishes steadily is the folder — each account reads its own
-/// one after another — so the bar moves by folders while the words count mailboxes.
+/// one after another, or a few side by side for a pass somebody asked for — so the bar moves by
+/// folders while the words count mailboxes.
 ///
 /// Held in memory and nowhere else. It describes something that is true for a few seconds, and a
 /// copy in a database is a copy that outlives what it describes.

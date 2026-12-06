@@ -83,6 +83,7 @@ function account(
     displayName: "",
     collapsed: false,
     place: 0,
+    signsIn: "password" as const,
     answered: true,
     unread: 0,
     folders,
@@ -207,6 +208,7 @@ describe("MailboxTree", () => {
       displayName: "Quiet",
       collapsed: false,
       place: 0,
+      signsIn: "password" as const,
       answered: false,
       unread: 0,
       folders: [],
@@ -685,7 +687,8 @@ describe("MailboxTree", () => {
       screen.getByRole("button", { name: "Enter the password again" }),
     );
 
-    expect(onReconnect).toHaveBeenCalledWith("acc-1");
+    // Opened to sign in again, which is what the line asks for.
+    expect(onReconnect).toHaveBeenCalledWith("acc-1", true);
   });
 
   it("offers the same way back when the server refuses the password", async () => {
@@ -710,8 +713,34 @@ describe("MailboxTree", () => {
       screen.getByRole("button", { name: "Enter the password again" }),
     );
 
-    expect(onReconnect).toHaveBeenCalledWith("acc-1");
+    // Opened to sign in again, which is what the line asks for.
+    expect(onReconnect).toHaveBeenCalledWith("acc-1", true);
   });
+
+  it.each(["unauthorized", "credentialsMissing"] as const)(
+    "asks an account signed in through the browser to sign in again, not for a password (%s)",
+    async (code) => {
+      // What it signs in with lapsed, was taken back, or is gone: one thing to do whichever, and
+      // no password anywhere in it.
+      sync.mockRejectedValue({ code, message: "", path: null });
+      tree.mockResolvedValue(
+        sidebar([
+          account("acc-1", "zeta@example.com", [], { signsIn: "google" }),
+        ]),
+      );
+      const { onReconnect } = renderTree({ kind: "everything" });
+
+      const said = await screen.findByRole("alert");
+      expect(said.textContent).toContain(
+        "zeta@example.com is no longer signed in",
+      );
+      expect(said.textContent).not.toContain("password");
+
+      fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
+
+      expect(onReconnect).toHaveBeenCalledWith("acc-1", true);
+    },
+  );
 
   it("asks every account when told to get new mail", async () => {
     tree.mockResolvedValue(
@@ -2681,6 +2710,21 @@ describe("MailboxTree, folded into a rail", () => {
     );
   });
 
+  it("names the account once in a sign-in that lapsed", async () => {
+    tree.mockResolvedValue(
+      sidebar([
+        account("acc-1", "zeta@example.com", [INBOX], { signsIn: "google" }),
+      ]),
+    );
+    sync.mockRejectedValue({ code: "unauthorized", message: "", path: null });
+    renderRail();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Get new mail" }));
+
+    const mark = within(await screen.findByRole("alert")).getByRole("button");
+    expect(mark.textContent).toBe("zeta@example.com is no longer signed in");
+  });
+
   it("says an account whose mail could not be read with a mark", async () => {
     tree.mockResolvedValue(
       sidebar([
@@ -2992,8 +3036,8 @@ describe("MailboxTree, the folders of an account", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Enter the password again" }));
 
-    // The account's own screen, where the password is typed, for that account.
-    expect(onReconnect).toHaveBeenCalledWith("acc-2");
+    // The account's own screen, where the password is typed, for that account, opened to sign in.
+    expect(onReconnect).toHaveBeenCalledWith("acc-2", true);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(onFoldersChanged).not.toHaveBeenCalled();
   });

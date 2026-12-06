@@ -8,6 +8,7 @@ import {
   type FormEvent,
 } from "react";
 
+import { throughTheBrowser, type ThroughTheBrowser } from "@/entities/account";
 import { groupOf } from "@/entities/group";
 import type { Mailbox } from "@/entities/mailbox";
 
@@ -18,6 +19,11 @@ import {
   type Translator,
 } from "@/shared/i18n";
 import { AddAccount } from "./AddAccount";
+import { ChooseProvider, type Chosen } from "./ChooseProvider";
+import { RemoveAccount } from "./RemoveAccount";
+import { SignedInSettings } from "./SignedInSettings";
+import type { AccountStep } from "./useAccountSteps";
+import { useSignIn } from "./useSignIn";
 import { secretStoreName } from "@/shared/platform";
 import { Field } from "./Field";
 import { Button } from "@/shared/ui/primitives/button";
@@ -30,25 +36,9 @@ import {
 import { Chooser } from "@/shared/ui/Chooser";
 import type { AccountGroupDto } from "@/shared/ipc/generated/AccountGroupDto";
 import type { ServersHereDto } from "@/shared/ipc/generated/ServersHereDto";
+import type { SignInDto } from "@/shared/ipc/generated/SignInDto";
 import { Input } from "@/shared/ui/primitives/input";
-import { Label } from "@/shared/ui/primitives/label";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/shared/ui/primitives/alert-dialog";
-import {
-  getAccountSettings,
-  isCommandError,
-  removeAccount,
-} from "@/shared/ipc/client";
-import type { CommandError } from "@/shared/ipc/generated/CommandError";
+import { getAccountSettings } from "@/shared/ipc/client";
 import type { EncryptionDto } from "@/shared/ipc/generated/EncryptionDto";
 import type { MailAccountSummaryDto } from "@/shared/ipc/generated/MailAccountSummaryDto";
 import { typedDirection } from "@/shared/ui/direction";
@@ -85,6 +75,10 @@ export function AccountSetup({
   leaveRef,
   onRemoved,
   reconnecting,
+  toSignInAgain = false,
+  onSaved = () => {},
+  signsIn = "password",
+  offered = [],
   secretsInAFile = false,
   address,
   passwordMissing,
@@ -105,14 +99,16 @@ export function AccountSetup({
   onAdded: (account: MailAccountSummaryDto) => void;
   onCancel: () => void;
   /**
-   * Which of the two screens is showing.
+   * Which of the screens is showing.
    *
    * Held outside this form because the way back is the arrow in the pane's corner, which stands
    * beside the screen rather than in it -- the same corner on every screen, so a person looks in
    * one place for it.
    */
-  step: "start" | "settings";
-  onStep: (step: "start" | "settings") => void;
+  step: AccountStep;
+  onStep: (step: AccountStep) => void;
+  /** The providers this build signs in to in the browser, which the first screen offers. */
+  offered?: readonly ThroughTheBrowser[];
   /**
    * Where the pane's cross finds the way out of this screen.
    *
@@ -125,6 +121,18 @@ export function AccountSetup({
   onRemoved?: (accountId: string) => void;
   /** An account already here. Fills the form in. */
   reconnecting?: string;
+  /**
+   * Opened to sign that account in again, where its provider stopped letting this application in.
+   * An account that signs in through the browser offers signing in again only then.
+   */
+  toSignInAgain?: boolean;
+  /** Told when an account's name is saved on its own screen, which stays open. */
+  onSaved?: (account: MailAccountSummaryDto) => void;
+  /**
+   * How that account signs in. One signed in through the browser has nothing to fill in, and gets
+   * the screen that signs it in again in place of the form.
+   */
+  signsIn?: SignInDto;
   /**
    * Whether this device keeps its secrets in a file a master password opens rather than in a store
    * of the system's own. Every sentence here about where a password goes names one of the two, and
@@ -260,6 +268,20 @@ export function AccountSetup({
   );
   const { outcome, busy, test, add, portFor, reset } =
     useAccountSetup(addedInItsGroup);
+  const signIn = useSignIn(t("account.signInPage"), addedInItsGroup);
+
+  /**
+   * Where the first screen says the mail is: the tile chosen there, or `null` until one is. Kept here
+   * rather than on that screen, so the arrow back from the form behind the last tile comes back to
+   * that tile.
+   */
+  const [chosen, setChosen] = useState<Chosen | null>(null);
+  const choose = (next: Chosen) => setChosen(next);
+  const continueFromChoice = () => {
+    if (chosen === null) return;
+    if (chosen === "other") onStep("start");
+    else signIn.add(chosen);
+  };
 
   /**
    * The servers of the mailboxes already here, offered on the long form of a new one, each named
@@ -338,9 +360,15 @@ export function AccountSetup({
       });
   };
 
-  /** Leaving, and not while the form is in the middle of something. */
+  /**
+   * Leaving, and not while the form is in the middle of something.
+   *
+   * A sign-in waiting on the browser is no reason to stay: the page may never be finished, and
+   * leaving stops the wait, which is what Cancel beside it does.
+   */
   function leave() {
     if (busy) return;
+    signIn.stop();
     onCancel();
   }
 
@@ -468,6 +496,23 @@ export function AccountSetup({
     draft.imapHost.trim() !== "" &&
     draft.password !== "";
 
+  if (step === "choose") {
+    return (
+      <ChooseProvider
+        offered={offered}
+        chosen={chosen}
+        onChoose={choose}
+        groups={groups}
+        group={group}
+        onGroup={chooseGroup}
+        signIn={signIn.state}
+        onContinue={continueFromChoice}
+        onStop={signIn.stop}
+        secretsInAFile={secretsInAFile}
+      />
+    );
+  }
+
   if (step === "start") {
     return (
       <AddAccount
@@ -482,9 +527,27 @@ export function AccountSetup({
               ? "looking"
               : null
         }
-        groups={groups}
+        // Where there is a first screen, the group was chosen on it, and a second chooser here would
+        // be a second answer to the same question.
+        groups={offered.length > 0 ? null : groups}
         group={group}
         onGroup={chooseGroup}
+      />
+    );
+  }
+
+  if (reconnecting !== undefined && throughTheBrowser(signsIn)) {
+    return (
+      <SignedInSettings
+        accountId={reconnecting}
+        address={address}
+        signIn={signIn.state}
+        offersSignIn={toSignInAgain}
+        onSignIn={() => signIn.again(reconnecting)}
+        onStop={signIn.stop}
+        onSaved={onSaved}
+        onRemoved={onRemoved}
+        secretsInAFile={secretsInAFile}
       />
     );
   }
@@ -568,7 +631,8 @@ export function AccountSetup({
                 { value: null, label: t("account.serversLikeNone") },
                 ...alike.map((one) => ({
                   value: one.like,
-                  label: one.like,
+                  // As the sidebar calls the mailbox, so the person finds it by the same name.
+                  label: one.called,
                   dir: "auto" as const,
                 })),
               ]}
@@ -933,200 +997,4 @@ function Result({
   }
 
   return null;
-}
-
-/**
- * The way to take an account off this device, and the question asked before it goes.
- *
- * Asked in a dialog that wants the address typed back. What follows cannot be undone -- the mail,
- * the password and anything waiting to be sent go with it -- and a question answered by one more
- * press is a question answered by the same slip that asked it. Typing the address is nothing a
- * hand does by accident, and it makes the person read which account it is.
- *
- * The dialog stays up until the answer is in. Nothing closes it while the removal is on its way,
- * and a removal that failed keeps it open with the failure said inside: a dialog that closed after
- * a failure would read as a removal that happened.
- */
-function RemoveAccount({
-  accountId,
-  email,
-  disabled,
-  onRemoved,
-  secretsInAFile,
-  t,
-}: {
-  accountId: string;
-  /** The address as it is stored, which is what has to be typed back. Never empty. */
-  email: string;
-  /** The form is in the middle of something, which is no moment to take its account away. */
-  disabled: boolean;
-  onRemoved?: (accountId: string) => void;
-  /** Where a refusal about the secrets has to say they are. */
-  secretsInAFile: boolean;
-  t: Translator;
-}) {
-  const [open, setOpen] = useState(false);
-  const [typed, setTyped] = useState("");
-  const [removing, setRemoving] = useState(false);
-  /** Why the last attempt failed: a code from the core, or the bridge not answering at all. */
-  const [failure, setFailure] = useState<CommandError | "bridge" | null>(null);
-  const field = useRef<HTMLInputElement>(null);
-
-  // Spaces carried in with a pasted address, and the case it was typed in, say nothing about
-  // which account is meant, so neither stands between a person and the answer they gave.
-  const confirmed = typed.trim().toLowerCase() === email.trim().toLowerCase();
-
-  const remove = () => {
-    if (!confirmed || removing) return;
-    setRemoving(true);
-    setFailure(null);
-
-    removeAccount(accountId)
-      .then(() => {
-        setRemoving(false);
-        setOpen(false);
-        onRemoved?.(accountId);
-      })
-      .catch((reason: unknown) => {
-        setRemoving(false);
-        setFailure(isCommandError(reason) ? reason : "bridge");
-        // Back in the field, where Enter tries again. The button that was pressed was disabled
-        // for the attempt, and a disabled button lets the focus fall out of the dialog.
-        field.current?.focus();
-      });
-  };
-
-  return (
-    <AlertDialog
-      open={open}
-      onOpenChange={(next) => {
-        // Not while the removal is on its way, whichever way out was tried. Closed then, the
-        // dialog would say nothing about whether the account went.
-        if (removing) return;
-        setOpen(next);
-        // Each asking starts empty. An address left typed from the last time is an answer given
-        // before the question was read.
-        if (next) {
-          setTyped("");
-          setFailure(null);
-        }
-      }}
-    >
-      <AlertDialogTrigger asChild>
-        {/* Red from the palette being worn rather than a red of its own, so it stays the same
-            warning in the light, in the dark and in every scheme. Quiet until it is pointed at:
-            it is the last thing on the form, not the thing the form is for. */}
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={disabled}
-          className="text-destructive hover:bg-destructive/10 hover:text-destructive focus-visible:border-destructive/40 focus-visible:ring-destructive/20 aria-expanded:bg-destructive/10 aria-expanded:text-destructive dark:hover:bg-destructive/20"
-        >
-          {t("settings.removeAccount")}
-        </Button>
-      </AlertDialogTrigger>
-
-      <AlertDialogContent
-        // No key pressed in here reaches the window. The dialog is the only thing on the screen
-        // while it is up, and a letter the window took as a shortcut -- `c` from the refusal
-        // button -- would open a message behind it, under a question that then seems to be about
-        // the message. Escape is not among them: the dialog takes that one before it gets here.
-        onKeyDown={(event) => event.stopPropagation()}
-        // Into the field rather than onto the refusal: the only way forward is typing, and Enter
-        // there does nothing until the address matches.
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          field.current?.focus();
-        }}
-        // Taken here and no further. The window leaves the screen on Escape, and the key handed on
-        // would close the whole form behind the dialog -- out from under a removal on its way.
-        // Whether it closes the dialog is the same answer every other way out gets, above.
-        onEscapeKeyDown={(event) => event.stopPropagation()}
-      >
-        {/* The primitive aligns its header left on a window this wide; the start of the line is
-            the left in one language and the right in another. */}
-        <AlertDialogHeader className="sm:group-data-[size=default]/alert-dialog-content:text-start">
-          <AlertDialogTitle className="[overflow-wrap:anywhere]">
-            {t("settings.removeAccountAsks", { email })}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("settings.removeAccountExplains")}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-
-        <div className="flex flex-col gap-1.5">
-          <Label
-            htmlFor="remove-account-address"
-            className="leading-snug [overflow-wrap:anywhere]"
-          >
-            {t("settings.removeAccountTypeAddress", { email })}
-          </Label>
-          {/* Text rather than an email field: that one strips the spaces a person typed before
-              the comparison ever sees them, and hands back a different string than is shown. */}
-          <Input
-            ref={field}
-            id="remove-account-address"
-            dir="ltr"
-            type="text"
-            inputMode="email"
-            autoComplete="off"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            readOnly={removing}
-            value={typed}
-            onChange={(event) => setTyped(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" || event.nativeEvent.isComposing) {
-                return;
-              }
-              // Not a form of its own: React carries a submit out of the dialog to the account
-              // form it was opened from, and that one would save the settings.
-              event.preventDefault();
-              remove();
-            }}
-          />
-        </div>
-
-        {failure !== null && (
-          <div role="alert" className="flex items-start gap-2 text-sm">
-            <CircleX
-              aria-hidden="true"
-              className="mt-0.5 size-4 shrink-0 text-destructive"
-            />
-            <span className="flex flex-col">
-              <span className="text-destructive">
-                {t("settings.removeAccountFailed")}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {failure === "bridge"
-                  ? t("error.bridgeUnavailable")
-                  : describeError(failure, t, secretsInAFile)}
-              </span>
-            </span>
-          </div>
-        )}
-
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={removing}>
-            {t("settings.removeAccountKeeps")}
-          </AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            disabled={!confirmed || removing}
-            onClick={(event) => {
-              // Closed by the answer rather than by the press: the primitive closes on any press,
-              // and a dialog gone before the core has answered cannot say that it refused.
-              event.preventDefault();
-              remove();
-            }}
-          >
-            {removing
-              ? t("settings.removeAccountRemoving")
-              : t("settings.removeAccountConfirms")}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
 }

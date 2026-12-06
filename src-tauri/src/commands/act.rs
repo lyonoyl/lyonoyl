@@ -401,7 +401,7 @@ fn account_owning(
             )
         })?;
 
-    crate::read_model::mailboxes::account_named(profile, number)?.ok_or_else(|| {
+    crate::read_model::mailboxes::account_id_of(profile, number)?.ok_or_else(|| {
         CommandError::new(
             ErrorCode::InvalidRequest,
             "That folder is not on this device.",
@@ -581,7 +581,7 @@ fn owner_of(profile: &SqlitePool, folder: FolderId) -> Result<Option<Owner>, Com
     };
 
     Ok(
-        crate::read_model::mailboxes::account_named(profile, number)?
+        crate::read_model::mailboxes::account_id_of(profile, number)?
             .map(|id| Owner { id, number }),
     )
 }

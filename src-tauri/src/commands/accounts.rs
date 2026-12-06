@@ -312,6 +312,33 @@ pub async fn change_account(
     Ok(summary)
 }
 
+#[tauri::command]
+/// Gives an account the name it is shown by and signs its mail with, and answers with the account
+/// as kept.
+///
+/// Apart from [`change_account`], which asks the server with a password before it keeps anything:
+/// a name is nothing a server is asked about, and an account that signs in through the browser has
+/// no password to ask with.
+pub async fn name_account(
+    account_id: String,
+    display_name: String,
+    state: State<'_, AppState>,
+) -> Result<MailAccountSummaryDto, CommandError> {
+    let pool = state.storage.profile()?;
+
+    let named = tauri::async_runtime::spawn_blocking(move || {
+        crate::application::name_account::NameAccount::new(adapters::accounts(pool))
+            .execute(&account_id, &display_name)
+    })
+    .await
+    .map_err(background_task_failed)??;
+
+    Ok(MailAccountSummaryDto::of(
+        named.summary(),
+        named.submission().is_some(),
+    ))
+}
+
 /// What an account's passwords are written and taken out through: the passwords held this run,
 /// which every pass, push, watch, body fetch and send reads, over the store this device keeps its
 /// secrets in.
@@ -320,7 +347,7 @@ pub async fn change_account(
 /// password written past it leaves the old one held — and sent, to whichever server the account
 /// was just pointed at — until the application starts again, and one taken out past it goes on
 /// being sent for an account that is gone.
-fn passwords<S: CredentialStore + Clone>(
+pub(super) fn passwords<S: CredentialStore + Clone>(
     held: &CachedCredentials<S>,
     store: &S,
 ) -> CachedCredentials<S> {
@@ -332,7 +359,7 @@ fn passwords<S: CredentialStore + Clone>(
 /// Opaque rather than derived from the address: an account keeps its identity — its folders, its
 /// stored password, its place in the operation log — when the person corrects a typo in their
 /// address or moves it to another server.
-fn new_account_id() -> String {
+pub(super) fn new_account_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
@@ -381,7 +408,7 @@ fn invalid_settings(error: DomainError) -> CommandError {
     CommandError::new(code, error.to_string())
 }
 
-fn background_task_failed(_error: tauri::Error) -> CommandError {
+pub(super) fn background_task_failed(_error: tauri::Error) -> CommandError {
     CommandError::new(ErrorCode::Internal, "A background task failed.")
 }
 
@@ -882,8 +909,10 @@ pub async fn find_server_settings(
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/shared/ipc/generated/")]
 pub struct ServersHereDto {
-    /// The address of the mailbox these servers were taken from.
+    /// The address of the mailbox these servers were taken from, which tells one set from another.
     pub like: String,
+    /// What the window calls that mailbox: the name it goes by, or its address where it has none.
+    pub called: String,
     /// The servers, with the user names spelled for the address being added.
     pub settings: AccountSettingsDto,
 }
@@ -908,6 +937,7 @@ pub async fn servers_here(
         .into_iter()
         .map(|one| ServersHereDto {
             like: one.like,
+            called: one.called,
             settings: settings_for(&email, one.servers, one.sign_in),
         })
         .collect())

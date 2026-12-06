@@ -9,15 +9,25 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
+import { buildEnvironment, signsInToGoogle } from "./build-inputs.mjs";
+
 const where = {
   darwin: { at: "target/release/bundle/macos", ends: ".app", move: "your Applications folder" },
   win32: { at: "target/release", ends: ".exe", move: "wherever you keep programs" },
   linux: { at: "target/release", ends: "", move: "somewhere on your path" },
 };
 
+// Compiled with what the identity file holds for a build, when it holds it: see
+// `scripts/build-inputs.mjs`.
+const environment = buildEnvironment();
+
 const run = (command, args) =>
   new Promise((done, fail) => {
-    const it = spawn(command, args, { stdio: "inherit", shell: process.platform === "win32" });
+    const it = spawn(command, args, {
+      stdio: "inherit",
+      shell: process.platform === "win32",
+      env: environment,
+    });
     it.on("exit", (code) => (code === 0 ? done() : fail(new Error(`${command} exited ${code}`))));
   });
 
@@ -42,6 +52,10 @@ if (!built) {
 }
 
 console.log(`  ${join(here.at, built)}\n`);
+if (!signsInToGoogle(environment)) {
+  console.log("  It signs in to no provider in the browser: the identity file gave this build no");
+  console.log("  Google client, so it adds every account with a password.\n");
+}
 console.log(`  Move it to ${here.move} and open it. It is yours to keep: it does not need this`);
 console.log("  folder, and nothing here has to stay installed for it to run.\n");
 

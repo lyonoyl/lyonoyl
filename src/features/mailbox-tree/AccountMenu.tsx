@@ -87,6 +87,8 @@ export type AccountActions = {
   sync: (account: AccountNodeDto) => void;
   /** Open the account's own screen, which is also where it is removed. */
   settings: (accountId: string) => void;
+  /** The same screen, opened to sign the account in again where it is no longer let in. */
+  signInAgain: (accountId: string) => void;
   /** Its group changed, so the sidebar reads itself again. */
   regrouped: () => void;
   /**

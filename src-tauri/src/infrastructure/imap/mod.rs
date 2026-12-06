@@ -100,6 +100,9 @@ pub struct ImapProvider {
     /// Whether a person is waiting for what this provider does: a refresh, a message to open, a
     /// connection to test. The sessions it opens then go as the probe of a paused server.
     waiting: net::Waiting,
+    /// The place among the connections every reading shares that this provider's session holds,
+    /// where it was opened beside a pass's own: given back when the provider goes.
+    _place: Option<tokio::sync::OwnedSemaphorePermit>,
 }
 
 impl ImapProvider {
@@ -113,6 +116,7 @@ impl ImapProvider {
             held: std::sync::Mutex::new(None),
             patient: std::sync::atomic::AtomicBool::new(false),
             waiting: net::Waiting::Nobody,
+            _place: None,
         })
     }
 
@@ -122,6 +126,22 @@ impl ImapProvider {
             waiting: net::Waiting::Person,
             ..self
         }
+    }
+
+    /// The same provider, holding `place` for as long as it lasts.
+    fn holding(self, place: tokio::sync::OwnedSemaphorePermit) -> Self {
+        Self {
+            _place: Some(place),
+            ..self
+        }
+    }
+
+    /// The same provider with its session open now rather than at its first call, so one the
+    /// server will not take is known before anything is asked of it.
+    fn opened(self) -> Result<Self, MailProviderError> {
+        self.runtime
+            .block_on(self.on_the_session(async |_session, _qresync| Ok(())))?;
+        Ok(self)
     }
 
     /// Whether a person is waiting for this provider's sessions.
@@ -241,8 +261,9 @@ thread_local! {
     /// read side by side and eight more holding a watch, every pass reports the whole round's
     /// total, and the number reads as a pass opening a connection for every folder it reads.
     ///
-    /// A pass is one blocking thread and every session it opens is opened on that thread, so this
-    /// is exactly the work asked about and nothing else.
+    /// A pass is one blocking thread and every session it opens is opened on that thread, and each
+    /// conversation opened beside it is a thread of its own that counts its own, so this is exactly
+    /// the work asked about and nothing else.
     static OPENED_HERE: std::cell::Cell<(u64, std::time::Duration)> =
         const { std::cell::Cell::new((0, std::time::Duration::ZERO)) };
 }
@@ -757,6 +778,10 @@ pub struct ImapProviderFactory {
     runtime: Handle,
     /// Whether everything this factory builds is for a person waiting: a refresh.
     for_a_refresh: bool,
+    /// The places every reading shares, one of which each conversation opened beside a pass takes.
+    /// Only a refresh's factory is given them, so only a pass a person waits on reads its folders
+    /// over more than one conversation.
+    room: Option<std::sync::Arc<tokio::sync::Semaphore>>,
 }
 
 /// What a provider is built for, which decides whether a person is waiting for it.
@@ -779,6 +804,7 @@ impl ImapProviderFactory {
         Self {
             runtime,
             for_a_refresh: false,
+            room: None,
         }
     }
 
@@ -788,6 +814,15 @@ impl ImapProviderFactory {
         Self {
             runtime,
             for_a_refresh: true,
+            room: None,
+        }
+    }
+
+    /// The same, opening conversations beside a pass in whatever of `room` is free.
+    pub fn with_room(self, room: std::sync::Arc<tokio::sync::Semaphore>) -> Self {
+        Self {
+            room: Some(room),
+            ..self
         }
     }
 
@@ -891,6 +926,26 @@ impl ProviderFactory for ImapProviderFactory {
         credential: &Credential,
     ) -> Result<Box<dyn MailPass>, MailProviderError> {
         Ok(Box::new(self.provider(account, credential, Work::Pass)?))
+    }
+
+    /// A place is taken only where one is free at this moment, never waited for: a pass reads over
+    /// what is free rather than holding up a round or another person's refresh, and one that waited
+    /// would hold its own place while it did.
+    fn alongside(
+        &self,
+        account: &MailAccount,
+        credential: &Credential,
+    ) -> Option<Box<dyn MailPass>> {
+        let place = std::sync::Arc::clone(self.room.as_ref()?)
+            .try_acquire_owned()
+            .ok()?;
+        let provider = self
+            .provider(account, credential, Work::Pass)
+            .ok()?
+            .holding(place)
+            .opened()
+            .ok()?;
+        Some(Box::new(provider))
     }
 }
 

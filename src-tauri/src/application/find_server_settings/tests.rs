@@ -584,6 +584,22 @@ fn the_servers_here_are_offered_once_each_in_the_order_they_were_added() {
 }
 
 #[test]
+fn a_mailbox_is_offered_by_its_name_or_else_its_address() {
+    // Called as the sidebar calls it, and told apart by its address.
+    let accounts = Accounts::holding(vec![
+        account_on("a", "zeta@one.example", "mail.one.example").named("  Work  "),
+        account_on("b", "kappa@two.example", "mail.two.example").named("   "),
+    ]);
+
+    let here = ServersHere::new(&accounts).execute(None).expect("listed");
+
+    let called: Vec<&str> = here.iter().map(|one| one.called.as_str()).collect();
+    assert_eq!(called, ["Work", "kappa@two.example"]);
+    let like: Vec<&str> = here.iter().map(|one| one.like.as_str()).collect();
+    assert_eq!(like, ["zeta@one.example", "kappa@two.example"]);
+}
+
+#[test]
 fn servers_that_send_differently_are_another_choice() {
     // The same reading server with a sending server, and without one, fill the form differently.
     let accounts = Accounts::holding(vec![

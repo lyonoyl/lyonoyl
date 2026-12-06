@@ -12,9 +12,13 @@ import type { AccountSettingsDto } from "./AccountSettingsDto";
  */
 export type ServersHereDto = { 
 /**
- * The address of the mailbox these servers were taken from.
+ * The address of the mailbox these servers were taken from, which tells one set from another.
  */
 like: string, 
+/**
+ * What the window calls that mailbox: the name it goes by, or its address where it has none.
+ */
+called: string, 
 /**
  * The servers, with the user names spelled for the address being added.
  */

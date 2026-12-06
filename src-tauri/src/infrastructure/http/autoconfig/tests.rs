@@ -108,7 +108,7 @@ fn a_document_that_is_not_one_answers_nothing() {
 fn the_two_addresses_asked_belong_to_the_domain_and_to_nobody_else() {
     // The whole privacy claim of this step. A third address here would be a stranger learning
     // the domain of somebody who has consented to nothing.
-    let asked = PublishedByTheDomain::addresses("example.com");
+    let asked = wire::addresses("example.com");
 
     assert_eq!(asked.len(), 2);
     for address in asked {
@@ -123,4 +123,29 @@ fn the_two_addresses_asked_belong_to_the_domain_and_to_nobody_else() {
             "asked somebody else: {host}"
         );
     }
+}
+
+#[test]
+fn the_document_is_read_as_written_and_judged_only_afterwards() {
+    // Reading checks nothing: a port of zero and a server in the clear are read as the document
+    // writes them, and refused by the service, where the rules about what this build connects to
+    // are kept in one place.
+    let read = wire::ClientConfig::read(
+        b"<clientConfig><emailProvider><domain>Example.COM</domain><domain>example.net</domain>\
+          <incomingServer type=\"imap\"><hostname> imap.example.com </hostname><port>0</port>\
+          <socketType>plain</socketType></incomingServer></emailProvider></clientConfig>",
+    )
+    .expect("a document");
+
+    assert_eq!(read.domains, ["example.com", "example.net"]);
+    assert_eq!(
+        read.imap,
+        Some(wire::ServerEntry {
+            hostname: Some("imap.example.com".to_owned()),
+            port: Some("0".to_owned()),
+            socket_type: Some("plain".to_owned()),
+        })
+    );
+    assert_eq!(read.smtp, None);
+    assert_eq!(settings_from(&read, "example.com"), None);
 }

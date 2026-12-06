@@ -21,6 +21,7 @@ pub mod outgoing;
 pub mod preferences;
 pub mod provider;
 pub mod search;
+pub mod sign_in;
 pub mod signature;
 pub mod sync;
 pub mod thread;

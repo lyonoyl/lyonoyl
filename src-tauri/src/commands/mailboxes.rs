@@ -6,6 +6,7 @@ use ts_rs::TS;
 use crate::application::error::UseCaseError;
 use crate::bootstrap::adapters;
 use crate::commands::error::{CommandError, ErrorCode};
+use crate::commands::sign_in::SignInDto;
 use crate::ports::account_repository::AccountRepository;
 use crate::read_model::mailboxes::{AccountNode, FolderNode, MailboxReadModel};
 use crate::AppState;
@@ -96,6 +97,8 @@ pub struct AccountNodeDto {
     pub account_id: String,
     pub email: String,
     pub display_name: String,
+    /// How it signs in: what a refusal of it asks the person to do.
+    pub signs_in: SignInDto,
     /// Whether its folders are folded away. Remembered with the account.
     pub collapsed: bool,
     /// Where it stands: at the top of the sidebar among the groups and the other accounts in no
@@ -121,6 +124,7 @@ impl TryFrom<AccountNode> for AccountNodeDto {
             account_id: node.account_id,
             email: node.email,
             display_name: node.display_name,
+            signs_in: node.signs_in.into(),
             collapsed: node.collapsed,
             place: node.place,
             unread: node.unread,

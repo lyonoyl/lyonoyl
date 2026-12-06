@@ -88,6 +88,7 @@ function numbersIn(language: string, category: string): number[] {
 const SAME_IN_EVERY_LANGUAGE = new Set([
   "account.encryptionStartTls",
   "account.encryptionTls",
+  "account.google",
   "account.hostExample",
   "settings.mailLinksHere",
   "settings.schemeCatppuccinLatte",
@@ -260,6 +261,8 @@ const LATIN_EVERYWHERE = new Set([
   "Windows",
   "Linux",
   "Gmail",
+  "Google",
+  "Workspace",
   "iCloud",
   "Outlook",
   "Fastmail",

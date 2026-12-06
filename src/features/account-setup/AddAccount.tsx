@@ -37,7 +37,10 @@ export function AddAccount({
 }: {
   /** Whether a password goes to a file a master password opens rather than the system's store. */
   secretsInAFile: boolean;
-  /** The groups the mailbox can go into, or `null` while there is nothing to offer. */
+  /**
+   * The groups the mailbox can go into, or `null` where none is asked for here: while they are read,
+   * or where the screen before this one asked.
+   */
   groups: ReadonlyArray<{ id: string; name: string }> | null;
   /** The group it goes into, or `null` for none. */
   group: string | null;

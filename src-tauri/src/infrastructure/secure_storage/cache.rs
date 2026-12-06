@@ -8,18 +8,32 @@
 //! open, rather than for the length of one pass. It is already in memory whenever mail is being
 //! read, `SecretString` clears it when the process ends, and holding a credential for the session
 //! is what a connection that stays open — the next thing this needs — requires anyway.
+//!
+//! It is also where an account's credential is made of its secret. A password is sent as it is
+//! kept; an account signed in through a browser keeps a refresh token, and is sent an access token
+//! its provider sells for it — which provider is the one each way of signing in was given.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use secrecy::SecretString;
 
-use crate::ports::credential_store::{CredentialError, CredentialRef, CredentialStore};
+use crate::ports::account_provider::{AccountProviderError, AccountProviders};
+use crate::ports::credential::Credential;
+use crate::ports::credential_store::{
+    CredentialError, CredentialPurpose, CredentialRef, CredentialStore,
+};
+use lyonoyl_domain::account::MailAccount;
+use lyonoyl_domain::sign_in::SignIn;
 
 pub struct CachedCredentials<C: CredentialStore> {
     inner: C,
     /// Cleared when the process ends, and never written anywhere.
     shared: Arc<Shared>,
+    /// The provider of each way of signing in, when this set was given them: what makes an
+    /// account's credential of what it keeps. Without them a password account is answered and no
+    /// other kind is.
+    providers: Option<AccountProviders>,
 }
 
 /// What every handle sharing one set holds, and what wakes a reader waiting on another's ask.
@@ -63,6 +77,16 @@ impl<C: CredentialStore> CachedCredentials<C> {
         Self {
             inner,
             shared: Arc::new(Shared::default()),
+            providers: None,
+        }
+    }
+
+    /// The same set, making each account's credential through the provider of the way it signs
+    /// in.
+    pub fn signing_in_through(self, providers: AccountProviders) -> Self {
+        Self {
+            providers: Some(providers),
+            ..self
         }
     }
 
@@ -72,6 +96,7 @@ impl<C: CredentialStore> CachedCredentials<C> {
         Self {
             inner,
             shared: Arc::clone(&self.shared),
+            providers: self.providers.clone(),
         }
     }
 
@@ -138,6 +163,9 @@ impl<C: CredentialStore> CredentialStore for CachedCredentials<C> {
         let mut held = self.held();
         held.secrets.insert(Self::key(reference), secret.clone());
         held.changes += 1;
+        drop(held);
+        // Whatever a provider bought with the secret this one replaces is let go of with it.
+        self.let_go_of_what_was_bought(reference);
         Ok(())
     }
 
@@ -151,8 +179,95 @@ impl<C: CredentialStore> CredentialStore for CachedCredentials<C> {
         let mut held = self.held();
         held.secrets.remove(&Self::key(reference));
         held.changes += 1;
+        drop(held);
+        self.let_go_of_what_was_bought(reference);
 
         taken_out
+    }
+
+    fn credential_for(&self, account: &MailAccount) -> Result<Credential, CredentialError> {
+        let sign_in = account.summary().sign_in();
+        let Some(providers) = &self.providers else {
+            // A set given no providers knows how to send a password and nothing else.
+            if sign_in != SignIn::Password {
+                return Err(CredentialError::NotOffered);
+            }
+            let password = self.read(&CredentialRef::new(
+                account.summary().id(),
+                CredentialPurpose::kept_for(sign_in),
+            ))?;
+            return Ok(Credential::password(password));
+        };
+
+        // A way of signing in this build was not made with: the account has nothing it can send
+        // on this build, whatever it keeps.
+        let provider = providers.of(sign_in).ok_or(CredentialError::NotOffered)?;
+        let kept = self.read(&CredentialRef::new(
+            account.summary().id(),
+            CredentialPurpose::kept_for(sign_in),
+        ))?;
+
+        provider
+            .authenticate(account, &kept)
+            .map_err(the_providers_answer)
+    }
+
+    fn let_go(&self, account: &MailAccount) -> Result<(), CredentialError> {
+        let sign_in = account.summary().sign_in();
+        let Some(provider) = self
+            .providers
+            .as_ref()
+            .and_then(|providers| providers.of(sign_in))
+        else {
+            return Ok(());
+        };
+        if !provider.capabilities().can_revoke {
+            return Ok(());
+        }
+
+        let reference =
+            CredentialRef::new(account.summary().id(), CredentialPurpose::kept_for(sign_in));
+        let kept = match self.read(&reference) {
+            Ok(kept) => kept,
+            // Nothing kept is nothing to take back.
+            Err(CredentialError::NotFound) => return Ok(()),
+            Err(failed) => return Err(failed),
+        };
+
+        // Out of the store before the grant is taken back: a store that refuses then leaves the
+        // account as it was, and an account whose grant is gone while its token stays here is one
+        // that only works again by signing in again.
+        self.delete(&reference)?;
+        // Only tried. A provider out of reach keeps a grant nothing here can use any more.
+        let _ = provider.revoke_credentials(account, &kept);
+
+        Ok(())
+    }
+}
+
+impl<C: CredentialStore> CachedCredentials<C> {
+    /// Lets every provider go of what it holds for the account a secret belongs to.
+    fn let_go_of_what_was_bought(&self, reference: &CredentialRef) {
+        self.forget_what_was_bought(&reference.account_id);
+    }
+
+    /// Lets go of whatever was bought for an account with what it keeps — an access token its
+    /// server refused — so the next credential asked for is bought again.
+    pub fn forget_what_was_bought(&self, account_id: &str) {
+        if let Some(providers) = &self.providers {
+            providers.forget(account_id);
+        }
+    }
+}
+
+/// A provider's answer, as the store's.
+fn the_providers_answer(failed: AccountProviderError) -> CredentialError {
+    match failed {
+        AccountProviderError::Offline => CredentialError::IssuerOffline,
+        // What is kept is not accepted any more, and nothing short of signing in again changes it.
+        AccountProviderError::Unusable | AccountProviderError::NothingToRefresh => {
+            CredentialError::Refused
+        }
     }
 }
 

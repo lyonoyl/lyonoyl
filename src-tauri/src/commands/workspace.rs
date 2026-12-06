@@ -5,6 +5,7 @@ use ts_rs::TS;
 use crate::application::workspace::{GetWorkspaceOverview, WorkspaceOverview};
 use crate::bootstrap::adapters;
 use crate::commands::error::{CommandError, ErrorCode};
+use crate::commands::sign_in::SignInDto;
 use crate::AppState;
 use lyonoyl_domain::account::MailAccountSummary;
 
@@ -15,7 +16,8 @@ pub struct MailAccountSummaryDto {
     pub id: String,
     pub email: String,
     pub display_name: String,
-    pub provider: String,
+    /// How it signs in: what the window offers when the server refuses it.
+    pub signs_in: SignInDto,
     /// Whether a message can be written from it. An account is worth having for reading alone, and
     /// one nobody has given a sending server says so rather than swallowing what was written.
     pub can_send: bool,
@@ -31,7 +33,7 @@ impl MailAccountSummaryDto {
             id: account.id().to_owned(),
             email: account.email().to_owned(),
             display_name: account.display_name().to_owned(),
-            provider: account.provider().to_owned(),
+            signs_in: account.sign_in().into(),
             can_send,
             signature: (!account.signature().is_empty())
                 .then(|| account.signature().as_str().to_owned()),
