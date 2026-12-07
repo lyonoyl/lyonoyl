@@ -1776,6 +1776,7 @@ async fn a_server_that_cannot_push_is_not_asked_to() {
 mod acting {
     use super::*;
     use crate::infrastructure::imap::actions::{carry_out_on, file_and_leave, file_on, holds_on};
+    use crate::infrastructure::imap::conversation::still_answering;
     use crate::infrastructure::imap::read_only::ReadOnly;
     use crate::ports::mail_actions::{
         Filing, FilingError, MailActionError, Moving, RefusedSearch, ServerAction,
@@ -1830,6 +1831,58 @@ mod acting {
         )
         .await
         .expect("the server did it");
+    }
+
+    /// A conversation kept from one round to the next is asked a question that changes nothing
+    /// before the next round takes it up, and what the server says unasked in the meantime is read
+    /// past.
+    #[tokio::test]
+    async fn a_kept_conversation_that_answers_is_taken_up_again() {
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 NOOP\r\n")
+            .read(b"* 2 EXPUNGE\r\n")
+            .read(b"* 4 EXISTS\r\n")
+            .read(b"A0002 OK NOOP completed\r\n");
+
+        let session = acting_session(script).await;
+
+        assert!(still_answering(session).await.is_some());
+    }
+
+    /// A connection that closed before the answer came is no answer, though the library's own
+    /// `noop` reads it as one: the round would send its instruction down a closed conversation.
+    #[tokio::test]
+    async fn a_kept_conversation_whose_connection_closed_is_not_taken_up() {
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 NOOP\r\n");
+
+        let session = acting_session(script).await;
+
+        assert!(still_answering(session).await.is_none());
+    }
+
+    /// A server ending a conversation says goodbye first, and nothing after that is an answer.
+    #[tokio::test]
+    async fn a_kept_conversation_the_server_said_goodbye_in_is_not_taken_up() {
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 NOOP\r\n")
+            .read(b"* BYE Autologout; idle for too long\r\n");
+
+        let session = acting_session(script).await;
+
+        assert!(still_answering(session).await.is_none());
     }
 
     /// The message a copy is kept of, and what its literal length comes to.

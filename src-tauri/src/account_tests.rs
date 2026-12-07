@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use secrecy::SecretString;
 
 use crate::application::accounts::{AddAccount, TestConnection};
-use crate::infrastructure::imap::corpus_mailbox::holding_the_corpus;
+use crate::infrastructure::imap::corpus_mailbox::{holding_the_corpus, save_into};
 use crate::infrastructure::imap::{development_endpoint, ImapProviderFactory};
 use crate::infrastructure::secure_storage::database_key::DatabaseKey;
 use crate::infrastructure::sqlite::account_repository::SqliteAccountRepository;
@@ -649,34 +649,6 @@ fn deliver_saying(address: &str, subject: &str, body: &str) -> u32 {
 /// Hands one message to the server, the way a delivery does.
 fn save(address: &str, message: &str) {
     save_into(address, "INBOX", message);
-}
-
-/// The same, into `mailbox`.
-fn save_into(address: &str, mailbox: &str, message: &str) {
-    let mut child = std::process::Command::new("docker")
-        .args([
-            "exec",
-            "-i",
-            "lyonoyl-mail-server",
-            "doveadm",
-            "save",
-            "-u",
-            address,
-            "-m",
-            mailbox,
-        ])
-        .stdin(std::process::Stdio::piped())
-        .spawn()
-        .expect("docker is available");
-
-    use std::io::Write;
-    child
-        .stdin
-        .as_mut()
-        .expect("stdin is piped")
-        .write_all(message.as_bytes())
-        .expect("the message is delivered");
-    child.wait().expect("doveadm finishes");
 }
 
 /// The newest message a listing names, by its UID, and the subject listed with it.
@@ -1507,7 +1479,7 @@ fn a_flag_set_through_the_acting_path_is_there_when_the_server_is_asked() {
         return;
     }
 
-    use crate::infrastructure::imap::actions::ImapMailActions;
+    use crate::infrastructure::imap::conversation::ImapMailActions;
     use crate::infrastructure::imap::imap_account;
     use crate::ports::mail_actions::ServerAction;
     use lyonoyl_domain::message::{Flags, Uid};
@@ -1594,7 +1566,7 @@ fn erasing_a_message_on_a_real_server_takes_that_one_and_leaves_the_other() {
         return;
     }
 
-    use crate::infrastructure::imap::actions::ImapMailActions;
+    use crate::infrastructure::imap::conversation::ImapMailActions;
     use crate::infrastructure::imap::imap_account;
     use crate::ports::mail_actions::ServerAction;
     use lyonoyl_domain::message::Uid;
@@ -1668,7 +1640,7 @@ fn erasing_several_on_a_real_server_takes_those_and_leaves_the_rest() {
         return;
     }
 
-    use crate::infrastructure::imap::actions::ImapMailActions;
+    use crate::infrastructure::imap::conversation::ImapMailActions;
     use crate::infrastructure::imap::imap_account;
     use crate::ports::mail_actions::ServerAction;
     use lyonoyl_domain::message::Uid;
@@ -1752,7 +1724,7 @@ fn marking_several_read_on_a_real_server_marks_those_and_leaves_the_rest() {
         return;
     }
 
-    use crate::infrastructure::imap::actions::ImapMailActions;
+    use crate::infrastructure::imap::conversation::ImapMailActions;
     use crate::infrastructure::imap::imap_account;
     use crate::ports::mail_actions::ServerAction;
     use lyonoyl_domain::message::{Flags, Uid};
@@ -1827,7 +1799,7 @@ fn moving_several_on_a_real_server_takes_those_and_leaves_the_rest() {
         return;
     }
 
-    use crate::infrastructure::imap::actions::ImapMailActions;
+    use crate::infrastructure::imap::conversation::ImapMailActions;
     use crate::infrastructure::imap::imap_account;
     use crate::ports::mail_actions::{Moving, ServerAction};
     use lyonoyl_domain::message::Uid;
@@ -1907,7 +1879,7 @@ fn a_message_filed_away_stops_being_shown_in_the_folder_it_left() {
     use crate::application::mailboxes::SyncMailboxes;
     use crate::application::sync::SyncFolder;
     use crate::infrastructure::fake_provider::SeededIndex;
-    use crate::infrastructure::imap::actions::ImapMailActions;
+    use crate::infrastructure::imap::conversation::ImapMailActions;
     use crate::infrastructure::imap::{imap_account, ImapProviderFactory};
     use crate::infrastructure::sqlite::mail_index::SqliteMailIndex;
     use crate::infrastructure::sqlite::op_log::SqliteOperationLog;
@@ -2142,7 +2114,7 @@ impl Pushing {
     /// What a push does before it reads anything: the queue, told to the server.
     fn push(&self) -> crate::application::apply_operations::Applied {
         use crate::application::apply_operations::ApplyOperations;
-        use crate::infrastructure::imap::actions::ImapMailActions;
+        use crate::infrastructure::imap::conversation::ImapMailActions;
         use crate::infrastructure::imap::imap_account;
         use crate::infrastructure::sqlite::op_log::SqliteOperationLog;
         use crate::infrastructure::sqlite::placement::SqlitePlacements;
@@ -2683,14 +2655,22 @@ fn no_conversation_is_opened_beside_a_pass_without_a_place_free() {
 /// was said, as over a network to a server across the world, and nothing else changes. Answers with
 /// the port it listens on.
 fn farther_away(delay: std::time::Duration) -> u16 {
+    relayed(delay).0
+}
+
+/// The same, answering as well with how many connections have been made through it so far.
+fn relayed(delay: std::time::Duration) -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
     let listener = runtime()
         .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
         .expect("a port to listen on");
     let port = listener.local_addr().expect("a port").port();
     let endpoint = development_endpoint();
+    let made = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = std::sync::Arc::clone(&made);
 
     runtime().spawn(async move {
         while let Ok((near, _)) = listener.accept().await {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let (host, port) = (endpoint.host.clone(), endpoint.port);
             tokio::spawn(async move {
                 let Ok(far) = tokio::net::TcpStream::connect((host.as_str(), port)).await else {
@@ -2704,7 +2684,7 @@ fn farther_away(delay: std::time::Duration) -> u16 {
         }
     });
 
-    port
+    (port, made)
 }
 
 /// Carries what one side says to the other, each piece `delay` after it was said.
@@ -2900,7 +2880,7 @@ fn first_passes_over_spent_numbers_on_a_slow_server() {
 /// second away for every command, the way a large provider answered when it was measured: each
 /// message told alone, and the messages of a round told together.
 ///
-/// A conversation for each of the queue's rounds, as the queue opens one. A measurement rather than
+/// A conversation for each of the queue's rounds, as a round on its own opens one. A measurement rather than
 /// a check, so it runs only when asked for: `cargo test -p lyonoyl --lib -- --ignored --nocapture
 /// erasing_over_a_slow_server`.
 #[test]
@@ -2929,7 +2909,7 @@ fn erasing_over_a_slow_server_alone_and_together() {
 /// `port`, `at_once` to a telling, and answers how long the erasing took.
 fn erased_far_away(port: u16, many: usize, at_once: usize) -> std::time::Duration {
     use crate::application::apply_operations::ROUND;
-    use crate::infrastructure::imap::actions::ImapMailActions;
+    use crate::infrastructure::imap::conversation::ImapMailActions;
     use crate::infrastructure::imap::imap_account;
     use crate::ports::mail_actions::ServerAction;
     use lyonoyl_domain::message::Uid;
@@ -2988,7 +2968,7 @@ fn erased_far_away(port: u16, many: usize, at_once: usize) -> std::time::Duratio
 /// every command: each message told alone, and the messages of a round told together. Deleting into
 /// the trash is the same move.
 ///
-/// A conversation for each of the queue's rounds, as the queue opens one. A measurement rather than
+/// A conversation for each of the queue's rounds, as a round on its own opens one. A measurement rather than
 /// a check, so it runs only when asked for: `cargo test -p lyonoyl --lib -- --ignored --nocapture
 /// moving_over_a_slow_server`.
 #[test]
@@ -3001,8 +2981,13 @@ fn moving_over_a_slow_server_alone_and_together() {
 
     let port = farther_away(std::time::Duration::from_millis(100));
     for many in [9, 150] {
-        let alone = moved_far_away(port, many, 1);
-        let together = moved_far_away(port, many, crate::application::apply_operations::ROUND);
+        let alone = moved_far_away(port, many, 1, false);
+        let together = moved_far_away(
+            port,
+            many,
+            crate::application::apply_operations::ROUND,
+            false,
+        );
         eprintln!(
             "{many} messages: each told alone {alone:?}, a round's told together {together:?}"
         );
@@ -3015,9 +3000,9 @@ fn moving_over_a_slow_server_alone_and_together() {
 
 /// Fills a mailbox of its own with `many` messages, files every one of them into another folder
 /// over the server on `port`, `at_once` to a telling, and answers how long the filing took.
-fn moved_far_away(port: u16, many: usize, at_once: usize) -> std::time::Duration {
+fn moved_far_away(port: u16, many: usize, at_once: usize, kept: bool) -> std::time::Duration {
     use crate::application::apply_operations::ROUND;
-    use crate::infrastructure::imap::actions::ImapMailActions;
+    use crate::infrastructure::imap::conversation::{ImapMailActions, KeptConversations};
     use crate::infrastructure::imap::imap_account;
     use crate::ports::mail_actions::{Moving, ServerAction};
     use lyonoyl_domain::message::Uid;
@@ -3045,18 +3030,27 @@ fn moved_far_away(port: u16, many: usize, at_once: usize) -> std::time::Duration
         &address,
     )
     .expect("valid account");
-    let actions = ImapMailActions::new(
-        imap_account(
-            &account,
-            &Credential::password(SecretString::from("lyonoyl".to_owned())),
-        ),
-        runtime().handle().clone(),
-    )
-    .expect("the acting adapter builds");
+    // Built anew for each round, as a push builds it.
+    let conversations = KeptConversations::new(runtime().handle().clone());
+    let acting = || {
+        let actions = ImapMailActions::new(
+            imap_account(
+                &account,
+                &Credential::password(SecretString::from("lyonoyl".to_owned())),
+            ),
+            runtime().handle().clone(),
+        )
+        .expect("the acting adapter builds");
+        match kept {
+            true => actions.kept_in(&conversations, "acc-1"),
+            false => actions,
+        }
+    };
     let uid_validity = generation_of(&address, "INBOX");
 
     let began = std::time::Instant::now();
     for round in uids.chunks(ROUND) {
+        let actions = acting();
         let mut conversation = a_conversation(&actions);
         for telling in round.chunks(at_once) {
             conversation
@@ -3069,6 +3063,7 @@ fn moved_far_away(port: u16, many: usize, at_once: usize) -> std::time::Duration
                 .expect("the server moves them");
         }
     }
+    conversations.hang_up("acc-1");
     let took = began.elapsed();
 
     let left = numbers("INBOX");
@@ -3088,7 +3083,7 @@ fn moved_far_away(port: u16, many: usize, at_once: usize) -> std::time::Duration
 /// How long marking nine and a hundred and fifty read takes over a server a fifth of a second away
 /// for every command: each message told alone, and the messages of a round told together.
 ///
-/// A conversation for each of the queue's rounds, as the queue opens one. A measurement rather than
+/// A conversation for each of the queue's rounds, as a round on its own opens one. A measurement rather than
 /// a check, so it runs only when asked for: `cargo test -p lyonoyl --lib -- --ignored --nocapture
 /// marking_read_over_a_slow_server`.
 #[test]
@@ -3101,8 +3096,13 @@ fn marking_read_over_a_slow_server_alone_and_together() {
 
     let port = farther_away(std::time::Duration::from_millis(100));
     for many in [9, 150] {
-        let alone = marked_far_away(port, many, 1);
-        let together = marked_far_away(port, many, crate::application::apply_operations::ROUND);
+        let alone = marked_far_away(port, many, 1, false);
+        let together = marked_far_away(
+            port,
+            many,
+            crate::application::apply_operations::ROUND,
+            false,
+        );
         eprintln!(
             "{many} messages: each told alone {alone:?}, a round's told together {together:?}"
         );
@@ -3115,9 +3115,9 @@ fn marking_read_over_a_slow_server_alone_and_together() {
 
 /// Fills a mailbox of its own with `many` unread messages, marks every one of them read over the
 /// server on `port`, `at_once` to a telling, and answers how long the marking took.
-fn marked_far_away(port: u16, many: usize, at_once: usize) -> std::time::Duration {
+fn marked_far_away(port: u16, many: usize, at_once: usize, kept: bool) -> std::time::Duration {
     use crate::application::apply_operations::ROUND;
-    use crate::infrastructure::imap::actions::ImapMailActions;
+    use crate::infrastructure::imap::conversation::{ImapMailActions, KeptConversations};
     use crate::infrastructure::imap::imap_account;
     use crate::ports::mail_actions::ServerAction;
     use lyonoyl_domain::message::{Flags, Uid};
@@ -3144,18 +3144,27 @@ fn marked_far_away(port: u16, many: usize, at_once: usize) -> std::time::Duratio
         &address,
     )
     .expect("valid account");
-    let actions = ImapMailActions::new(
-        imap_account(
-            &account,
-            &Credential::password(SecretString::from("lyonoyl".to_owned())),
-        ),
-        runtime().handle().clone(),
-    )
-    .expect("the acting adapter builds");
+    // Built anew for each round, as a push builds it.
+    let conversations = KeptConversations::new(runtime().handle().clone());
+    let acting = || {
+        let actions = ImapMailActions::new(
+            imap_account(
+                &account,
+                &Credential::password(SecretString::from("lyonoyl".to_owned())),
+            ),
+            runtime().handle().clone(),
+        )
+        .expect("the acting adapter builds");
+        match kept {
+            true => actions.kept_in(&conversations, "acc-1"),
+            false => actions,
+        }
+    };
     let uid_validity = generation_of(&address, "INBOX");
 
     let began = std::time::Instant::now();
     for round in uids.chunks(ROUND) {
+        let actions = acting();
         let mut conversation = a_conversation(&actions);
         for telling in round.chunks(at_once) {
             conversation
@@ -3169,9 +3178,320 @@ fn marked_far_away(port: u16, many: usize, at_once: usize) -> std::time::Duratio
                 .expect("the server marks them read");
         }
     }
+    conversations.hang_up("acc-1");
     let took = began.elapsed();
 
     let left = unread();
     assert!(left.trim().is_empty(), "left unread: {left}");
     took
+}
+
+/// How long marking a hundred and fifty read and filing a hundred and fifty take over a server a
+/// fifth of a second away for every command, the messages of a round told together: a conversation
+/// for each round, and one kept from each round to the next, as a push keeps it.
+///
+/// The relay delays what is said and nothing else, and the development server speaks without
+/// encryption, so what keeping saves here is a round's greeting, sign-in and sign-out, less the
+/// question asked of a kept conversation before it is taken up. Over a network a connection and its
+/// encryption are more round trips still, which keeping saves as well. A measurement rather than a
+/// check, so it runs only when asked for: `cargo test -p lyonoyl --lib -- --ignored --nocapture
+/// in_one_conversation`.
+#[test]
+#[ignore = "a measurement of about a minute, run by hand"]
+fn marking_and_filing_over_a_slow_server_in_one_conversation() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    let port = farther_away(std::time::Duration::from_millis(100));
+    let round = crate::application::apply_operations::ROUND;
+    let marked_apart = marked_far_away(port, 150, round, false);
+    let marked_kept = marked_far_away(port, 150, round, true);
+    let moved_apart = moved_far_away(port, 150, round, false);
+    let moved_kept = moved_far_away(port, 150, round, true);
+    eprintln!(
+        "150 marked read: a conversation for each round {marked_apart:?}, one kept {marked_kept:?}"
+    );
+    eprintln!("150 filed: a conversation for each round {moved_apart:?}, one kept {moved_kept:?}");
+    assert!(
+        marked_kept < marked_apart,
+        "kept took {marked_kept:?} against {marked_apart:?}"
+    );
+    assert!(
+        moved_kept < moved_apart,
+        "kept took {moved_kept:?} against {moved_apart:?}"
+    );
+}
+
+/// An account of its own on the development server holding `many` unread messages: its address,
+/// and the numbers the messages have in its inbox.
+fn unread_in_a_mailbox_of_its_own(
+    test: &str,
+    many: usize,
+) -> (String, Vec<lyonoyl_domain::message::Uid>) {
+    use lyonoyl_domain::message::Uid;
+
+    let address = crate::infrastructure::imap::corpus_mailbox::holding_nothing(test);
+    for one in 0..many {
+        save_into(&address, "INBOX", &a_message(&format!("{test}-{one}")));
+    }
+    let uids: Vec<Uid> = on_the_server(&["fetch", "-u", &address, "uid", "mailbox", "INBOX"])
+        .lines()
+        .filter_map(|line| line.strip_prefix("uid: "))
+        .map(|uid| Uid::new(uid.trim().parse().expect("a number")).expect("non-zero"))
+        .collect();
+    assert_eq!(uids.len(), many, "every message saved");
+    (address, uids)
+}
+
+/// What is still unread in the inbox at `address`, as the server says.
+fn unread_at(address: &str) -> String {
+    on_the_server(&["search", "-u", address, "mailbox", "INBOX", "UNSEEN"])
+}
+
+/// The acting adapter for the account at `address` over the server on `port`, its conversation kept
+/// in `kept` for the account called `acc-1`: built anew for each round, as a push builds it.
+fn kept_acting_for(
+    address: &str,
+    port: u16,
+    kept: &std::sync::Arc<crate::infrastructure::imap::conversation::KeptConversations>,
+) -> crate::infrastructure::imap::conversation::ImapMailActions {
+    let account = MailAccount::new(
+        MailAccountSummary::new("acc-1", address, "Test", "imap").expect("valid summary"),
+        ServerSettings::new("127.0.0.1", port, Encryption::None).expect("valid server"),
+        address,
+    )
+    .expect("valid account");
+
+    crate::infrastructure::imap::conversation::ImapMailActions::new(
+        crate::infrastructure::imap::imap_account(
+            &account,
+            &Credential::password(SecretString::from("lyonoyl".to_owned())),
+        ),
+        runtime().handle().clone(),
+    )
+    .expect("the acting adapter builds")
+    .kept_in(kept, "acc-1")
+}
+
+/// One round: the message numbered `uid` marked read in the inbox, in the conversation the adapter
+/// reaches.
+fn a_round_marking_read(
+    actions: &crate::infrastructure::imap::conversation::ImapMailActions,
+    uid: lyonoyl_domain::message::Uid,
+    uid_validity: lyonoyl_domain::message::UidValidity,
+) -> Result<(), crate::ports::mail_actions::MailActionError> {
+    use crate::ports::mail_actions::ServerAction;
+    use lyonoyl_domain::message::Flags;
+
+    a_conversation(actions).carry_out(ServerAction::SetFlags {
+        mailbox: "INBOX",
+        uids: &[uid],
+        uid_validity,
+        add: Flags::SEEN,
+        remove: Flags::NONE,
+    })
+}
+
+/// Waits, a few seconds at most, until the development server holds a conversation signed in as
+/// `address`, or holds none, as `held` says; and fails the test if it does not come to that.
+fn until_the_server_holds_one_for(address: &str, held: bool) {
+    for _ in 0..50 {
+        if on_the_server(&["who", address]).contains(address) == held {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    match held {
+        true => panic!("the server holds no conversation for {address}"),
+        false => panic!("the server still holds a conversation for {address}"),
+    }
+}
+
+/// Three rounds a moment apart, each through an adapter built for it as a push builds them, told in
+/// one conversation: one connection and one sign-in for the three, and the conversation still open
+/// on the server for a round after them.
+#[test]
+fn rounds_whose_conversation_is_kept_are_told_in_one() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    let (port, made) = relayed(std::time::Duration::ZERO);
+    let (address, uids) = unread_in_a_mailbox_of_its_own("kept-rounds", 3);
+    let uid_validity = generation_of(&address, "INBOX");
+    let kept = crate::infrastructure::imap::conversation::KeptConversations::new(
+        runtime().handle().clone(),
+    );
+
+    for uid in &uids {
+        let actions = kept_acting_for(&address, port, &kept);
+        a_round_marking_read(&actions, *uid, uid_validity).expect("the server marks it read");
+    }
+
+    assert_eq!(made.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(
+        unread_at(&address).trim().is_empty(),
+        "left unread: {}",
+        unread_at(&address)
+    );
+    assert!(kept.holds("acc-1"));
+    until_the_server_holds_one_for(&address, true);
+}
+
+/// A conversation hung up is ended on the server, and the round after it opens one of its own.
+#[test]
+fn a_round_after_the_hang_up_opens_a_conversation_of_its_own() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    let (port, made) = relayed(std::time::Duration::ZERO);
+    let (address, uids) = unread_in_a_mailbox_of_its_own("kept-hung-up", 2);
+    let uid_validity = generation_of(&address, "INBOX");
+    let kept = crate::infrastructure::imap::conversation::KeptConversations::new(
+        runtime().handle().clone(),
+    );
+
+    a_round_marking_read(
+        &kept_acting_for(&address, port, &kept),
+        uids[0],
+        uid_validity,
+    )
+    .expect("the server marks the first read");
+    kept.hang_up("acc-1");
+    assert!(!kept.holds("acc-1"));
+    until_the_server_holds_one_for(&address, false);
+
+    a_round_marking_read(
+        &kept_acting_for(&address, port, &kept),
+        uids[1],
+        uid_validity,
+    )
+    .expect("the server marks the second read");
+    assert_eq!(made.load(std::sync::atomic::Ordering::SeqCst), 2);
+    assert!(
+        unread_at(&address).trim().is_empty(),
+        "left unread: {}",
+        unread_at(&address)
+    );
+}
+
+/// A conversation the server ended between two rounds is not taken up: the round after it opens one
+/// of its own and carries out its instruction, rather than sending it down a closed conversation to
+/// be put off.
+#[test]
+fn a_kept_conversation_the_server_ended_is_not_taken_up() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    let (port, made) = relayed(std::time::Duration::ZERO);
+    let (address, uids) = unread_in_a_mailbox_of_its_own("kept-ended", 2);
+    let uid_validity = generation_of(&address, "INBOX");
+    let kept = crate::infrastructure::imap::conversation::KeptConversations::new(
+        runtime().handle().clone(),
+    );
+
+    a_round_marking_read(
+        &kept_acting_for(&address, port, &kept),
+        uids[0],
+        uid_validity,
+    )
+    .expect("the server marks the first read");
+    until_the_server_holds_one_for(&address, true);
+    on_the_server(&["kick", &address]);
+    until_the_server_holds_one_for(&address, false);
+
+    a_round_marking_read(
+        &kept_acting_for(&address, port, &kept),
+        uids[1],
+        uid_validity,
+    )
+    .expect("carried out in a conversation of its own");
+    assert_eq!(made.load(std::sync::atomic::Ordering::SeqCst), 2);
+    assert!(
+        unread_at(&address).trim().is_empty(),
+        "left unread: {}",
+        unread_at(&address)
+    );
+}
+
+/// A conversation is taken up only by a round that would open one to the same server: one kept from
+/// before an account's server changed is not where the account's next round goes.
+#[test]
+fn a_kept_conversation_is_not_taken_up_for_another_server() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    let (before, _) = relayed(std::time::Duration::ZERO);
+    let (after, made_after) = relayed(std::time::Duration::ZERO);
+    let (address, uids) = unread_in_a_mailbox_of_its_own("kept-other-server", 2);
+    let uid_validity = generation_of(&address, "INBOX");
+    let kept = crate::infrastructure::imap::conversation::KeptConversations::new(
+        runtime().handle().clone(),
+    );
+
+    a_round_marking_read(
+        &kept_acting_for(&address, before, &kept),
+        uids[0],
+        uid_validity,
+    )
+    .expect("the server marks the first read");
+    a_round_marking_read(
+        &kept_acting_for(&address, after, &kept),
+        uids[1],
+        uid_validity,
+    )
+    .expect("the server marks the second read");
+
+    assert_eq!(made_after.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(
+        unread_at(&address).trim().is_empty(),
+        "left unread: {}",
+        unread_at(&address)
+    );
+}
+
+/// Nor is it taken up under another name: a round signed in as one mailbox carries out what was asked
+/// of another in the wrong mailbox, by numbers that name other messages there.
+#[test]
+fn a_kept_conversation_is_not_taken_up_under_another_name() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    let (port, made) = relayed(std::time::Duration::ZERO);
+    let (first, first_uids) = unread_in_a_mailbox_of_its_own("kept-first-name", 1);
+    let (second, second_uids) = unread_in_a_mailbox_of_its_own("kept-second-name", 1);
+    let kept = crate::infrastructure::imap::conversation::KeptConversations::new(
+        runtime().handle().clone(),
+    );
+
+    a_round_marking_read(
+        &kept_acting_for(&first, port, &kept),
+        first_uids[0],
+        generation_of(&first, "INBOX"),
+    )
+    .expect("the server marks the first mailbox's read");
+    a_round_marking_read(
+        &kept_acting_for(&second, port, &kept),
+        second_uids[0],
+        generation_of(&second, "INBOX"),
+    )
+    .expect("the server marks the second mailbox's read");
+
+    assert_eq!(made.load(std::sync::atomic::Ordering::SeqCst), 2);
+    assert!(
+        unread_at(&second).trim().is_empty(),
+        "left unread: {}",
+        unread_at(&second)
+    );
 }

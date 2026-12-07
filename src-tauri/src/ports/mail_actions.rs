@@ -216,7 +216,8 @@ pub trait Acting {
 }
 
 pub trait MailActions: Send + Sync {
-    /// Opens a conversation to act in: the connection and the sign-in, and nothing asked yet.
+    /// Reaches a conversation to act in: one opened now, the connection and the sign-in, or one kept
+    /// open from the round before; and nothing of this round asked in it yet.
     ///
     /// Separate from carrying anything out because the two failures mean different things. A
     /// conversation that could not be opened has told the server nothing at all — no instruction

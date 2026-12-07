@@ -25,6 +25,7 @@ pub(crate) use pass::one_pass;
 
 pub mod actions;
 mod before_a_change;
+pub mod conversation;
 pub mod read_only;
 
 use std::ops::RangeInclusive;

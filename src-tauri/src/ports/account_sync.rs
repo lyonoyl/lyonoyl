@@ -122,4 +122,8 @@ pub trait AccountPush: Send + Sync + 'static {
     fn file_copies(&self, account_id: &str) -> Result<bool, AccountSyncError>;
 
     fn read_back(&self, account_id: &str) -> Result<ReadBack, AccountSyncError>;
+
+    /// Ends the conversation the account's rounds were told in, which is kept open from one round
+    /// to the next while they follow each other.
+    fn hang_up(&self, account_id: &str);
 }

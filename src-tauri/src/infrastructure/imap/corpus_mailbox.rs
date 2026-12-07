@@ -94,6 +94,27 @@ pub fn holding_nothing(test: &str) -> String {
     address
 }
 
+/// Hands `message` to the development server for the mailbox `mailbox` of `address`, the way a
+/// delivery does.
+pub fn save_into(address: &str, mailbox: &str, message: &str) {
+    let mut child = std::process::Command::new("docker")
+        .args([
+            "exec", "-i", SERVER, "doveadm", "save", "-u", address, "-m", mailbox,
+        ])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .expect("docker is available");
+
+    use std::io::Write;
+    child
+        .stdin
+        .as_mut()
+        .expect("stdin is piped")
+        .write_all(message.as_bytes())
+        .expect("the message is delivered");
+    child.wait().expect("doveadm finishes");
+}
+
 /// The generation the development server gives the mailbox `name` of `address` now, asked in a
 /// session of its own, or nothing when it states none.
 pub fn generation_of(address: &str, name: &str) -> Option<UidValidity> {

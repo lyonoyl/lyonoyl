@@ -29,14 +29,15 @@ use tokio::runtime::Handle;
 
 use super::answer::opens_with;
 use super::before_a_change::{divider_of, gone_or_refused, places_inside, still_the_one};
+use super::conversation::ImapMailActions;
 use super::open_session;
 use crate::infrastructure::imap::read_only::ReadOnly;
 use crate::infrastructure::imap::ImapAccount;
-use crate::infrastructure::net::{Deadline, Silence, TransportPolicy, Waiting};
+use crate::infrastructure::net::{Deadline, Silence, Stream, TransportPolicy, Waiting};
 use crate::ports::credential::Credential;
 use crate::ports::mail_actions::{
-    Acting, Filing, FilingError, MailActionError, MailActions, MailboxChange, MailboxChangeError,
-    MailboxChanged, MailboxChanges, MailboxServers, Moving, RefusedSearch, SentMail, ServerAction,
+    Filing, FilingError, MailActionError, MailboxChange, MailboxChangeError, MailboxChanged,
+    MailboxChanges, MailboxServers, Moving, RefusedSearch, SentMail, ServerAction,
 };
 use crate::ports::mail_provider::MailProviderError;
 use async_imap::types::NameAttribute;
@@ -44,116 +45,32 @@ use lyonoyl_domain::account::MailAccount;
 use lyonoyl_domain::message::{Flags, Uid, UidValidity};
 use lyonoyl_domain::outgoing::Outgoing;
 
-/// Acts on one account's mailboxes, one conversation per round of instructions.
-pub struct ImapMailActions {
-    account: ImapAccount,
-    policy: TransportPolicy,
-    runtime: Handle,
-}
+/// What an acting conversation runs over: the connection, read for the commands it may send and
+/// given up on when the server goes quiet.
+pub(super) type Line = Deadline<ReadOnly<Stream>>;
 
-impl ImapMailActions {
-    pub fn new(account: ImapAccount, runtime: Handle) -> Result<Self, MailActionError> {
-        Ok(Self {
-            account,
-            policy: TransportPolicy::new().map_err(|_| MailActionError::NotNow)?,
-            runtime,
-        })
-    }
-}
+/// An acting conversation opened now: a connection, and a sign-in.
+pub(super) async fn opened_to_act(
+    policy: &TransportPolicy,
+    account: &ImapAccount,
+) -> Result<async_imap::Session<Line>, MailActionError> {
+    let stream = policy
+        .connect_retrying(&account.endpoint)
+        .await
+        .map_err(|_| MailActionError::NotNow)?;
 
-impl MailActions for ImapMailActions {
-    fn reach(&self) -> Result<Box<dyn Acting + '_>, MailActionError> {
-        let session = self.runtime.block_on(async {
-            let stream = self
-                .policy
-                .connect_retrying(&self.account.endpoint)
-                .await
-                .map_err(|_| MailActionError::NotNow)?;
+    // The one kind of connection that may send the four commands below. A pass opens the other
+    // kind and may send none of them. The same deadline as a reading session: nothing on an acting
+    // connection is defined to be silent, and a server that goes quiet holding an instruction is
+    // the one case where waiting for ever is worst.
+    let client = async_imap::Client::new(Deadline::over(
+        ReadOnly::acting(stream),
+        Silence::of(policy.read_timeout()),
+    ));
 
-            // The one kind of connection that may send the four commands below. A pass opens the
-            // other kind and may send none of them. The same deadline as a reading session:
-            // nothing on an acting connection is defined to be silent, and a server that goes
-            // quiet holding an instruction is the one case where waiting for ever is worst.
-            let client = async_imap::Client::new(Deadline::over(
-                ReadOnly::acting(stream),
-                Silence::of(self.policy.read_timeout()),
-            ));
-
-            open_session(client, &self.account)
-                .await
-                .map_err(not_now_or_refused)
-        })?;
-
-        Ok(Box::new(ImapActing {
-            runtime: &self.runtime,
-            session: Some(session),
-        }))
-    }
-}
-
-/// One acting conversation, and the runtime its commands are run on.
-struct ImapActing<'a, S>
-where
-    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
-{
-    runtime: &'a Handle,
-    session: Option<async_imap::Session<S>>,
-}
-
-impl<S> Acting for ImapActing<'_, S>
-where
-    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
-{
-    fn carry_out(&mut self, action: ServerAction<'_>) -> Result<(), MailActionError> {
-        let Some(session) = self.session.as_mut() else {
-            return Err(MailActionError::NotNow);
-        };
-
-        let outcome = self.runtime.block_on(carry_out_on(session, action));
-        self.closed_if_broken(&outcome);
-        outcome
-    }
-
-    fn holds(&mut self, mailbox: &str, named: &str) -> Result<bool, MailActionError> {
-        let Some(session) = self.session.as_mut() else {
-            return Err(MailActionError::NotNow);
-        };
-
-        let outcome = self.runtime.block_on(holds_on(session, mailbox, named));
-        self.closed_if_broken(&outcome);
-        outcome
-    }
-}
-
-impl<S> ImapActing<'_, S>
-where
-    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
-{
-    /// Closes a conversation that failed without an answer — dropped, or gone silent: it carries
-    /// nothing further, since whatever is sent down it next is sent into nothing. Closed where it
-    /// is, inside the runtime its connection belongs to.
-    fn closed_if_broken<T>(&mut self, outcome: &Result<T, MailActionError>) {
-        if matches!(outcome, Err(MailActionError::NotNow)) {
-            if let Some(broken) = self.session.take() {
-                self.runtime.block_on(async move { drop(broken) });
-            }
-        }
-    }
-}
-
-impl<S> Drop for ImapActing<'_, S>
-where
-    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
-{
-    fn drop(&mut self) {
-        // Ended with LOGOUT rather than CLOSE: on a mailbox opened for writing, CLOSE expunges
-        // whatever is marked deleted, which is the one thing this file is careful about.
-        if let Some(mut session) = self.session.take() {
-            self.runtime.block_on(async move {
-                let _ = session.logout().await;
-            });
-        }
-    }
+    open_session(client, account)
+        .await
+        .map_err(not_now_or_refused)
 }
 
 impl SentMail for ImapMailActions {
@@ -873,11 +790,6 @@ fn named(flags: Flags) -> Option<String> {
     (!named.is_empty()).then(|| named.join(" "))
 }
 
-/// Whether a failure is worth trying again.
-///
-/// A refusal the server spelled out is not: asking a second time gets the same answer, and the
-/// person is shown it instead. Everything else — a dropped connection, a timeout, a server being
-/// restarted — is a moment rather than an answer.
 /// What a refused sign-in means to an action waiting to be carried out.
 ///
 /// A credential the server would not take is a refusal — trying again with the same one changes
@@ -889,6 +801,11 @@ fn not_now_or_refused(error: MailProviderError) -> MailActionError {
     }
 }
 
+/// Whether a failure is worth trying again.
+///
+/// A refusal the server spelled out is not: asking a second time gets the same answer, and the
+/// person is shown it instead. Everything else — a dropped connection, a timeout, a server being
+/// restarted — is a moment rather than an answer.
 fn refused_or_not_now(error: &ImapError) -> MailActionError {
     match error {
         ImapError::No(_) | ImapError::Bad(_) => MailActionError::Refused,

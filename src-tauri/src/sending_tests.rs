@@ -16,7 +16,7 @@ use crate::application::deliver_outbox::{DeliverOutbox, Delivered};
 use crate::application::keep_draft::KeepDraft;
 use crate::application::send_message::SendMessage;
 use crate::infrastructure::attaching::FilesBeingAttached;
-use crate::infrastructure::imap::actions::ImapMailActions;
+use crate::infrastructure::imap::conversation::ImapMailActions;
 use crate::infrastructure::imap::{development_endpoint, imap_account, ImapProvider};
 use crate::infrastructure::secure_storage::database_key::DatabaseKey;
 use crate::infrastructure::smtp::SmtpSubmission;

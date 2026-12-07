@@ -694,7 +694,7 @@ where
         })
     }
 
-    /// The conversation this round acts in, opened the first time it is needed; nothing when the
+    /// The conversation this round acts in, reached the first time it is needed; nothing when the
     /// server cannot be reached.
     fn reached<'a, 'c>(
         &'a self,

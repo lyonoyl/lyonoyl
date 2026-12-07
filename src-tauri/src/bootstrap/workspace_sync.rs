@@ -10,6 +10,7 @@ use crate::application::deliver_outbox::{DeliverOutbox, Delivered};
 use crate::application::error::UseCaseError;
 use crate::application::sync::SyncAccount;
 use crate::application::watch::WatchAccount;
+use crate::infrastructure::imap::conversation::KeptConversations;
 use crate::infrastructure::sqlite::account_repository::SqliteAccountRepository;
 use crate::infrastructure::sqlite::activity::SqliteAccountActivity;
 use crate::infrastructure::sqlite::connection::SqlitePool;
@@ -40,6 +41,8 @@ pub struct WorkspaceSync {
     indexes: Indexes,
     runtime: tokio::runtime::Handle,
     credentials: crate::Credentials,
+    /// The conversation a push's rounds are told in, kept from one round to the next.
+    kept: Arc<KeptConversations>,
 }
 
 impl WorkspaceSync {
@@ -52,6 +55,7 @@ impl WorkspaceSync {
         Arc::new(Self {
             profile,
             indexes,
+            kept: KeptConversations::new(runtime.clone()),
             runtime,
             credentials,
         })
@@ -78,8 +82,14 @@ impl WorkspaceSync {
     /// Tells the server what the person asked for, one round at a time.
     ///
     /// The only path in this application that changes a mailbox, and it starts here: an account,
-    /// its credential, and a connection opened to act rather than to read.
-    fn empty_the_queue(&self, account_id: &str, number: i64) -> Result<Applied, AccountSyncError> {
+    /// its credential, and a connection opened to act rather than to read — or the one the round
+    /// before left in `kept`, which keeps this round's in turn.
+    fn empty_the_queue(
+        &self,
+        account_id: &str,
+        number: i64,
+        kept: Option<&Arc<KeptConversations>>,
+    ) -> Result<Applied, AccountSyncError> {
         let account = SqliteAccountRepository::new(self.profile.clone())
             .find(account_id)
             .map_err(|_| AccountSyncError::Failed)?
@@ -90,7 +100,7 @@ impl WorkspaceSync {
             .credential_for(&account)
             .map_err(|_| AccountSyncError::Failed)?;
 
-        let actions = super::mail_actions(&account, &credential, self.runtime.clone())
+        let actions = super::mail_actions(&account, &credential, self.runtime.clone(), kept)
             .map_err(|_| AccountSyncError::Failed)?;
 
         ApplyOperations::new(
@@ -150,7 +160,7 @@ impl WorkspaceSync {
 
         // The copy kept in the folder for sent mail goes over IMAP, on the same acting connection
         // the other changes use, with the same credential.
-        let keeping = super::mail_actions(&account, &credential, self.runtime.clone())
+        let keeping = super::mail_actions(&account, &credential, self.runtime.clone(), None)
             .map_err(|_| AccountSyncError::Failed)?;
 
         let outbox = SqliteOutbox::new(self.profile.clone());
@@ -332,10 +342,17 @@ impl WorkspaceSync {
     /// view reads it, and a move is read back by whoever called this, once they are done pushing:
     /// the number a message has where it went is the server's to give, and reading the whole
     /// account for it after every twenty instructions is fifty reads for one emptied trash.
-    fn push_now(&self, account_id: &str, number: i64) -> (Applied, Delivered) {
+    fn push_now(
+        &self,
+        account_id: &str,
+        number: i64,
+        kept: Option<&Arc<KeptConversations>>,
+    ) -> (Applied, Delivered) {
         let began = std::time::Instant::now();
 
-        let carried = self.empty_the_queue(account_id, number).unwrap_or_default();
+        let carried = self
+            .empty_the_queue(account_id, number, kept)
+            .unwrap_or_default();
 
         // After the instructions, and for the same reason they come first on the way out: they
         // were asked for first. A failure here is the outbox's own business — every message in it
@@ -428,7 +445,7 @@ fn changed_by(pass: &crate::application::sync::AccountPass) -> AccountChanged {
 impl AccountPush for WorkspaceSync {
     fn push(&self, account_id: &str) -> Result<Pushed, AccountSyncError> {
         let number = self.number_of(account_id)?;
-        let (carried, handed_over) = self.push_now(account_id, number);
+        let (carried, handed_over) = self.push_now(account_id, number, Some(&self.kept));
 
         Ok(Pushed {
             moved: carried.relocated > 0,
@@ -456,6 +473,10 @@ impl AccountPush for WorkspaceSync {
     fn read_back(&self, account_id: &str) -> Result<ReadBack, AccountSyncError> {
         let number = self.number_of(account_id)?;
         self.read_back_now(account_id, number)
+    }
+
+    fn hang_up(&self, account_id: &str) {
+        self.kept.hang_up(account_id);
     }
 }
 
@@ -525,7 +546,9 @@ impl WorkspaceSync {
         // What was filed before this pass, the pass has read: its message is let go now, and not
         // by the push below, which reads nothing.
         let _ = SqliteOutbox::new(self.profile.clone()).forget_filed(account_id);
-        let (carried, handed_over) = self.push_now(account_id, number);
+        // On a conversation of its own, signed out of when it is done: no round follows it to take
+        // up a kept one, and what the pushes keep is theirs.
+        let (carried, handed_over) = self.push_now(account_id, number, None);
 
         // What that moved, read back at once rather than a round later — and so are copies just
         // filed in the folder for sent mail; and what was waiting for that read, carried out behind
@@ -536,7 +559,7 @@ impl WorkspaceSync {
             if let Ok(read) = self.read_back_now(account_id, number) {
                 again = read;
                 if read.let_go > 0 {
-                    self.push_now(account_id, number);
+                    self.push_now(account_id, number, None);
                 }
             }
         }
@@ -1217,5 +1240,156 @@ mod tests {
             assert_eq!(in_a_persons_terms(&why), said, "{why:?} on screen");
             assert_eq!(as_the_journal_says_it(&why), written, "{why:?} in the log");
         }
+    }
+
+    /// A workspace whose one account reads its own mailbox on the development server, holding one
+    /// message a pass has read into the index, and an instruction to mark it read waiting.
+    ///
+    /// The folder goes last, after everything that has a file open in it.
+    struct WaitingHere {
+        sync: Arc<WorkspaceSync>,
+        _runtime: tokio::runtime::Runtime,
+        _folder: Folder,
+    }
+
+    impl WaitingHere {
+        fn on_the_development_server(name: &str) -> Self {
+            use crate::application::act_on_mail::ActOnMail;
+            use lyonoyl_domain::message::{FolderId, MessageId};
+            use lyonoyl_domain::operation::OperationTarget;
+
+            let folder = Folder::new(name);
+            let path = folder.0.join("profile.sqlite3");
+            let profile =
+                open_profile(&path, &DatabaseKey::for_a_test()).expect("the profile opens");
+            let mut connection = profile.get().expect("a connection");
+            migrate_profile(&mut connection, &path.display().to_string()).expect("migrations run");
+            drop(connection);
+
+            let address = crate::infrastructure::imap::corpus_mailbox::holding_nothing(name);
+            crate::infrastructure::imap::corpus_mailbox::save_into(
+                &address,
+                "INBOX",
+                "From: kappa@example.net\r\nTo: zeta@example.com\r\nSubject: Waiting\r\nMessage-ID: <waiting@example.com>\r\n\r\nsaid\r\n",
+            );
+            let account = MailAccount::new(
+                MailAccountSummary::new("acc-1", &address, "", "imap").expect("valid summary"),
+                ServerSettings::new("127.0.0.1", 1143, Encryption::None).expect("valid server"),
+                &address,
+            )
+            .expect("valid account");
+            SqliteAccountRepository::new(profile.clone())
+                .save(&account)
+                .expect("the account is kept");
+
+            let secrets = MasterPasswordStore::quick(folder.0.join("secrets"));
+            secrets
+                .choose(&SecretString::from("a master password".to_owned()))
+                .expect("the file is made");
+            let credentials = CachedCredentials::new(SecretStore::Master(Arc::new(secrets)));
+            credentials
+                .save(
+                    &CredentialRef::new("acc-1", CredentialPurpose::ImapPassword),
+                    &SecretString::from("lyonoyl".to_owned()),
+                )
+                .expect("the password is kept");
+
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .expect("a runtime");
+            let sync = WorkspaceSync::new(
+                profile.clone(),
+                Indexes::under(&folder.0, profile.clone(), DatabaseKey::for_a_test()),
+                runtime.handle().clone(),
+                credentials,
+            );
+
+            AccountSync::sync(&*sync, "acc-1").expect("the message is read into the index");
+            let (message, inbox) = sync.placed();
+            ActOnMail::new(SqliteOperationLog::new(profile.clone()))
+                .set_read(
+                    "acc-1",
+                    OperationTarget::new(
+                        MessageId::new(message as u64).expect("non-zero"),
+                        FolderId::new(inbox as u64).expect("non-zero"),
+                    ),
+                    true,
+                )
+                .expect("written down");
+
+            Self {
+                sync,
+                _runtime: runtime,
+                _folder: folder,
+            }
+        }
+
+        /// Whether the index holds the message read, which it does once the server has said so.
+        fn read(&self) -> bool {
+            let number = self
+                .sync
+                .number_of("acc-1")
+                .expect("the account has a number");
+            let flags: i64 = self
+                .sync
+                .index_of(number)
+                .expect("its index")
+                .get()
+                .expect("a connection")
+                .query_row("SELECT flags FROM message_placements", [], |row| row.get(0))
+                .expect("the message is in the index");
+            flags & 1 == 1
+        }
+    }
+
+    impl WorkspaceSync {
+        /// The one message in the account's index, and the folder it is placed in.
+        fn placed(&self) -> (i64, i64) {
+            let number = self.number_of("acc-1").expect("the account has a number");
+            self.index_of(number)
+                .expect("its index")
+                .get()
+                .expect("a connection")
+                .query_row(
+                    "SELECT message_id, folder_id FROM message_placements",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .expect("the message is in the index")
+        }
+    }
+
+    /// A push keeps the conversation its round was told in for the round after it, and ends it when
+    /// it hangs up.
+    #[test]
+    fn a_push_keeps_its_conversation_until_it_hangs_up() {
+        if !crate::dev_mail_server::answering() {
+            eprintln!("the development mail server is not running; skipping");
+            return;
+        }
+        let waiting = WaitingHere::on_the_development_server("workspace-push-keeps");
+
+        AccountPush::push(&*waiting.sync, "acc-1").expect("the queue is pushed");
+        assert!(waiting.read(), "the server was not told");
+        assert!(waiting.sync.kept.holds("acc-1"));
+
+        AccountPush::hang_up(&*waiting.sync, "acc-1");
+        assert!(!waiting.sync.kept.holds("acc-1"));
+    }
+
+    /// A round's own push opens a conversation and signs out of it: no round follows it to take up a
+    /// kept one, and one left kept would stay open beside every account until its next push.
+    #[test]
+    fn a_rounds_own_push_keeps_no_conversation() {
+        if !crate::dev_mail_server::answering() {
+            eprintln!("the development mail server is not running; skipping");
+            return;
+        }
+        let waiting = WaitingHere::on_the_development_server("workspace-round-keeps-none");
+
+        AccountSync::sync(&*waiting.sync, "acc-1").expect("the round passes");
+        assert!(waiting.read(), "the round's push did not tell the server");
+        assert!(!waiting.sync.kept.holds("acc-1"));
     }
 }
