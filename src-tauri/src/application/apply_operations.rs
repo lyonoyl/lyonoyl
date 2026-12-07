@@ -14,7 +14,7 @@ use crate::ports::mail_actions::{Acting, MailActionError, MailActions, Moving, S
 use crate::ports::op_log::{OperationId, OperationLog, OperationLogError, RecordedOperation};
 use crate::ports::placement::{Placements, Position};
 use lyonoyl_domain::folder::FolderRole;
-use lyonoyl_domain::message::FolderId;
+use lyonoyl_domain::message::{Flags, FolderId};
 use lyonoyl_domain::operation::{
     after_attempt, after_refusal, delete_mechanism, retry_after, when_the_message_cannot_be_found,
     Attempt, DeleteMechanism, OperationKind, OperationState, Stopped,
@@ -94,6 +94,17 @@ enum Together {
     Erase,
     /// Moved to this folder, the server hearing of it for the first time.
     MoveTo(FolderId),
+    /// Given this change of flags, however often the server heard of it before: told again, it
+    /// changes nothing.
+    Flags { add: Flags, remove: Flags },
+}
+
+/// What a telling of several says to the server: what they are told together as, with the folder
+/// a move goes to looked up.
+enum Telling {
+    Erase,
+    MoveTo(String),
+    Flags { add: Flags, remove: Flags },
 }
 
 /// Where the message an instruction names sits now, or what the instruction is without asking the
@@ -137,8 +148,9 @@ where
     /// conversation.
     ///
     /// Messages removed for good from one folder are told together, at the first of them, and so are
-    /// messages moved from one folder to one other the first time the server hears of it; each of
-    /// the others is written down at its own turn with the answer the server gave them all.
+    /// messages moved from one folder to one other the first time the server hears of it, and
+    /// messages in one folder given the same change of flags; each of the others is written down at
+    /// its own turn with the answer the server gave them all.
     pub fn execute(&self, account_id: &str, number: i64) -> Result<Applied, UseCaseError> {
         let mut applied = Applied::default();
         let mut conversation: Conversation<'_> = None;
@@ -294,7 +306,9 @@ where
                     None => return Ok(None),
                 }
             }
-            OperationKind::SetFlags { .. } => return Ok(None),
+            OperationKind::SetFlags { add, remove } => {
+                return Ok(Some(Together::Flags { add, remove }));
+            }
         };
 
         Ok((!waiting.already_told).then_some(Together::MoveTo(going_to)))
@@ -303,7 +317,7 @@ where
     /// Tells `first` together with every other in `rest` told the same way from the same mailbox,
     /// under the same generation: one command for all of them, rather than three or four for each.
     /// Answers with what `first` became and what each of the others did, which is the same answer
-    /// for all that were told.
+    /// for all that were told, but for a change of flags the index will not take onto one of them.
     ///
     /// Each is looked up now and used once, as one told alone is. One found nowhere, or in another
     /// mailbox, is left for its own turn: settled then as it would be alone, or told with the
@@ -324,10 +338,11 @@ where
 
         // A folder to move to that is no longer on this device stops the first as it would stop it
         // alone, and each of the others meets it at its own turn.
-        let destination = match how {
-            Together::Erase => None,
+        let telling = match how {
+            Together::Erase => Telling::Erase,
+            Together::Flags { add, remove } => Telling::Flags { add, remove },
             Together::MoveTo(folder) => match self.placements.mailbox_of(folder)? {
-                Some(mailbox) => Some(mailbox),
+                Some(destination) => Telling::MoveTo(destination),
                 None => {
                     let stopped =
                         Answer::Became(OperationState::Conflicted, Some(Stopped::FolderIsNotThere));
@@ -340,13 +355,13 @@ where
         // this telling: a message marked read and then filed would be filed first, and the mark
         // sent after it to the folder it left.
         let mut left_out = Vec::new();
-        let mut together = vec![(first.id, at.uid)];
+        let mut together = vec![(first.id, first.operation.target.folder, at.uid)];
         for one in rest {
             let message = one.operation.target.message;
             if !left_out.contains(&message) && self.together(number, one)? == Some(how) {
                 if let Found::At(there) = self.found(account_id, number, one, conversation)? {
                     if there.mailbox == at.mailbox && there.uid_validity == at.uid_validity {
-                        together.push((one.id, there.uid));
+                        together.push((one.id, one.operation.target.folder, there.uid));
                         continue;
                     }
                 }
@@ -364,7 +379,7 @@ where
         // out is told nothing, and the rest go without it.
         let mut withdrawn = Vec::new();
         let mut uids = Vec::new();
-        for (id, uid) in &together {
+        for (id, _, uid) in &together {
             match self.operations.about_to_tell(*id) {
                 Ok(()) => uids.push(*uid),
                 Err(OperationLogError::ChangedUnderneath) => withdrawn.push(*id),
@@ -376,30 +391,80 @@ where
         // where they were (RFC 6851, section 3.3). Refused untouched all the same: a pass finds those
         // where they went, and a refusal said to be part way would keep every one of them from
         // being taken back.
-        let told = match (uids.is_empty(), destination.as_deref()) {
-            (true, _) => Answer::Withdrawn,
-            (false, None) => heard(acting.carry_out(ServerAction::Erase {
-                mailbox: &at.mailbox,
-                uids: &uids,
-                uid_validity: at.uid_validity,
-            })),
-            (false, Some(destination)) => heard(acting.carry_out(ServerAction::MoveTo {
-                mailbox: &at.mailbox,
-                uid_validity: at.uid_validity,
-                destination,
-                moving: Moving::Together(&uids),
-            })),
-        };
-        let answer_for = |id: OperationId| match withdrawn.contains(&id) {
+        let told = match uids.is_empty() {
             true => Answer::Withdrawn,
-            false => told,
+            false => heard(acting.carry_out(match &telling {
+                Telling::Erase => ServerAction::Erase {
+                    mailbox: &at.mailbox,
+                    uids: &uids,
+                    uid_validity: at.uid_validity,
+                },
+                Telling::MoveTo(destination) => ServerAction::MoveTo {
+                    mailbox: &at.mailbox,
+                    uid_validity: at.uid_validity,
+                    destination,
+                    moving: Moving::Together(&uids),
+                },
+                Telling::Flags { add, remove } => ServerAction::SetFlags {
+                    mailbox: &at.mailbox,
+                    uids: &uids,
+                    uid_validity: at.uid_validity,
+                    add: *add,
+                    remove: *remove,
+                },
+            })),
         };
 
-        let others = together[1..]
-            .iter()
-            .map(|(id, _)| (*id, answer_for(*id)))
-            .collect();
-        Ok((answer_for(first.id), others))
+        // A change of flags the server took is written onto each copy now, before any of them is
+        // written off, as for one told alone.
+        let mut answers = Vec::with_capacity(together.len());
+        for (id, folder, uid) in together {
+            let answer = match (withdrawn.contains(&id), &telling) {
+                (true, _) => Answer::Withdrawn,
+                (false, Telling::Flags { add, remove }) => {
+                    let copy = Position {
+                        mailbox: at.mailbox.clone(),
+                        uid,
+                        uid_validity: at.uid_validity,
+                    };
+                    self.confirmed(folder, &copy, *add, *remove, told)
+                }
+                (false, _) => told,
+            };
+            answers.push((id, answer));
+        }
+        let (_, answer) = answers.remove(0);
+        Ok((answer, answers))
+    }
+
+    /// What a change of flags the server was told became, once the index holds what it said `OK` to.
+    ///
+    /// What the server said `OK` to is what it now holds, so it is written onto the copy before the
+    /// instruction is written off. The other order leaves a moment where neither the queue nor the
+    /// index says the message was read.
+    ///
+    /// An index that will not take it leaves the instruction waiting: telling a server the same flag
+    /// twice is harmless, and a flag the index never learns is one the next pass may never read
+    /// again.
+    fn confirmed(
+        &self,
+        folder: FolderId,
+        copy: &Position,
+        add: Flags,
+        remove: Flags,
+        told: Answer,
+    ) -> Answer {
+        match told {
+            Answer::Became(OperationState::Done, _)
+                if self
+                    .placements
+                    .confirmed_flags(folder, copy, add, remove)
+                    .is_err() =>
+            {
+                Answer::Became(OperationState::Pending, None)
+            }
+            other => other,
+        }
     }
 
     /// Resolves one instruction and tells the server, answering with what it has become.
@@ -423,36 +488,22 @@ where
         } = &position;
 
         match waiting.operation.kind {
+            // Handed out, a change of flags goes with the others alike (`tell_together`); told alone,
+            // it is the same telling for one.
             OperationKind::SetFlags { add, remove } => {
                 let outcome = self.tell(
                     conversation,
                     waiting.id,
                     ServerAction::SetFlags {
                         mailbox,
-                        uid: *uid,
+                        uids: std::slice::from_ref(uid),
                         uid_validity: *uid_validity,
                         add,
                         remove,
                     },
                 )?;
 
-                // What the server just said `OK` to is what it now holds, so it is written onto the
-                // copy here, before the instruction is written off. The other order leaves a
-                // moment where neither the queue nor the index says the message was read.
-                //
-                // An index that will not take it leaves the instruction waiting: telling a server
-                // the same flag twice is harmless, and a flag the index never learns is one the
-                // next pass may never read again.
-                if matches!(outcome, Answer::Became(OperationState::Done, _))
-                    && self
-                        .placements
-                        .confirmed_flags(target.folder, &position, add, remove)
-                        .is_err()
-                {
-                    return Ok(Answer::Became(OperationState::Pending, None));
-                }
-
-                Ok(outcome)
+                Ok(self.confirmed(target.folder, &position, add, remove, outcome))
             }
 
             OperationKind::MoveTo { folder } => {
@@ -1156,6 +1207,8 @@ mod tests {
         erased: Mutex<Vec<(String, Vec<u32>)>>,
         /// Each move it was told, as the mailbox, the destination and the numbers it named.
         moved: Mutex<Vec<(String, String, Vec<u32>)>>,
+        /// Each change of flags it was told.
+        marked: Mutex<Vec<Marking>>,
     }
 
     impl Default for Server {
@@ -1171,6 +1224,7 @@ mod tests {
                 in_turn: Mutex::default(),
                 erased: Mutex::new(Vec::new()),
                 moved: Mutex::new(Vec::new()),
+                marked: Mutex::new(Vec::new()),
             }
         }
     }
@@ -1201,6 +1255,10 @@ mod tests {
 
         fn moved(&self) -> Vec<(String, String, Vec<u32>)> {
             self.moved.lock().expect("test lock").clone()
+        }
+
+        fn marked(&self) -> Vec<Marking> {
+            self.marked.lock().expect("test lock").clone()
         }
     }
 
@@ -1247,6 +1305,21 @@ mod tests {
                     mailbox.to_owned(),
                     destination.to_owned(),
                     numbers,
+                ));
+            }
+            if let ServerAction::SetFlags {
+                mailbox,
+                uids,
+                add,
+                remove,
+                ..
+            } = action
+            {
+                self.0.marked.lock().expect("test lock").push((
+                    mailbox.to_owned(),
+                    uids.iter().map(|uid| uid.get()).collect(),
+                    add,
+                    remove,
                 ));
             }
 
@@ -2109,8 +2182,8 @@ mod tests {
         // The one that met it is charged its attempt. The rest were never said and are not.
         let queue = Queue::holding(vec![
             numbered(1, read()),
-            numbered(2, read()),
-            numbered(3, filed()),
+            numbered(2, filed()),
+            numbered(3, thrown_away()),
         ]);
         let server = Server::answering(Err(MailActionError::NotNow));
 
@@ -2843,5 +2916,220 @@ mod tests {
             queue.untouched.lock().expect("test lock").is_empty(),
             "copied on the server, and said to have never happened"
         );
+    }
+
+    /// A change of flags as the server heard it: the mailbox, the numbers it named, and the flags
+    /// added and taken away.
+    type Marking = (String, Vec<u32>, Flags, Flags);
+
+    fn unread() -> OperationKind {
+        OperationKind::SetFlags {
+            add: Flags::NONE,
+            remove: Flags::SEEN,
+        }
+    }
+
+    fn starred() -> OperationKind {
+        OperationKind::SetFlags {
+            add: Flags::FLAGGED,
+            remove: Flags::NONE,
+        }
+    }
+
+    /// An instruction to mark message `id` in folder 1 read.
+    fn marking(id: i64) -> RecordedOperation {
+        numbered(id, read())
+    }
+
+    fn marked(mailbox: &str, uids: &[u32], add: Flags) -> Marking {
+        (mailbox.to_owned(), uids.to_vec(), add, Flags::NONE)
+    }
+
+    /// Message `number` in folder 1, marked read.
+    fn read_on(number: u32) -> (FolderId, Uid, Flags, Flags) {
+        (
+            folder(1),
+            Uid::new(number).expect("non-zero"),
+            Flags::SEEN,
+            Flags::NONE,
+        )
+    }
+
+    #[test]
+    fn messages_marked_alike_in_one_folder_are_told_as_one() {
+        // A press over many is one instruction a message. Told one at a time, each opens the
+        // folder again and is a command of its own, every one a trip to the server and back.
+        let queue = Queue::holding(vec![marking(1), marking(2), marking(3)]);
+        let server = Server::default();
+
+        let applied = round(&queue, &in_the_inbox(3), &server);
+
+        assert_eq!(
+            server.marked(),
+            vec![marked("INBOX", &[41, 42, 43], Flags::SEEN)]
+        );
+        assert_eq!(server.told().len(), 1, "{:?}", server.told());
+        assert_eq!(
+            became(&queue),
+            vec![
+                (1, OperationState::Done, None),
+                (2, OperationState::Done, None),
+                (3, OperationState::Done, None),
+            ]
+        );
+        assert_eq!(applied.carried_out, 3);
+        assert_eq!(applied.relocated, 0, "a flag moves nothing");
+    }
+
+    #[test]
+    fn each_mark_the_server_took_is_written_onto_its_own_copy() {
+        let queue = Queue::holding(vec![marking(1), marking(2), marking(3)]);
+        let index = in_the_inbox(3);
+
+        round(&queue, &index, &Server::default());
+
+        assert_eq!(
+            *index.confirmed.lock().expect("test lock"),
+            vec![read_on(41), read_on(42), read_on(43)]
+        );
+    }
+
+    #[test]
+    fn marks_the_index_will_not_take_are_each_told_again_rather_than_forgotten() {
+        let queue = Queue::holding(vec![marking(1), marking(2), marking(3)]);
+        let index = Index {
+            will_not_take_it: true,
+            ..in_the_inbox(3)
+        };
+
+        let applied = round(&queue, &index, &Server::default());
+
+        assert_eq!(
+            became(&queue),
+            vec![
+                (1, OperationState::Pending, None),
+                (2, OperationState::Pending, None),
+                (3, OperationState::Pending, None),
+            ]
+        );
+        assert_eq!(applied.carried_out, 0);
+    }
+
+    #[test]
+    fn each_change_of_flags_is_told_its_own() {
+        let queue = Queue::holding(vec![
+            marking(1),
+            numbered(2, starred()),
+            marking(3),
+            numbered(4, starred()),
+        ]);
+        let server = Server::default();
+
+        round(&queue, &in_the_inbox(4), &server);
+
+        assert_eq!(
+            server.marked(),
+            vec![
+                marked("INBOX", &[41, 43], Flags::SEEN),
+                marked("INBOX", &[42, 44], Flags::FLAGGED),
+            ]
+        );
+    }
+
+    #[test]
+    fn marks_in_two_folders_or_two_generations_are_not_told_together() {
+        let renumbered = Position {
+            uid_validity: UidValidity::new(8).expect("non-zero"),
+            ..at("INBOX", 43)
+        };
+        let queue = Queue::holding(vec![marking(1), marking(2), marking(3)]);
+        let index = placing(vec![
+            (1, at("INBOX", 41)),
+            (2, at("Sent", 42)),
+            (3, renumbered),
+        ]);
+        let server = Server::default();
+
+        round(&queue, &index, &server);
+
+        assert_eq!(
+            server.marked(),
+            vec![
+                marked("INBOX", &[41], Flags::SEEN),
+                marked("Sent", &[42], Flags::SEEN),
+                marked("INBOX", &[43], Flags::SEEN),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_mark_told_before_goes_with_the_others() {
+        // Told again, a change of flags changes nothing, so there is nothing to ask first.
+        let told_before = RecordedOperation {
+            already_told: true,
+            ..marking(2)
+        };
+        let queue = Queue::holding(vec![marking(1), told_before, marking(3)]);
+        let server = Server::default();
+
+        round(&queue, &in_the_inbox(3), &server);
+
+        assert_eq!(
+            server.marked(),
+            vec![marked("INBOX", &[41, 42, 43], Flags::SEEN)]
+        );
+    }
+
+    #[test]
+    fn what_is_not_marked_alike_is_told_on_its_own_and_its_number_named_by_no_mark() {
+        let queue = Queue::holding(vec![marking(1), filing(2), erasing(3), marking(4)]);
+        let server = Server::default();
+
+        round(&queue, &in_the_inbox(4), &server);
+
+        assert_eq!(
+            server.marked(),
+            vec![marked("INBOX", &[41, 44], Flags::SEEN)]
+        );
+        assert_eq!(server.moved(), vec![moved("INBOX", "Archive", &[42])]);
+        assert_eq!(server.erased(), vec![("INBOX".to_owned(), vec![43])]);
+    }
+
+    #[test]
+    fn a_mark_does_not_go_ahead_of_an_earlier_change_to_its_message() {
+        // One read, then another unread and read again: told with the first, the last mark would
+        // reach the server before the one it undoes, and the message would end unread.
+        let read_again = RecordedOperation {
+            operation: numbered(2, read()).operation,
+            ..numbered(3, read())
+        };
+        let queue = Queue::holding(vec![marking(1), numbered(2, unread()), read_again]);
+        let server = Server::default();
+
+        round(&queue, &in_the_inbox(2), &server);
+
+        assert_eq!(
+            server.marked(),
+            vec![
+                marked("INBOX", &[41], Flags::SEEN),
+                ("INBOX".to_owned(), vec![42], Flags::NONE, Flags::SEEN),
+                marked("INBOX", &[42], Flags::SEEN),
+            ]
+        );
+    }
+
+    #[test]
+    fn marks_refused_are_each_let_go_and_nothing_is_written_back() {
+        let queue = Queue::holding(vec![marking(1), marking(2)]);
+        let index = in_the_inbox(2);
+
+        let applied = round(
+            &queue,
+            &index,
+            &Server::answering(Err(MailActionError::Refused)),
+        );
+
+        assert_eq!(applied.let_go, 2);
+        assert!(index.confirmed.lock().expect("test lock").is_empty());
     }
 }

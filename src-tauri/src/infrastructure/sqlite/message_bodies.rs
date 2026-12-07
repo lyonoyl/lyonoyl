@@ -1184,12 +1184,12 @@ said";
             &mut self,
             action: crate::ports::mail_actions::ServerAction<'_>,
         ) -> Result<(), crate::ports::mail_actions::MailActionError> {
-            if let crate::ports::mail_actions::ServerAction::SetFlags { mailbox, uid, .. } = action
+            if let crate::ports::mail_actions::ServerAction::SetFlags { mailbox, uids, .. } = action
             {
                 self.0
                     .lock()
                     .expect("test lock")
-                    .push((mailbox.to_owned(), uid.get()));
+                    .extend(uids.iter().map(|uid| (mailbox.to_owned(), uid.get())));
             }
             Ok(())
         }

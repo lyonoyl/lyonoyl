@@ -1822,7 +1822,7 @@ mod acting {
             &mut session,
             ServerAction::SetFlags {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
                 add: Flags::SEEN,
                 remove: Flags::NONE,
@@ -2737,7 +2737,7 @@ mod acting {
             &mut session,
             ServerAction::SetFlags {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
                 add: Flags::SEEN,
                 remove: Flags::NONE,
@@ -2770,7 +2770,7 @@ mod acting {
             &mut session,
             ServerAction::SetFlags {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
                 add: Flags::SEEN,
                 remove: Flags::NONE,
@@ -2800,10 +2800,71 @@ mod acting {
             &mut session,
             ServerAction::SetFlags {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
                 add: Flags::NONE,
                 remove: Flags::SEEN,
+            },
+        )
+        .await
+        .expect("the server did it");
+    }
+
+    #[tokio::test]
+    async fn marking_several_names_each_by_its_own_number_in_one_store() {
+        // Never as a range: 41:43 would mark 42, which nobody marked.
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 SELECT \"INBOX\"\r\n")
+            .read(b"* OK [UIDVALIDITY 7] .\r\n")
+            .read(b"A0002 OK [READ-WRITE] SELECT completed\r\n")
+            .write(b"A0003 UID STORE 7,41,43 +FLAGS.SILENT (\\Seen)\r\n")
+            .read(b"A0003 OK STORE completed\r\n");
+
+        let mut session = acting_session(script).await;
+
+        carry_out_on(
+            &mut session,
+            ServerAction::SetFlags {
+                mailbox: "INBOX",
+                uids: &[uid(7), uid(41), uid(43)],
+                uid_validity: generation(),
+                add: Flags::SEEN,
+                remove: Flags::NONE,
+            },
+        )
+        .await
+        .expect("the server did it");
+    }
+
+    #[tokio::test]
+    async fn a_change_of_several_adds_and_takes_away_over_the_same_set() {
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 SELECT \"INBOX\"\r\n")
+            .read(b"* OK [UIDVALIDITY 7] .\r\n")
+            .read(b"A0002 OK [READ-WRITE] SELECT completed\r\n")
+            .write(b"A0003 UID STORE 7,41,43 +FLAGS.SILENT (\\Seen)\r\n")
+            .read(b"A0003 OK STORE completed\r\n")
+            .write(b"A0004 UID STORE 7,41,43 -FLAGS.SILENT (\\Flagged)\r\n")
+            .read(b"A0004 OK STORE completed\r\n");
+
+        let mut session = acting_session(script).await;
+
+        carry_out_on(
+            &mut session,
+            ServerAction::SetFlags {
+                mailbox: "INBOX",
+                uids: &[uid(7), uid(41), uid(43)],
+                uid_validity: generation(),
+                add: Flags::SEEN,
+                remove: Flags::FLAGGED,
             },
         )
         .await
@@ -3308,7 +3369,7 @@ mod acting {
             &mut session,
             ServerAction::SetFlags {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
                 add: Flags::SEEN,
                 remove: Flags::FLAGGED,
@@ -3338,7 +3399,7 @@ mod acting {
             &mut session,
             ServerAction::SetFlags {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
                 add: Flags::SEEN,
                 remove: Flags::FLAGGED,
@@ -3367,7 +3428,7 @@ mod acting {
             &mut session,
             ServerAction::SetFlags {
                 mailbox: "Gone",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
                 add: Flags::SEEN,
                 remove: Flags::NONE,
@@ -3389,9 +3450,10 @@ mod acting {
     }
 
     fn marking_read() -> ServerAction<'static> {
+        static FORTY_TWO: std::sync::LazyLock<[Uid; 1]> = std::sync::LazyLock::new(|| [uid(42)]);
         ServerAction::SetFlags {
             mailbox: "INBOX",
-            uid: uid(42),
+            uids: &*FORTY_TWO,
             uid_validity: generation(),
             add: Flags::SEEN,
             remove: Flags::NONE,
@@ -3603,7 +3665,7 @@ mod acting {
             &mut session,
             ServerAction::SetFlags {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
                 add: Flags::NONE,
                 remove: Flags::SEEN,

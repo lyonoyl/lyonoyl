@@ -556,17 +556,17 @@ where
 
     match action {
         ServerAction::SetFlags {
-            uid, add, remove, ..
+            uids, add, remove, ..
         } => {
-            let uid = uid.get().to_string();
+            let set = each_by_its_number(uids);
 
             let added = named(add);
             if let Some(named) = &added {
-                store(session, &uid, &format!("+FLAGS.SILENT ({named})")).await?;
+                store(session, &set, &format!("+FLAGS.SILENT ({named})")).await?;
             }
             if let Some(named) = named(remove) {
                 // After flags were added, a refusal leaves them added.
-                store(session, &uid, &format!("-FLAGS.SILENT ({named})"))
+                store(session, &set, &format!("-FLAGS.SILENT ({named})"))
                     .await
                     .map_err(|error| {
                         if added.is_some() {

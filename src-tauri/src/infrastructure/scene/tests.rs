@@ -744,7 +744,7 @@ fn what_a_person_does_is_taken_and_goes_nowhere() {
     for action in [
         ServerAction::SetFlags {
             mailbox: "INBOX",
-            uid: uid(1),
+            uids: &[uid(1)],
             uid_validity: generation,
             add: Flags::SEEN,
             remove: Flags::NONE,

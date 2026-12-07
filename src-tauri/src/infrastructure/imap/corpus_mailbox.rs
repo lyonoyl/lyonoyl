@@ -463,7 +463,7 @@ fn a_mailbox_is_filled_with_the_corpus_once_and_started_over_when_it_holds_anyth
     let mark = || {
         act(|uids, uid_validity| ServerAction::SetFlags {
             mailbox: "INBOX",
-            uid: uids[0],
+            uids: &uids[..1],
             uid_validity,
             add: Flags::FLAGGED,
             remove: Flags::NONE,

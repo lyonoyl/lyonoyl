@@ -1551,7 +1551,7 @@ fn a_flag_set_through_the_acting_path_is_there_when_the_server_is_asked() {
     acting
         .carry_out(ServerAction::SetFlags {
             mailbox: "INBOX",
-            uid: Uid::new(uid).expect("non-zero"),
+            uids: &[Uid::new(uid).expect("non-zero")],
             uid_validity: generation_of(address, "INBOX"),
             add: Flags::SEEN,
             remove: Flags::NONE,
@@ -1568,7 +1568,7 @@ fn a_flag_set_through_the_acting_path_is_there_when_the_server_is_asked() {
     acting
         .carry_out(ServerAction::SetFlags {
             mailbox: "INBOX",
-            uid: Uid::new(uid).expect("non-zero"),
+            uids: &[Uid::new(uid).expect("non-zero")],
             uid_validity: generation_of(address, "INBOX"),
             add: Flags::NONE,
             remove: Flags::SEEN,
@@ -1739,6 +1739,81 @@ fn erasing_several_on_a_real_server_takes_those_and_leaves_the_rest() {
     assert!(
         left.contains("erase-several-marked"),
         "a message marked deleted by somebody else went with them: {left}"
+    );
+    remove_leftovers(address);
+}
+
+/// Several marked read at once on a real server: the messages named, each by its own number, are
+/// read, and a message numbered between them is not.
+#[test]
+fn marking_several_read_on_a_real_server_marks_those_and_leaves_the_rest() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    use crate::infrastructure::imap::actions::ImapMailActions;
+    use crate::infrastructure::imap::imap_account;
+    use crate::ports::mail_actions::ServerAction;
+    use lyonoyl_domain::message::{Flags, Uid};
+
+    let address = a_mailbox_of_its_own("acting-mark-several");
+    let address = address.as_str();
+
+    let first = deliver(address, "mark-several-first");
+    let unnamed = deliver(address, "mark-several-unnamed");
+    let second = deliver(address, "mark-several-second");
+    let third = deliver(address, "mark-several-third");
+    // Numbered between named ones: a range from the first to the third would take it.
+    assert!(
+        first < unnamed && unnamed < second && second < third,
+        "delivered in order: {first} {unnamed} {second} {third}"
+    );
+
+    let account = development_account("acc-1", address);
+    let actions = ImapMailActions::new(
+        imap_account(
+            &account,
+            &Credential::password(SecretString::from("lyonoyl".to_owned())),
+        ),
+        runtime().handle().clone(),
+    )
+    .expect("the acting adapter builds");
+    let named: Vec<Uid> = [first, second, third]
+        .into_iter()
+        .map(|uid| Uid::new(uid).expect("non-zero"))
+        .collect();
+
+    a_conversation(&actions)
+        .carry_out(ServerAction::SetFlags {
+            mailbox: "INBOX",
+            uids: &named,
+            uid_validity: generation_of(address, "INBOX"),
+            add: Flags::SEEN,
+            remove: Flags::NONE,
+        })
+        .expect("the server marks them read");
+
+    let flags_of = |uid: u32| {
+        on_the_server(&[
+            "fetch",
+            "-u",
+            address,
+            "flags",
+            "mailbox",
+            "INBOX",
+            "uid",
+            &uid.to_string(),
+        ])
+    };
+    for marked in [first, second, third] {
+        let flags = flags_of(marked);
+        assert!(flags.contains("\\Seen"), "{marked} is not read: {flags}");
+    }
+    let between = flags_of(unnamed);
+    assert!(
+        !between.contains("\\Seen"),
+        "a message nobody named was marked with them: {between}"
     );
     remove_leftovers(address);
 }
@@ -3007,5 +3082,96 @@ fn moved_far_away(port: u16, many: usize, at_once: usize) -> std::time::Duration
         many,
         "every one arrived: {arrived}"
     );
+    took
+}
+
+/// How long marking nine and a hundred and fifty read takes over a server a fifth of a second away
+/// for every command: each message told alone, and the messages of a round told together.
+///
+/// A conversation for each of the queue's rounds, as the queue opens one. A measurement rather than
+/// a check, so it runs only when asked for: `cargo test -p lyonoyl --lib -- --ignored --nocapture
+/// marking_read_over_a_slow_server`.
+#[test]
+#[ignore = "a measurement of about a minute and a half, run by hand"]
+fn marking_read_over_a_slow_server_alone_and_together() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    let port = farther_away(std::time::Duration::from_millis(100));
+    for many in [9, 150] {
+        let alone = marked_far_away(port, many, 1);
+        let together = marked_far_away(port, many, crate::application::apply_operations::ROUND);
+        eprintln!(
+            "{many} messages: each told alone {alone:?}, a round's told together {together:?}"
+        );
+        assert!(
+            together * 3 < alone,
+            "together took {together:?} against {alone:?} alone"
+        );
+    }
+}
+
+/// Fills a mailbox of its own with `many` unread messages, marks every one of them read over the
+/// server on `port`, `at_once` to a telling, and answers how long the marking took.
+fn marked_far_away(port: u16, many: usize, at_once: usize) -> std::time::Duration {
+    use crate::application::apply_operations::ROUND;
+    use crate::infrastructure::imap::actions::ImapMailActions;
+    use crate::infrastructure::imap::imap_account;
+    use crate::ports::mail_actions::ServerAction;
+    use lyonoyl_domain::message::{Flags, Uid};
+
+    let address = crate::infrastructure::imap::corpus_mailbox::holding_nothing(&format!(
+        "slow-mark-{many}-{at_once}"
+    ));
+    for one in 0..many {
+        save_into(&address, "INBOX", &a_message(&format!("slow-mark-{one}")));
+    }
+    let numbers = on_the_server(&["fetch", "-u", &address, "uid", "mailbox", "INBOX"]);
+    let uids: Vec<Uid> = numbers
+        .lines()
+        .filter_map(|line| line.strip_prefix("uid: "))
+        .map(|uid| Uid::new(uid.trim().parse().expect("a number")).expect("non-zero"))
+        .collect();
+    assert_eq!(uids.len(), many, "every message saved");
+    let unread = || on_the_server(&["search", "-u", &address, "mailbox", "INBOX", "UNSEEN"]);
+    assert_eq!(unread().lines().count(), many, "every message saved unread");
+
+    let account = MailAccount::new(
+        MailAccountSummary::new("acc-1", &address, "Test", "imap").expect("valid summary"),
+        ServerSettings::new("127.0.0.1", port, Encryption::None).expect("valid server"),
+        &address,
+    )
+    .expect("valid account");
+    let actions = ImapMailActions::new(
+        imap_account(
+            &account,
+            &Credential::password(SecretString::from("lyonoyl".to_owned())),
+        ),
+        runtime().handle().clone(),
+    )
+    .expect("the acting adapter builds");
+    let uid_validity = generation_of(&address, "INBOX");
+
+    let began = std::time::Instant::now();
+    for round in uids.chunks(ROUND) {
+        let mut conversation = a_conversation(&actions);
+        for telling in round.chunks(at_once) {
+            conversation
+                .carry_out(ServerAction::SetFlags {
+                    mailbox: "INBOX",
+                    uids: telling,
+                    uid_validity,
+                    add: Flags::SEEN,
+                    remove: Flags::NONE,
+                })
+                .expect("the server marks them read");
+        }
+    }
+    let took = began.elapsed();
+
+    let left = unread();
+    assert!(left.trim().is_empty(), "left unread: {left}");
     took
 }

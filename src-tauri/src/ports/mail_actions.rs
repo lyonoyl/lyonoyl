@@ -24,9 +24,17 @@ use lyonoyl_domain::outgoing::Outgoing;
 /// part of the address rather than a check a caller may remember to make.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServerAction<'a> {
+    /// Add and take away flags on the messages named, and nothing else.
+    ///
+    /// Several in one mailbox given the same change go as one command for what is added and one for
+    /// what is taken away. Told one at a time, every message opens the folder again and is a command
+    /// of its own, each a trip to the server and back: over a server a fifth of a second away,
+    /// marking 150 read takes 68 s told so and 7.8 s told a round at a time
+    /// (`marking_read_over_a_slow_server_alone_and_together` in `account_tests.rs`).
     SetFlags {
         mailbox: &'a str,
-        uid: Uid,
+        /// At least one, each a message of its own.
+        uids: &'a [Uid],
         uid_validity: UidValidity,
         add: Flags,
         remove: Flags,
