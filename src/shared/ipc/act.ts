@@ -130,10 +130,10 @@ export function deleteMessages(
 /**
  * Takes back the last filing of a message — the move, or the delete.
  *
- * Answers whether the message is coming back: the filing was still waiting or stopped before the
- * server heard of it, and is gone, or the server had carried it out, and a way back is asked for.
- * `false` when nothing can be done: deleted for good, forgotten, no longer where it was asked about,
- * or stopped after the server was told of it.
+ * Answers whether the message is coming back: the filing was still waiting or had stopped, and is
+ * gone, leaving whatever the server did of it, or the server had carried it out, and a way back is
+ * asked for. `false` when nothing can be done: deleted for good, forgotten, or no longer where it
+ * was asked about.
  */
 export function undoAction(
   messageId: string,

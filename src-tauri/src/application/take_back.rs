@@ -2,12 +2,11 @@
 //!
 //! Undo has two halves and they are different things. While an instruction is still waiting, taking
 //! it back is removing it: nothing happened, and nothing has to be undone. The same holds for one
-//! that stopped with nothing of it done—before the server heard of it, or refused outright the first
-//! time it did—which did not happen either. Once a server has carried it out there is nothing left
-//! to remove, and putting the message back is an instruction of its own — a second thing asked for,
-//! which goes through the queue like any other and can itself fail, wait or be shown as stopped. One
-//! that stopped after the server was told otherwise is neither: it may have been carried out in
-//! part, and stays on its row for a person to see.
+//! that stopped, which did not happen as asked: taken away, it leaves whatever the server did of
+//! it, and a move made as a copy whose original the server would not then remove leaves the message
+//! in both folders. Once a server has carried it out there is nothing left to remove, and putting
+//! the message back is an instruction of its own — a second thing asked for, which goes through the
+//! queue like any other and can itself fail, wait or be shown as stopped.
 //!
 //! What is taken back is always a filing — a move, or a delete. A flag changed since, the mark as
 //! read from opening the message, is not what a person is taking back.
@@ -26,14 +25,13 @@ use lyonoyl_domain::operation::{undoing, OperationKind, OperationState, Operatio
 /// What happened when somebody asked for a message back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TakenBack {
-    /// The filing had not happened — still waiting, or stopped with nothing of it done, before the
-    /// server heard of it or refused outright the first time it did — and now there is none.
+    /// The filing had not happened as asked — still waiting, or stopped — and now there is none.
+    /// What the server did of one that stopped stays: a copy made where it was going.
     Removed,
     /// It had gone, and a second instruction will put the message back.
     AskedFor,
     /// It cannot be undone — a message deleted for good, one this device has forgotten it ever
-    /// moved, one no longer where it was asked about, a filing that stopped after the server was
-    /// told of it and may have done some of it, or one asked for again from its row since it
+    /// moved, one no longer where it was asked about, or one asked for again from its row since it
     /// stopped.
     NotPossible,
 }
@@ -73,7 +71,7 @@ impl<L: OperationLog + Clone, P: Placements> TakeBack<L, P> {
         // out before it instead: that would change a message nobody asked about and say the undo
         // had worked.
         if settled.operation.state == OperationState::Conflicted {
-            return self.give_up(account_id, &settled, target);
+            return self.give_up(account_id, target);
         }
 
         let Some(back) = undoing(settled.operation.kind, target.folder) else {
@@ -98,23 +96,20 @@ impl<L: OperationLog + Clone, P: Placements> TakeBack<L, P> {
     /// Takes away a filing that stopped, so the message is what the index says it is, with nothing
     /// on its row any more.
     ///
-    /// Only one with nothing of it done: never told, or refused outright the first time the server
-    /// was. Told otherwise, it may have been carried out in part: a move made as a copy and then a
-    /// delete the server refused leaves the copy where it was going, and the original perhaps
-    /// marked deleted, so the row goes on saying the server would not do it. And
-    /// only while the index has the message where it was asked about: moved on another device
-    /// since, or deleted there, it is not in the folder it would be said to be back in. A stop that
-    /// says the message was not there is out of date once it is: a stop is drawn only on a row the
-    /// index holds, and that one says the message is missing from where it sits.
+    /// Told or not, and what the server did of it stays as it is: a move made as a copy whose
+    /// original the server then would not remove leaves the copy where it was going and the
+    /// original where it was, perhaps marked deleted, and a person taking it back is choosing both
+    /// over asking the server again for what it refuses. Only while the index has the message where
+    /// it was asked about: moved on another device since, or deleted there, it is not in the
+    /// folder it would be said to be back in, and a pass that reads that folder to its end takes
+    /// the stop away. A stop that says the message was not there is out of date once it is: a stop
+    /// is drawn only on a row the index holds, and that one says the message is missing from where
+    /// it sits.
     fn give_up(
         &self,
         account_id: &str,
-        stopped: &RecordedOperation,
         target: OperationTarget,
     ) -> Result<TakenBack, UseCaseError> {
-        if stopped.already_told {
-            return Ok(TakenBack::NotPossible);
-        }
         if self
             .placements
             .where_it_sits(target.folder, target.message)?
@@ -209,6 +204,21 @@ mod tests {
     }
 
     impl OperationLog for Queue {
+        fn stops(
+            &self,
+            _: &str,
+        ) -> Result<Vec<crate::ports::op_log::Stop>, crate::ports::op_log::OperationLogError>
+        {
+            unreachable!("putting a message back reads no folder")
+        }
+
+        fn clear_stops(
+            &self,
+            _: &[crate::ports::op_log::OperationId],
+        ) -> Result<usize, crate::ports::op_log::OperationLogError> {
+            unreachable!("putting a message back reads no folder")
+        }
+
         fn record_folded(
             &self,
             _: &[crate::ports::op_log::Asking],
@@ -491,9 +501,10 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_the_server_was_told_about_is_kept() {
-        // A move made as a copy and then a delete the server refused leaves the copy where it was
-        // going. Whatever the reason written, a stop the server heard of may be half carried out.
+    fn a_stop_the_server_was_told_about_is_taken_away_and_what_it_did_stays() {
+        // A move made as a copy whose original the server then would not remove leaves the copy
+        // where it was going: taken back, the stop goes, both copies stay, and nothing more is
+        // asked of the server. Whatever the reason written.
         for why in Stopped::ALL.into_iter().map(Some).chain([None]) {
             let queue = Queue {
                 told: true,
@@ -506,10 +517,29 @@ mod tests {
                 .execute("acc-1", 1, was_in_the_inbox())
                 .expect("answers");
 
-            assert_eq!(taken, TakenBack::NotPossible, "{why:?}");
-            assert!(given_up.lock().expect("test lock").is_empty(), "{why:?}");
+            assert_eq!(taken, TakenBack::Removed, "{why:?}");
+            assert_eq!(
+                *given_up.lock().expect("test lock"),
+                vec![was_in_the_inbox()],
+                "{why:?}"
+            );
             assert!(asked.lock().expect("test lock").is_empty(), "{why:?}");
         }
+    }
+
+    #[test]
+    fn a_stop_the_server_was_told_about_is_not_said_to_be_back_where_its_message_is_not() {
+        // Told or not, a message moved on another device since is not in the folder the line
+        // would say it is back in.
+        let queue = stopped_because(Some(Stopped::TheServerRefused));
+        let given_up = Arc::clone(&queue.given_up);
+
+        let taken = TakeBack::new(queue, Where::default())
+            .execute("acc-1", 1, was_in_the_inbox())
+            .expect("answers");
+
+        assert_eq!(taken, TakenBack::NotPossible);
+        assert!(given_up.lock().expect("test lock").is_empty());
     }
 
     #[test]

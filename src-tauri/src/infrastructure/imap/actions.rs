@@ -754,9 +754,16 @@ where
         };
 
         match line.parsed() {
-            Response::Done { status, .. } => {
+            Response::Done {
+                status,
+                outcome: Outcome { information, .. },
+                ..
+            } => {
                 return match status {
                     Status::Ok => Ok(()),
+                    Status::No if for_now(information.as_deref().unwrap_or_default()) => {
+                        Err(MailActionError::NotNow)
+                    }
                     Status::No | Status::Bad => Err(MailActionError::Refused),
                     _ => Err(MailActionError::NotNow),
                 };
@@ -803,14 +810,35 @@ fn not_now_or_refused(error: MailProviderError) -> MailActionError {
 
 /// Whether a failure is worth trying again.
 ///
-/// A refusal the server spelled out is not: asking a second time gets the same answer, and the
-/// person is shown it instead. Everything else — a dropped connection, a timeout, a server being
-/// restarted — is a moment rather than an answer.
+/// A refusal the server spelled out is not, unless it says it is a moment's matter ([`FOR_NOW`]):
+/// asking a second time gets the same answer, and the person is shown it instead. Everything else —
+/// a dropped connection, a timeout, a server being restarted — is a moment rather than an answer.
 fn refused_or_not_now(error: &ImapError) -> MailActionError {
     match error {
+        ImapError::No(said) if for_now(said) => MailActionError::NotNow,
         ImapError::No(_) | ImapError::Bad(_) => MailActionError::Refused,
         _ => MailActionError::NotNow,
     }
+}
+
+/// The codes a refusal of an instruction says it is a moment's matter by, from RFC 5530: a part of
+/// the server down, the mailbox in use by another session, a message being removed by one.
+///
+/// A reading pass takes these for now as well (`FOR_NOW`, in `answer.rs`), and a fourth beside
+/// them, `[OVERQUOTA]`, which is left out here. A move a quota refuses is refused until a person
+/// frees space: taken for now, it would be asked again every hour for as long as that takes, and
+/// the person would never be shown why it does not go.
+const FOR_NOW: [&str; 3] = ["[UNAVAILABLE]", "[INUSE]", "[EXPUNGEISSUED]"];
+
+/// Whether what a server said with a refusal carries one of the codes in [`FOR_NOW`], in any case.
+///
+/// The client library knows none of them, so each arrives in the server's own words, and the
+/// library hands those back only inside a description of the answer written for a developer. So a
+/// code is looked for anywhere in what it hands back, the way signing in looks for one
+/// (`too_busy_for_us`, in `mod.rs`).
+fn for_now(said: &str) -> bool {
+    let said = said.to_ascii_uppercase();
+    FOR_NOW.iter().any(|code| said.contains(code))
 }
 
 /// Where an account's mailboxes are changed: its own server, reached as its actions are.

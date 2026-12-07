@@ -70,8 +70,10 @@ pub enum OperationState {
     /// `UIDVALIDITY` changed underneath it, or this device moved the message a moment ago and no
     /// pass has read it into where it went. It is applied again once a pass has read the folder.
     NeedsReresolve,
-    /// It cannot be carried out and a person has to see it. Never reached silently, and never
-    /// cleaned up by anything but a person.
+    /// It cannot be carried out and a person has to see it. Never reached silently, and taken away
+    /// only by a person, or by a pass that finds the folder it is about without the message, read
+    /// to its end or gone from the account: a stop is shown on the message's row in that folder,
+    /// and with no row left there is nothing for a person to answer.
     Conflicted,
     /// The server did it.
     Done,
@@ -164,8 +166,9 @@ pub enum Attempt {
 /// What an operation becomes after the server has been told.
 ///
 /// The one thing this may never do is drop an instruction. Something that cannot be carried out
-/// becomes a conflict, which is a state a person is shown; it does not quietly disappear, and it
-/// is not retried for ever in the hope that a message that no longer exists comes back.
+/// becomes a conflict, which is a state a person is shown and which goes only as
+/// [`OperationState::Conflicted`] says; it is not retried for ever in the hope that a message that
+/// no longer exists comes back.
 pub fn after_attempt(outcome: Attempt) -> OperationState {
     match outcome {
         Attempt::Carried => OperationState::Done,

@@ -10,7 +10,7 @@ use rusqlite::{Transaction, TransactionBehavior};
 
 use crate::infrastructure::sqlite::connection::SqlitePool;
 use crate::ports::op_log::{
-    Asking, Fold, OperationId, OperationLog, OperationLogError, OwedRead, RecordedOperation,
+    Asking, Fold, OperationId, OperationLog, OperationLogError, OwedRead, RecordedOperation, Stop,
     WaitingToLeave, WentTo, Written,
 };
 use lyonoyl_domain::message::{Flags, FolderId, MessageId};
@@ -401,14 +401,12 @@ impl OperationLog for SqliteOperationLog {
             .execute(
                 // Every filing about this message that stopped, and only while it is stopped:
                 // asked again in the meantime it is waiting, or carried out, and removing it then
-                // would be taking back what the person has just asked for once more. Only one with
-                // nothing of it done—never told, or refused outright the first time—since one told
-                // otherwise may have been carried out in part; and never a flag, which is not a
-                // filing.
+                // would be taking back what the person has just asked for once more. Told or not:
+                // what the server did of it stays on the server either way. Never a flag, which is
+                // not a filing.
                 "DELETE FROM op_log
                  WHERE account_id = ?1 AND message_id = ?2 AND folder_id = ?3
-                   AND kind IN ('move', 'delete')
-                   AND state = 'conflicted' AND sent_at IS NULL",
+                   AND kind IN ('move', 'delete') AND state = 'conflicted'",
                 rusqlite::params![
                     account_id,
                     target.message.get() as i64,
@@ -677,6 +675,79 @@ impl OperationLog for SqliteOperationLog {
             .map_err(|_| OperationLogError::Unavailable)?;
 
         Ok(put_back)
+    }
+
+    fn stops(&self, account_id: &str) -> Result<Vec<Stop>, OperationLogError> {
+        let connection = self
+            .pool
+            .get()
+            .map_err(|_| OperationLogError::Unavailable)?;
+
+        let mut statement = connection
+            .prepare(
+                "SELECT id, message_id, folder_id FROM op_log
+                 WHERE account_id = ?1 AND state = 'conflicted'
+                 ORDER BY id ASC",
+            )
+            .map_err(|_| OperationLogError::Unavailable)?;
+
+        let rows = statement
+            .query_map([account_id], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            })
+            .map_err(|_| OperationLogError::Unavailable)?;
+
+        let mut stops = Vec::new();
+        for row in rows {
+            let (id, message, folder) = row.map_err(|_| OperationLogError::Unavailable)?;
+            stops.push(Stop {
+                id: OperationId(id),
+                target: OperationTarget::new(
+                    MessageId::new(message as u64).map_err(|_| OperationLogError::Corrupted)?,
+                    FolderId::new(folder as u64).map_err(|_| OperationLogError::Corrupted)?,
+                ),
+            });
+        }
+
+        Ok(stops)
+    }
+
+    fn clear_stops(&self, ids: &[OperationId]) -> Result<usize, OperationLogError> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+
+        let mut connection = self
+            .pool
+            .get()
+            .map_err(|_| OperationLogError::Unavailable)?;
+
+        // One change, however many there are, as a pass's reading back is.
+        let clearing = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| OperationLogError::Unavailable)?;
+
+        let mut cleared = 0;
+        for OperationId(id) in ids {
+            cleared += clearing
+                .execute(
+                    // Only while it is stopped: asked again since the pass asked, it is waiting or
+                    // carried out, and the person's latest word.
+                    "DELETE FROM op_log WHERE id = ?1 AND state = 'conflicted'",
+                    [id],
+                )
+                .map_err(|_| OperationLogError::Unavailable)?;
+        }
+
+        clearing
+            .commit()
+            .map_err(|_| OperationLogError::Unavailable)?;
+
+        Ok(cleared)
     }
 
     fn record(
@@ -2158,7 +2229,7 @@ mod tests {
     #[test]
     fn what_a_person_has_been_shown_is_not_taken_back_behind_their_back() {
         // A stop is theirs to decide about, and cancel never takes one away: only a person taking
-        // the message back gives it up, through give_up, and only one the server never heard of.
+        // the message back gives it up, through give_up.
         let db = TempProfile::new("cancel-conflicted");
         let log = db.log();
         let kind = OperationKind::MoveTo { folder: folder(9) };
@@ -2510,10 +2581,11 @@ mod tests {
     }
 
     #[test]
-    fn giving_up_keeps_a_stop_the_server_heard_of_and_takes_one_whose_message_was_not_there() {
-        // Told, the server may have carried out part of it: a move made as a copy and then a
-        // delete it refused leaves the copy where it was going. A stop saying the message was not
-        // there is never told, and whether the message is back is the caller's to ask.
+    fn giving_up_takes_a_stop_whether_or_not_the_server_heard_of_it() {
+        // Told, the server may have carried out part of it: a move made as a copy whose original
+        // it then would not remove leaves the copy where it was going, and that stays on the
+        // server, taking it back being choosing it over asking again. A stop saying the message
+        // was not there is never told, and whether the message is back is the caller's to ask.
         let db = TempProfile::new("give-up-kept");
         let log = db.log();
         let kind = OperationKind::MoveTo { folder: folder(9) };
@@ -2544,9 +2616,9 @@ mod tests {
         )
         .expect("it stops");
 
-        assert_eq!(log.give_up("acc-1", target(1, 1)).expect("readable"), 0);
+        assert_eq!(log.give_up("acc-1", target(1, 1)).expect("readable"), 1);
         assert_eq!(log.give_up("acc-1", target(2, 1)).expect("readable"), 1);
-        assert_eq!(rows_in(&db), 1);
+        assert_eq!(rows_in(&db), 0);
     }
 
     #[test]
@@ -2730,12 +2802,101 @@ mod tests {
     }
 
     #[test]
-    fn a_refusal_left_told_is_not_given_up() {
-        let db = TempProfile::new("refused-told");
+    fn the_stops_a_pass_weighs_are_every_kind_stopped_and_only_those() {
+        // A change of flags stops as well, when its message is not where it was asked about. What
+        // waits or was carried out is not a stop, and another account's are its own.
+        let db = TempProfile::new("stops");
+        db.pool
+            .get()
+            .expect("connection")
+            .execute(
+                "INSERT INTO mail_accounts (id, email, display_name, provider, index_id)
+                 VALUES ('acc-2', 'other@example.com', 'Other', 'imap', 2)",
+                [],
+            )
+            .expect("a second account");
         let log = db.log();
-        refused_move(&log);
+        let moves = stopped_instructions(&log, &[target(1, 1), target(2, 1)]);
+        log.record(
+            "acc-1",
+            &[],
+            Some(asked(
+                target(3, 1),
+                OperationKind::SetFlags {
+                    add: Flags::SEEN,
+                    remove: Flags::NONE,
+                },
+            )),
+        )
+        .expect("it is written");
+        let flags = log.due("acc-1", 10).expect("readable")[0].id;
+        log.attempted(
+            flags,
+            OperationState::Conflicted,
+            Some(Stopped::MessageIsNotThere),
+            Duration::ZERO,
+        )
+        .expect("it stops");
+        let kind = OperationKind::MoveTo { folder: folder(9) };
+        for (account, message) in [("acc-1", 4), ("acc-1", 5), ("acc-2", 6)] {
+            log.record(account, &[], Some(asked(target(message, 1), kind)))
+                .expect("it is written");
+        }
+        let carried = log.due("acc-1", 10).expect("readable")[1].id;
+        log.attempted(carried, OperationState::Done, None, Duration::ZERO)
+            .expect("it is carried out");
+        let elsewhere = log.due("acc-2", 10).expect("readable")[0].id;
+        log.attempted(
+            elsewhere,
+            OperationState::Conflicted,
+            Some(Stopped::FolderIsNotThere),
+            Duration::ZERO,
+        )
+        .expect("it stops");
 
-        assert_eq!(log.give_up("acc-1", target(1, 1)).expect("readable"), 0);
+        assert_eq!(
+            log.stops("acc-1").expect("readable"),
+            vec![
+                Stop {
+                    id: moves[0],
+                    target: target(1, 1)
+                },
+                Stop {
+                    id: moves[1],
+                    target: target(2, 1)
+                },
+                Stop {
+                    id: flags,
+                    target: target(3, 1)
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn clearing_stops_takes_away_only_what_is_still_stopped() {
+        // Asked again since the pass asked, a stop is the person's latest word and waits; one taken
+        // back meanwhile is gone already.
+        let db = TempProfile::new("clear-stops");
+        let log = db.log();
+        let ids = stopped_instructions(&log, &[target(1, 1), target(2, 1), target(3, 1)]);
+        log.try_again("acc-1", target(2, 1)).expect("readable");
+        log.give_up("acc-1", target(3, 1)).expect("readable");
+
+        assert_eq!(log.clear_stops(&ids).expect("readable"), 1);
+
+        assert_eq!(
+            log.settled_for("acc-1", target(1, 1)).expect("readable"),
+            None
+        );
+        assert_eq!(
+            log.outstanding_for("acc-1", target(2, 1))
+                .expect("readable")
+                .len(),
+            1,
+            "the one asked again is waiting still"
+        );
+        assert!(log.stops("acc-1").expect("readable").is_empty());
     }
 
     #[test]

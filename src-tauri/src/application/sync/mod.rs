@@ -378,6 +378,11 @@ where
         // next pass does instead.
         let owed = self.operations.owed_a_read(account_id).unwrap_or_default();
 
+        // What is stopped for a person, asked at the same moment for the same reason: a stop made
+        // after it may be about a message that reached its folder after the folder was read, and
+        // weighed against that reading it would be taken away with the message there.
+        let stops = self.operations.stops(account_id).unwrap_or_default();
+
         // Said before the reading rather than after it: a bar that learns the size of the job only
         // when the job is done is a bar that goes from nothing to full in one frame.
         self.progress.reading(account_id, pass.folders);
@@ -504,6 +509,25 @@ where
             .operations
             .folders_gone(account_id, &known)
             .unwrap_or(0) as u32;
+
+        // A stop whose folder was read to its end without its message, or is gone from the
+        // account, is about nothing a person could answer: it is shown only on the message's row
+        // in that folder, and with no row left, asking again stops it again and taking it back is
+        // refused, there being nowhere to say the message is back. Weighed on what the index holds
+        // now that the folder is read, and only a stop that stood before the reading began.
+        let about_nothing: Vec<_> = stops
+            .iter()
+            .filter(|stop| {
+                settled(stop.target.folder)
+                    && self
+                        .index
+                        .holds(stop.target.folder, stop.target.message)
+                        .ok()
+                        == Some(false)
+            })
+            .map(|stop| stop.id)
+            .collect();
+        let _ = self.operations.clear_stops(&about_nothing);
 
         // A message whose last copy went while this pass read is forgotten now, and not before:
         // one moved between two folders is back under its own name by the time both are read to
@@ -1510,6 +1534,12 @@ mod tests {
             named: Vec<u64>,
             /// The folders a pass said the account still has, by account.
             gone_asked: Arc<Mutex<Vec<StillThere>>>,
+            /// What the queue holds stopped for a person.
+            stops: Vec<crate::ports::op_log::Stop>,
+            /// How many folders had been read when the pass asked what is stopped.
+            stops_asked_after: Arc<Mutex<Option<usize>>>,
+            /// The stops the pass took away.
+            cleared: Arc<Mutex<Vec<OperationId>>>,
         }
 
         impl OperationLog for Queue {
@@ -1680,6 +1710,23 @@ mod tests {
                     .expect("test lock")
                     .push((account_id.to_owned(), still_there.to_vec()));
                 Ok(0)
+            }
+
+            fn stops(
+                &self,
+                _account_id: &str,
+            ) -> Result<Vec<crate::ports::op_log::Stop>, OperationLogError> {
+                *self.stops_asked_after.lock().expect("test lock") =
+                    Some(self.found.lock().expect("test lock").len());
+                Ok(self.stops.clone())
+            }
+
+            fn clear_stops(&self, ids: &[OperationId]) -> Result<usize, OperationLogError> {
+                self.cleared
+                    .lock()
+                    .expect("test lock")
+                    .extend_from_slice(ids);
+                Ok(ids.len())
             }
         }
 
@@ -1979,6 +2026,153 @@ mod tests {
             );
 
             assert_eq!(settled_by(&pass, &queue), vec![1]);
+        }
+
+        /// An instruction about `message` in `folder`, stopped for a person.
+        fn stopped(id: i64, message: u64, folder: u64) -> crate::ports::op_log::Stop {
+            crate::ports::op_log::Stop {
+                id: OperationId(id),
+                target: lyonoyl_domain::operation::OperationTarget::new(
+                    lyonoyl_domain::message::MessageId::new(message).expect("non-zero"),
+                    FolderId::new(folder).expect("non-zero"),
+                ),
+            }
+        }
+
+        /// The stops the pass took away, by the queue's names for them.
+        fn cleared_by(queue: &Queue) -> Vec<i64> {
+            queue
+                .cleared
+                .lock()
+                .expect("test lock")
+                .iter()
+                .map(|id| id.0)
+                .collect()
+        }
+
+        #[test]
+        fn a_stop_whose_folder_was_read_to_its_end_without_its_message_is_taken_away() {
+            // Moved or deleted on another device, or not there when the server was told: shown
+            // only on its row in that folder, the stop has no row left, and a person could neither
+            // ask again nor take it back.
+            let queue = Queue {
+                stops: vec![stopped(1, 1, 1)],
+                ..Queue::default()
+            };
+
+            let ((_, queue, _, _, _), _) = pass_over_holding(
+                7,
+                7,
+                queue,
+                &["INBOX", "Archive"],
+                std::time::Duration::ZERO,
+                &[],
+                &[],
+            );
+
+            assert_eq!(cleared_by(&queue), vec![1]);
+        }
+
+        #[test]
+        fn a_stop_whose_message_is_still_in_its_folder_is_kept() {
+            // It is on its row, for a person to ask again or take back.
+            let queue = Queue {
+                stops: vec![stopped(1, 1, 1), stopped(2, 2, 2)],
+                ..Queue::default()
+            };
+
+            let ((_, queue, _, _, _), _) = pass_over_holding(
+                7,
+                7,
+                queue,
+                &["INBOX", "Archive"],
+                std::time::Duration::ZERO,
+                &[],
+                &[(1, 1)],
+            );
+
+            assert_eq!(cleared_by(&queue), vec![2]);
+        }
+
+        #[test]
+        fn a_stop_in_a_folder_that_could_not_be_read_is_kept() {
+            // The folder may hold the message still.
+            let queue = Queue {
+                stops: vec![stopped(1, 1, 2), stopped(2, 2, 1)],
+                ..Queue::default()
+            };
+
+            let (_, queue, _, _, _) = pass_over_owing(
+                7,
+                7,
+                queue,
+                &["INBOX", "Archive"],
+                std::time::Duration::ZERO,
+                &[2],
+            );
+
+            assert_eq!(cleared_by(&queue), vec![2]);
+        }
+
+        #[test]
+        fn a_stop_in_a_folder_read_only_as_far_as_new_mail_is_kept() {
+            // The message may be past where the reading stopped.
+            let queue = Queue {
+                stops: vec![stopped(1, 1, 2), stopped(2, 2, 1)],
+                ..Queue::default()
+            };
+
+            let ((_, queue, _, _, _), _) = pass_stopping_short(
+                7,
+                7,
+                queue,
+                &["INBOX", "Archive"],
+                std::time::Duration::ZERO,
+                &[],
+                &[],
+                Vec::new(),
+                &[2],
+            );
+
+            assert_eq!(cleared_by(&queue), vec![2]);
+        }
+
+        #[test]
+        fn a_stop_in_a_folder_the_account_no_longer_has_is_taken_away() {
+            // Never read again, the folder has no row to show it on.
+            let queue = Queue {
+                stops: vec![stopped(1, 1, 9)],
+                ..Queue::default()
+            };
+
+            let ((_, queue, _, _, _), _) = pass_over_holding(
+                7,
+                7,
+                queue,
+                &["INBOX", "Archive"],
+                std::time::Duration::ZERO,
+                &[],
+                &[],
+            );
+
+            assert_eq!(cleared_by(&queue), vec![1]);
+        }
+
+        #[test]
+        fn what_is_stopped_is_asked_before_any_folder_is_read() {
+            // A stop made after the pass began may be about a message that reached its folder
+            // after the folder was read, and weighed against that reading it would be taken away
+            // with the message there.
+            let (_, queue, _, _, _) = pass_over_owing(
+                7,
+                7,
+                Queue::default(),
+                &["INBOX", "Archive"],
+                std::time::Duration::ZERO,
+                &[],
+            );
+
+            assert_eq!(*queue.stops_asked_after.lock().expect("test lock"), Some(0));
         }
 
         #[test]

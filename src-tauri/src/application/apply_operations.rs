@@ -67,8 +67,8 @@ enum Answer {
     Became(OperationState, Option<Stopped>),
     /// The server refused it, `untouched` when it did none of it. What a refusal becomes is the
     /// domain's (`after_refusal`): a filing stops, and a change of flags is let go. A filing
-    /// refused untouched the first time the server heard of it is written down as never told:
-    /// taken back, it is then taken away, since nothing happened.
+    /// refused untouched the first time the server heard of it is written down as never told, so
+    /// that asked again, a message gone from its folder is not taken for it carried out.
     Refused { untouched: bool },
     /// The server heard it and answered "not now", or stopped answering altogether. Written down
     /// as waiting, and nothing more is said to the server this round: whatever the reason, the
@@ -902,6 +902,21 @@ mod tests {
     }
 
     impl OperationLog for Queue {
+        fn stops(
+            &self,
+            _: &str,
+        ) -> Result<Vec<crate::ports::op_log::Stop>, crate::ports::op_log::OperationLogError>
+        {
+            unreachable!("carrying out an instruction reads no folder")
+        }
+
+        fn clear_stops(
+            &self,
+            _: &[crate::ports::op_log::OperationId],
+        ) -> Result<usize, crate::ports::op_log::OperationLogError> {
+            unreachable!("carrying out an instruction reads no folder")
+        }
+
         fn record_folded(
             &self,
             _: &[crate::ports::op_log::Asking],
@@ -1698,9 +1713,10 @@ mod tests {
 
     #[test]
     fn a_refusal_with_nothing_done_the_first_time_is_written_down_as_never_told() {
-        // Taken back, a filing the server never heard of is taken away: nothing happened. Written
-        // down after the stop, which is the only order the log takes it in: before, the
-        // instruction is still on its way, and the log refuses.
+        // Asked again, a filing the server never heard of that finds its message gone has not
+        // carried itself out: somebody else moved it. Written down after the stop, which is the
+        // only order the log takes it in: before, the instruction is still on its way, and the
+        // log refuses.
         let happened = std::sync::Arc::new(Mutex::new(Vec::new()));
         let queue = Queue {
             happened: happened.clone(),

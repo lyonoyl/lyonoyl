@@ -247,10 +247,10 @@ async fn what_emptying_takes(
 /// undo.
 ///
 /// Three answers, and the window hears two of them as one. Removed: the filing was still waiting,
-/// or stopped before the server heard of it. Asked for: the server had carried it out, and a way
-/// back is now in the queue like any other instruction. Or nothing that can be done, which is the
-/// one answered `false`: deleted for good, forgotten, no longer where it was asked about, stopped
-/// after the server was told of it, or of an account removed since.
+/// or had stopped, and whatever the server did of it stays. Asked for: the server had carried it
+/// out, and a way back is now in the queue like any other instruction. Or nothing that can be
+/// done, which is the one answered `false`: deleted for good, forgotten, no longer where it was
+/// asked about, or of an account removed since.
 #[tauri::command]
 pub async fn undo_action(
     app: tauri::AppHandle,

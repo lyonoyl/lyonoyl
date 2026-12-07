@@ -3337,6 +3337,130 @@ mod acting {
         assert_eq!(outcome, Err(MailActionError::Refused));
     }
 
+    /// The conversation as far as a mailbox opened for writing, on a server that offers `caps`.
+    fn opened_offering(caps: &'static [u8]) -> Builder {
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 SELECT \"INBOX\"\r\n")
+            .read(b"* OK [UIDVALIDITY 7] .\r\n")
+            .read(b"A0002 OK [READ-WRITE] SELECT completed\r\n")
+            .write(b"A0003 CAPABILITY\r\n")
+            .read(caps)
+            .read(b"A0003 OK CAPABILITY completed\r\n");
+        script
+    }
+
+    async fn moved(script: Builder) -> Result<(), MailActionError> {
+        let mut session = acting_session(script).await;
+        carry_out_on(
+            &mut session,
+            ServerAction::MoveTo {
+                mailbox: "INBOX",
+                uid_validity: generation(),
+                destination: "Archive",
+                moving: Moving::Together(&[uid(42)]),
+            },
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn a_move_the_server_puts_off_waits_for_a_later_round_rather_than_stopping() {
+        // `[INUSE]`: another session holds the mailbox. Asked again later the move goes, so it is
+        // not a refusal to stop and show a person.
+        let mut script = opened_offering(b"* CAPABILITY IMAP4rev1 MOVE UIDPLUS\r\n");
+        script
+            .write(b"A0004 UID MOVE 42 \"Archive\"\r\n")
+            .read(b"A0004 NO [INUSE] Mailbox is locked by another session\r\n");
+
+        assert_eq!(moved(script).await, Err(MailActionError::NotNow));
+    }
+
+    #[tokio::test]
+    async fn a_copy_the_server_puts_off_waits_with_nothing_done() {
+        let mut script = opened_offering(b"* CAPABILITY IMAP4rev1 UIDPLUS\r\n");
+        script
+            .write(b"A0004 UID COPY 42 \"Archive\"\r\n")
+            .read(b"A0004 NO [UNAVAILABLE] Backend temporarily down\r\n");
+
+        assert_eq!(moved(script).await, Err(MailActionError::NotNow));
+    }
+
+    #[tokio::test]
+    async fn a_removal_the_server_puts_off_after_the_copy_waits_rather_than_stopping() {
+        // Told again, the move finds its copy in the destination and asks only for the original
+        // to go.
+        let mut script = opened_offering(b"* CAPABILITY IMAP4rev1 UIDPLUS\r\n");
+        script
+            .write(b"A0004 UID COPY 42 \"Archive\"\r\n")
+            .read(b"A0004 OK COPY completed\r\n")
+            .write(b"A0005 UID STORE 42 +FLAGS.SILENT (\\Deleted)\r\n")
+            .read(b"A0005 OK STORE completed\r\n")
+            .write(b"A0006 UID EXPUNGE 42\r\n")
+            .read(b"A0006 NO [EXPUNGEISSUED] Another session is expunging\r\n");
+
+        assert_eq!(moved(script).await, Err(MailActionError::NotNow));
+    }
+
+    #[tokio::test]
+    async fn a_move_a_full_mailbox_refuses_stops_for_a_person_to_free_space() {
+        // Over quota is not a moment's matter: only a person freeing space ends it.
+        let mut script = opened_offering(b"* CAPABILITY IMAP4rev1 MOVE UIDPLUS\r\n");
+        script
+            .write(b"A0004 UID MOVE 42 \"Archive\"\r\n")
+            .read(b"A0004 NO [OVERQUOTA] Quota exceeded\r\n");
+
+        assert_eq!(moved(script).await, Err(MailActionError::Refused));
+    }
+
+    #[tokio::test]
+    async fn a_mailbox_the_server_cannot_open_now_waits_rather_than_stopping() {
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 SELECT \"INBOX\"\r\n")
+            .read(b"A0002 NO [UNAVAILABLE] Mail storage is not reachable\r\n");
+
+        assert_eq!(moved(script).await, Err(MailActionError::NotNow));
+    }
+
+    #[tokio::test]
+    async fn a_flag_the_server_puts_off_waits_rather_than_being_let_go() {
+        // A flag refused is let go, and the message keeps what the server holds; one put off is
+        // asked again. The code in lower case, which a server may write.
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 SELECT \"INBOX\"\r\n")
+            .read(b"* OK [UIDVALIDITY 7] .\r\n")
+            .read(b"A0002 OK [READ-WRITE] SELECT completed\r\n")
+            .write(b"A0003 UID STORE 42 +FLAGS.SILENT (\\Seen)\r\n")
+            .read(b"A0003 NO [inuse] Mailbox is locked\r\n");
+
+        let mut session = acting_session(script).await;
+
+        let outcome = carry_out_on(
+            &mut session,
+            ServerAction::SetFlags {
+                mailbox: "INBOX",
+                uids: &[uid(42)],
+                uid_validity: generation(),
+                add: Flags::SEEN,
+                remove: Flags::NONE,
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, Err(MailActionError::NotNow));
+    }
+
     #[tokio::test]
     async fn a_mark_the_server_refuses_before_an_erase_leaves_nothing_done() {
         let mut script = Builder::new();
