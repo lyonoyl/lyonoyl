@@ -61,7 +61,7 @@ impl SqliteMessageBodies {
         // it ends the pass over the whole account on every round, and the message never opens.
         let addressed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| read(raw)));
 
-        let Ok(Some(addressed)) = addressed else {
+        let Ok(Some(mut addressed)) = addressed else {
             // Bytes that are not a message, or that broke the parser, were still read, and reading
             // them again will not change what they are. Recorded anyway, or the pass asks for this
             // message every round for ever — which is the fault this column exists to end, coming
@@ -83,6 +83,15 @@ impl SqliteMessageBodies {
             crate::infrastructure::html::Read::Said(text) => Some(text),
             _ => None,
         };
+
+        // An opening from that text where the first two kilobytes held no words: a page whose head
+        // of styles runs past them leaves the opening nothing to be made of, and the words are
+        // here, taken out of all of the message.
+        if addressed.preview.is_none() {
+            addressed.preview = said
+                .as_deref()
+                .and_then(crate::infrastructure::imap::opening_from_text);
+        }
 
         // Only what is missing. A column another build filled in is not this one's to overwrite,
         // and `COALESCE` says that in the one place it has to be true.
@@ -918,6 +927,71 @@ said";
                 [message.get() as i64],
             )
             .expect("the row is emptied");
+    }
+
+    /// A row the list shows everything of but its opening, its words already in the index, so
+    /// that an opening arriving is the one thing that moves the epoch.
+    fn as_a_row_with_no_opening(index: &SeededIndex, message: MessageId) {
+        index
+            .pool
+            .get()
+            .expect("connection")
+            .execute(
+                "UPDATE messages
+                 SET subject = 'Invoice', sender = 'Zeta', preview = NULL, body_text = 'said'
+                 WHERE id = ?1",
+                [message.get() as i64],
+            )
+            .expect("the opening is emptied");
+    }
+
+    #[test]
+    fn a_page_whose_styles_fill_the_first_two_kilobytes_gets_its_opening_from_its_text() {
+        // The first two kilobytes of a page written only in HTML can be its head, and the parser's
+        // text of HTML leaves the head out: there is nothing to make an opening of. Its text is
+        // taken out of all of it.
+        let (index, store) = store("opening-from-the-text");
+        let message = a_message(&index);
+        as_a_row_with_no_opening(&index, message);
+        let before = epoch_of_the_folders(&index);
+        let page = format!(
+            "From: Zeta <zeta@example.com>\r\nSubject: Invoice\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
+             <html><head><style>{}</style></head><body><p>Hello Zeta, your invoice for March is ready to view.</p></body></html>",
+            ".button{color:#ffffff;background:#1a73e8;padding:12px 24px;border-radius:4px}".repeat(40)
+        );
+
+        store
+            .fill_in_missing(message, page.as_bytes())
+            .expect("read for what it says");
+
+        assert_eq!(
+            as_the_list_shows_it(&index, message).2.as_deref(),
+            Some("Hello Zeta, your invoice for March is ready to view.")
+        );
+        assert!(
+            epoch_of_the_folders(&index) > before,
+            "an opening arrived and the list was not told"
+        );
+    }
+
+    #[test]
+    fn an_opening_the_first_two_kilobytes_gave_is_kept_over_one_from_the_text() {
+        // The text for search is one line, and a quotation is told apart only by its lines: the
+        // opening from the first two kilobytes leaves the quotation out, and it is the one kept.
+        let (index, store) = store("opening-from-the-prefix");
+        let message = a_message(&index);
+        as_a_row_with_no_opening(&index, message);
+        let reply: &[u8] = b"From: Zeta <zeta@example.com>\r\nSubject: Re: Tuesday\r\n\r\n\
+Sounds good.\r\n\r\nKappa wrote:\r\n> Shall we meet at noon?\r\n";
+
+        store
+            .fill_in_missing(message, reply)
+            .expect("read for what it says");
+
+        assert_eq!(
+            as_the_list_shows_it(&index, message).2.as_deref(),
+            Some("Sounds good.")
+        );
     }
 
     #[test]

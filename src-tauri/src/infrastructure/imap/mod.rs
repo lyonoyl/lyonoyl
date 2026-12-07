@@ -20,7 +20,7 @@ mod envelope;
 pub(crate) mod pass;
 
 use answer::{answer_to, IfRefused};
-pub(crate) use envelope::described_whole;
+pub(crate) use envelope::{described_whole, opening_from_text};
 pub(crate) use pass::one_pass;
 
 pub mod actions;

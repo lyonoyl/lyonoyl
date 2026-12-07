@@ -811,7 +811,7 @@ fn profile_migrations() -> Migrations {
 /// `the_number_beside_the_index_migrations_is_how_many_there_are` now checks it against
 /// `user_version` and fails until this is bumped.
 #[cfg(test)]
-const INDEX_MIGRATIONS: usize = 34;
+const INDEX_MIGRATIONS: usize = 35;
 
 /// The version the index was at before message bodies were sealed on disk.
 ///
@@ -852,6 +852,12 @@ const WHILE_AN_OPENING_COULD_BE_ITS_ENCODING: usize = 32;
 /// Named for the same reason as the ones above it.
 #[cfg(test)]
 const WHILE_AN_OPENING_IN_ANOTHER_CHARSET_WAS_LEFT_BLANK: usize = 33;
+
+/// The version the index was at while an opening was made from the first two kilobytes alone.
+///
+/// Named for the same reason as the ones above it.
+#[cfg(test)]
+const WHILE_AN_OPENING_CAME_FROM_TWO_KILOBYTES_ALONE: usize = 34;
 
 /// The version the index was at while nothing said a folder's last reading was refused for a
 /// moment.
@@ -2383,6 +2389,19 @@ fn index_migrations() -> Migrations {
         )
         // Nothing to put back: a message read again is read whichever way the schema goes.
         .down("SELECT 1;"),
+        // 035: makes an opening from the text kept for search where the first two kilobytes held
+        // no words.
+        //
+        // A pass makes an opening from the first two kilobytes of a body, and a message read whole
+        // was described from the same two: a page whose head of styles runs past them left no
+        // words to make one of, and the row was blank. Reading a message whole makes its opening
+        // from its text where the two kilobytes give none (`opening_from_text` in
+        // `infrastructure/imap/envelope.rs`), and the text kept for search is that text, so a
+        // message already read gets its opening here rather than by being fetched again. One
+        // waiting to be read again is left to that reading.
+        Migration::up_with_hook("", openings_from_the_text_kept_for_search)
+            // Nothing to put back: an opening made here is the one reading the message makes.
+            .down("SELECT 1;"),
     ])
 }
 
@@ -2540,6 +2559,34 @@ fn rebuilt_carrying(transaction: &Transaction, sequence: bool) -> rusqlite::Resu
         transaction.execute_batch(&format!("{sql};"))?;
     }
 
+    Ok(())
+}
+
+/// Gives every message read whole that has no opening one made from its text for search.
+///
+/// The openings are gathered first and written after, so no row is written under the reading that
+/// walks the table. Each text is held only while its opening is made.
+fn openings_from_the_text_kept_for_search(transaction: &Transaction) -> rusqlite::Result<()> {
+    let mut reading = transaction.prepare(
+        "SELECT id, body_text FROM messages
+         WHERE preview IS NULL AND body_text IS NOT NULL AND read_whole_at IS NOT NULL",
+    )?;
+    let openings = reading
+        .query_map([], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?
+        .filter_map(|row| {
+            row.map(|(id, text)| {
+                crate::infrastructure::imap::opening_from_text(&text).map(|opening| (id, opening))
+            })
+            .transpose()
+        })
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    let mut giving = transaction.prepare("UPDATE messages SET preview = ?2 WHERE id = ?1")?;
+    for (id, opening) in openings {
+        giving.execute((id, opening))?;
+    }
     Ok(())
 }
 

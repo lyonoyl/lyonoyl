@@ -217,9 +217,27 @@ fn preview_of(header: &[u8], body: &[u8]) -> Option<String> {
         false => decoded,
     };
 
+    opening_of(&decoded)
+}
+
+/// An opening made from a message's text rather than from the first two kilobytes of its body.
+///
+/// For a message whose first two kilobytes held no words — a page whose head of styles runs past
+/// the cut — once it has been read whole: its text for search is taken out of all of it, behind the
+/// guards every whole message goes through (`text_to_index`). The same steps make the opening as
+/// make it from the prefix, over as many characters as a pass reads bytes of a body, so a long
+/// message costs no more than a short one. That text is one line, and a quotation is told apart by
+/// its lines, so one stays in what this makes; a page of markup marks none in lines anyway.
+pub(crate) fn opening_from_text(text: &str) -> Option<String> {
+    let start: String = text.chars().take(PREVIEW_BYTES).collect();
+    opening_of(&start)
+}
+
+/// The line the list shows under a subject, out of a message's text.
+fn opening_of(text: &str) -> Option<String> {
     // What a person wrote, not what they wrote it under. A reply quotes the message it answers,
     // and a preview of that is a preview of something already read.
-    let written = without_quoted_reply(&decoded);
+    let written = without_quoted_reply(text);
 
     // One line, however the message was wrapped: the list gives it three lines of its own and
     // decides where they break.
