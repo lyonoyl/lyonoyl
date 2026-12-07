@@ -1951,6 +1951,79 @@ fn openings_that_were_really_markup_are_cleared_on_upgrade() {
 }
 
 #[test]
+fn openings_that_are_a_run_of_an_encoding_are_cleared_and_read_again_on_upgrade() {
+    let mut connection = Connection::open_in_memory().expect("in-memory database opens");
+    index_migrations()
+        .to_version(&mut connection, WHILE_AN_OPENING_COULD_BE_ITS_ENCODING)
+        .expect("the previous schema applies");
+
+    connection
+        .execute_batch(
+            "INSERT INTO messages (id, account_id, received_at, preview, read_whole_at)
+                 VALUES (1, 1, 0, 'DQoNCg0K0KvQq9Cr0KvQq9Cr0KvQq9CX0LTRgNCw0LLRgdGC0LLRg9C50YLQtSwg0JfQtdGC0LAh INCd0LDQv9C+0LzQuNC90LDQtdC8LCDRh9GC0L4g0LLRgdGC0YDQtdGH0LAg0L/QviDQv9GA0L7Q', 1700000000),
+                        (2, 1, 0, 'DQrH5PDg4vHy4vPp8uUsIMfl8uAhIM3g7+7s6O3g5ewsIPfy7iDi8fLw5ffgIO/uIO/w7uXq8vMg7+Xw5e3u8ejy8f8g7eAg9+Xy4uXw4ywg4iDy7iDm5SDi8OXs', NULL),
+                        (3, 1, 0, '=D0=98=D1=82=D0=B0=D0=BA.. =D0=97=D0=B4=D1=80=D0=B0=D0=B2=D1=81=D1=82=D0=B2= =D1=83=D0=B9=D1=82=D0=B5, =D0=97=D0=B5=D1=82=D0=B0!', 1700000000),
+                        (4, 1, 0, 'Здравствуйте, Зета! Напоминаем, что встреча по проекту переносится на четверг, в то же время.', 1700000000),
+                        (5, 1, 0, 'Hi Zeta just checking in are you still planning to use Example Pay for cross border payments', 1700000000),
+                        (6, 1, 0, 'Set width = 960, height = 640, scale = 2, depth = 24 and rate = 60, then run the export again.', 1700000000),
+                        (7, 1, 0, 'Zq7Xw2Pp9Lm4Nt8Rv3Ks6Hy1Bc5Df0Gj2Wq7Ex4Ua9Io3Ys8Tm1Vn6Ob5Ck0Rl7', 1700000000),
+                        (8, 1, 0, NULL, 1700000000),
+                        (9, 1, 0, 'https://example.com/account/verify?token=A1B2C3D4E5F6A7B8C9D0E1F2A3B4C5D6E7F8A9B0C1D2', 1700000000),
+                        (10, 1, 0, '======================================== Your order is on its way ======================================== It left the warehouse this morning.', 1700000000);",
+        )
+        .expect("rows written by the build with the defect");
+
+    migrate_index(&mut connection, ":memory:").expect("upgrade applies");
+
+    let rows: Vec<(Option<String>, Option<i64>)> = connection
+        .prepare("SELECT preview, read_whole_at FROM messages ORDER BY id")
+        .expect("readable")
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .expect("rows")
+        .map(|row| row.expect("row"))
+        .collect();
+
+    assert_eq!(
+        rows[0],
+        (None, None),
+        "base64 in lines is cleared and read again"
+    );
+    assert_eq!(rows[1], (None, None), "and base64 in one run");
+    assert_eq!(rows[2], (None, None), "and a run of escapes");
+    assert_eq!(
+        rows[3].1,
+        Some(1700000000),
+        "a Russian opening is left as it was read"
+    );
+    assert!(rows[3].0.is_some(), "a Russian opening is kept");
+    assert!(
+        rows[4].0.is_some() && rows[4].1.is_some(),
+        "words with nothing between them but spaces are words"
+    );
+    assert!(
+        rows[5].0.is_some() && rows[5].1.is_some(),
+        "an equals sign a person typed is not an escape"
+    );
+    assert!(
+        rows[6].0.is_some() && rows[6].1.is_some(),
+        "a code of that alphabet, longer than a word and shorter than a message, is kept"
+    );
+    assert_eq!(
+        rows[7],
+        (None, Some(1700000000)),
+        "a message with no opening is not read again for it"
+    );
+    assert!(
+        rows[8].0.is_some() && rows[8].1.is_some(),
+        "a link is one long word, and not of that alphabet"
+    );
+    assert!(
+        rows[9].0.is_some() && rows[9].1.is_some(),
+        "a line of equals signs is not a run of escapes"
+    );
+}
+
+#[test]
 fn the_index_schema_applies_and_is_idempotent() {
     let mut connection = Connection::open_in_memory().expect("in-memory database opens");
     migrate_index(&mut connection, ":memory:").expect("first run applies the schema");

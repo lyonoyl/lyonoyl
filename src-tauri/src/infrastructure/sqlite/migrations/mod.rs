@@ -811,7 +811,7 @@ fn profile_migrations() -> Migrations {
 /// `the_number_beside_the_index_migrations_is_how_many_there_are` now checks it against
 /// `user_version` and fails until this is bumped.
 #[cfg(test)]
-const INDEX_MIGRATIONS: usize = 32;
+const INDEX_MIGRATIONS: usize = 33;
 
 /// The version the index was at before message bodies were sealed on disk.
 ///
@@ -840,6 +840,12 @@ const WHILE_IT_CARRIED_WHAT_NOTHING_READ: usize = 30;
 /// Named for the same reason as the ones above it.
 #[cfg(test)]
 const WHILE_A_MESSAGE_HELD_TWICE_KEPT_ITS_FOLDER: usize = 31;
+
+/// The version the index was at while an opening could be a run of its own encoding.
+///
+/// Named for the same reason as the ones above it.
+#[cfg(test)]
+const WHILE_AN_OPENING_COULD_BE_ITS_ENCODING: usize = 32;
 
 /// The version the index was at while nothing said a folder's last reading was refused for a
 /// moment.
@@ -2331,6 +2337,28 @@ fn index_migrations() -> Migrations {
                  ON CONFLICT(folder_id, day) DO UPDATE SET messages = messages + 1;
              END;",
         ),
+        // 033: clears the openings that are a run of an encoding, and reads their messages again.
+        //
+        // The prefix a pass reads is cut at a byte count, and a letter outside ASCII takes two
+        // bytes or more. Cut inside one, the salvage refused the whole run and kept its encoding,
+        // and the list showed a line of base64, or of `=D0=9E` escapes, under the subject. The rule
+        // is the one `reads_as_encoding` in `infrastructure/imap/envelope.rs` keeps for every
+        // opening made now. Filling in an opening is part of reading a message whole, and a
+        // message read whole is not fetched again, so the reading is undone too: the round that
+        // reads mail whole reads these once more, over the network, and the opening it makes is
+        // the one the salvage makes now.
+        Migration::up(
+            "UPDATE messages
+             SET preview = NULL, read_whole_at = NULL
+             WHERE length(replace(preview, ' ', '')) >= 64
+               AND ((preview NOT GLOB '*[^A-Za-z0-9+/= ]*'
+                     AND length(replace(preview, ' ', ''))
+                         >= 40 * (length(preview) - length(replace(preview, ' ', '')) + 1))
+                    OR preview GLOB '*=[0-9A-F][0-9A-F]=[0-9A-F][0-9A-F]=[0-9A-F][0-9A-F]*');",
+        )
+        // Nothing to put back: what was cleared was never worth keeping, and the messages are
+        // read again whichever way the schema goes.
+        .down("SELECT 1;"),
     ])
 }
 

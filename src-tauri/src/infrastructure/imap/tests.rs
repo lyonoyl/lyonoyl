@@ -691,6 +691,196 @@ fn markup_sent_as_base64_shows_its_words_and_not_its_tags() {
 }
 
 #[test]
+fn russian_sent_as_base64_and_cut_inside_a_letter_shows_its_words() {
+    // The prefix is cut at a byte count, and a letter outside ASCII takes more than one byte. Cut
+    // inside one, the decoded run ends with half a letter, and the whole run was taken for
+    // something other than text: the list showed the encoding under a Russian subject.
+    let envelope = envelope_of(
+        &header(&["From: zeta@example.com", "Content-Type: multipart/alternative; boundary=\"alt\""]),
+        b"--alt\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\nDQoNCg0K0KvQq9Cr0KvQq9Cr0KvQq9CX0LTRgNCw0LLRgdGC0LLRg9C50YLQtSwg0JfQtdGC0LAh\r\nINCd0LDQv9C+0LzQuNC90LDQtdC8LCDRh9GC0L4g0LLRgdGC0YDQtdGH0LAg0L/QviDQv9GA0L7Q\r\ntdC60YLRgyDQv9C10YDQtdC90L7RgdC40YLRgdGPINC90LAg0YfQtdGC0LLQtdGA0LMsINCyINGC\r\n0L4g0LbQtSDQstGA0LXQvNGPLiDQldGB0LvQuCDRh9C10YLQstC10YDQsyDQstCw0Lwg0L3QtSDQ\r\nv9C+0LTRhdC+0LTQuNGCLCDQvtGC0LLQtdGC0YzRgtC1INC90LAg0Y3RgtC+INC/0LjRgdGM0LzQ\r\nviDQuCDQv9GA0LXQtNC70L7QttC40YLQtSDQtNGA0YPQs9C+0Lkg0LTQtdC90YwuINCX0LTRgNCw\r\n0LLRgdGC0LLRg9C50YLQtSwg0JfQtdGC0LAhINCd0LDQv9C+0LzQuNC90LDQtdC8LCDRh9GC0L4g\r\n0LLRgdGC0YDQtdGH0LAg0L/QviDQv9GA0L7QtdC60YLRgyDQv9C10YDQtdC90L7RgdC40YLRgdGP\r\nINC90LAg0YfQtdGC0LLQtdGA0LMsINCyINGC0L4g0LbQtSDQstGA0LXQvNGPLiDQldGB0LvQuCDR\r\nh9C10YLQstC10YDQsyDQstCw0Lwg0L3QtSDQv9C+0LTRhdC+0LTQuNGCLCDQvtGC0LLQtdGC0YzR\r\ngtC1INC90LAg0Y3RgtC+INC/0LjRgdGM0LzQviDQuCDQv9GA0LXQtNC70L7QttC40YLQtSDQtNGA\r\n0YPQs9C+0Lkg0LTQtdC90YwuINCX0LTRgNCw0LLRgdGC0LLRg9C50YLQtSwg0JfQtdGC0LAhINCd\r\n0LDQv9C+0LzQuNC90LDQtdC8LCDRh9GC0L4g0LLRgdGC0YDQtdGH0LAg0L/QviDQv9GA0L7QtdC6\r\n0YLRgyDQv9C10YDQtdC90L7RgdC40YLRgdGPINC90LAg0YfQtdGC0LLQtdGA0LMsINCyINGC0L4g\r\n0LbQtSDQstGA0LXQvNGPLiDQldGB0LvQuCDRh9C10YLQstC10YDQsyDQstCw0Lwg0L3QtSDQv9C+\r\n0LTRhdC+0LTQuNGCLCDQvtGC0LLQtdGC0YzRgtC1INC90LAg0Y3RgtC+INC/0LjRgdGM0LzQviDQ\r\nuCDQv9GA0LXQtNC70L7QttC40YLQtSDQtNGA0YPQs9C+0Lkg0LTQtdC90YwuINCX0LTRgNCw0LLR\r\ngdGC0LLRg9C50YLQtSwg0JfQtdGC0LAhINCd0LDQv9C+0LzQuNC90LDQtdC8LCDRh9GC0L4g0LLR\r\ngdGC0YDQtdGH0LAg0L/QviDQv9GA0L7QtdC60YLRgyDQv9C10YDQtdC90L7RgdC40YLRgdGPINC9\r\n0LAg0YfQtdGC0LLQtdGA0LMsINCyINGC0L4g0LbQtSDQstGA0LXQvNGPLiDQldGB0LvQuCDRh9C1\r\n0YLQstC10YDQsyDQstCw0Lwg0L3QtSDQv9C+0LTRhdC+0LTQuNGCLCDQvtGC0LLQtdGC0YzRgtC1\r\nINC90LAg0Y3RgtC+INC/0LjRgdGM0LzQviDQuCDQv9GA0LXQtNC70L7QttC40YLQtSDQtNGA0YPQ\r\ns9C+0Lkg0LTQtdC90YwuINCX0LTRgNCw0LLRgdGC0LLRg9C50YLQtSwg0JfQtdGC0LAhINCd0LDQ\r\nv9C+0LzQuNC90LDQtdC8LCDRh9GC0L4g0LLRgdGC0YDQtdGH0LAg0L/QviDQv9GA0L7QtdC60YLR\r\ngyDQv9C10YDQtdC90L7RgdC40YLRgdGPINC90LAg0YfQtdGC0LLQtdGA0LMsINCyINGC0L4g0LbQ\r\ntSDQstGA0LXQv",
+        Some(1),
+        None,
+        Flags::NONE,
+    );
+
+    let preview = envelope
+        .preview
+        .expect("a Russian message in base64 has a preview");
+    assert!(
+        preview.contains("Напоминаем, что встреча по проекту"),
+        "the preview does not carry the words: {preview:?}"
+    );
+    assert!(
+        !preview.contains("DQoNCg"),
+        "the preview is the encoding rather than the message: {preview:?}"
+    );
+}
+
+#[test]
+fn russian_sent_as_quoted_printable_and_cut_inside_a_letter_shows_its_words() {
+    // The same cut in the other encoding: the two escapes of one letter fall either side of it.
+    let envelope = envelope_of(
+        &header(&["From: zeta@example.com", "Content-Type: multipart/alternative; boundary=\"alt\""]),
+        b"--alt\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n=D0=98=D1=82=D0=B0=D0=BA.. =D0=97=D0=B4=D1=80=D0=B0=D0=B2=D1=81=D1=82=D0=B2=\r\n=D1=83=D0=B9=D1=82=D0=B5, =D0=97=D0=B5=D1=82=D0=B0! =D0=9D=D0=B0=D0=BF=D0=\r\n=BE=D0=BC=D0=B8=D0=BD=D0=B0=D0=B5=D0=BC, =D1=87=D1=82=D0=BE =D0=B2=D1=81=D1=\r\n=82=D1=80=D0=B5=D1=87=D0=B0 =D0=BF=D0=BE =D0=BF=D1=80=D0=BE=D0=B5=D0=BA=D1=\r\n=82=D1=83 =D0=BF=D0=B5=D1=80=D0=B5=D0=BD=D0=BE=D1=81=D0=B8=D1=82=D1=81=D1=\r\n=8F =D0=BD=D0=B0 =D1=87=D0=B5=D1=82=D0=B2=D0=B5=D1=80=D0=B3, =D0=B2 =D1=82=\r\n=D0=BE =D0=B6=D0=B5 =D0=B2=D1=80=D0=B5=D0=BC=D1=8F. =D0=95=D1=81=D0=BB=D0=\r\n=B8 =D1=87=D0=B5=D1=82=D0=B2=D0=B5=D1=80=D0=B3 =D0=B2=D0=B0=D0=BC =D0=BD=D0=\r\n=B5 =D0=BF=D0=BE=D0=B4=D1=85=D0=BE=D0=B4=D0=B8=D1=82, =D0=BE=D1=82=D0=B2=D0=\r\n=B5=D1=82=D1=8C=D1=82=D0=B5 =D0=BD=D0=B0 =D1=8D=D1=82=D0=BE =D0=BF=D0=B8=D1=\r\n=81=D1=8C=D0=BC=D0=BE =D0=B8 =D0=BF=D1=80=D0=B5=D0=B4=D0=BB=D0=BE=D0=B6=D0=\r\n=B8=D1=82=D0=B5 =D0=B4=D1=80=D1=83=D0=B3=D0=BE=D0=B9 =D0=B4=D0=B5=D0=BD=D1=\r\n=8C. =D0=97=D0=B4=D1=80=D0=B0=D0=B2=D1=81=D1=82=D0=B2=D1=83=D0=B9=D1=82=D0=\r\n=B5, =D0=97=D0=B5=D1=82=D0=B0! =D0=9D=D0=B0=D0=BF=D0=BE=D0=BC=D0=B8=D0=BD=\r\n=D0=B0=D0=B5=D0=BC, =D1=87=D1=82=D0=BE =D0=B2=D1=81=D1=82=D1=80=D0=B5=D1=87=\r\n=D0=B0 =D0=BF=D0=BE =D0=BF=D1=80=D0=BE=D0=B5=D0=BA=D1=82=D1=83 =D0=BF=D0=B5=\r\n=D1=80=D0=B5=D0=BD=D0=BE=D1=81=D0=B8=D1=82=D1=81=D1=8F =D0=BD=D0=B0 =D1=87=\r\n=D0=B5=D1=82=D0=B2=D0=B5=D1=80=D0=B3, =D0=B2 =D1=82=D0=BE =D0=B6=D0=B5 =D0=\r\n=B2=D1=80=D0=B5=D0=BC=D1=8F. =D0=95=D1=81=D0=BB=D0=B8 =D1=87=D0=B5=D1=82=D0=\r\n=B2=D0=B5=D1=80=D0=B3 =D0=B2=D0=B0=D0=BC =D0=BD=D0=B5 =D0=BF=D0=BE=D0=B4=D1=\r\n=85=D0=BE=D0=B4=D0=B8=D1=82, =D0=BE=D1=82=D0=B2=D0=B5=D1=82=D1=8C=D1=82=D0=\r\n=B5 =D0=BD=D0=B0 =D1=8D=D1=82=D0=BE =D0=BF=D0=B8=D1=81=D1=8C=D0=BC=D0=BE =\r\n=D0=B8 =D0=BF=D1=80=D0=B5=D0=B4=D0=BB=D0=BE=D0=B6=D0=B8=D1=82=D0=B5 =D0=B4=\r\n=D1=80=D1=83=D0=B3=D0=BE=D0=B9 =D0=B4=D0=B5=D0=BD=D1=8C. =D0=97=D0=B4=D1=80=\r\n=D0=B0=D0=B2=D1=81=D1=82=D0=B2=D1=83=D0=B9=D1=82=D0=B5, =D0=97=D0=B5=D1=82=\r\n=D0=B0! =D0=9D=D0=B0=D0",
+        Some(1),
+        None,
+        Flags::NONE,
+    );
+
+    let preview = envelope
+        .preview
+        .expect("a Russian message in quoted-printable has a preview");
+    assert!(
+        preview.contains("Напоминаем, что встреча по проекту"),
+        "the preview does not carry the words: {preview:?}"
+    );
+    assert!(
+        !preview.contains("=D0"),
+        "the preview is the encoding rather than the message: {preview:?}"
+    );
+}
+
+#[test]
+fn russian_sent_as_quoted_printable_and_cut_inside_an_escape_shows_its_words() {
+    // Cut inside the escape itself, which names half a byte.
+    let envelope = envelope_of(
+        &header(&["From: zeta@example.com", "Content-Type: multipart/alternative; boundary=\"alt\""]),
+        b"--alt\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n=D0=AB=D0=AB=D0=AB=D0=AB=D0=AB=D0=AB=D1=8B=D1=8B=D0=97=D0=B4=D1=80=D0=B0=D0=\r\n=B2=D1=81=D1=82=D0=B2=D1=83=D0=B9=D1=82=D0=B5, =D0=97=D0=B5=D1=82=D0=B0! =\r\n=D0=9D=D0=B0=D0=BF=D0=BE=D0=BC=D0=B8=D0=BD=D0=B0=D0=B5=D0=BC, =D1=87=D1=82=\r\n=D0=BE =D0=B2=D1=81=D1=82=D1=80=D0=B5=D1=87=D0=B0 =D0=BF=D0=BE =D0=BF=D1=80=\r\n=D0=BE=D0=B5=D0=BA=D1=82=D1=83 =D0=BF=D0=B5=D1=80=D0=B5=D0=BD=D0=BE=D1=81=\r\n=D0=B8=D1=82=D1=81=D1=8F =D0=BD=D0=B0 =D1=87=D0=B5=D1=82=D0=B2=D0=B5=D1=80=\r\n=D0=B3, =D0=B2 =D1=82=D0=BE =D0=B6=D0=B5 =D0=B2=D1=80=D0=B5=D0=BC=D1=8F. =\r\n=D0=95=D1=81=D0=BB=D0=B8 =D1=87=D0=B5=D1=82=D0=B2=D0=B5=D1=80=D0=B3 =D0=B2=\r\n=D0=B0=D0=BC =D0=BD=D0=B5 =D0=BF=D0=BE=D0=B4=D1=85=D0=BE=D0=B4=D0=B8=D1=82,=\r\n =D0=BE=D1=82=D0=B2=D0=B5=D1=82=D1=8C=D1=82=D0=B5 =D0=BD=D0=B0 =D1=8D=D1=82=\r\n=D0=BE =D0=BF=D0=B8=D1=81=D1=8C=D0=BC=D0=BE =D0=B8 =D0=BF=D1=80=D0=B5=D0=B4=\r\n=D0=BB=D0=BE=D0=B6=D0=B8=D1=82=D0=B5 =D0=B4=D1=80=D1=83=D0=B3=D0=BE=D0=B9 =\r\n=D0=B4=D0=B5=D0=BD=D1=8C. =D0=97=D0=B4=D1=80=D0=B0=D0=B2=D1=81=D1=82=D0=B2=\r\n=D1=83=D0=B9=D1=82=D0=B5, =D0=97=D0=B5=D1=82=D0=B0! =D0=9D=D0=B0=D0=BF=D0=\r\n=BE=D0=BC=D0=B8=D0=BD=D0=B0=D0=B5=D0=BC, =D1=87=D1=82=D0=BE =D0=B2=D1=81=D1=\r\n=82=D1=80=D0=B5=D1=87=D0=B0 =D0=BF=D0=BE =D0=BF=D1=80=D0=BE=D0=B5=D0=BA=D1=\r\n=82=D1=83 =D0=BF=D0=B5=D1=80=D0=B5=D0=BD=D0=BE=D1=81=D0=B8=D1=82=D1=81=D1=\r\n=8F =D0=BD=D0=B0 =D1=87=D0=B5=D1=82=D0=B2=D0=B5=D1=80=D0=B3, =D0=B2 =D1=82=\r\n=D0=BE =D0=B6=D0=B5 =D0=B2=D1=80=D0=B5=D0=BC=D1=8F. =D0=95=D1=81=D0=BB=D0=\r\n=B8 =D1=87=D0=B5=D1=82=D0=B2=D0=B5=D1=80=D0=B3 =D0=B2=D0=B0=D0=BC =D0=BD=D0=\r\n=B5 =D0=BF=D0=BE=D0=B4=D1=85=D0=BE=D0=B4=D0=B8=D1=82, =D0=BE=D1=82=D0=B2=D0=\r\n=B5=D1=82=D1=8C=D1=82=D0=B5 =D0=BD=D0=B0 =D1=8D=D1=82=D0=BE =D0=BF=D0=B8=D1=\r\n=81=D1=8C=D0=BC=D0=BE =D0=B8 =D0=BF=D1=80=D0=B5=D0=B4=D0=BB=D0=BE=D0=B6=D0=\r\n=B8=D1=82=D0=B5 =D0=B4=D1=80=D1=83=D0=B3=D0=BE=D0=B9 =D0=B4=D0=B5=D0=BD=D1=\r\n=8C. =D0=97=D0=B4=D1=80=D0=B0=D0=B2=D1=81=D1=82=D0=B2=D1=83=D0=B9=D1=82=D0=\r\n=B5, =D0=97=D0=B5=D1=82=D",
+        Some(1),
+        None,
+        Flags::NONE,
+    );
+
+    let preview = envelope
+        .preview
+        .expect("a Russian message in quoted-printable has a preview");
+    assert!(
+        preview.contains("Напоминаем, что встреча по проекту"),
+        "the preview does not carry the words: {preview:?}"
+    );
+    assert!(
+        !preview.contains("=D0"),
+        "the preview is the encoding rather than the message: {preview:?}"
+    );
+}
+
+#[test]
+fn base64_in_a_charset_the_salvage_cannot_read_is_no_preview_rather_than_its_encoding() {
+    // The salvage reads what it recovers as UTF-8, and windows-1251 is not. A row of the encoding
+    // under the subject is worse than a blank one, as a row of tags is.
+    let envelope = envelope_of(
+        &header(&["From: zeta@example.com", "Content-Type: multipart/alternative; boundary=\"alt\""]),
+        b"--alt\r\nContent-Type: text/plain; charset=windows-1251\r\nContent-Transfer-Encoding: base64\r\n\r\nDQrH5PDg4vHy4vPp8uUsIMfl8uAhIM3g7+7s6O3g5ewsIPfy7iDi8fLw5ffgIO/uIO/w7uXq8vMg\r\n7+Xw5e3u8ejy8f8g7eAg9+Xy4uXw4ywg4iDy7iDm5SDi8OXs/y4gxfHr6CD35fLi5fDjIOLg7CDt\r\n5SDv7uT17uTo8iwg7vLi5fL88uUg7eAg/fLuIO/o8fzs7iDoIO/w5eTr7ubo8uUg5PDz4+7pIOTl\r\n7fwuIMfk8ODi8fLi8+ny5Swgx+Xy4CEgzeDv7uzo7eDl7Cwg9/LuIOLx8vDl9+Ag7+4g7/Du5ery\r\n8yDv5fDl7e7x6PLx/yDt4CD35fLi5fDjLCDiIPLuIOblIOLw5ez/LiDF8evoIPfl8uLl8OMg4uDs\r\nIO3lIO/u5PXu5OjyLCDu8uLl8vzy5SDt4CD98u4g7+jx/OzuIOgg7/Dl5Ovu5ujy5SDk8PPj7ukg\r\n5OXt/C4gx+Tw4OLx8uLz6fLlLCDH5fLgISDN4O/u7Ojt4OXsLCD38u4g4vHy8OX34CDv7iDv8O7l\r\n6vLzIO/l8OXt7vHo8vH/IO3gIPfl8uLl8OMsIOIg8u4g5uUg4vDl7P8uIMXx6+gg9+Xy4uXw4yDi\r\n4Owg7eUg7+7k9e7k6PIsIO7y4uXy/PLlIO3gIP3y7iDv6PH87O4g6CDv8OXk6+7m6PLlIOTw8+Pu\r\n6SDk5e38LiDH5PDg4vHy4vPp8uUsIMfl8uAhIM3g7+7s6O3g5ewsIPfy7iDi8fLw5ffgIO/uIO/w\r\n7uXq8vMg7+Xw5e3u8ejy8f8g7eAg9+Xy4uXw4ywg4iDy7iDm5SDi8OXs/y4gxfHr6CD35fLi5fDj\r\nIOLg7CDt5SDv7uT17uTo8iwg7vLi5fL88uUg7eAg/fLuIO/o8fzs7iDoIO/w5eTr7ubo8uUg5PDz\r\n4+7pIOTl7fwuIMfk8ODi8fLi8+ny5Swgx+Xy4CEgzeDv7uzo7eDl7Cwg9/LuIOLx8vDl9+Ag7+4g\r\n7/Du5ery8yDv5fDl7e7x6PLx/yDt4CD35fLi5fDjLCDiIPLuIOblIOLw5ez/LiDF8evoIPfl8uLl\r\n8OMg4uDsIO3lIO/u5PXu5OjyLCDu8uLl8vzy5SDt4CD98u4g7+jx/OzuIOgg7/Dl5Ovu5ujy5SDk\r\n8PPj7ukg5OXt/C4gx+Tw4OLx8uLz6fLlLCDH5fLgISDN4O/u7Ojt4OXsLCD38u4g4vHy8OX34CDv\r\n7iDv8O7l6vLzIO/l8OXt7vHo8vH/IO3gIPfl8uLl8OMsIOIg8u4g5uUg4vDl7P8uIMXx6+gg9+Xy\r\n4uXw4yDi4Owg7eUg7+7k9e7k6PIsIO7y4uXy/PLlIO3gIP3y7iDv6PH87O4g6CDv8OXk6+7m6PLl\r\nIOTw8+Pu6SDk5e38LiDH5PDg4vHy4vPp8uUsIMfl8uAhIM3g7+7s6O3g5ewsIPfy7iDi8fLw5ffg\r\nIO/uIO/w7uXq8vMg7+Xw5e3u8ejy8f8g7eAg9+Xy4uXw4ywg4iDy7iDm5SDi8OXs/y4gxfHr6CD3\r\n5fLi5fDjIOLg7CDt5SDv7uT17uTo8iwg7vLi5fL88uUg7eAg/fLuIO/o8fzs7iDoIO/w5eTr7ubo\r\n8uUg5PDz4+7pIOTl7fwuIMfk8ODi8fLi8+ny5Swgx+Xy4CEgzeDv7uzo7eDl7Cwg9/LuIOLx8vDl\r\n9+Ag7+4g7/Du5ery8yDv5fDl7e7x6PLx/yDt4CD35fLi5fDjLCDiIPLuIOblIOLw5ez/LiDF8evo\r\nIPfl8uLl8OMg4uDsIO3lIO/u5PXu5OjyLCDu8uLl8vzy5SDt4CD98u4g7+jx/OzuIOgg7/Dl5Ovu\r\n5ujy5SDk8PPj7ukg5OXt/C4gx+Tw4OLx8uLz6fLlLCDH5fLgISDN4O/u7Ojt4OXsLCD38u4g4vHy\r\n8OX34C",
+        Some(1),
+        None,
+        Flags::NONE,
+    );
+
+    assert_eq!(envelope.preview, None, "the encoding reached the list");
+}
+
+#[test]
+fn quoted_printable_in_a_charset_the_salvage_cannot_read_is_no_preview_rather_than_its_escapes() {
+    let envelope = envelope_of(
+        &header(&["From: zeta@example.com", "Content-Type: multipart/alternative; boundary=\"alt\""]),
+        b"--alt\r\nContent-Type: text/plain; charset=windows-1251\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n=C7=E4=F0=E0=E2=F1=F2=E2=F3=E9=F2=E5, =C7=E5=F2=E0! =CD=E0=EF=EE=EC=E8=ED=\r\n=E0=E5=EC, =F7=F2=EE =E2=F1=F2=F0=E5=F7=E0 =EF=EE =EF=F0=EE=E5=EA=F2=F3 =EF=\r\n=E5=F0=E5=ED=EE=F1=E8=F2=F1=FF =ED=E0 =F7=E5=F2=E2=E5=F0=E3, =E2 =F2=EE =E6=\r\n=E5 =E2=F0=E5=EC=FF. =C5=F1=EB=E8 =F7=E5=F2=E2=E5=F0=E3 =E2=E0=EC =ED=E5 =\r\n=EF=EE=E4=F5=EE=E4=E8=F2, =EE=F2=E2=E5=F2=FC=F2=E5 =ED=E0 =FD=F2=EE =EF=E8=\r\n=F1=FC=EC=EE =E8 =EF=F0=E5=E4=EB=EE=E6=E8=F2=E5 =E4=F0=F3=E3=EE=E9 =E4=E5=\r\n=ED=FC. =C7=E4=F0=E0=E2=F1=F2=E2=F3=E9=F2=E5, =C7=E5=F2=E0! =CD=E0=EF=EE=EC=\r\n=E8=ED=E0=E5=EC, =F7=F2=EE =E2=F1=F2=F0=E5=F7=E0 =EF=EE =EF=F0=EE=E5=EA=F2=\r\n=F3 =EF=E5=F0=E5=ED=EE=F1=E8=F2=F1=FF =ED=E0 =F7=E5=F2=E2=E5=F0=E3, =E2 =F2=\r\n=EE =E6=E5 =E2=F0=E5=EC=FF. =C5=F1=EB=E8 =F7=E5=F2=E2=E5=F0=E3 =E2=E0=EC =\r\n=ED=E5 =EF=EE=E4=F5=EE=E4=E8=F2, =EE=F2=E2=E5=F2=FC=F2=E5 =ED=E0 =FD=F2=EE =\r\n=EF=E8=F1=FC=EC=EE =E8 =EF=F0=E5=E4=EB=EE=E6=E8=F2=E5 =E4=F0=F3=E3=EE=E9 =\r\n=E4=E5=ED=FC. =C7=E4=F0=E0=E2=F1=F2=E2=F3=E9=F2=E5, =C7=E5=F2=E0! =CD=E0=EF=\r\n=EE=EC=E8=ED=E0=E5=EC, =F7=F2=EE =E2=F1=F2=F0=E5=F7=E0 =EF=EE =EF=F0=EE=E5=\r\n=EA=F2=F3 =EF=E5=F0=E5=ED=EE=F1=E8=F2=F1=FF =ED=E0 =F7=E5=F2=E2=E5=F0=E3, =\r\n=E2 =F2=EE =E6=E5 =E2=F0=E5=EC=FF. =C5=F1=EB=E8 =F7=E5=F2=E2=E5=F0=E3 =E2=\r\n=E0=EC =ED=E5 =EF=EE=E4=F5=EE=E4=E8=F2, =EE=F2=E2=E5=F2=FC=F2=E5 =ED=E0 =FD=\r\n=F2=EE =EF=E8=F1=FC=EC=EE =E8 =EF=F0=E5=E4=EB=EE=E6=E8=F2=E5 =E4=F0=F3=E3=\r\n=EE=E9 =E4=E5=ED=FC. =C7=E4=F0=E0=E2=F1=F2=E2=F3=E9=F2=E5, =C7=E5=F2=E0! =\r\n=CD=E0=EF=EE=EC=E8=ED=E0=E5=EC, =F7=F2=EE =E2=F1=F2=F0=E5=F7=E0 =EF=EE =EF=\r\n=F0=EE=E5=EA=F2=F3 =EF=E5=F0=E5=ED=EE=F1=E8=F2=F1=FF =ED=E0 =F7=E5=F2=E2=E5=\r\n=F0=E3, =E2 =F2=EE =E6=E5 =E2=F0=E5=EC=FF. =C5=F1=EB=E8 =F7=E5=F2=E2=E5=F0=\r\n=E3 =E2=E0=EC =ED=E5 =EF=EE=E4=F5=EE=E4=E8=F2, =EE=F2=E2=E5=F2=FC=F2=E5 =ED=\r\n=E0 =FD=F2=EE =EF=E8=F1=FC=EC=EE =E8 =EF=F0=E5=E4=EB=EE=E6=E8=F2=E5 =E4=F0=\r\n=F3=E3=EE=E9 =E4=E5=ED=FC. =C7=E4=F0=E0=E2=F1=F2=E2=F3=E9=F2=E5, =C7=E5=F2=\r\n=E0! =CD=E0=EF=EE=EC",
+        Some(1),
+        None,
+        Flags::NONE,
+    );
+
+    assert_eq!(envelope.preview, None, "the escapes reached the list");
+}
+
+#[test]
+fn words_with_no_punctuation_between_them_are_still_a_preview() {
+    // Only the alphabet of base64 and spaces, and long enough to be a message: what tells it from
+    // the encoding is the length of its words.
+    let block = header(&["Content-Type: text/plain; charset=utf-8"]);
+    let body = b"Hi Zeta just checking in are you still planning to use Example Pay for cross border payments";
+
+    let envelope = envelope_of(&block, body, Some(0), None, Flags::NONE);
+
+    assert_eq!(
+        envelope.preview.as_deref(),
+        Some("Hi Zeta just checking in are you still planning to use Example Pay for cross border payments")
+    );
+}
+
+#[test]
+fn settings_written_out_with_equals_signs_are_still_a_preview() {
+    let block = header(&["Content-Type: text/plain; charset=utf-8"]);
+    let body =
+        b"Set width = 960, height = 640, scale = 2, depth = 24 and rate = 60, then run the export again.";
+
+    let envelope = envelope_of(&block, body, Some(0), None, Flags::NONE);
+
+    assert_eq!(
+        envelope.preview.as_deref(),
+        Some("Set width = 960, height = 640, scale = 2, depth = 24 and rate = 60, then run the export again.")
+    );
+}
+
+#[test]
+fn a_charset_the_salvage_cannot_read_is_not_shown_up_to_its_first_letter() {
+    // Bytes that stop being UTF-8 partway are not UTF-8 cut short. Read up to the first letter
+    // they could not be, the list would show the opening words and stop, as if that were all.
+    let envelope = envelope_of(
+        &header(&["From: zeta@example.com", "Content-Type: multipart/alternative; boundary=\"alt\""]),
+        b"--alt\r\nContent-Type: text/plain; charset=windows-1251\r\nContent-Transfer-Encoding: base64\r\n\r\nSGVsbG8gWmV0YSwgx+Tw4OLx8uLz6fLlLCDH5fLgISDN4O/u7Ojt4OXsLCD38u4g4vHy8OX34CDv\r\n7iDv8O7l6vLzIO/l8OXt7vHo8vH/IO3gIPfl8uLl8OMsIOIg8u4g5uUg4vDl7P8uIMXx6+gg9+Xy\r\n4uXw4yDi4Owg7eUg7+7k9e7k6PIsIO7y4uXy/PLlIO3gIP3y7iDv6PH87O4g6CDv8OXk6+7m6PLl\r\nIOTw8+Pu6SDk5e38LiDH5PDg4vHy4vPp8uUsIMfl8uAhIM3g7+7s6O3g5ewsIPfy7iDi8fLw5ffg\r\nIO/uIO/w7uXq8vMg7+Xw5e3u8ejy8f8g7eAg9+Xy4uXw4ywg4iDy7iDm5SDi8OXs/y4gxfHr6CD3\r\n5fLi5fDjIOLg7CDt5SDv7uT17uTo8iwg7vLi5fL88uUg7eAg/fLuIO/o8fzs7iDoIO/w5eTr7ubo\r\n8uUg5PDz4+7pIOTl7fwuIMfk8ODi8fLi8+ny5Swgx+Xy4CEgzeDv7uzo7eDl7Cwg9/LuIOLx8vDl\r\n9+Ag7+4g7/Du5ery8yDv5fDl7e7x6PLx/yDt4CD35fLi5fDjLCDiIPLuIOblIOLw5ez/LiDF8evo\r\nIPfl8uLl8OMg4uDsIO3lIO/u5PXu5OjyLCDu8uLl8vzy5SDt4CD98u4g7+jx/OzuIOgg7/Dl5Ovu\r\n5ujy5SDk8PPj7ukg5OXt/C4gx+Tw4OLx8uLz6fLlLCDH5fLgISDN4O/u7Ojt4OXsLCD38u4g4vHy\r\n8OX34CDv7iDv8O7l6vLzIO/l8OXt7vHo8vH/IO3gIPfl8uLl8OMsIOIg8u4g5uUg4vDl7P8uIMXx\r\n6+gg9+Xy4uXw4yDi4Owg7eUg7+7k9e7k6PIsIO7y4uXy/PLlIO3gIP3y7iDv6PH87O4g6CDv8OXk\r\n6+7m6PLlIOTw8+Pu6SDk5e38LiDH5PDg4vHy4vPp8uUsIMfl8uAhIM3g7+7s6O3g5ewsIPfy7iDi\r\n8fLw5ffgIO/uIO/w7uXq8vMg7+Xw5e3u8ejy8f8g7eAg9+Xy4uXw4ywg4iDy7iDm5SDi8OXs/y4g\r\nxfHr6CD35fLi5fDjIOLg7CDt5SDv7uT17uTo8iwg7vLi5fL88uUg7eAg/fLuIO/o8fzs7iDoIO/w\r\n5eTr7ubo8uUg5PDz4+7pIOTl7fwuIMfk8ODi8fLi8+ny5Swgx+Xy4CEgzeDv7uzo7eDl7Cwg9/Lu\r\nIOLx8vDl9+Ag7+4g7/Du5ery8yDv5fDl7e7x6PLx/yDt4CD35fLi5fDjLCDiIPLuIOblIOLw5ez/\r\nLiDF8evoIPfl8uLl8OMg4uDsIO3lIO/u5PXu5OjyLCDu8uLl8vzy5SDt4CD98u4g7+jx/OzuIOgg\r\n7/Dl5Ovu5ujy5SDk8PPj7ukg5OXt/C4gx+Tw4OLx8uLz6fLlLCDH5fLgISDN4O/u7Ojt4OXsLCD3\r\n8u4g4vHy8OX34CDv7iDv8O7l6vLzIO/l8OXt7vHo8vH/IO3gIPfl8uLl8OMsIOIg8u4g5uUg4vDl\r\n7P8uIMXx6+gg9+Xy4uXw4yDi4Owg7eUg7+7k9e7k6PIsIO7y4uXy/PLlIO3gIP3y7iDv6PH87O4g\r\n6CDv8OXk6+7m6PLlIOTw8+Pu6SDk5e38LiDH5PDg4vHy4vPp8uUsIMfl8uAhIM3g7+7s6O3g5ews\r\nIPfy7iDi8fLw5ffgIO/uIO/w7uXq8vMg7+Xw5e3u8ejy8f8g7eAg9+Xy4uXw4ywg4iDy7iDm5SDi\r\n8OXs/y4gxfHr6CD35fLi5fDjIOLg7CDt5SDv7uT17uTo8iwg7vLi5fL88uUg7eAg/fLuIO/o8fzs\r\n7iDoIO/w5eTr7ubo8uUg5PDz4+7pIOTl7fwuIMfk8ODi8fLi8+ny5Swgx+Xy4CEgzeDv7uzo7eDl\r\n7Cwg9/",
+        Some(1),
+        None,
+        Flags::NONE,
+    );
+
+    assert_eq!(
+        envelope.preview, None,
+        "part of the opening reached the list"
+    );
+}
+
+#[test]
+fn a_code_shorter_than_a_message_is_still_a_preview() {
+    let block = header(&["Content-Type: text/plain; charset=utf-8"]);
+    let body = b"Zq7Xw2Pp9Lm4Nt8Rv3Ks6Hy1Bc5Df0Gj2Wq7Ex4Ua9Io3Ys8Tm1Vn6Ob5Ck0Rl7";
+
+    let envelope = envelope_of(&block, body, Some(0), None, Flags::NONE);
+
+    assert_eq!(
+        envelope.preview.as_deref(),
+        Some("Zq7Xw2Pp9Lm4Nt8Rv3Ks6Hy1Bc5Df0Gj2Wq7Ex4Ua9Io3Ys8Tm1Vn6Ob5Ck0Rl7")
+    );
+}
+
+#[test]
+fn a_link_on_its_own_is_still_a_preview() {
+    let block = header(&["Content-Type: text/plain; charset=utf-8"]);
+    let body =
+        b"https://example.com/account/verify?token=A1B2C3D4E5F6A7B8C9D0E1F2A3B4C5D6E7F8A9B0C1D2";
+
+    let envelope = envelope_of(&block, body, Some(0), None, Flags::NONE);
+
+    assert_eq!(
+        envelope.preview.as_deref(),
+        Some(
+            "https://example.com/account/verify?token=A1B2C3D4E5F6A7B8C9D0E1F2A3B4C5D6E7F8A9B0C1D2"
+        )
+    );
+}
+
+#[test]
+fn a_line_of_equals_signs_under_a_heading_is_still_a_preview() {
+    // Plain-text mail draws its headings so. An equals sign with no two hexadecimal digits after it
+    // is not an escape, however many of them there are.
+    let block = header(&["Content-Type: text/plain; charset=utf-8"]);
+    let body = b"========================================\r\nYour order is on its way\r\n========================================\r\n\r\nIt left the warehouse this morning.\r\n";
+
+    let envelope = envelope_of(&block, body, Some(0), None, Flags::NONE);
+
+    assert_eq!(envelope.preview.as_deref(), Some("======================================== Your order is on its way ======================================== It left the warehouse this morning."));
+}
+
+#[test]
 fn who_a_message_is_from_is_a_name_to_show_and_an_address_to_answer() {
     // Every ordinary `From` carries both, and they are not interchangeable: a reply addressed
     // to "Zeta Quorin" cannot be sent at all, and one addressed to a display name written to

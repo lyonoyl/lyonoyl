@@ -202,8 +202,9 @@ fn preview_of(header: &[u8], body: &[u8]) -> Option<String> {
 
     // A message arrives as a prefix, so its last part is nearly always unfinished. A parser that
     // cannot tell what an unfinished part is treats it as plain text, and a part of HTML read as
-    // plain text is a line of tags under the subject. Nothing is a better preview than that.
-    if trimmed.is_empty() || looks_like_markup(&trimmed) {
+    // plain text is a line of tags under the subject. Nothing is a better preview than that, and
+    // than a line of an encoding nothing above could read.
+    if trimmed.is_empty() || looks_like_markup(&trimmed) || reads_as_encoding(&trimmed) {
         return None;
     }
 
@@ -225,8 +226,28 @@ fn decoded_if_still_encoded(text: &str) -> String {
     }
 
     quoted_printable_decode(text.as_bytes())
-        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .and_then(text_up_to_the_cut)
         .unwrap_or_else(|| text.to_owned())
+}
+
+/// Decoded bytes as text, up to a letter the cut went through.
+///
+/// The prefix is cut at a byte count, and a letter outside ASCII takes two bytes or more: in Russian
+/// the cut lands inside one about every other message. A run refused whole for that half a letter
+/// keeps its encoding, and the list shows the encoding instead of the words. The letter is dropped,
+/// as the base64 past the last whole group is. A fault anywhere before the end is bytes that are not
+/// UTF-8, and those are refused.
+fn text_up_to_the_cut(bytes: Vec<u8>) -> Option<String> {
+    match String::from_utf8(bytes) {
+        Ok(text) => Some(text),
+        Err(error) if error.utf8_error().error_len().is_none() => {
+            let whole = error.utf8_error().valid_up_to();
+            let mut bytes = error.into_bytes();
+            bytes.truncate(whole);
+            String::from_utf8(bytes).ok()
+        }
+        Err(_) => None,
+    }
 }
 
 /// The words behind a part that arrived as base64 and was handed back as characters.
@@ -259,7 +280,7 @@ fn base64_that_was_never_decoded(text: &str) -> Option<String> {
     // rather than guessed at: three characters of somebody's sentence are not worth a decoder that
     // invents a fourth.
     let whole = &packed[..packed.len() - packed.len() % 4];
-    let written = String::from_utf8(base64_decode(whole.as_bytes())?).ok()?;
+    let written = text_up_to_the_cut(base64_decode(whole.as_bytes())?)?;
 
     // What came out has to read as writing. Most of what is not text decodes to control characters
     // and replacement marks, and a preview of those is worse than no preview at all.
@@ -348,6 +369,54 @@ fn looks_like_markup(text: &str) -> bool {
                 first.is_ascii_alphabetic() || first == '!' || first == '/'
             })
     })
+}
+
+/// Whether text is a run of an encoding that nothing above could read.
+///
+/// What is left when the salvage could not make text of what it recovered: a charset other than
+/// UTF-8, or bytes that were never text. A line of it under the subject is worse than a blank row,
+/// as a line of tags is. Told from writing by its shape, and narrowly, since what this refuses is a
+/// row left blank:
+///
+/// - **base64** is lines of 76 characters of its alphabet with nothing between them, where the
+///   words a person writes are a tenth of that;
+/// - **quoted-printable** is escapes one after another, `=D0=9F=D1`, which nobody writes: an `=` in
+///   a sentence, in a link or in a line of them under a heading has no two hexadecimal digits after
+///   it, or not three times running.
+///
+/// Migration 033 clears stored openings by the same rule.
+fn reads_as_encoding(text: &str) -> bool {
+    /// Fewer characters than this is a word or an identifier, not a message.
+    const ENOUGH_TO_BE_A_MESSAGE: usize = 64;
+    /// Longer than a word is, and shorter than a line of base64.
+    const LONGER_THAN_A_WORD: usize = 40;
+
+    let words = text.split_whitespace().count();
+    let letters: usize = text
+        .split_whitespace()
+        .map(|word| word.chars().count())
+        .sum();
+    if letters < ENOUGH_TO_BE_A_MESSAGE {
+        return false;
+    }
+
+    let base64 = letters >= LONGER_THAN_A_WORD * words
+        && text.split_whitespace().all(|word| {
+            word.bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='))
+        });
+    // Three running, in capitals as the standard writes them: the pattern migration 033 asks SQLite
+    // for, so the two say the same.
+    let escapes = text.as_bytes().windows(9).any(|run| {
+        run.chunks(3).all(|escape| {
+            escape[0] == b'='
+                && escape[1..]
+                    .iter()
+                    .all(|digit| matches!(digit, b'0'..=b'9' | b'A'..=b'F'))
+        })
+    });
+
+    base64 || escapes
 }
 
 /// Drops the part of a reply that is the message being replied to.
