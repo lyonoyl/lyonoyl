@@ -2024,6 +2024,59 @@ fn openings_that_are_a_run_of_an_encoding_are_cleared_and_read_again_on_upgrade(
 }
 
 #[test]
+fn messages_with_words_outside_ascii_and_no_opening_are_read_again_on_upgrade() {
+    let mut connection = Connection::open_in_memory().expect("in-memory database opens");
+    index_migrations()
+        .to_version(
+            &mut connection,
+            WHILE_AN_OPENING_IN_ANOTHER_CHARSET_WAS_LEFT_BLANK,
+        )
+        .expect("the previous schema applies");
+
+    connection
+        .execute_batch(
+            "INSERT INTO messages (id, account_id, received_at, preview, body_text, read_whole_at)
+                 VALUES (1, 1, 0, NULL, 'Здравствуйте, Зета! Напоминаем, что встреча по проекту переносится на четверг.', 1700000000),
+                        (2, 1, 0, NULL, 'Grüße aus dem Büro, Zeta. Die Unterlagen liegen bei.', 1700000000),
+                        (3, 1, 0, NULL, 'Hello Zeta, the report is attached.', 1700000000),
+                        (4, 1, 0, NULL, NULL, 1700000000),
+                        (5, 1, 0, 'Здравствуйте, Зета!', 'Здравствуйте, Зета! Напоминаем, что встреча по проекту переносится на четверг.', 1700000000);",
+        )
+        .expect("rows written by the build with the defect");
+
+    migrate_index(&mut connection, ":memory:").expect("upgrade applies");
+
+    let read_whole: Vec<Option<i64>> = connection
+        .prepare("SELECT read_whole_at FROM messages ORDER BY id")
+        .expect("readable")
+        .query_map([], |row| row.get(0))
+        .expect("rows")
+        .map(|row| row.expect("row"))
+        .collect();
+
+    assert_eq!(
+        read_whole[0], None,
+        "Russian words and no opening are read again"
+    );
+    assert_eq!(read_whole[1], None, "and German ones");
+    assert_eq!(
+        read_whole[2],
+        Some(1700000000),
+        "words all in ASCII were never refused, and are not read again"
+    );
+    assert_eq!(
+        read_whole[3],
+        Some(1700000000),
+        "a message with no text is not read again for it"
+    );
+    assert_eq!(
+        read_whole[4],
+        Some(1700000000),
+        "a message with an opening is not read again"
+    );
+}
+
+#[test]
 fn the_index_schema_applies_and_is_idempotent() {
     let mut connection = Connection::open_in_memory().expect("in-memory database opens");
     migrate_index(&mut connection, ":memory:").expect("first run applies the schema");

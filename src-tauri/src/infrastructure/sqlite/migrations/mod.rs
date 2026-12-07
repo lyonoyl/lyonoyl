@@ -811,7 +811,7 @@ fn profile_migrations() -> Migrations {
 /// `the_number_beside_the_index_migrations_is_how_many_there_are` now checks it against
 /// `user_version` and fails until this is bumped.
 #[cfg(test)]
-const INDEX_MIGRATIONS: usize = 33;
+const INDEX_MIGRATIONS: usize = 34;
 
 /// The version the index was at before message bodies were sealed on disk.
 ///
@@ -846,6 +846,12 @@ const WHILE_A_MESSAGE_HELD_TWICE_KEPT_ITS_FOLDER: usize = 31;
 /// Named for the same reason as the ones above it.
 #[cfg(test)]
 const WHILE_AN_OPENING_COULD_BE_ITS_ENCODING: usize = 32;
+
+/// The version the index was at while an opening in a charset other than UTF-8 could be left blank.
+///
+/// Named for the same reason as the ones above it.
+#[cfg(test)]
+const WHILE_AN_OPENING_IN_ANOTHER_CHARSET_WAS_LEFT_BLANK: usize = 33;
 
 /// The version the index was at while nothing said a folder's last reading was refused for a
 /// moment.
@@ -2358,6 +2364,24 @@ fn index_migrations() -> Migrations {
         )
         // Nothing to put back: what was cleared was never worth keeping, and the messages are
         // read again whichever way the schema goes.
+        .down("SELECT 1;"),
+        // 034: reads again the messages left with no opening whose words go outside ASCII.
+        //
+        // A part the prefix cut, in a charset other than UTF-8 — windows-1251, KOI8-R — was read
+        // as UTF-8 by the salvage, refused as not text, and the row was left blank; `words_in` in
+        // `infrastructure/imap/envelope.rs` reads it in its own charset. An opening is filled in
+        // by reading the message whole, which happens once, so the reading is undone for every
+        // message that could have been left blank so: one with no opening whose text, as reading
+        // it whole stored it, has a letter outside ASCII. Text all in ASCII was never refused,
+        // since its bytes are UTF-8 as well. `length` counts the characters of text and the bytes
+        // of a blob, and the two part company at the first such letter.
+        Migration::up(
+            "UPDATE messages
+             SET read_whole_at = NULL
+             WHERE preview IS NULL
+               AND length(CAST(body_text AS BLOB)) > length(body_text);",
+        )
+        // Nothing to put back: a message read again is read whichever way the schema goes.
         .down("SELECT 1;"),
     ])
 }
