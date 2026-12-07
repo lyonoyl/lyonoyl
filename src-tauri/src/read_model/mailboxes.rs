@@ -15,6 +15,7 @@ use lyonoyl_domain::as_asked::{moved_by, AsAsked, Held};
 use lyonoyl_domain::folder::FolderRole;
 use lyonoyl_domain::mailbox_name::readable;
 use lyonoyl_domain::message::{FolderId, MessageId};
+use lyonoyl_domain::sign_in::SignIn;
 
 /// Folders in the order a mail client shows them: by what a folder is for, then by name.
 ///
@@ -59,6 +60,8 @@ pub struct AccountNode {
     pub account_id: String,
     pub email: String,
     pub display_name: String,
+    /// How it signs in: what a refusal of it asks the person to do.
+    pub signs_in: SignIn,
     /// Whether its folders are folded away. Remembered with the account.
     pub collapsed: bool,
     /// Where it stands: at the top of the sidebar among the groups and the other accounts in no
@@ -216,7 +219,8 @@ impl MailboxReadModel {
                 // The order somebody arranged them into, and the order they arrived in where two
                 // places agree. Each account is put last as it is added, so the tie-breakers order
                 // only what a profile written before that holds.
-                "SELECT id, email, display_name, index_id, sidebar_collapsed, position_in_group
+                "SELECT id, email, display_name, index_id, sidebar_collapsed, position_in_group,
+                        provider
                  FROM mail_accounts
                  ORDER BY position_in_group ASC, created_at ASC, id ASC",
             )
@@ -231,13 +235,14 @@ impl MailboxReadModel {
                     row.get::<_, i64>(3)?,
                     row.get::<_, i64>(4)?,
                     row.get::<_, i64>(5)?,
+                    row.get::<_, String>(6)?,
                 ))
             })
             .map_err(|_| ReadModelError::Unavailable)?;
 
         let mut accounts = Vec::new();
         for row in rows {
-            let (account_id, email, display_name, index_id, collapsed, place) =
+            let (account_id, email, display_name, index_id, collapsed, place, provider) =
                 row.map_err(|_| ReadModelError::Unavailable)?;
             accounts.push((
                 index_id,
@@ -245,6 +250,7 @@ impl MailboxReadModel {
                     account_id,
                     email,
                     display_name,
+                    signs_in: SignIn::from_stored(&provider),
                     collapsed: collapsed != 0,
                     place,
                     unread: 0,
@@ -592,8 +598,9 @@ fn carry_drafts(folders: &mut [FolderNode], written_here: u32) {
     }
 }
 
-/// What an account is called, given the number the index knows it by.
-pub fn account_named(
+/// Which account the index knows by a number: its id, the one the rest of the application names it
+/// by. Never shown to a person — [`account_called`] is what they read.
+pub fn account_id_of(
     profile: &SqlitePool,
     index_id: i64,
 ) -> Result<Option<String>, ReadModelError> {
@@ -606,6 +613,34 @@ pub fn account_named(
             |row| row.get(0),
         )
         .map(Some)
+        .or_else(|error| match error {
+            rusqlite::Error::QueryReturnedNoRows => Ok(None),
+            _ => Err(ReadModelError::Unavailable),
+        })
+}
+
+/// What a person calls the account the index knows by a number, as the sidebar calls it: the name it
+/// goes by, or its address where it has none. `None` for a number no account has.
+pub fn account_called(
+    profile: &SqlitePool,
+    index_id: i64,
+) -> Result<Option<String>, ReadModelError> {
+    profile
+        .get()
+        .map_err(|_| ReadModelError::Unavailable)?
+        .query_row(
+            "SELECT display_name, email FROM mail_accounts WHERE index_id = ?1",
+            [index_id],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )
+        .map(|(name, email)| {
+            let name = name.trim();
+            Some(if name.is_empty() {
+                email
+            } else {
+                name.to_owned()
+            })
+        })
         .or_else(|error| match error {
             rusqlite::Error::QueryReturnedNoRows => Ok(None),
             _ => Err(ReadModelError::Unavailable),
@@ -702,6 +737,10 @@ mod tests {
 
         fn fold_away(&self, id: &str) {
             self.profile.fold_away(id);
+        }
+
+        fn signed_in_with_google(&self, id: &str) {
+            self.profile.signed_in_with_google(id);
         }
 
         fn rename_folder(&self, id: i64, wire: &str) {
@@ -1050,6 +1089,19 @@ mod tests {
         workspace.fold_away("acc-1");
 
         assert!(workspace.tree()[0].collapsed);
+    }
+
+    #[test]
+    fn each_account_says_how_it_signs_in() {
+        let workspace = Workspace::new("signs-in", 0);
+        workspace.add_account("acc-1", "zeta@example.com", 1);
+        workspace.add_account("acc-2", "kappa@example.net", 2);
+        workspace.signed_in_with_google("acc-2");
+
+        let tree = workspace.tree();
+
+        assert_eq!(tree[0].signs_in, SignIn::Password);
+        assert_eq!(tree[1].signs_in, SignIn::Google);
     }
 
     #[test]
@@ -1661,5 +1713,28 @@ mod tests {
             );
             assert_eq!(after[0].unread, before[0].unread - 1);
         }
+    }
+
+    #[test]
+    fn an_account_is_called_by_its_name_or_else_its_address() {
+        // What a person reads where an account is named, never the id the application keeps.
+        let workspace = Workspace::new("called", 1);
+        workspace.add_account("acc-named", "zeta@example.com", 1);
+        workspace.add_account("acc-plain", "kappa@example.net", 2);
+        workspace.add_account("acc-blank", "sigma@example.org", 3);
+        workspace.profile.name_account("acc-named", "  Work  ");
+        workspace.profile.name_account("acc-blank", "   ");
+        let profile = &workspace.profile.pool;
+        let called = |number| account_called(profile, number).expect("readable");
+
+        assert_eq!(called(1).as_deref(), Some("Work"));
+        assert_eq!(called(2).as_deref(), Some("kappa@example.net"));
+        assert_eq!(called(3).as_deref(), Some("sigma@example.org"));
+        assert_eq!(called(4), None);
+        // The id is still what the rest of the application asks an account by.
+        assert_eq!(
+            account_id_of(profile, 1).expect("readable").as_deref(),
+            Some("acc-named")
+        );
     }
 }

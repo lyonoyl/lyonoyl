@@ -232,6 +232,21 @@ mod tests {
     }
 
     impl OperationLog for FakeLog {
+        fn stops(
+            &self,
+            _: &str,
+        ) -> Result<Vec<crate::ports::op_log::Stop>, crate::ports::op_log::OperationLogError>
+        {
+            unreachable!("asking for something reads no folder")
+        }
+
+        fn clear_stops(
+            &self,
+            _: &[crate::ports::op_log::OperationId],
+        ) -> Result<usize, crate::ports::op_log::OperationLogError> {
+            unreachable!("asking for something reads no folder")
+        }
+
         fn record_folded(
             &self,
             _: &[crate::ports::op_log::Asking],

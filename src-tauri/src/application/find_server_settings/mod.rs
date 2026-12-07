@@ -220,9 +220,12 @@ impl<A: AccountRepository, D: ProviderDirectory> FindServerSettings<A, D> {
 pub struct Here {
     pub servers: ServerSettings,
     pub sign_in: SignIn,
-    /// The address of the mailbox they were taken from, which is how a person knows them: by the
-    /// mailbox, rather than by a host name they may never have typed.
+    /// The address of the mailbox they were taken from, which tells one set from another.
     pub like: String,
+    /// What a person calls that mailbox, which is how they know the servers: by the mailbox, as the
+    /// sidebar calls it, rather than by a host name they may never have typed. The name it goes
+    /// by, or its address where it has none.
+    pub called: String,
 }
 
 /// The servers the mailboxes already on this device use, each set once, offered for a new mailbox
@@ -259,10 +262,18 @@ impl<A: AccountRepository> ServersHere<A> {
             if here.iter().any(|known| known.servers == servers) {
                 continue;
             }
+            let summary = account.summary();
+            let name = summary.display_name().trim();
             here.push(Here {
                 servers,
                 sign_in: sign_in_of(&account),
-                like: account.summary().email().to_owned(),
+                like: summary.email().to_owned(),
+                called: if name.is_empty() {
+                    summary.email()
+                } else {
+                    name
+                }
+                .to_owned(),
             });
         }
 

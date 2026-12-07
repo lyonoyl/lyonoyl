@@ -616,6 +616,53 @@ if [ -d src-tauri/src ]; then
   fi
 fi
 
+# Every exchange over HTTP is a network service of its own, built on the one client, and every
+# service is laid out the same way (AGENTS.md, section 6). At the top of `infrastructure/http/` is the
+# client and nothing else: the client itself, how it asks a host, and how it answers the person's
+# browser on this machine. Every other entry is a service: a directory holding `mod.rs`, the service,
+# which implements its port, asks through the client and makes what comes back the application's
+# models; `wire.rs`, where the far side is and the shapes it reads and writes, the one place serde
+# is used, seen by its service alone; and `tests.rs` -- and nothing else.
+http=src-tauri/src/infrastructure/http
+if [ -d "$http" ]; then
+  for entry in "$http"/*; do
+    name=${entry##*/}
+    if [ -f "$entry" ]; then
+      case "$name" in
+        mod.rs|asking_a_host.rs|answering_the_browser.rs) ;;
+        *) violation "a file at the top of the network module that is not its client; a service is a directory of its own -> $entry" ;;
+      esac
+      continue
+    fi
+    for part in mod.rs wire.rs tests.rs; do
+      [ -f "$entry/$part" ] || violation "a network service without its $part -> $entry"
+    done
+    for file in "$entry"/*; do
+      case "${file##*/}" in
+        mod.rs|wire.rs|tests.rs) ;;
+        *) violation "a network service holds mod.rs, wire.rs and tests.rs, and nothing else -> $file" ;;
+      esac
+    done
+    if [ -f "$entry/wire.rs" ]; then
+      while IFS= read -r hit; do
+        violation "the shapes a far side writes are seen by its own service alone; write pub(super) -> $entry/wire.rs:$hit"
+      done < <(grep -nE '^pub([[:space:](]|$)' "$entry/wire.rs" | grep -vE '^[0-9]+:pub\(super\)')
+    fi
+    if [ -f "$entry/mod.rs" ]; then
+      while IFS= read -r hit; do
+        violation "a service reads and writes the wire through its wire.rs; serde has no place in its mod.rs -> $entry/mod.rs:$hit"
+      done < <(grep -nE '(^|[^A-Za-z0-9_])serde(_json)?([^A-Za-z0-9_]|$)' "$entry/mod.rs" | grep -vE '^[0-9]+:[[:space:]]*//')
+    fi
+  done
+
+  # The client's own types stay inside the network module: a service answers in the application's
+  # models, and nothing outside it asks a host but through a service.
+  while IFS= read -r hit; do
+    violation "the network client's own types named outside the network module; ask through a service -> $hit"
+  done < <(grep -rnE 'http::' src-tauri/src 2>/dev/null | grep -v "^$http/" \
+    | grep -E '(^|[^A-Za-z0-9_])(HttpError|Reply|Form|Fetched|send_form|encoded_length)([^A-Za-z0-9_]|$)')
+fi
+
 # A secret may be read only where it leaves for its destination: written into the system store, or
 # sent to the server that asks for it. Everywhere else it stays wrapped, which is what keeps it out
 # of the database, the logs and error messages.
@@ -627,15 +674,24 @@ if [ -d src-tauri/src ]; then
       # The other server that asks for it. Sending signs in the same way reading does, and the
       # password goes the same one-way trip: out of the system store, onto the wire, nowhere else.
       src-tauri/src/infrastructure/smtp/*) continue ;;
+      # The provider that issues the tokens of an account signed in through the browser. The code a
+      # sign-in brought back, its verifier, the refresh token and the client's own secret are sent
+      # to its token address, and an access token to Gmail's own, over https, and nowhere else.
+      src-tauri/src/infrastructure/http/google/*) continue ;;
+      # The tests of the sign-in's own half, which tell apart the codes and tokens they made up and
+      # were handed back. A test file sends nothing anywhere and holds nobody's secret.
+      src-tauri/src/infrastructure/sign_in/*_tests.rs) continue ;;
     esac
     violation "a secret is unwrapped outside the places allowed to send it -> $hit"
   done < <(grep -rln "expose_secret" src-tauri/src 2>/dev/null)
 fi
 
 # An account's passwords are written and taken out through the ones held this run, which every pass,
-# push, watch, body fetch and send reads. Handed the store alone, adding, changing or removing an
-# account writes past them, and the old password goes on being sent -- to whichever server the
-# account was just pointed at, or for an account that is gone -- until the application starts again.
+# push, watch, body fetch and send reads. Handed the store alone, adding, changing, removing or
+# signing in an account writes past them, and the old password goes on being sent -- to whichever
+# server the account was just pointed at, or for an account that is gone -- until the application
+# starts again; an account signed in through the browser goes on sending the access token bought
+# with the grant it had, and its grant is never taken back when it goes.
 # A command is out of reach of every test, so this holds the ones that do it, and it reads text rather
 # than types. A function that names one of those use cases, however the path to it is written, makes
 # the call `passwords(&state.credentials, &state.secrets)`, written exactly so, and beside that call
@@ -656,7 +712,7 @@ if [ -d src-tauri/src/commands ]; then
       inside { line = $0; sub(/\/\/.*/, "", line); body = body "\n" line }
       inside && /^}/ {
         inside = 0
-        if (body !~ /[^A-Za-z0-9_](AddAccount|ChangeAccount|RemoveAccount)[^A-Za-z0-9_]/) next
+        if (body !~ /[^A-Za-z0-9_](AddAccount|ChangeAccount|RemoveAccount|SignInAccount)[^A-Za-z0-9_]/) next
         rest = body
         gsub(/passwords\(&state\.credentials, &state\.secrets\)/, "", rest)
         if (rest == body || rest ~ /\.secrets|AppState *\{|Store::|the_store_for/) print file ":" start ": " signature

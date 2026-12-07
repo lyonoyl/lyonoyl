@@ -1,11 +1,10 @@
-//! The one implementation of [`AccountProvider`] there is.
+//! The implementation of [`AccountProvider`] for an account that signs in with a password.
 //!
-//! An account reached over IMAP holds a password, and a password is the whole of its story: it is
-//! sent as it was stored, it cannot be renewed without somebody typing a new one, and there is
-//! nobody to tell when it is finished with. Three of the four methods below are therefore very
-//! short, and that is the seam working rather than the seam being pointless — the shape is what
-//! the next implementation fits into, and this one shows what the shape costs when there is
-//! nothing to do.
+//! An account reached over IMAP with a password holds that password, and a password is the whole
+//! of its story: it is sent as it was stored, it cannot be renewed without somebody typing a new
+//! one, and there is nobody to tell when it is finished with. Most of the methods below are
+//! therefore very short, and that is the seam working rather than the seam being pointless: the
+//! account signed in through a browser fits the same shape and fills it.
 
 use secrecy::SecretString;
 
@@ -15,9 +14,8 @@ use lyonoyl_domain::account::MailAccount;
 
 /// Accounts that sign in with a password, over IMAP and SMTP.
 ///
-/// Which is every account this application supports — Gmail with an app password, Outlook,
-/// Fastmail, iCloud, Proton Bridge and anything else that speaks the standards, without a line
-/// of code that knows which of them it is talking to.
+/// Gmail with an app password, Outlook, Fastmail, iCloud, Proton Bridge and anything else that
+/// speaks the standards, without a line of code that knows which of them it is talking to.
 pub struct ImapProviderAccount;
 
 impl AccountProvider for ImapProviderAccount {

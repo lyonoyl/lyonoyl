@@ -91,10 +91,21 @@ if grep -q "push.finished" "$newest"; then
 fi
 
 # The number that decides everything else. A unit of work may not carry its own connection:
-# see docs/performance/response-budgets.md.
+# see docs/performance/response-budgets.md. A pass somebody asked for reads its folders over as
+# many connections as `readers` says, a hello each; a journal written before it was counted says
+# nothing of it, and such a pass read over one.
 echo "Hellos to a server, per pass:"
 grep "sync.read" "$newest" \
-    | sed -n 's/.*opened=\([0-9]*\).*folders=\([0-9]*\).*/  opened=\1 over \2 folders/p' \
+    | awk '{
+        opened = ""; readers = 1; folders = ""
+        for (i = 1; i <= NF; i++) {
+            split($i, field, "=")
+            if (field[1] == "opened") opened = field[2]
+            if (field[1] == "readers") readers = field[2]
+            if (field[1] == "folders") folders = field[2]
+        }
+        if (opened != "") printf "  opened=%s over %s folders, read by %s at once\n", opened, folders, readers
+    }' \
     | sort | uniq -c | sort -rn | head -10
 echo
 

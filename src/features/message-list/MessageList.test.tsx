@@ -221,6 +221,7 @@ async function chooseTheFirstRow() {
 }
 
 beforeEach(() => {
+  vi.useRealTimers();
   windowFor.mockReset();
   // Reset rather than cleared: a test that leaves an answer behind makes the next one pass for a
   // reason that is not its own.
@@ -292,6 +293,7 @@ beforeEach(() => {
         displayName: "Zeta Quorin",
         collapsed: false,
         place: 0,
+        signsIn: "password" as const,
         answered: true,
         unread: 0,
         folders: [
@@ -2015,6 +2017,41 @@ describe("filing a message away", () => {
     );
     expect(screen.queryByText("Subject 1")).toBeNull();
     expect(screen.queryByText("Subject 2")).toBeTruthy();
+  });
+
+  it("lets a filed row finish sliding out when the list is read again meanwhile", async () => {
+    // The index changes as soon as the press is written down, and the list reads itself again
+    // while the row is on its way out: taken out then, it would vanish halfway through its slide.
+    const { file, passed } = renderFilable(4);
+    await settled();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    file("2");
+    windowFor.mockImplementation(async (request) => {
+      const answer = page(request.offset, 4);
+      return {
+        ...answer,
+        rows: answer.rows.map((row) =>
+          row.messageId === "2"
+            ? { ...row, leaving: true }
+            : row.messageId === "4"
+              ? { ...row, subject: "Subject 3, read again" }
+              : row,
+        ),
+        viewEpoch: "2",
+      };
+    });
+    passed();
+    // Nothing that waits on the clock while it is held: the testing library's own waiting does.
+    await act(async () => {});
+
+    // Read again, with the row still on its way out.
+    expect(screen.getByText("Subject 3, read again")).toBeTruthy();
+    expect(screen.getByText("Subject 1")).toBeTruthy();
+    act(() => {
+      vi.advanceTimersByTime(LEAVING_MS);
+    });
+    expect(screen.queryByText("Subject 1")).toBeNull();
   });
 
   it("moves the rows underneath rather than redrawing them in place", async () => {
@@ -3899,6 +3936,7 @@ describe("selecting several messages", () => {
             displayName: "Zeta Quorin",
             collapsed: false,
             place: 0,
+            signsIn: "password" as const,
             answered: true,
             unread: 0,
             folders: [
@@ -4034,6 +4072,7 @@ describe("selecting several messages", () => {
             displayName: "Zeta Quorin",
             collapsed: false,
             place: 0,
+            signsIn: "password" as const,
             answered: true,
             unread: 0,
             folders: [
@@ -4200,6 +4239,7 @@ describe("selecting several messages", () => {
             displayName: "Zeta Quorin",
             collapsed: false,
             place: 0,
+            signsIn: "password" as const,
             answered: true,
             unread: 0,
             folders: [

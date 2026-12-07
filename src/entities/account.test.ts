@@ -8,7 +8,7 @@ const mailbox = (id: string, signature?: string) => ({
   id,
   email: `${id}@example.com`,
   displayName: "",
-  provider: "imap",
+  signsIn: "password" as const,
   canSend: true,
   signature,
 });

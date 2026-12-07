@@ -18,10 +18,12 @@
 #
 #     ~/.config/lyonoyl/signing.env      chmod 600, never in this tree
 #
-#         APPLE_SIGNING_IDENTITY   the full name of the Developer ID Application certificate
-#         APPLE_API_ISSUER         the issuer of the App Store Connect key
-#         APPLE_API_KEY            that key's identifier
-#         APPLE_API_KEY_PATH       where the `.p8` file is, also outside this tree
+#         APPLE_SIGNING_IDENTITY        the full name of the Developer ID Application certificate
+#         APPLE_API_ISSUER              the issuer of the App Store Connect key
+#         APPLE_API_KEY                 that key's identifier
+#         APPLE_API_KEY_PATH            where the `.p8` file is, also outside this tree
+#         LYONOYL_GOOGLE_CLIENT_ID      the client this build signs people in to Google as,
+#         LYONOYL_GOOGLE_CLIENT_SECRET  in the two halves Google issues it in
 #
 # Nothing here ever prints a value. What it prints is whether a thing is there.
 #
@@ -220,7 +222,7 @@ progress_step "$STAGE_IDENTITY"
 # and notarize the check's own build, and the update key would recompile the application's crate.
 # shellcheck disable=SC1091
 (. scripts/signing-identity.sh notarizing)
-echo "certificate in the keychain, notarization key present and readable only by you"
+echo "certificate in the keychain, notarization key present and readable only by you, Google client set"
 
 progress_step "$STAGE_FINDER"
 # Tauri lays out the window the disk image opens in by asking Finder, through AppleScript, while it
@@ -366,6 +368,19 @@ if [ "$carried" != "0" ]; then
   printf '\033[31m%s\033[0m\n' "The application carries the directory it was built in, $carried times." >&2
   exit 1
 fi
+
+# The Google client, asked of the binary the same way. It is compiled in through `option_env!`, so a
+# build whose compiler never saw it is not refused by anything: it signs nobody in, and every Google
+# account added with an earlier release stops fetching its mail. Whether each half is there is what
+# is said, and never what it is.
+for half in LYONOYL_GOOGLE_CLIENT_ID LYONOYL_GOOGLE_CLIENT_SECRET; do
+  carried=$({ grep -raoF "${!half}" "$inside" 2>/dev/null || true; } | wc -l | tr -d ' ')
+  if [ "$carried" = "0" ]; then
+    printf '\033[31m%s\033[0m\n' "The application does not carry $half, so it signs nobody in to Google." >&2
+    exit 1
+  fi
+done
+echo "the Google client compiled in"
 
 # Read into a variable and then matched, never piped into `grep -q`. Under `pipefail` a `grep -q`
 # that finds its line exits at once, the command upstream dies of a broken pipe, and the pipeline

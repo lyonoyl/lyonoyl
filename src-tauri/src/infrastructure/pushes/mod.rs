@@ -12,7 +12,8 @@
 //! is late, which the line works out from the queue itself.
 //!
 //! One push per account at a time, and at most one more waiting behind it: a burst of clicking is
-//! one push, and anything asked while it runs is carried by the next.
+//! one push, and anything asked while it runs is carried by the next. A push's rounds follow each
+//! other a moment apart and are told in one conversation, which is ended once they stop.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -137,6 +138,10 @@ impl Pushes {
                 continue;
             }
 
+            // The rounds have stopped following each other, and the conversation they were told in
+            // is ended now rather than kept open through the copies' wait and the read back.
+            self.hung_up(&account_id).await;
+
             // What went out is filed once its server has had its moment, so a person looking in
             // Sent finds it seconds after it went rather than a round later. Anything asked for
             // meanwhile is pushed first, and a message written then does not wait for the copy.
@@ -241,6 +246,19 @@ impl Pushes {
             (self.0.announce)(account_id, changed);
         }
         let_go > 0
+    }
+
+    /// Ends the conversation the account's rounds were told in. Off the runtime's own threads,
+    /// since saying goodbye is one more exchange with the server; and without waiting for a place
+    /// or for the account, which would keep the conversation open for as long as either took.
+    async fn hung_up(&self, account_id: &str) {
+        let push = Arc::clone(&self.0.push);
+        let account_id = account_id.to_owned();
+        let _ = self
+            .0
+            .runtime
+            .spawn_blocking(move || push.hang_up(&account_id))
+            .await;
     }
 
     /// Runs one piece of blocking work on the account, holding a place and the account for it.

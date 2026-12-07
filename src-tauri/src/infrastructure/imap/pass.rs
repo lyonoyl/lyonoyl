@@ -361,18 +361,33 @@ pub(super) fn anything_newer(stored: Option<u32>, uid_next: Option<u32>) -> bool
 
 /// Which UIDs to ask for.
 ///
-/// A first pass takes the newest `FIRST_PASS_WINDOW`; every pass after it continues from where the
-/// last one stopped, as far as `through` says — the end of its window, from [`window_end`]. A
-/// server that names no next number leaves nothing to end a window at, and is asked for
-/// everything past the position.
+/// A first pass takes the newest `FIRST_PASS_WINDOW` messages: all of a mailbox the server says
+/// holds no more than that, and the newest window of numbers of a larger one. Every pass after it
+/// continues from where the last one stopped, as far as `through` says — the end of its window,
+/// from [`window_end`]. A server that names no next number leaves nothing to end a window at, and
+/// is asked for everything past the position.
+///
+/// All of a small mailbox, whatever numbers it has spent. Numbers go to mail that has since left —
+/// an inbox kept empty, a junk folder its server empties, a server that numbers every folder of an
+/// account from one counter — so three messages may sit sixty thousand numbers below the next one.
+/// Read from the newest window of numbers, they arrive as the reading further back walks down to
+/// them five hundred numbers a pass, and every pass until then asks the server about numbers that
+/// hold nothing.
+///
+/// A mailbox the server says holds nothing is asked from its floor all the same: a server that never
+/// said how many it holds reads as holding none, and asked for all of a large mailbox, it answers
+/// with more than one answer may hold and is refused on every pass. Whether it held nothing is what
+/// its answer says too — [`held_nothing`].
 pub(super) fn fetch_range(
     stored: Option<u32>,
     through: Option<u32>,
     uid_next: Option<u32>,
+    holding: u32,
 ) -> String {
     match (stored, through) {
         (Some(last), Some(end)) => format!("{}:{end}", last.saturating_add(1)),
         (Some(last), None) => format!("{}:*", last.saturating_add(1)),
+        (None, _) if (1..=FIRST_PASS_WINDOW).contains(&holding) => "1:*".to_owned(),
         (None, _) => {
             let newest = uid_next.unwrap_or(1).max(1);
             let floor = newest.saturating_sub(FIRST_PASS_WINDOW).max(1);
@@ -443,8 +458,9 @@ pub(super) fn asked_about(from: Option<Uid>, up_to: Option<u32>) -> RangeInclusi
 /// one message the answer can be about there, and it says every number between it and the floor
 /// holds nothing. Read from there, it arrives with this pass and the reading further back takes up
 /// below it. Read from the floor, the folder shows nothing until the reading further back has
-/// walked five hundred empty numbers a pass down to it: hours for an inbox kept empty sixty
-/// thousand numbers in, and days on a server that numbers every folder from one counter.
+/// walked five hundred empty numbers a pass down to it: hours for an archive whose newest message
+/// is sixty thousand numbers down, and days on a server that numbers every folder from one counter.
+/// A folder of no more messages than a window is read whole instead, and never asks this.
 ///
 /// Asked of the pass's own answer, a line answers when it [`describes`] its message. Asked of the
 /// facts a server lists about mail it refused to describe, a line answers when it [`states_facts`]:
@@ -473,6 +489,19 @@ pub(super) fn first_floor(
     newest_below
         .and_then(|uid| Uid::new(uid).ok())
         .unwrap_or(floor)
+}
+
+/// Whether a first pass found its mailbox holding nothing, so that nothing below its floor is left
+/// to read further back.
+///
+/// The server opened the mailbox saying it holds nothing, and its whole answer to `floor:*`, which
+/// names the newest message wherever it is, named none. Each alone is not enough: a server that
+/// never said how many it holds reads as holding none, and an answer refused names nothing whatever
+/// the mailbox holds. Taken for a folder read down to its floor, an empty one whose server has spent
+/// sixty thousand numbers is read further back five hundred numbers a pass, asking about nothing
+/// every time.
+pub(super) fn held_nothing(exists: u32, lines: &[Fetched], refused: bool) -> bool {
+    exists == 0 && !refused && lines.is_empty()
 }
 
 /// Whether a line of the pass's own answer describes its message: it carries the header asked for.
@@ -701,7 +730,7 @@ where
 
     let range = match &older {
         Some(range) => format!("{}:{}", range.start().get(), range.end().get()),
-        None => fetch_range(stored, through, mailbox.uid_next),
+        None => fetch_range(stored, through, mailbox.uid_next, mailbox.exists),
     };
 
     // How far down this pass looked. Recorded whether or not anything was there: a folder
@@ -738,10 +767,14 @@ where
             let lines = by_message(answer.fetched);
 
             // A first pass's newest message may sit below its floor, and the answer says when it
-            // does: the reading starts at it rather than at the floor.
+            // does: the reading starts at it rather than at the floor. A mailbox that held nothing
+            // has nothing below the floor either, and has been read as far back as it goes.
             let first_pass = older.is_none() && stored.is_none();
             if first_pass {
-                covered = covered.map(|floor| first_floor(floor, &lines, describes));
+                covered = match held_nothing(mailbox.exists, &lines, answer.refused.is_some()) {
+                    true => Uid::new(1).ok(),
+                    false => covered.map(|floor| first_floor(floor, &lines, describes)),
+                };
             }
             let asked = asked_about(covered, up_to);
 

@@ -16,9 +16,10 @@
 //! nothing about this machine in it, a status, headers, a body that is either counted or chunked,
 //! and a ceiling on every one of those.
 
+use secrecy::zeroize::Zeroizing;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::infrastructure::http::HttpError;
+use crate::infrastructure::http::{Bearer, Form, HttpError};
 use crate::infrastructure::net::{Deadline, Encryption, Endpoint, Silence, TransportPolicy};
 
 /// The most of a header block this build will read.
@@ -70,15 +71,29 @@ pub(super) struct Answered {
 /// for a download that happens once in a while.
 pub(super) type Arriving<'a> = &'a mut dyn FnMut(usize, Option<usize>) -> bool;
 
-/// Asks one host for one address, reading no more than `at_most` bytes of the answer.
+/// What a request carries besides its address.
+#[derive(Clone, Copy)]
+pub(super) enum Carrying<'a> {
+    /// Nothing: a `GET`.
+    Nothing,
+    /// A form, in the body of a `POST`.
+    AForm(&'a Form),
+    /// A token, in the `Authorization` header of a `GET`, as OAuth 2.0 sends one (RFC 6750).
+    AToken(&'a Bearer),
+}
+
+/// Asks one host for one address, with a token or without, or sends it a form, reading no more than
+/// `at_most` bytes of the answer.
 ///
 /// Nothing is followed here: a redirect comes back as `sent_on_to` for the caller to judge, because
 /// whether an address may be reached is not this file's question.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn ask(
     policy: &TransportPolicy,
     url: &url::Url,
     agent: &str,
     accepting: &str,
+    carrying: Carrying<'_>,
     at_most: usize,
     judging: bool,
     watching: Arriving<'_>,
@@ -140,12 +155,48 @@ pub(super) async fn ask(
     // one kind of them: a host that takes the header seriously answers a request for a document
     // that accepts only pictures with a refusal, which is a service failing for a reason nothing in
     // it names.
-    let asking = format!(
-        "GET {path} HTTP/1.1\r\nHost: {host_header}\r\nUser-Agent: {agent}\r\n\
-         Accept: {accepting}\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n",
-        path = what_to_ask_for(url),
-        host_header = written_as_a_header(&host, port, encryption),
-    );
+    //
+    // A form goes in the body, said to be one and said how long, and a token in a header of its
+    // own. Neither is written into a string of its own: what comes before it and after it carries
+    // nothing secret, and the request as a whole is held where it is wiped and given its whole room
+    // before a byte of it is written, so no copy of a form or a token is left behind by a string
+    // that grew.
+    let path = what_to_ask_for(url);
+    let host_header = written_as_a_header(&host, port, encryption);
+    let opening = |method: &str| {
+        format!(
+            "{method} {path} HTTP/1.1\r\nHost: {host_header}\r\nUser-Agent: {agent}\r\n\
+             Accept: {accepting}\r\nAccept-Encoding: identity\r\n"
+        )
+    };
+    let (before, secret, after) = match carrying {
+        Carrying::Nothing => (
+            format!("{}Connection: close\r\n\r\n", opening("GET")),
+            "",
+            "",
+        ),
+        Carrying::AForm(form) => (
+            format!(
+                "{}Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\
+                 Connection: close\r\n\r\n",
+                opening("POST"),
+                form.encoded().len()
+            ),
+            form.encoded(),
+            "",
+        ),
+        Carrying::AToken(token) => (
+            format!("{}Authorization: Bearer ", opening("GET")),
+            token.written(),
+            "\r\nConnection: close\r\n\r\n",
+        ),
+    };
+    let mut asking = Zeroizing::new(String::with_capacity(
+        before.len() + secret.len() + after.len(),
+    ));
+    asking.push_str(&before);
+    asking.push_str(secret);
+    asking.push_str(after);
 
     the_exchange(
         &mut Deadline::over(stream, Silence::of(SILENCE_ALLOWED)),

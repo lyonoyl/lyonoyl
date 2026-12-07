@@ -1,36 +1,36 @@
-// Only `ImapProviderAccount` implements this, and the two methods below that a password account has no
-// work for are unreached while nothing other than IMAP does.
-#![allow(dead_code)]
+use std::sync::Arc;
 
 use secrecy::SecretString;
 use thiserror::Error;
 
 use crate::ports::credential::Credential;
 use lyonoyl_domain::account::MailAccount;
+use lyonoyl_domain::sign_in::SignIn;
 
 /// How an account proves who it is, whatever kind of account it is.
 ///
-/// One implementation exists, `ImapProviderAccount`: this application supports generic IMAP and SMTP,
-/// which reaches Gmail with an app password, Outlook, Fastmail, iCloud and Proton Bridge alike, and
-/// it carries no logic particular to any of them.
+/// One implementation for each way of signing in: `ImapProviderAccount` for a password, which is
+/// sent as it was stored, and `SignedInAccount` for an account signed in through the person's
+/// browser, which is sent an access token bought with what that sign-in left. Everything above
+/// this point asks for the credential to send and does not care which of the two answered.
 ///
-/// The trait is the seam. A provider that signs in through a browser and holds a token that
-/// expires is a **new implementation of this**, not a change to the four layers above it. Nothing
-/// here names a provider, carries an identifier, or knows what OAuth is.
+/// The trait is the seam. A provider added later is a new service behind the account signed in
+/// through a browser, not a change to the four layers above it. Nothing here names a provider or
+/// carries an identifier.
 pub trait AccountProvider: Send + Sync {
     /// The credential to send, for an account and the secret stored against it.
     ///
-    /// For a password account this is the password, handed straight through. For an account that
-    /// signs in some other way it is where a token would be minted or read from a cache — which is
-    /// why this returns a credential rather than taking one: what to send is the provider's answer,
-    /// not the caller's.
+    /// For a password account this is the password, handed straight through. For an account
+    /// signed in through a browser it is an access token, held from earlier while it has time left
+    /// or bought now with the stored one — which is why this returns a credential rather than
+    /// taking one: what to send is the provider's answer, not the caller's.
     fn authenticate(
         &self,
         account: &MailAccount,
         stored: &SecretString,
     ) -> Result<Credential, AccountProviderError>;
 
-    /// Buys a fresh credential when the one in hand has stopped being accepted.
+    /// Buys a fresh credential, whatever is held.
     ///
     /// A password account has nothing to refresh: the password is as good as it will ever be, and
     /// a server refusing it means the person has to supply another. So this answers
@@ -51,6 +51,10 @@ pub trait AccountProvider: Send + Sync {
         account: &MailAccount,
         stored: &SecretString,
     ) -> Result<(), AccountProviderError>;
+
+    /// Lets go of whatever this provider holds in memory for an account: a token bought with a
+    /// secret that has just been replaced, or taken out. A password account holds nothing.
+    fn forget(&self, _account_id: &str) {}
 
     /// What this kind of account can be asked to do.
     ///
@@ -80,6 +84,12 @@ impl AccountCapabilities {
         can_refresh: false,
         can_revoke: false,
     };
+
+    /// What an account signed in through a browser can do, which is both.
+    pub const OF_A_SIGN_IN: Self = Self {
+        can_refresh: true,
+        can_revoke: true,
+    };
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -90,7 +100,56 @@ pub enum AccountProviderError {
     /// Whoever issues the credential could not be reached.
     #[error("the provider cannot be reached")]
     Offline,
-    /// The stored secret is not one this provider can use.
+    /// The stored secret is not one this provider can use, or not one it accepts any more: the
+    /// answer is to sign in again.
     #[error("the stored credential cannot be used")]
     Unusable,
+}
+
+/// The provider of each way of signing in this build knows.
+///
+/// A password always has one. A way of signing in this build was not given a provider for — one a
+/// newer build stored, or one this build was made without a client for — has none, and an account
+/// of that kind has nothing to send until it is signed in again.
+#[derive(Clone)]
+pub struct AccountProviders {
+    password: Arc<dyn AccountProvider>,
+    signed_in: Vec<(SignIn, Arc<dyn AccountProvider>)>,
+}
+
+impl AccountProviders {
+    /// Every account signs in with a password, and nothing else is known.
+    pub fn of_passwords(password: Arc<dyn AccountProvider>) -> Self {
+        Self {
+            password,
+            signed_in: Vec::new(),
+        }
+    }
+
+    /// The same, knowing one more way of signing in.
+    pub fn signing_in(mut self, kind: SignIn, provider: Arc<dyn AccountProvider>) -> Self {
+        self.signed_in.retain(|(known, _)| *known != kind);
+        self.signed_in.push((kind, provider));
+        self
+    }
+
+    /// The provider for an account that signs in so, if this build has one.
+    pub fn of(&self, kind: SignIn) -> Option<&dyn AccountProvider> {
+        match kind {
+            SignIn::Password => Some(&*self.password),
+            other => self
+                .signed_in
+                .iter()
+                .find(|(known, _)| *known == other)
+                .map(|(_, provider)| &**provider),
+        }
+    }
+
+    /// Lets every provider go of what it holds for an account.
+    pub fn forget(&self, account_id: &str) {
+        self.password.forget(account_id);
+        for (_, provider) in &self.signed_in {
+            provider.forget(account_id);
+        }
+    }
 }

@@ -76,6 +76,7 @@ import type { WorkspaceOverviewDto } from "./generated/WorkspaceOverviewDto";
 export * from "./act";
 export * from "./folders";
 export * from "./mailLinks";
+export * from "./signIn";
 
 /** The core rejects with a `CommandError`; any other shape means the bridge itself failed. */
 export function isCommandError(value: unknown): value is CommandError {
@@ -384,6 +385,21 @@ export function setSignature(
   signature: string,
 ): Promise<string> {
   return invoke<string>("set_signature", { accountId, signature });
+}
+
+/**
+ * Gives an account the name it is shown by and signs its mail with, and answers with the account as
+ * kept. Nothing is asked of its servers, so an account signed in through the browser is named the
+ * same way.
+ */
+export function nameAccount(
+  accountId: string,
+  displayName: string,
+): Promise<MailAccountSummaryDto> {
+  return invoke<MailAccountSummaryDto>("name_account", {
+    accountId,
+    displayName,
+  });
 }
 
 /** Folds an account's folders away, or brings them back. Remembered with the account. */

@@ -7,6 +7,7 @@ pub mod engine_probe;
 pub mod window;
 
 mod servers;
+pub mod sign_in;
 pub mod updates;
 pub mod workspace_sync;
 pub use servers::{

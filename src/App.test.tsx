@@ -24,6 +24,7 @@ import {
   vi,
 } from "vitest";
 
+import { NOTICE_MS } from "@/features/message-list/FilingNotice";
 import { I18nProvider } from "@/shared/i18n";
 import { systemHere } from "@/shared/platform";
 import { CARRYING_MAIL } from "@/shared/ui/carriedMail";
@@ -57,6 +58,8 @@ vi.mock("@/shared/ipc/client", async () => {
     setMenuOnlyUnread: vi.fn(),
     onOnlyUnreadAsked: vi.fn(),
     removeAccount: vi.fn(),
+    nameAccount: vi.fn(),
+    addSignedInAccount: vi.fn(),
     onMailAsked: vi.fn(),
     onTheKeyArrived: vi.fn(),
     markMessageRead: vi.fn(),
@@ -71,6 +74,7 @@ vi.mock("@/shared/ipc/client", async () => {
     makeFolder: vi.fn(),
     undoActions: vi.fn(),
     emptyFolder: vi.fn(),
+    emptyingTakes: vi.fn(),
     getAccountSettings: vi.fn(),
     getPaneWidths: vi.fn(),
     setPaneWidth: vi.fn(),
@@ -101,6 +105,7 @@ vi.mock("@/shared/ipc/client", async () => {
     writeFromLink: vi.fn(),
     onMessageLink: vi.fn(),
     lookForAnUpdate: vi.fn(),
+    signInOffered: vi.fn(),
   };
 });
 
@@ -148,6 +153,7 @@ const moving = vi.mocked(client.moveMessage);
 const makingFolder = vi.mocked(client.makeFolder);
 const undoingMany = vi.mocked(client.undoActions);
 const emptying = vi.mocked(client.emptyFolder);
+const trashCount = vi.mocked(client.emptyingTakes);
 const reading = vi.mocked(client.getMessage);
 const opening = vi.mocked(client.openingMessage);
 const paneWidths = vi.mocked(client.getPaneWidths);
@@ -191,7 +197,7 @@ const ONE_ACCOUNT = {
       id: "acc-1",
       email: "user@example.com",
       displayName: "User",
-      provider: "imap",
+      signsIn: "password" as const,
       canSend: true,
     },
   ],
@@ -215,6 +221,7 @@ const ACCOUNT = {
   displayName: "User",
   collapsed: false,
   place: 0,
+  signsIn: "password" as const,
   answered: true,
   unread: 1,
   folders: [INBOX],
@@ -290,6 +297,8 @@ beforeEach(() => {
     isLocalFirst: true,
   });
   tree.mockResolvedValue(sidebar([ACCOUNT]));
+  trashCount.mockReset();
+  trashCount.mockResolvedValue(0);
   window_.mockResolvedValue({
     rows: [],
     total: 0,
@@ -297,6 +306,8 @@ beforeEach(() => {
     notAnswering: [],
   });
   mailChanged.mockResolvedValue(() => {});
+  // A build made without a provider to sign in to, as most of these tests are about the rest.
+  vi.mocked(client.signInOffered).mockResolvedValue([]);
   menuOpens.mockReset();
   menuOpens.mockResolvedValue(() => {});
   menuUndoes.mockReset();
@@ -576,7 +587,7 @@ describe("application shell", () => {
           id: "acc-1",
           email: "user@example.com",
           displayName: "User",
-          provider: "imap",
+          signsIn: "password" as const,
           canSend: true,
         },
       ],
@@ -625,6 +636,7 @@ describe("application shell", () => {
           collapsed: false,
           place: 0,
           unread: 0,
+          signsIn: "password" as const,
           answered: true,
           // None, so the sidebar asks its server about them -- once.
           folders: [],
@@ -681,7 +693,7 @@ describe("application shell", () => {
           id: "acc-1",
           email: "user@example.com",
           displayName: "User",
-          provider: "imap",
+          signsIn: "password" as const,
           canSend: true,
         },
       ],
@@ -1147,6 +1159,7 @@ describe("application shell", () => {
           collapsed: false,
           place: 0,
           unread: 0,
+          signsIn: "password" as const,
           answered: true,
           folders: [
             {
@@ -1199,6 +1212,261 @@ describe("application shell", () => {
     expect(
       screen.getByRole("button", { name: "Close this screen" }),
     ).toBeTruthy();
+  });
+
+  it("starts adding a mailbox with where the mail is, in a build that signs in to Google", async () => {
+    vi.mocked(client.signInOffered).mockResolvedValue(["google"]);
+    renderApp();
+    await waitFor(() => expect(client.signInOffered).toHaveBeenCalled());
+
+    await connectFromThePlus();
+
+    const google = await screen.findByRole("radio", { name: "Google" });
+    // Neither chosen as the screen opens: where the mail is is the person's to say.
+    expect(google.getAttribute("aria-checked")).toBe("false");
+    expect(
+      screen
+        .getByRole("radio", { name: "Other mail server" })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+    expect(screen.queryByLabelText(/^Email address$/)).toBeNull();
+    // The first screen: nothing behind it.
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+
+    // Every other server is the form a person knows, and the arrow walks back from it.
+    fireEvent.click(screen.getByRole("radio", { name: "Other mail server" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByLabelText(/^Email address$/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(
+      (await screen.findByRole("radio", { name: "Other mail server" })).getAttribute(
+        "aria-checked",
+      ),
+    ).toBe("true");
+  });
+
+  it("leaves the empty window for the mailbox a Google sign-in just added", async () => {
+    // Whether there is anything to show is the window's own list of accounts: a mailbox signed in
+    // and left out of it keeps the window asking for a first one, with the mailbox already there.
+    vi.mocked(client.signInOffered).mockResolvedValue(["google"]);
+    vi.mocked(client.addSignedInAccount).mockResolvedValue({
+      id: "acc-2",
+      email: "zeta@example.com",
+      displayName: "Zeta Quorin",
+      signsIn: "google",
+      canSend: true,
+    });
+    renderApp();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Connect an email account" }),
+    );
+    fireEvent.click(await screen.findByRole("radio", { name: "Google" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("radio", { name: "Google" })).toBeNull(),
+    );
+    expect(screen.queryByText("Connect your first mailbox")).toBeNull();
+    expect(client.addSignedInAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a new mailbox's folders and mail once the core says its inbox is written, with the rest still being read", async () => {
+    // A first pass writes the inbox down and then reads every other folder, which a server slow to
+    // answer each command takes a minute over: what is there is shown when the core says so, not
+    // when the pass the sidebar asked for ends.
+    let announce = (_change: unknown) => {};
+    mailChanged.mockImplementation(async (handle) => {
+      announce = handle as (change: unknown) => void;
+      return () => {};
+    });
+    vi.mocked(client.signInOffered).mockResolvedValue(["google"]);
+    vi.mocked(client.addSignedInAccount).mockResolvedValue({
+      id: "acc-2",
+      email: "zeta@example.com",
+      displayName: "Zeta Quorin",
+      signsIn: "google",
+      canSend: true,
+    });
+    const zeta = {
+      accountId: "acc-2",
+      email: "zeta@example.com",
+      displayName: "Zeta Quorin",
+      collapsed: false,
+      place: 0,
+      unread: 0,
+      signsIn: "google" as const,
+      answered: true,
+    };
+    tree.mockResolvedValue(sidebar([{ ...zeta, folders: [] }]));
+    // The pass the sidebar asks for goes on for the whole of this test.
+    syncing.mockImplementation(() => new Promise(() => {}));
+    renderApp();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Connect an email account" }),
+    );
+    fireEvent.click(await screen.findByRole("radio", { name: "Google" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("Reading folders…")).toBeTruthy();
+    await waitFor(() => expect(syncing).toHaveBeenCalledWith("acc-2"));
+
+    tree.mockResolvedValue(
+      sidebar([
+        {
+          ...zeta,
+          folders: [
+            {
+              folderId: "21",
+              name: "INBOX",
+              role: "inbox",
+              total: 4,
+              unread: 4,
+              draftsHere: 0,
+              canReceive: true,
+              canBeChanged: false,
+            },
+          ],
+        },
+      ]),
+    );
+    const listReadBefore = window_.mock.calls.length;
+    announce({ accountId: "acc-2", arrived: 4, updated: 0, removed: 0 });
+
+    expect(await screen.findByRole("button", { name: /inbox/i })).toBeTruthy();
+    expect(screen.queryByText("Reading folders…")).toBeNull();
+    // The list beside it reads the new mail now, from the same pass, which has not ended.
+    await waitFor(() =>
+      expect(window_.mock.calls.length).toBeGreaterThan(listReadBefore),
+    );
+    expect(syncing).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens an account that signs in with Google on its own screen, with nothing to type", async () => {
+    vi.mocked(client.signInOffered).mockResolvedValue(["google"]);
+    overview.mockResolvedValue({
+      ...ONE_ACCOUNT,
+      accounts: [
+        {
+          id: "acc-2",
+          email: "zeta@example.com",
+          displayName: "Zeta Quorin",
+          signsIn: "google" as const,
+          canSend: true,
+        },
+      ],
+    });
+    vi.mocked(client.getAccountSettings).mockResolvedValue({
+      ...USER_SETTINGS,
+      email: "zeta@example.com",
+      displayName: "Zeta Quorin",
+      imapUsername: "zeta@example.com",
+    });
+    renderApp();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit Zeta Quorin" }),
+    );
+
+    expect(
+      await screen.findByRole("button", { name: "Remove this account" }),
+    ).toBeTruthy();
+    // Opened to be changed, not signed in again: an account that works is not offered it.
+    expect(screen.queryByRole("button", { name: "Sign in again" })).toBeNull();
+    expect(document.getElementById("account-password")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Remove this account" }),
+    ).toBeTruthy();
+  });
+
+  it("opens a Google account Google no longer lets in on its own screen, offering to sign it in again", async () => {
+    vi.mocked(client.signInOffered).mockResolvedValue(["google"]);
+    overview.mockResolvedValue({
+      ...ONE_ACCOUNT,
+      accounts: [
+        {
+          id: "acc-2",
+          email: "zeta@example.com",
+          displayName: "Zeta Quorin",
+          signsIn: "google" as const,
+          canSend: true,
+        },
+      ],
+    });
+    tree.mockResolvedValue(
+      sidebar([
+        {
+          accountId: "acc-2",
+          email: "zeta@example.com",
+          displayName: "Zeta Quorin",
+          collapsed: false,
+          place: 0,
+          unread: 0,
+          signsIn: "google" as const,
+          answered: true,
+          // None, so the sidebar asks for them, and Google no longer lets the account in.
+          folders: [],
+        },
+      ]),
+    );
+    syncing.mockRejectedValue({ code: "unauthorized", message: "", path: null });
+    vi.mocked(client.getAccountSettings).mockResolvedValue({
+      ...USER_SETTINGS,
+      email: "zeta@example.com",
+      displayName: "Zeta Quorin",
+      imapUsername: "zeta@example.com",
+    });
+    renderApp();
+
+    const lapsed = await screen.findByRole("alert");
+    expect(lapsed.textContent).toContain("zeta@example.com is no longer signed in");
+    fireEvent.click(within(lapsed).getByRole("button", { name: "Sign in again" }));
+
+    const form = await screen.findByRole("form", { name: "This account" });
+    expect(within(form).getByRole("button", { name: "Sign in again" })).toBeTruthy();
+  });
+
+  it("keeps a Google account's screen open once its name is saved, and reads the sidebar again", async () => {
+    vi.mocked(client.signInOffered).mockResolvedValue(["google"]);
+    const google = {
+      id: "acc-2",
+      email: "zeta@example.com",
+      displayName: "Zeta Quorin",
+      signsIn: "google" as const,
+      canSend: true,
+    };
+    overview.mockResolvedValue({ ...ONE_ACCOUNT, accounts: [google] });
+    vi.mocked(client.getAccountSettings).mockResolvedValue({
+      ...USER_SETTINGS,
+      email: "zeta@example.com",
+      displayName: "Zeta Quorin",
+      imapUsername: "zeta@example.com",
+    });
+    vi.mocked(client.nameAccount).mockResolvedValue({ ...google, displayName: "Work" });
+    renderApp();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit Zeta Quorin" }),
+    );
+    const name = (await screen.findByLabelText("Display name")) as HTMLInputElement;
+    await waitFor(() => expect(name.value).toBe("Zeta Quorin"));
+    const readBefore = tree.mock.calls.length;
+
+    fireEvent.change(name, { target: { value: "Work" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(client.nameAccount).toHaveBeenCalledWith("acc-2", "Work"),
+    );
+    // The sidebar reads itself again, and calls the account by its new name.
+    await waitFor(() => expect(tree.mock.calls.length).toBeGreaterThan(readBefore));
+    expect(screen.getByRole("heading", { name: "This account" })).toBeTruthy();
+    expect(
+      (screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
   });
 
   it("hangs no hint on the settings button once it can be pressed", async () => {
@@ -2220,7 +2488,7 @@ describe("App, the keys a list or a question keeps to itself", () => {
           id: "acc-2",
           email: "zeta@example.com",
           displayName: "Zeta Quorin",
-          provider: "imap",
+          signsIn: "password" as const,
           canSend: true,
         },
       ],
@@ -2259,7 +2527,7 @@ describe("App, the keys a list or a question keeps to itself", () => {
     );
     expect(
       await screen.findByRole("alertdialog", {
-        name: "Remove zeta@example.com from this device?",
+        name: "Remove zeta@example.com?",
       }),
     ).toBeTruthy();
   });
@@ -2319,7 +2587,7 @@ describe("App, before anybody has connected a mailbox", () => {
           id: "acc-1",
           email: "user@example.com",
           displayName: "User",
-          provider: "imap",
+          signsIn: "password" as const,
           canSend: true,
         },
       ],
@@ -4218,7 +4486,8 @@ describe("reading, as the window does it", () => {
     });
 
     it("says emptying the trash cannot be undone, rather than bringing back what went before it", async () => {
-      emptying.mockResolvedValue(1);
+      emptying.mockResolvedValue([{ messageId: "t-1", folderId: "3" }]);
+      trashCount.mockResolvedValue(1);
       tree.mockResolvedValue(
         sidebar([{ ...ACCOUNT, folders: [INBOX, ARCHIVE, TRASH] }]),
       );
@@ -4250,6 +4519,170 @@ describe("reading, as the window does it", () => {
         await screen.findByText("Emptying the trash cannot be undone"),
       ).toBeTruthy();
       expect(undoing).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("emptying the trash", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /**
+     * Lets the notice about what was filed run its course: a second at a time, since each second of
+     * its countdown is set going by the one before, and then its way off the screen.
+     */
+    async function theNoticeRunsOut() {
+      for (let passed = 0; passed <= NOTICE_MS / 1000; passed += 1) {
+        await act(() => vi.advanceTimersByTimeAsync(1000));
+      }
+    }
+
+    it("takes what it threw away out of the list at once, rather than drawing it faint until the server answers", async () => {
+      // A server answers for each message in its own time -- seconds each, on some -- and until it
+      // has, the index keeps the rows on their way out. To the person, the trash is empty at once.
+      const trash = { ...INBOX, folderId: "3", name: "Trash", role: "trash" as const };
+      tree.mockResolvedValue(sidebar([{ ...ACCOUNT, folders: [INBOX, trash] }]));
+      const thrown = ["t-1", "t-2", "t-3"].map((messageId) => ({
+        messageId,
+        folderId: "3",
+      }));
+      let emptied = false;
+      emptying.mockImplementation(async () => {
+        emptied = true;
+        return thrown;
+      });
+      trashCount.mockImplementation(async () => (emptied ? 0 : 3));
+      window_.mockImplementation(async (request) => {
+        const inTrash =
+          request.scope.kind === "folder" && request.scope.folderId === "3";
+        const rows = inTrash
+          ? thrown.map(({ messageId }) => ({
+              ...row(messageId, "3"),
+              leaving: emptied,
+            }))
+          : [row("m-1", "1")];
+        return { rows, total: rows.length, viewEpoch: "1", notAnswering: [] };
+      });
+      renderApp();
+      fireEvent.click(await screen.findByRole("button", { name: /^trash/i }));
+      expect(await screen.findByText("About t-1")).toBeTruthy();
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Empty the trash" }),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Delete them for good" }),
+      );
+
+      expect(
+        await screen.findByText("3 messages deleted for good"),
+      ).toBeTruthy();
+      // Empty, which the list says only once it holds nothing: not a moment between two reads.
+      expect(await screen.findByText("This folder is empty")).toBeTruthy();
+      expect(screen.queryAllByText(/^About t-/)).toHaveLength(0);
+    });
+
+    it("takes it out of the pages the list had not read yet as well", async () => {
+      // A hundred and fifty in the trash, and the list has read the first page when it is emptied:
+      // the rest goes as it is read, rather than drawn faint until the server has answered for it.
+      const trash = { ...INBOX, folderId: "3", name: "Trash", role: "trash" as const };
+      tree.mockResolvedValue(sidebar([{ ...ACCOUNT, folders: [INBOX, trash] }]));
+      const thrown = Array.from({ length: 150 }, (_, at) => ({
+        messageId: `t-${at + 1}`,
+        folderId: "3",
+      }));
+      let emptied = false;
+      emptying.mockImplementation(async () => {
+        emptied = true;
+        return thrown;
+      });
+      trashCount.mockImplementation(async () => (emptied ? 0 : 150));
+      window_.mockImplementation(async (request) => {
+        const inTrash =
+          request.scope.kind === "folder" && request.scope.folderId === "3";
+        const all = inTrash
+          ? thrown.map(({ messageId }) => ({
+              ...row(messageId, "3"),
+              leaving: emptied,
+            }))
+          : [row("m-1", "1")];
+        return {
+          rows: all.slice(request.offset, request.offset + request.limit),
+          total: all.length,
+          viewEpoch: "1",
+          notAnswering: [],
+        };
+      });
+      renderApp();
+      fireEvent.click(await screen.findByRole("button", { name: /^trash/i }));
+      expect(await screen.findByText("About t-1")).toBeTruthy();
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Empty the trash" }),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Delete them for good" }),
+      );
+
+      expect(
+        await screen.findByText("150 messages deleted for good"),
+      ).toBeTruthy();
+      expect(await screen.findByText("This folder is empty")).toBeTruthy();
+      expect(window_).toHaveBeenCalledWith(
+        expect.objectContaining({
+          scope: { kind: "folder", folderId: "3" },
+          offset: 100,
+        }),
+      );
+      expect(screen.queryAllByText(/^About t-/)).toHaveLength(0);
+    });
+
+    it("shows none of it in the trash opened again once its notice has gone, the server still at work", async () => {
+      // The notice goes in seconds, and a server can take longer: the trash opened again then is a
+      // new list, which reads every row still on its way out.
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const trash = { ...INBOX, folderId: "3", name: "Trash", role: "trash" as const };
+      tree.mockResolvedValue(sidebar([{ ...ACCOUNT, folders: [INBOX, trash] }]));
+      const thrown = ["t-1", "t-2", "t-3"].map((messageId) => ({
+        messageId,
+        folderId: "3",
+      }));
+      let emptied = false;
+      emptying.mockImplementation(async () => {
+        emptied = true;
+        return thrown;
+      });
+      trashCount.mockImplementation(async () => (emptied ? 0 : 3));
+      window_.mockImplementation(async (request) => {
+        const inTrash =
+          request.scope.kind === "folder" && request.scope.folderId === "3";
+        const rows = inTrash
+          ? thrown.map(({ messageId }) => ({
+              ...row(messageId, "3"),
+              leaving: emptied,
+            }))
+          : [row("m-1", "1")];
+        return { rows, total: rows.length, viewEpoch: "1", notAnswering: [] };
+      });
+      renderApp();
+      fireEvent.click(await screen.findByRole("button", { name: /^trash/i }));
+      expect(await screen.findByText("About t-1")).toBeTruthy();
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Empty the trash" }),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Delete them for good" }),
+      );
+      expect(await screen.findByText("This folder is empty")).toBeTruthy();
+      await theNoticeRunsOut();
+      expect(screen.queryByText("3 messages deleted for good")).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: /^inbox/i }));
+      expect(await screen.findByText("About m-1")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /^trash/i }));
+
+      expect(await screen.findByText("This folder is empty")).toBeTruthy();
+      expect(screen.queryAllByText(/^About t-/)).toHaveLength(0);
     });
   });
 
@@ -4543,7 +4976,9 @@ describe("App, unread mail alone", () => {
   it("names the whole trash in its offer while unread mail alone is shown, since emptying takes the read mail too", async () => {
     const trash = { ...INBOX, folderId: "3", name: "Trash", role: "trash" as const };
     tree.mockResolvedValue(sidebar([{ ...ACCOUNT, folders: [INBOX, trash] }]));
-    // Two messages in the trash, one of them unread: emptying it takes both.
+    // Two messages in the trash, one of them unread: emptying it takes both, and the core counts
+    // both whatever the list shows.
+    trashCount.mockResolvedValue(2);
     window_.mockImplementation(async (request) => {
       const inTrash = request.scope.kind === "folder" && request.scope.folderId === "3";
       const rows = !inTrash
@@ -4585,8 +5020,12 @@ describe("App, unread mail alone", () => {
     let emptied = false;
     emptying.mockImplementation(async () => {
       emptied = true;
-      return 2;
+      return [
+        { messageId: "t-1", folderId: "3" },
+        { messageId: "t-2", folderId: "3" },
+      ];
     });
+    trashCount.mockImplementation(async () => (emptied ? 0 : 2));
     window_.mockImplementation(async (request) => {
       const inTrash = request.scope.kind === "folder" && request.scope.folderId === "3";
       const rows =
@@ -4612,6 +5051,7 @@ describe("App, unread mail alone", () => {
     const trash = { ...INBOX, folderId: "3", name: "Trash", role: "trash" as const };
     tree.mockResolvedValue(sidebar([{ ...ACCOUNT, folders: [INBOX, trash] }]));
     // The trash holds two; a search finds one of them, among all mail.
+    trashCount.mockResolvedValue(2);
     window_.mockImplementation(async (request) => {
       const rows =
         request.scope.kind === "looking"

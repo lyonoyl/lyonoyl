@@ -5,6 +5,8 @@
 //! mojibake, or why there is markup under one, is looking for this file.
 
 use super::*;
+use mail_parser::decoders::charsets::map::charset_decoder;
+use mail_parser::{MessagePart, MimeHeaders};
 
 /// How much of the body one pass takes, for the opening line the list shows.
 ///
@@ -168,18 +170,42 @@ fn preview_of(header: &[u8], body: &[u8]) -> Option<String> {
     message.extend_from_slice(&body[..body.len().min(PREVIEW_BYTES)]);
 
     let parsed = MessageParser::default().parse(&message)?;
-    let text = match parsed.body_text(0) {
-        Some(text) => text.into_owned(),
+    // With the text, the part it comes from when the parser could not decode that part: the part
+    // the prefix ends inside, whose text is still its encoding.
+    let (text, left_encoded) = match parsed.body_text(0) {
+        Some(text) => (
+            text.into_owned(),
+            parsed.text_part(0).filter(|part| part.is_encoding_problem),
+        ),
         // No text part at all: the prefix ends inside the first one, so there is nothing the
         // parser could classify and it offers nothing. The bytes are not used as they stand --
         // what surrounds them is a boundary and a part's own headers, and those under a subject
-        // are worse than a blank row. Only a run that could be a message is taken out of them.
-        None => a_message_inside_an_unfinished_part(&message)?,
+        // are worse than a blank row. Only a run that could be a message is taken out of them,
+        // and out of the part the parser could not finish where it marks one, so that the run of a
+        // picture sent before the text is not taken for it.
+        None => {
+            let unfinished = parsed
+                .parts
+                .iter()
+                .rev()
+                .find(|part| part.is_encoding_problem);
+            let bytes = unfinished
+                .and_then(|part| message.get(part.offset_body as usize..part.offset_end as usize))
+                .unwrap_or(&message[..]);
+            (a_message_inside_an_unfinished_part(bytes)?, unfinished)
+        }
     };
 
     // A part whose encoding the parser did not get to apply arrives still encoded, and `=E2=80=99`
-    // under a subject is not something anyone wrote.
-    let decoded = decoded_if_still_encoded(&text);
+    // under a subject is not something anyone wrote. Under the encoding are words in the part's own
+    // charset, which is taken only from a part that says it was sent as base64 or quoted-printable:
+    // anywhere else what looks like an escape is more likely a link's `id=C4`, which UTF-8 refuses
+    // as not text and windows-1251, where every byte is a letter, would turn into one.
+    let charset = left_encoded
+        .filter(|part| sent_encoded(part))
+        .and_then(|part| part.content_type())
+        .and_then(|kind| kind.attribute("charset"));
+    let decoded = decoded_if_still_encoded(&text, charset);
 
     // And what was under the encoding may itself be markup, which the parser would have turned into
     // text had it been able to finish the part. Without this the salvage above buys nothing for a
@@ -191,9 +217,27 @@ fn preview_of(header: &[u8], body: &[u8]) -> Option<String> {
         false => decoded,
     };
 
+    opening_of(&decoded)
+}
+
+/// An opening made from a message's text rather than from the first two kilobytes of its body.
+///
+/// For a message whose first two kilobytes held no words — a page whose head of styles runs past
+/// the cut — once it has been read whole: its text for search is taken out of all of it, behind the
+/// guards every whole message goes through (`text_to_index`). The same steps make the opening as
+/// make it from the prefix, over as many characters as a pass reads bytes of a body, so a long
+/// message costs no more than a short one. That text is one line, and a quotation is told apart by
+/// its lines, so one stays in what this makes; a page of markup marks none in lines anyway.
+pub(crate) fn opening_from_text(text: &str) -> Option<String> {
+    let start: String = text.chars().take(PREVIEW_BYTES).collect();
+    opening_of(&start)
+}
+
+/// The line the list shows under a subject, out of a message's text.
+fn opening_of(text: &str) -> Option<String> {
     // What a person wrote, not what they wrote it under. A reply quotes the message it answers,
     // and a preview of that is a preview of something already read.
-    let written = without_quoted_reply(&decoded);
+    let written = without_quoted_reply(text);
 
     // One line, however the message was wrapped: the list gives it three lines of its own and
     // decides where they break.
@@ -202,8 +246,9 @@ fn preview_of(header: &[u8], body: &[u8]) -> Option<String> {
 
     // A message arrives as a prefix, so its last part is nearly always unfinished. A parser that
     // cannot tell what an unfinished part is treats it as plain text, and a part of HTML read as
-    // plain text is a line of tags under the subject. Nothing is a better preview than that.
-    if trimmed.is_empty() || looks_like_markup(&trimmed) {
+    // plain text is a line of tags under the subject. Nothing is a better preview than that, and
+    // than a line of an encoding nothing above could read.
+    if trimmed.is_empty() || looks_like_markup(&trimmed) || reads_as_encoding(&trimmed) {
         return None;
     }
 
@@ -219,14 +264,78 @@ fn preview_of(header: &[u8], body: &[u8]) -> Option<String> {
 /// The decoder is the parser's own, and it is run over every preview: text nobody encoded comes
 /// back unchanged, which is what the tests below check. A result that is not valid text is thrown
 /// away and the original kept — a preview is worth less than the certainty that it says something.
-fn decoded_if_still_encoded(text: &str) -> String {
-    if let Some(written) = base64_that_was_never_decoded(text) {
+///
+/// What comes out is read in `charset` where there is one, as `words_in` says.
+fn decoded_if_still_encoded(text: &str, charset: Option<&str>) -> String {
+    if let Some(written) = base64_that_was_never_decoded(text, charset) {
         return written;
     }
 
+    // Escapes are ASCII, and so is a part that still carries them. A part that says
+    // quoted-printable and carries other letters was sent as it is, and the parser read them in its
+    // charset already: the bytes here are this text's own, and read in the charset a second time
+    // they would be nonsense.
+    let charset = charset.filter(|_| text.is_ascii());
     quoted_printable_decode(text.as_bytes())
-        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .and_then(|bytes| words_in(bytes, charset))
         .unwrap_or_else(|| text.to_owned())
+}
+
+/// Bytes recovered from an encoding, as the words they are in `charset`.
+///
+/// Read with the parser's own decoder for the charset, as the parser reads the part once it has all
+/// of it: in windows-1251 or KOI8-R every byte is a letter, so a run cut anywhere is still words.
+/// Read as UTF-8 up to a letter the cut went through (`text_up_to_the_cut`), which refuses bytes
+/// that are not text, where no charset is said, where it is UTF-8, for which the parser has no
+/// decoder, where it names ASCII, and where the parser does not know it.
+fn words_in(bytes: Vec<u8>, charset: Option<&str>) -> Option<String> {
+    let decoder = charset
+        .filter(|name| !names_ascii(name))
+        .and_then(|name| charset_decoder(name.as_bytes()));
+    match decoder {
+        Some(decoder) => Some(decoder(&bytes)),
+        None => text_up_to_the_cut(bytes),
+    }
+}
+
+/// Whether a charset is ASCII, by any of the names the parser knows it by.
+///
+/// The parser reads ASCII as windows-1252, which agrees with it on every byte ASCII has. A byte past
+/// those under the name of ASCII was never ASCII, and it is UTF-8 far more often than anything else:
+/// read as windows-1252, every Russian letter is two Latin ones.
+fn names_ascii(charset: &str) -> bool {
+    let charset = charset.replace('_', "-");
+    ["us-ascii", "ascii", "ansi-x3.4-1968"]
+        .iter()
+        .any(|name| charset.eq_ignore_ascii_case(name))
+}
+
+/// Whether a part says it was sent in one of the two encodings that make lines of ASCII of any
+/// bytes: base64 or quoted-printable.
+fn sent_encoded(part: &MessagePart<'_>) -> bool {
+    part.content_transfer_encoding().is_some_and(|encoding| {
+        encoding.eq_ignore_ascii_case("base64") || encoding.eq_ignore_ascii_case("quoted-printable")
+    })
+}
+
+/// Decoded bytes as text, up to a letter the cut went through.
+///
+/// The prefix is cut at a byte count, and a letter outside ASCII takes two bytes or more: in Russian
+/// the cut lands inside one about every other message. A run refused whole for that half a letter
+/// keeps its encoding, and the list shows the encoding instead of the words. The letter is dropped,
+/// as the base64 past the last whole group is. A fault anywhere before the end is bytes that are not
+/// UTF-8, and those are refused.
+fn text_up_to_the_cut(bytes: Vec<u8>) -> Option<String> {
+    match String::from_utf8(bytes) {
+        Ok(text) => Some(text),
+        Err(error) if error.utf8_error().error_len().is_none() => {
+            let whole = error.utf8_error().valid_up_to();
+            let mut bytes = error.into_bytes();
+            bytes.truncate(whole);
+            String::from_utf8(bytes).ok()
+        }
+        Err(_) => None,
+    }
 }
 
 /// The words behind a part that arrived as base64 and was handed back as characters.
@@ -241,7 +350,7 @@ fn decoded_if_still_encoded(text: &str) -> String {
 /// breaks are gone, long enough not to be a word, only the alphabet, and — the part that does the
 /// work — a result that is text a person could have written. A token, a signature or a key comes
 /// back as bytes that are not text and is left exactly as it was.
-fn base64_that_was_never_decoded(text: &str) -> Option<String> {
+fn base64_that_was_never_decoded(text: &str, charset: Option<&str>) -> Option<String> {
     /// Shorter than this is a word, an identifier or a fragment, not a message.
     const ENOUGH_TO_BE_A_MESSAGE: usize = 64;
 
@@ -259,7 +368,7 @@ fn base64_that_was_never_decoded(text: &str) -> Option<String> {
     // rather than guessed at: three characters of somebody's sentence are not worth a decoder that
     // invents a fourth.
     let whole = &packed[..packed.len() - packed.len() % 4];
-    let written = String::from_utf8(base64_decode(whole.as_bytes())?).ok()?;
+    let written = words_in(base64_decode(whole.as_bytes())?, charset)?;
 
     // What came out has to read as writing. Most of what is not text decodes to control characters
     // and replacement marks, and a preview of those is worse than no preview at all.
@@ -348,6 +457,55 @@ fn looks_like_markup(text: &str) -> bool {
                 first.is_ascii_alphabetic() || first == '!' || first == '/'
             })
     })
+}
+
+/// Whether text is a run of an encoding that nothing above could read.
+///
+/// What is left when the salvage could not make text of what it recovered: a charset the parser does
+/// not know, a part in another charset that does not say how it was sent, or bytes that were never
+/// text. A line of it under the subject is worse than a blank row,
+/// as a line of tags is. Told from writing by its shape, and narrowly, since what this refuses is a
+/// row left blank:
+///
+/// - **base64** is lines of 76 characters of its alphabet with nothing between them, where the
+///   words a person writes are a tenth of that;
+/// - **quoted-printable** is escapes one after another, `=D0=9F=D1`, which nobody writes: an `=` in
+///   a sentence, in a link or in a line of them under a heading has no two hexadecimal digits after
+///   it, or not three times running.
+///
+/// Migration 033 clears stored openings by the same rule.
+fn reads_as_encoding(text: &str) -> bool {
+    /// Fewer characters than this is a word or an identifier, not a message.
+    const ENOUGH_TO_BE_A_MESSAGE: usize = 64;
+    /// Longer than a word is, and shorter than a line of base64.
+    const LONGER_THAN_A_WORD: usize = 40;
+
+    let words = text.split_whitespace().count();
+    let letters: usize = text
+        .split_whitespace()
+        .map(|word| word.chars().count())
+        .sum();
+    if letters < ENOUGH_TO_BE_A_MESSAGE {
+        return false;
+    }
+
+    let base64 = letters >= LONGER_THAN_A_WORD * words
+        && text.split_whitespace().all(|word| {
+            word.bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='))
+        });
+    // Three running, in capitals as the standard writes them: the pattern migration 033 asks SQLite
+    // for, so the two say the same.
+    let escapes = text.as_bytes().windows(9).any(|run| {
+        run.chunks(3).all(|escape| {
+            escape[0] == b'='
+                && escape[1..]
+                    .iter()
+                    .all(|digit| matches!(digit, b'0'..=b'9' | b'A'..=b'F'))
+        })
+    });
+
+    base64 || escapes
 }
 
 /// Drops the part of a reply that is the message being replied to.

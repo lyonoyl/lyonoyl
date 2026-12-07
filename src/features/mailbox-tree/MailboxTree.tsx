@@ -13,6 +13,7 @@ import {
   withReadChanges,
   type ReadChange,
 } from "@/entities/folder";
+import { throughTheBrowser } from "@/entities/account";
 import type { Mailbox } from "@/entities/mailbox";
 import {
   describeError,
@@ -118,8 +119,11 @@ export function MailboxTree({
   onArrangementChanged?: () => void;
   /** Called when a folder is made, renamed or removed here, so the list reads the folders again. */
   onFoldersChanged?: () => void;
-  /** Asked for an account whose password is no longer in the store this device keeps it in. */
-  onReconnect: (accountId: string) => void;
+  /**
+   * Asked for an account's own screen: to change it, or, where its server or its provider stopped
+   * letting it in, to type its password or sign it in again.
+   */
+  onReconnect: (accountId: string, toSignInAgain?: boolean) => void;
   /**
    * An account just connected, whose inbox is to be opened.
    *
@@ -426,9 +430,10 @@ export function MailboxTree({
     focusSelected();
   });
 
-  // A mailbox that was just connected opens on its inbox. Waiting until this knows its folders,
-  // because until then there is no inbox to name -- and a mailbox that shows nothing after being
-  // connected is a person wondering whether it worked.
+  // A mailbox that was just connected opens on its inbox, or on the mailbox itself while its folders
+  // are still being read: the list beside it is the new mailbox's from the start, and shows its mail
+  // once the core says the inbox is written. A mailbox that shows nothing after being connected is
+  // a person wondering whether it worked.
   useEffect(() => {
     if (openInboxOf === null) return;
 
@@ -695,6 +700,7 @@ export function MailboxTree({
     groups: groups ?? [],
     sync: (account) => void sync([account]),
     settings: onReconnect,
+    signInAgain: (accountId) => onReconnect(accountId, true),
     regrouped,
     foldersChanged,
     move: (accountId, by) => {
@@ -806,9 +812,9 @@ export function MailboxTree({
             <div role="alert">
               <RailButton
                 label={failureSentence(syncFailure, accounts, t)}
-                // The sentences about a password name the account themselves.
+                // The sentences about signing in again name the account themselves.
                 hints={
-                  asksForThePasswordAgain(syncFailure.error)
+                  asksToSignInAgain(syncFailure.error)
                     ? []
                     : [emailOf(syncFailure.accountId, accounts)]
                 }
@@ -938,12 +944,12 @@ function SyncFailure({
 }: {
   failure: { accountId: string; error: CommandError };
   accounts: AccountNodeDto[];
-  onReconnect: (accountId: string) => void;
+  onReconnect: (accountId: string, toSignInAgain?: boolean) => void;
   t: Translator;
 }) {
   const email = emailOf(failure.accountId, accounts);
 
-  if (asksForThePasswordAgain(failure.error)) {
+  if (asksToSignInAgain(failure.error)) {
     return (
       <div role="alert" className="flex flex-col items-start gap-1 px-2">
         <span className="text-xs text-muted-foreground">
@@ -953,9 +959,11 @@ function SyncFailure({
           type="button"
           variant="outline"
           size="xs"
-          onClick={() => onReconnect(failure.accountId)}
+          onClick={() => onReconnect(failure.accountId, true)}
         >
-          {t("account.reconnect")}
+          {signsInThroughTheBrowser(failure.accountId, accounts)
+            ? t("account.reconnectSignIn")
+            : t("account.reconnect")}
         </Button>
       </div>
     );
@@ -966,6 +974,15 @@ function SyncFailure({
       {email}: {failureSentence(failure, accounts, t)}
     </p>
   );
+}
+
+/** Whether the account a failure is about signs in through the browser rather than with a password. */
+function signsInThroughTheBrowser(
+  accountId: string,
+  accounts: AccountNodeDto[],
+): boolean {
+  const account = accounts.find((one) => one.accountId === accountId);
+  return account !== undefined && throughTheBrowser(account.signsIn);
 }
 
 /** The address of the account a failure is about, or what it is known by where it is gone. */
@@ -979,9 +996,10 @@ function emailOf(accountId: string, accounts: AccountNodeDto[]): string {
  * The two failures a person can do something about, and they are one thing to do. A password
  * that is gone and a password the server refuses both end at the same form with the same account
  * filled in; telling them apart in the sentence and not in the button would be describing the
- * difference to somebody who has the same next move either way.
+ * difference to somebody who has the same next move either way. An account that signs in through
+ * the browser has the same two, and both end at signing it in again.
  */
-function asksForThePasswordAgain(error: CommandError): boolean {
+function asksToSignInAgain(error: CommandError): boolean {
   return error.code === "credentialsMissing" || error.code === "unauthorized";
 }
 
@@ -993,6 +1011,13 @@ function failureSentence(
 ): string {
   const email = emailOf(failure.accountId, accounts);
 
+  // No password to speak of: what it signed in with is gone or no longer let in, and which of the
+  // two changes nothing about what to do.
+  if (
+    asksToSignInAgain(failure.error) &&
+    signsInThroughTheBrowser(failure.accountId, accounts)
+  )
+    return t("account.signInLapsed", { email });
   if (failure.error.code === "credentialsMissing")
     return t("account.noPassword", { email });
   if (failure.error.code === "unauthorized")

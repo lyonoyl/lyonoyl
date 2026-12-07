@@ -58,9 +58,10 @@ export function AccountBranch({
   const [arranging, setArranging] = useState<Arranging | null>(null);
   const close = () => setArranging(null);
   const changed = () => actions.foldersChanged(account);
+  // Offered only where the account is no longer let in, so its screen opens to sign it in again.
   const reconnect = () => {
     setArranging(null);
-    actions.settings(account.accountId);
+    actions.signInAgain(account.accountId);
   };
 
   return (
@@ -153,6 +154,7 @@ export function AccountBranch({
         <AddFolder
           accountId={account.accountId}
           email={account.email}
+          signsIn={account.signsIn}
           onChanged={changed}
           onReconnect={reconnect}
           onClose={close}
@@ -162,6 +164,7 @@ export function AccountBranch({
         <RenameFolder
           accountId={account.accountId}
           email={account.email}
+          signsIn={account.signsIn}
           folderId={arranging.folderId}
           name={arranging.name}
           onChanged={changed}
@@ -173,6 +176,7 @@ export function AccountBranch({
         <DeleteFolder
           accountId={account.accountId}
           email={account.email}
+          signsIn={account.signsIn}
           folderId={arranging.folderId}
           name={arranging.name}
           onChanged={changed}

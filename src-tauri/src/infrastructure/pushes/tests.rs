@@ -30,6 +30,12 @@ struct Counting {
     read_backs_at_filing: AtomicUsize,
     /// How many pushes handed over the outbox alone.
     handovers: AtomicUsize,
+    /// How many times the conversation the rounds were told in was ended.
+    hang_ups: AtomicUsize,
+    /// How many pushes, filings and read-backs there had been when it last was.
+    pushes_at_hang_up: AtomicUsize,
+    filings_at_hang_up: AtomicUsize,
+    read_backs_at_hang_up: AtomicUsize,
 }
 
 impl AccountPush for Counting {
@@ -84,6 +90,16 @@ impl AccountPush for Counting {
             },
             let_go: u32::from(let_go),
         })
+    }
+
+    fn hang_up(&self, _account_id: &str) {
+        self.pushes_at_hang_up
+            .store(self.pushes.load(Ordering::SeqCst), Ordering::SeqCst);
+        self.filings_at_hang_up
+            .store(self.filings.load(Ordering::SeqCst), Ordering::SeqCst);
+        self.read_backs_at_hang_up
+            .store(self.read_backs.load(Ordering::SeqCst), Ordering::SeqCst);
+        self.hang_ups.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -374,6 +390,40 @@ async fn a_push_that_carried_as_much_as_it_may_is_followed_by_another() {
     tokio::time::sleep(SETTLED).await;
 
     assert_eq!(push.pushes(), 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rounds_that_follow_each_other_are_hung_up_once_after_the_last() {
+    // Three rounds, a moment apart, told in one conversation: ended once, when the third is done,
+    // and not between them, which would be a sign-in again for every round.
+    let push = Arc::new(Counting::default());
+    push.more_until.store(3, Ordering::SeqCst);
+    let (pushes, _) = pushing(&push, InFlight::default());
+
+    pushes.please_push("acc-1");
+    tokio::time::sleep(SETTLED).await;
+
+    assert_eq!(push.pushes(), 3);
+    assert_eq!(push.hang_ups.load(Ordering::SeqCst), 1);
+    assert_eq!(push.pushes_at_hang_up.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_push_hangs_up_before_its_copies_wait_and_its_read_back() {
+    // What follows the last round talks to the server over other conversations, after a wait: the
+    // one the rounds were told in is not kept open through it.
+    let push = Arc::new(Counting::default());
+    push.sends.store(true, Ordering::SeqCst);
+    push.moved.store(true, Ordering::SeqCst);
+    let (pushes, announced) = pushing(&push, InFlight::default());
+
+    pushes.please_push("acc-1");
+    until(|| push.read_backs() == 1 && !announced.lock().expect("test lock").is_empty()).await;
+
+    assert_eq!(push.filings.load(Ordering::SeqCst), 1);
+    assert_eq!(push.hang_ups.load(Ordering::SeqCst), 1);
+    assert_eq!(push.filings_at_hang_up.load(Ordering::SeqCst), 0);
+    assert_eq!(push.read_backs_at_hang_up.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use tauri::State;
 
 use serde::Serialize;
@@ -7,6 +9,8 @@ use crate::application::error::UseCaseError;
 use crate::application::sync::SyncAccount;
 use crate::bootstrap::adapters;
 use crate::commands::error::{CommandError, ErrorCode};
+use crate::infrastructure::schedule::InboxFirst;
+use crate::ports::account_sync::AccountChanged;
 use crate::read_model::mailboxes::MailboxReadModel;
 use crate::AppState;
 
@@ -96,6 +100,27 @@ pub async fn sync_account(
     let state_credentials = state.credentials.sharing(state.secrets.clone());
 
     let how_far = state.how_far.clone();
+    // What the conversations opened beside this pass's own take their places from: the same
+    // places this pass waited its turn for, taken only where one is free.
+    let room = state.reading_at_once.clone();
+    // The window hears of the inbox the moment it is written down, and of the rest when the pass
+    // ends. A pass reads the inbox first and the rest after it — every other folder, its older mail
+    // and its messages read whole — and over a server slow to answer each command the rest takes
+    // seconds more: told only at the end, the person who has just added the mailbox watches it read
+    // folders while its inbox is there to be shown.
+    let told = Arc::new(InboxFirst::telling(Arc::new({
+        let window = app.clone();
+        move |account_id: &str, changed: AccountChanged| {
+            crate::bootstrap::mail_changed(
+                &window,
+                account_id,
+                changed.arrived,
+                changed.updated,
+                changed.removed,
+            );
+        }
+    })));
+    let telling = Arc::clone(&told);
 
     let pass = tauri::async_runtime::spawn_blocking(move || {
         let claim = claim;
@@ -130,11 +155,11 @@ pub async fn sync_account(
         let pass = SyncAccount::new(
             adapters::accounts(profile.clone()),
             &state_credentials,
-            crate::bootstrap::mail_servers_for_a_refresh(runtime),
+            crate::bootstrap::mail_servers_for_a_refresh(runtime, room),
             adapters::mail_index(index.clone()),
             adapters::operation_log(profile),
             adapters::message_bodies(index, sealing),
-            &how_far,
+            (&how_far, &*telling),
         )
         .execute(&account_id, number);
         // How the sign-in went, for the timer: a password that works lifts a refusal, and one the
@@ -174,9 +199,16 @@ pub async fn sync_account(
 
     // Through the function a round says it with, so the window reads again and the number on the
     // icon is redrawn with it: told only to the window, the list showed the new mail and the icon
-    // kept the old count.
-    if pass.arrived > 0 || pass.updated > 0 || pass.removed > 0 {
-        crate::bootstrap::mail_changed(&app, &told_about, pass.arrived, pass.updated, pass.removed);
+    // kept the old count. What the inbox brought was said when it was written down, so this is the
+    // rest of it.
+    let rest = told.rest_of(AccountChanged {
+        arrived: pass.arrived,
+        updated: pass.updated,
+        removed: pass.removed,
+        ..AccountChanged::default()
+    });
+    if rest.arrived > 0 || rest.updated > 0 || rest.removed > 0 {
+        crate::bootstrap::mail_changed(&app, &told_about, rest.arrived, rest.updated, rest.removed);
     }
 
     Ok(SyncReportDto {

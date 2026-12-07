@@ -76,6 +76,7 @@ function account(accountId: string, folders: FolderDto[]) {
     displayName: accountId,
     collapsed: false,
     place: 0,
+    signsIn: "password" as const,
     answered: true,
     unread: 0,
     folders,

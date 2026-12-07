@@ -3,7 +3,14 @@ use std::sync::Arc;
 
 use super::*;
 use crate::infrastructure::http::testing::{host_answering, nobody_there};
-use crate::infrastructure::updates::the_seal::made_elsewhere::{SEALED, SEALED_FILE};
+
+/// A manifest as the site would hold it. What is in it is the updater's business: this service
+/// carries it, and a test of the carrying needs bytes that come back exactly as they went.
+const SEALED_FILE: &[u8] = b"a file to be sealed\n";
+
+/// The seal beside it, as text, for the same reason.
+const SEALED: &str = "untrusted comment: signature from tauri secret key\n\
+    RUSnZhPXNMWG2m5Dhi0KbYwFUj0HRKl6TAnlW2oA8K0+q6jpYDF26vVwxKlC5bSpa/4hUAUZKZxMuskUiy4yX9FFkB+ITowf6Qg=";
 
 /// A runtime of its own, as the window hands one to the service it builds.
 fn a_runtime() -> tokio::runtime::Runtime {
@@ -87,12 +94,12 @@ fn the_site_is_the_products_own() {
     assert_eq!(SITE, "https://lyonoyl.com/");
     assert_eq!(site.name(), "lyonoyl.com");
     assert_eq!(
-        site.the_folder_of(Version::parse("1.2.3").expect("a version")),
+        wire::the_folder_of(&site.root, Version::parse("1.2.3").expect("a version")),
         "https://lyonoyl.com/releases/1.2.3/"
     );
     #[cfg(target_os = "macos")]
     assert_eq!(
-        site.the_manifest_at(),
+        wire::the_manifest_at(&site.root),
         "https://lyonoyl.com/updates/v1/macos/latest.json"
     );
 }
@@ -193,7 +200,7 @@ fn a_manifest_with_notes_in_every_language_is_read_and_one_past_the_ceiling_is_n
         .expect("a manifest of two hundred kilobytes is read");
     assert_eq!(sealed.manifest.len(), long.len());
 
-    let past = "x".repeat(LONGEST + 1);
+    let past = "x".repeat(LONGEST_MANIFEST + 1);
     let (root, _) = host_answering(vec![answering(&past), answering(SEALED)]);
     assert_eq!(
         a_site_at(&root, &runtime).the_manifest(),

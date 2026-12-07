@@ -92,8 +92,51 @@ describe("useFiling", () => {
     expect(result.current.canTakeBack).toBe(false);
 
     act(() => result.current.filedAway(DELETED));
-    act(() => result.current.trashEmptied());
+    act(() =>
+      result.current.trashEmptied([{ messageId: "9", folderId: "3" }]),
+    );
     expect(result.current.canTakeBack).toBe(false);
+  });
+
+  it("tells the list to take out what emptying the trash threw away, and says how many went for good", () => {
+    // To the person they are gone once they answer the question: the rows leave at once, as a
+    // press of several deleted for good does, rather than standing faint until the server answers.
+    const { result } = renderHook(() => useFiling(vi.fn()));
+
+    act(() =>
+      result.current.trashEmptied([
+        { messageId: "8", folderId: "3" },
+        { messageId: "9", folderId: "3" },
+      ]),
+    );
+
+    expect(result.current.told).toEqual({
+      messageId: "8",
+      state: "gone",
+      folderId: "3",
+      others: [{ messageId: "9", folderId: "3" }],
+    });
+    expect(result.current.notice).toEqual({
+      messageId: "8",
+      folderId: "3",
+      what: "erased",
+      others: [{ messageId: "9", folderId: "3" }],
+    });
+    act(() => result.current.takeBackByKey());
+    expect(result.current.notice).toBe("forGood");
+  });
+
+  it("tells the list nothing when emptying threw nothing away, and the key still says it cannot be undone", () => {
+    const { result } = renderHook(() => useFiling(vi.fn()));
+    act(() => result.current.filedAway(DELETED));
+    act(() => result.current.forgetWhatWasFiled());
+
+    act(() => result.current.trashEmptied([]));
+
+    expect(result.current.told).toBeNull();
+    expect(result.current.notice).toBeNull();
+    act(() => result.current.takeBackByKey());
+    expect(result.current.notice).toBe("forGood");
   });
 
   it("still has the newer message to take back when an earlier one comes back late", () => {

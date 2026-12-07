@@ -34,6 +34,7 @@ import type { FolderIdDto } from "@/shared/ipc/generated/FolderIdDto";
 import type { SentHereDto } from "@/shared/ipc/generated/SentHereDto";
 import type { ViewScopeDto } from "@/shared/ipc/generated/ViewScopeDto";
 import { AccountSetup } from "@/features/account-setup/AccountSetup";
+import { useAccountSteps } from "@/features/account-setup/useAccountSteps";
 import { ReadingPane } from "@/app/ReadingPane";
 import { ScreenPane } from "@/app/ScreenPane";
 import { useFiling } from "@/app/useFiling";
@@ -153,13 +154,15 @@ function App() {
   const [reconnecting, setReconnecting] = useState<string | undefined>(
     undefined,
   );
+  /** Whether that account's screen was opened to sign it in again, which is when it offers to. */
+  const [signingInAgain, setSigningInAgain] = useState(false);
   /**
    * Which screen of adding an account is showing.
    *
    * Here rather than in the form, because the way back is the arrow in the pane's corner: the
    * same corner as the cross, on every screen, so a person looks in one place for both.
    */
-  const [accountStep, setAccountStep] = useState<"start" | "settings">("start");
+  const accountSteps = useAccountSteps();
   /** An account just connected whose inbox is to be opened once the sidebar knows its folders. */
   const [openInboxOf, setOpenInboxOf] = useState<string | null>(null);
   /** How many the open list holds, or `null` while it does not know yet. */
@@ -258,22 +261,44 @@ function App() {
     };
   }, []);
 
+  /** The account the account screen was opened for, as the window's list of accounts holds it. */
+  const reconnectingAccount =
+    state.status === "ready"
+      ? state.workspace.accounts.find((account) => account.id === reconnecting)
+      : undefined;
+
   /** Whether a secret could be stored at all right now. */
   const secretsClosed =
     secrets === "needsChoosing" || secrets === "needsUnlocking";
 
   /** Opening the account form, unless there is nowhere to put the password it would ask for. */
-  function connectAccount(accountId?: string) {
+  function connectAccount(accountId?: string, toSignInAgain = false) {
     if (secretsClosed) {
       setAskingForMaster(true);
       return;
     }
     setReconnecting(accountId);
-    // An account already here has answered the first screen's three questions long ago; what is
-    // missing is its password, and that is on the long one.
-    setAccountStep(accountId ? "settings" : "start");
+    setSigningInAgain(toSignInAgain);
+    // An account already here has answered the first screens' questions long ago; what is missing
+    // is on its own screen.
+    accountSteps.open(Boolean(accountId));
     setAddingAccount(true);
     setInFront("account");
+  }
+
+  /**
+   * The accounts as the account screen leaves them: one added, renamed, or removed. The sidebar and
+   * the list read themselves again rather than go on showing the folders and names from before.
+   */
+  function accountsChanged(
+    change: (workspace: WorkspaceOverviewDto) => WorkspaceOverviewDto,
+  ) {
+    setState((current) =>
+      current.status === "ready"
+        ? { ...current, workspace: change(current.workspace) }
+        : current,
+    );
+    setListGeneration((generation) => generation + 1);
   }
 
   useEffect(() => {
@@ -767,6 +792,7 @@ function App() {
     onRefused: filing.refused,
     onHolds: setHolds,
     filed: filing.told,
+    filedOut: filing.filedOut,
     // Only when there is nothing to read anywhere. An empty folder is an ordinary thing that says
     // so itself; putting the welcome there instead offered to connect an account to somebody who
     // has one, in a folder they had just emptied.
@@ -857,7 +883,7 @@ function App() {
               setRegroupedInSidebar((times) => times + 1),
             onFoldersChanged: () =>
               setListGeneration((generation) => generation + 1),
-            onReconnect: (accountId) => connectAccount(accountId),
+            onReconnect: connectAccount,
             openInboxOf,
             onInboxOpened: () => setOpenInboxOf(null),
             recovering: state.status === "failed" ? state.failure : null,
@@ -950,13 +976,9 @@ function App() {
             paneRef={showing === "account" ? screen : { current: null }}
             closeLabel={t("shell.closeScreen")}
             onClose={() => leaveAccount.current?.()}
-            // Only where there is a screen behind: an account being reconnected starts on the
-            // long form, and an arrow back from it would go nowhere.
-            onBack={
-              accountStep === "settings" && reconnecting === undefined
-                ? () => setAccountStep("start")
-                : null
-            }
+            // Only where there is a screen behind: an account being reconnected starts on its own
+            // screen, and an arrow back from it would go nowhere.
+            onBack={accountSteps.back(reconnecting !== undefined)}
             backLabel={t("account.back")}
           >
             <AccountSetup
@@ -964,33 +986,25 @@ function App() {
               // one form would carry the first account's typed password into the second's fields.
               key={reconnecting ?? ""}
               leaveRef={leaveAccount}
-              step={accountStep}
-              onStep={setAccountStep}
+              step={accountSteps.step}
+              onStep={accountSteps.setStep}
+              offered={accountSteps.offered}
               reconnecting={reconnecting}
+              signsIn={reconnectingAccount?.signsIn}
               secretsInAFile={secrets !== null && secrets !== "system"}
-              address={
-                state.status === "ready"
-                  ? state.workspace.accounts.find(
-                      (account) => account.id === reconnecting,
-                    )?.email
-                  : undefined
+              address={reconnectingAccount?.email}
+              toSignInAgain={signingInAgain}
+              onSaved={(account) =>
+                accountsChanged((workspace) => withAccount(workspace, account))
               }
               onCancel={() => setAddingAccount(false)}
               from={mailbox}
               arrangedElsewhere={regroupedInSidebar}
               onAdded={(account) => {
                 setAddingAccount(false);
-                // The new account brings folders with it, so both the sidebar and the list are read
-                // again rather than left showing the state from before it existed.
-                // Replaced where it is already here, appended where it is not. The same screen
-                // does both now, and appending an account that was only corrected would put it in
-                // the sidebar twice.
-                setState((current) =>
-                  current.status === "ready"
-                    ? { ...current, workspace: withAccount(current.workspace, account) }
-                    : current,
-                );
-                setListGeneration((generation) => generation + 1);
+                // Replaced where it is already here, appended where it is not: the same screen
+                // corrects an account, and appending one only corrected would list it twice.
+                accountsChanged((workspace) => withAccount(workspace, account));
                 // And open its inbox. A mailbox that was just connected and shows nothing is a
                 // person wondering whether it worked; the folder they came here for is the one
                 // to land in. Asked for by account rather than by folder, because which folder
@@ -1002,20 +1016,12 @@ function App() {
                 // Taken out of the sidebar here rather than left until the next start: an account
                 // that is gone from the disk and still in the list is a row that answers nothing
                 // when it is clicked.
-                setState((current) =>
-                  current.status === "ready"
-                    ? {
-                        status: "ready",
-                        workspace: {
-                          ...current.workspace,
-                          accounts: current.workspace.accounts.filter(
-                            (account) => account.id !== accountId,
-                          ),
-                        },
-                      }
-                    : current,
-                );
-                setListGeneration((generation) => generation + 1);
+                accountsChanged((workspace) => ({
+                  ...workspace,
+                  accounts: workspace.accounts.filter(
+                    (account) => account.id !== accountId,
+                  ),
+                }));
               }}
             />
           </ScreenPane>
@@ -1105,11 +1111,9 @@ function App() {
                   holds !== null && (
                     <EmptyTrash
                       folderId={mailbox.folderId}
-                      holds={holds}
-                      unreadOnly={unreadOnly}
                       generation={listGeneration}
-                      onEmptied={() => {
-                        filing.trashEmptied();
+                      onEmptied={(emptied) => {
+                        filing.trashEmptied(emptied);
                         setListGeneration((generation) => generation + 1);
                       }}
                       t={t}

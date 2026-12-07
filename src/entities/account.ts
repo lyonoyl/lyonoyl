@@ -1,5 +1,14 @@
 import type { MailAccountSummaryDto } from "@/shared/ipc/generated/MailAccountSummaryDto";
+import type { SignInDto } from "@/shared/ipc/generated/SignInDto";
 import type { WorkspaceOverviewDto } from "@/shared/ipc/generated/WorkspaceOverviewDto";
+
+/** A way of signing in on a provider's own page, in the person's browser, rather than with a password. */
+export type ThroughTheBrowser = Exclude<SignInDto, "password">;
+
+/** Whether an account signs in through the browser rather than with a password it keeps. */
+export function throughTheBrowser(way: SignInDto): way is ThroughTheBrowser {
+  return way !== "password";
+}
 
 /**
  * The mailboxes, with one of them signing as the core kept its signature. Empty is none, which is

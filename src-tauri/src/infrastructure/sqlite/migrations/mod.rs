@@ -811,7 +811,7 @@ fn profile_migrations() -> Migrations {
 /// `the_number_beside_the_index_migrations_is_how_many_there_are` now checks it against
 /// `user_version` and fails until this is bumped.
 #[cfg(test)]
-const INDEX_MIGRATIONS: usize = 32;
+const INDEX_MIGRATIONS: usize = 35;
 
 /// The version the index was at before message bodies were sealed on disk.
 ///
@@ -840,6 +840,24 @@ const WHILE_IT_CARRIED_WHAT_NOTHING_READ: usize = 30;
 /// Named for the same reason as the ones above it.
 #[cfg(test)]
 const WHILE_A_MESSAGE_HELD_TWICE_KEPT_ITS_FOLDER: usize = 31;
+
+/// The version the index was at while an opening could be a run of its own encoding.
+///
+/// Named for the same reason as the ones above it.
+#[cfg(test)]
+const WHILE_AN_OPENING_COULD_BE_ITS_ENCODING: usize = 32;
+
+/// The version the index was at while an opening in a charset other than UTF-8 could be left blank.
+///
+/// Named for the same reason as the ones above it.
+#[cfg(test)]
+const WHILE_AN_OPENING_IN_ANOTHER_CHARSET_WAS_LEFT_BLANK: usize = 33;
+
+/// The version the index was at while an opening was made from the first two kilobytes alone.
+///
+/// Named for the same reason as the ones above it.
+#[cfg(test)]
+const WHILE_AN_OPENING_CAME_FROM_TWO_KILOBYTES_ALONE: usize = 34;
 
 /// The version the index was at while nothing said a folder's last reading was refused for a
 /// moment.
@@ -2331,6 +2349,59 @@ fn index_migrations() -> Migrations {
                  ON CONFLICT(folder_id, day) DO UPDATE SET messages = messages + 1;
              END;",
         ),
+        // 033: clears the openings that are a run of an encoding, and reads their messages again.
+        //
+        // The prefix a pass reads is cut at a byte count, and a letter outside ASCII takes two
+        // bytes or more. Cut inside one, the salvage refused the whole run and kept its encoding,
+        // and the list showed a line of base64, or of `=D0=9E` escapes, under the subject. The rule
+        // is the one `reads_as_encoding` in `infrastructure/imap/envelope.rs` keeps for every
+        // opening made now. Filling in an opening is part of reading a message whole, and a
+        // message read whole is not fetched again, so the reading is undone too: the round that
+        // reads mail whole reads these once more, over the network, and the opening it makes is
+        // the one the salvage makes now.
+        Migration::up(
+            "UPDATE messages
+             SET preview = NULL, read_whole_at = NULL
+             WHERE length(replace(preview, ' ', '')) >= 64
+               AND ((preview NOT GLOB '*[^A-Za-z0-9+/= ]*'
+                     AND length(replace(preview, ' ', ''))
+                         >= 40 * (length(preview) - length(replace(preview, ' ', '')) + 1))
+                    OR preview GLOB '*=[0-9A-F][0-9A-F]=[0-9A-F][0-9A-F]=[0-9A-F][0-9A-F]*');",
+        )
+        // Nothing to put back: what was cleared was never worth keeping, and the messages are
+        // read again whichever way the schema goes.
+        .down("SELECT 1;"),
+        // 034: reads again the messages left with no opening whose words go outside ASCII.
+        //
+        // A part the prefix cut, in a charset other than UTF-8 — windows-1251, KOI8-R — was read
+        // as UTF-8 by the salvage, refused as not text, and the row was left blank; `words_in` in
+        // `infrastructure/imap/envelope.rs` reads it in its own charset. An opening is filled in
+        // by reading the message whole, which happens once, so the reading is undone for every
+        // message that could have been left blank so: one with no opening whose text, as reading
+        // it whole stored it, has a letter outside ASCII. Text all in ASCII was never refused,
+        // since its bytes are UTF-8 as well. `length` counts the characters of text and the bytes
+        // of a blob, and the two part company at the first such letter.
+        Migration::up(
+            "UPDATE messages
+             SET read_whole_at = NULL
+             WHERE preview IS NULL
+               AND length(CAST(body_text AS BLOB)) > length(body_text);",
+        )
+        // Nothing to put back: a message read again is read whichever way the schema goes.
+        .down("SELECT 1;"),
+        // 035: makes an opening from the text kept for search where the first two kilobytes held
+        // no words.
+        //
+        // A pass makes an opening from the first two kilobytes of a body, and a message read whole
+        // was described from the same two: a page whose head of styles runs past them left no
+        // words to make one of, and the row was blank. Reading a message whole makes its opening
+        // from its text where the two kilobytes give none (`opening_from_text` in
+        // `infrastructure/imap/envelope.rs`), and the text kept for search is that text, so a
+        // message already read gets its opening here rather than by being fetched again. One
+        // waiting to be read again is left to that reading.
+        Migration::up_with_hook("", openings_from_the_text_kept_for_search)
+            // Nothing to put back: an opening made here is the one reading the message makes.
+            .down("SELECT 1;"),
     ])
 }
 
@@ -2488,6 +2559,34 @@ fn rebuilt_carrying(transaction: &Transaction, sequence: bool) -> rusqlite::Resu
         transaction.execute_batch(&format!("{sql};"))?;
     }
 
+    Ok(())
+}
+
+/// Gives every message read whole that has no opening one made from its text for search.
+///
+/// The openings are gathered first and written after, so no row is written under the reading that
+/// walks the table. Each text is held only while its opening is made.
+fn openings_from_the_text_kept_for_search(transaction: &Transaction) -> rusqlite::Result<()> {
+    let mut reading = transaction.prepare(
+        "SELECT id, body_text FROM messages
+         WHERE preview IS NULL AND body_text IS NOT NULL AND read_whole_at IS NOT NULL",
+    )?;
+    let openings = reading
+        .query_map([], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?
+        .filter_map(|row| {
+            row.map(|(id, text)| {
+                crate::infrastructure::imap::opening_from_text(&text).map(|opening| (id, opening))
+            })
+            .transpose()
+        })
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    let mut giving = transaction.prepare("UPDATE messages SET preview = ?2 WHERE id = ?1")?;
+    for (id, opening) in openings {
+        giving.execute((id, opening))?;
+    }
     Ok(())
 }
 

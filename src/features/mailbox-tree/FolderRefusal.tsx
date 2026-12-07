@@ -4,8 +4,9 @@ import { RefusalLine } from "@/shared/ui/RefusalLine";
 import type { Refusal } from "./refusal";
 
 /**
- * A folder's panel saying why its change did not happen, and, where the account's password is what
- * stands in the way, the button that closes the panel and asks for it, as the sidebar's own does.
+ * A folder's panel saying why its change did not happen, and, where what the account signs in with
+ * is what stands in the way, the button that closes the panel and asks for it again, as the
+ * sidebar's own does: the password, or a sign-in through the browser.
  */
 export function FolderRefusal({
   refusal,
@@ -19,7 +20,7 @@ export function FolderRefusal({
   return (
     <>
       <RefusalLine>{refusal.words}</RefusalLine>
-      {refusal.reconnect && (
+      {refusal.reconnect !== null && (
         <Button
           type="button"
           variant="outline"
@@ -27,7 +28,7 @@ export function FolderRefusal({
           className="self-start"
           onClick={onReconnect}
         >
-          {t("folder.reconnect")}
+          {t(refusal.reconnect)}
         </Button>
       )}
     </>

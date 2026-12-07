@@ -19,6 +19,7 @@ mod now;
 pub mod recovery;
 pub mod secrets;
 pub mod settings;
+pub mod sign_in;
 pub mod signatures;
 pub mod sync;
 pub mod title_bar;

@@ -8,6 +8,7 @@ use crate::ports::credential_store::{
 };
 use crate::ports::mail_provider::ProviderFactory;
 use lyonoyl_domain::account::MailAccount;
+use lyonoyl_domain::sign_in::SignIn;
 
 /// Checks that the settings a person typed actually reach their mail.
 ///
@@ -67,7 +68,11 @@ impl<R: AccountRepository, C: CredentialStore, F: ProviderFactory> AddAccount<R,
         // cannot tell apart. But an address already here whose password is not is a different
         // situation: someone is supplying it again, and telling them it is already there would
         // leave an account that can never be read.
-        let account = match self.existing_with_no_password(account.summary().email())? {
+        let account = match already_here_without_its_secret(
+            &self.accounts,
+            &self.credentials,
+            account.summary().email(),
+        )? {
             Some(existing) => account
                 .renamed_to(existing)
                 // The identifier came out of the store, so it is one the domain already accepted.
@@ -93,24 +98,34 @@ impl<R: AccountRepository, C: CredentialStore, F: ProviderFactory> AddAccount<R,
 
         Ok(())
     }
+}
 
-    /// The identifier of an account already stored under this address that has no password.
-    ///
-    /// Answers `None` when the address is new. Refuses when the address is here *with* a password:
-    /// that one really is a duplicate.
-    fn existing_with_no_password(&self, email: &str) -> Result<Option<String>, UseCaseError> {
-        let Some(existing) = self.accounts.find_by_email(email)? else {
-            return Ok(None);
-        };
+/// The identifier of an account already stored under this address that has lost what it keeps.
+///
+/// Answers `None` when the address is new. Refuses when the address is here *with* what it keeps —
+/// its password, or what a sign-in through the browser left — whichever way it signs in and
+/// whichever way it is being added again: that one really is a duplicate.
+pub(crate) fn already_here_without_its_secret<R: AccountRepository, C: CredentialStore>(
+    accounts: &R,
+    credentials: &C,
+    email: &str,
+) -> Result<Option<String>, UseCaseError> {
+    let Some(existing) = accounts.find_by_email(email)? else {
+        return Ok(None);
+    };
 
-        let reference = CredentialRef::new(existing.clone(), CredentialPurpose::ImapPassword);
-        match self.credentials.read(&reference) {
-            Ok(_) => Err(UseCaseError::AccountAlreadyAdded),
-            // Keeping the identifier matters: it names the account's folders, its mail and its
-            // place in the operation log. A new one would orphan all of them.
-            Err(CredentialError::NotFound) => Ok(Some(existing)),
-            Err(error) => Err(error.into()),
-        }
+    // What it keeps depends on how it signs in. A row gone between the two questions is an
+    // account that keeps a password, which is what every account kept before there was a choice.
+    let sign_in = accounts
+        .find(&existing)?
+        .map_or(SignIn::Password, |account| account.summary().sign_in());
+    let reference = CredentialRef::new(existing.clone(), CredentialPurpose::kept_for(sign_in));
+    match credentials.read(&reference) {
+        Ok(_) => Err(UseCaseError::AccountAlreadyAdded),
+        // Keeping the identifier matters: it names the account's folders, its mail and its place
+        // in the operation log. A new one would orphan all of them.
+        Err(CredentialError::NotFound) => Ok(Some(existing)),
+        Err(error) => Err(error.into()),
     }
 }
 

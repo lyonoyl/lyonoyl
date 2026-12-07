@@ -94,6 +94,27 @@ pub fn holding_nothing(test: &str) -> String {
     address
 }
 
+/// Hands `message` to the development server for the mailbox `mailbox` of `address`, the way a
+/// delivery does.
+pub fn save_into(address: &str, mailbox: &str, message: &str) {
+    let mut child = std::process::Command::new("docker")
+        .args([
+            "exec", "-i", SERVER, "doveadm", "save", "-u", address, "-m", mailbox,
+        ])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .expect("docker is available");
+
+    use std::io::Write;
+    child
+        .stdin
+        .as_mut()
+        .expect("stdin is piped")
+        .write_all(message.as_bytes())
+        .expect("the message is delivered");
+    child.wait().expect("doveadm finishes");
+}
+
 /// The generation the development server gives the mailbox `name` of `address` now, asked in a
 /// session of its own, or nothing when it states none.
 pub fn generation_of(address: &str, name: &str) -> Option<UidValidity> {
@@ -447,11 +468,12 @@ fn a_mailbox_is_filled_with_the_corpus_once_and_started_over_when_it_holds_anyth
     assert_eq!(first.uids, numbered);
 
     let inbox = || runtime.block_on(inbox_of(address));
-    let act = |action: fn(Uid, UidValidity) -> ServerAction<'static>| {
+    let act = |action: for<'u> fn(&'u [Uid], UidValidity) -> ServerAction<'u>| {
         runtime.block_on(async {
             let mut session = signed_in(address).await;
             let held = holding(&mut session).await;
-            carry_out_on(&mut session, action(held.messages[0].0, held.generation))
+            let first = [held.messages[0].0];
+            carry_out_on(&mut session, action(&first, held.generation))
                 .await
                 .expect("the server acts on the first message");
             let _ = session.logout().await;
@@ -460,9 +482,9 @@ fn a_mailbox_is_filled_with_the_corpus_once_and_started_over_when_it_holds_anyth
     // A mark on the first message: whatever is answered from as it stands keeps it, and a mailbox
     // filled again does not. Not something the fixture looks at, so it cannot answer for it.
     let mark = || {
-        act(|uid, uid_validity| ServerAction::SetFlags {
+        act(|uids, uid_validity| ServerAction::SetFlags {
             mailbox: "INBOX",
-            uid,
+            uids: &uids[..1],
             uid_validity,
             add: Flags::FLAGGED,
             remove: Flags::NONE,
@@ -519,9 +541,9 @@ fn a_mailbox_is_filled_with_the_corpus_once_and_started_over_when_it_holds_anyth
     assert_eq!(held.next, Some(corpus.len() as u32 + 1));
 
     // One message fewer: filled again too, rather than taken for the corpus.
-    act(|uid, uid_validity| ServerAction::Erase {
+    act(|uids, uid_validity| ServerAction::Erase {
         mailbox: "INBOX",
-        uid,
+        uids,
         uid_validity,
     });
     let topped_up = holding_the_corpus("fixture-check");

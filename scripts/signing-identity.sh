@@ -48,11 +48,17 @@ set +a
 case "$want" in
   signing) needed="APPLE_SIGNING_IDENTITY" ;;
   notarizing)
-    # Three, and only three. The notary is asked with an App Store Connect key, and on that route
-    # the team is carried by the key itself -- a team identifier is read only when notarizing as an
-    # Apple ID and a password, which this does not do. Demanding it here would refuse a correct
-    # identity file over a value nothing reads.
+    # Three for the notary, and only three. It is asked with an App Store Connect key, and on that
+    # route the team is carried by the key itself -- a team identifier is read only when notarizing
+    # as an Apple ID and a password, which this does not do. Demanding it here would refuse a
+    # correct identity file over a value nothing reads.
+    #
+    # And the client a release signs people in to Google as, which the core compiles in through
+    # `option_env!`. A release is what people update to, and one built without it would leave every
+    # Google account added with an earlier one unable to sign in: so it is refused here, before
+    # anything is built, rather than said after.
     needed="APPLE_SIGNING_IDENTITY APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_PATH"
+    needed="$needed LYONOYL_GOOGLE_CLIENT_ID LYONOYL_GOOGLE_CLIENT_SECRET"
     ;;
   sealing)
     # The two halves of the update key: the public one every build compiles in, and where the

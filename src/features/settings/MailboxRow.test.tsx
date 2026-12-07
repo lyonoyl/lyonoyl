@@ -19,7 +19,7 @@ const WORK: MailAccountSummaryDto = {
   id: "acc-1",
   email: "kappa@example.net",
   displayName: "Work",
-  provider: "imap",
+  signsIn: "password" as const,
   canSend: true,
   signature: "Kappa Vandel\nkappa@example.net",
 };

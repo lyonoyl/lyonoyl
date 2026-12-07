@@ -13,8 +13,7 @@
 
 use crate::application::error::UseCaseError;
 use crate::ports::account_repository::AccountRepository;
-use crate::ports::credential::Credential;
-use crate::ports::credential_store::{CredentialPurpose, CredentialRef, CredentialStore};
+use crate::ports::credential_store::CredentialStore;
 use crate::ports::mail_actions::{MailboxChange, MailboxChanges, MailboxServers};
 use crate::ports::mail_index::{KnownFolder, KnownFolders};
 use crate::ports::op_log::WaitingToLeave;
@@ -176,19 +175,16 @@ where
         Ok(())
     }
 
-    /// The account's server, reached with its password, which is read at the moment it is needed
+    /// The account's server, reached with its credential, which is read at the moment it is needed
     /// and handed straight to the adapter that sends it.
     fn server_of(&self, account_id: &str) -> Result<Box<dyn MailboxChanges>, UseCaseError> {
         let account = self
             .accounts
             .find(account_id)?
             .ok_or(UseCaseError::UnknownAccount)?;
-        let password = self.credentials.read(&CredentialRef::new(
-            account_id.to_owned(),
-            CredentialPurpose::ImapPassword,
-        ))?;
+        let credential = self.credentials.credential_for(&account)?;
 
-        Ok(self.servers.of(&account, &Credential::password(password))?)
+        Ok(self.servers.of(&account, &credential)?)
     }
 }
 

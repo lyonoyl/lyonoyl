@@ -42,7 +42,9 @@ pub struct AppState {
     pub in_flight: InFlight,
     /// How far the reading happening right now has got, for the line at the foot of the window.
     pub how_far: crate::infrastructure::progress::HowFarAlong,
-    /// How many passes a person's window may have underway at once.
+    /// How many conversations reading mail may be open at once: a place for each pass a person's
+    /// window has underway, and for each conversation such a pass opens beside its own while a place
+    /// is free.
     ///
     /// The same width a background round uses, and here for the same reason: a window that asks
     /// about a hundred mailboxes has asked for a hundred connections unless something says
@@ -79,6 +81,8 @@ pub struct AppState {
     /// because a device with no system store keeps the key its databases are written under in a
     /// file, and nothing opens until a master password is given.
     pub secrets: SecretStore,
+    /// The ways of signing in through the browser this build offers, and the sign-in underway.
+    pub signing_in: crate::application::sign_in::underway::SigningIn,
     /// The body of the message being read, waiting for the frame that will show it. Never handed
     /// across IPC: what the interface gets is the address it is served at.
     pub bodies: BodyBeingRead,
@@ -102,6 +106,11 @@ fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::recovery::restart_after_setting_aside,
         commands::accounts::add_account,
         commands::accounts::change_account,
+        commands::accounts::name_account,
+        commands::sign_in::sign_in_offered,
+        commands::sign_in::add_signed_in_account,
+        commands::sign_in::sign_in_again,
+        commands::sign_in::stop_signing_in,
         commands::updates::look_for_an_update,
         commands::updates::install_the_update,
         commands::updates::what_changed,
@@ -163,6 +172,7 @@ fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::act::delete_message,
         commands::act::delete_messages,
         commands::act::empty_folder,
+        commands::act::emptying_takes,
         commands::act::try_action_again,
         commands::act::undo_action,
         commands::act::undo_actions,
@@ -296,7 +306,13 @@ pub fn run() {
                 Some(refused) => (refused, None),
                 None => bootstrap::open_storage(&databases, &secrets),
             };
-            let credentials = CachedCredentials::new(secrets.clone());
+            // The ways of signing in through the browser this build offers, built once: the rounds
+            // buy access tokens through them for as long as the run lasts.
+            let sign_in_services = bootstrap::sign_in::sign_in_services(
+                tauri::async_runtime::handle().inner().clone(),
+            );
+            let credentials = CachedCredentials::new(secrets.clone())
+                .signing_in_through(bootstrap::sign_in::account_providers(&sign_in_services));
 
             // Mail arrives without anyone asking for it. Nothing runs until the window is up, so a
             // slow server cannot delay the first paint.
@@ -397,6 +413,7 @@ pub fn run() {
                 reading_at_once,
                 credentials,
                 secrets,
+                signing_in: bootstrap::sign_in::signing_in(sign_in_services),
                 bodies: BodyBeingRead::default(),
                 // Setup runs on the thread that goes on to run the event loop, so this is the
                 // one place in the application where the answer is known rather than assumed.

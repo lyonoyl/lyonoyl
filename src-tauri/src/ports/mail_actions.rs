@@ -24,32 +24,59 @@ use lyonoyl_domain::outgoing::Outgoing;
 /// part of the address rather than a check a caller may remember to make.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServerAction<'a> {
+    /// Add and take away flags on the messages named, and nothing else.
+    ///
+    /// Several in one mailbox given the same change go as one command for what is added and one for
+    /// what is taken away. Told one at a time, every message opens the folder again and is a command
+    /// of its own, each a trip to the server and back: over a server a fifth of a second away,
+    /// marking 150 read takes 68 s told so and 7.8 s told a round at a time
+    /// (`marking_read_over_a_slow_server_alone_and_together` in `account_tests.rs`).
     SetFlags {
         mailbox: &'a str,
-        uid: Uid,
+        /// At least one, each a message of its own.
+        uids: &'a [Uid],
         uid_validity: UidValidity,
         add: Flags,
         remove: Flags,
     },
     MoveTo {
         mailbox: &'a str,
-        uid: Uid,
         uid_validity: UidValidity,
         destination: &'a str,
-        /// For a move the server was told of before, the name the message carries in its
-        /// `Message-ID`. The earlier telling may have left its copy in the destination—its answer
-        /// lost, or the original refused after the copy—and the destination is asked for a message
-        /// of that name before a second copy is made. Nothing for a move told for the first time,
-        /// and for a message that carries no name, which is copied again: two copies are mail kept
-        /// twice, and an original removed beside no copy is mail lost.
-        earlier_copy_named: Option<&'a str>,
+        moving: Moving<'a>,
     },
-    /// Mark and expunge: for an account with nowhere to keep deleted mail, and only ever when the
-    /// person asked for that plainly.
+    /// Mark and expunge the messages named, and nothing else: for an account with nowhere to keep
+    /// deleted mail, and only ever when the person asked for that plainly.
+    ///
+    /// Several in one mailbox go as one mark and one removal. Told one at a time, every message is
+    /// four commands, each a trip to the server and back: over a server a fifth of a second away, a
+    /// trash of 150 takes 129 s told so and 10.9 s told a round at a time
+    /// (`erasing_over_a_slow_server_alone_and_together` in `account_tests.rs`).
     Erase {
         mailbox: &'a str,
-        uid: Uid,
+        /// At least one, each a message of its own.
+        uids: &'a [Uid],
         uid_validity: UidValidity,
+    },
+}
+
+/// What a move takes: messages the server is hearing of for the first time, or one it was told of
+/// before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Moving<'a> {
+    /// At least one, each a message of its own, none of them told before. Several from one mailbox
+    /// to one destination go as one command: told one at a time, every message is three commands,
+    /// each a trip to the server and back.
+    Together(&'a [Uid]),
+    /// One move the server was told of before, and the name the message carries in its
+    /// `Message-ID`. The earlier telling may have left its copy in the destination—its answer lost,
+    /// or the original refused after the copy—and the destination is asked for a message of that
+    /// name before a second copy is made. Nothing for a message that carries no name, which is
+    /// copied again: two copies are mail kept twice, and an original removed beside no copy is mail
+    /// lost. Alone, because the question asked first is about this one message.
+    Again {
+        uid: Uid,
+        earlier_copy_named: Option<&'a str>,
     },
 }
 
@@ -189,7 +216,8 @@ pub trait Acting {
 }
 
 pub trait MailActions: Send + Sync {
-    /// Opens a conversation to act in: the connection and the sign-in, and nothing asked yet.
+    /// Reaches a conversation to act in: one opened now, the connection and the sign-in, or one kept
+    /// open from the round before; and nothing of this round asked in it yet.
     ///
     /// Separate from carrying anything out because the two failures mean different things. A
     /// conversation that could not be opened has told the server nothing at all — no instruction

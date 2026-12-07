@@ -69,6 +69,14 @@ pub struct OwedRead {
     pub overdue: bool,
 }
 
+/// An instruction stopped for a person, as a pass weighs it: which one, and the message and folder
+/// it is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stop {
+    pub id: OperationId,
+    pub target: OperationTarget,
+}
+
 /// One message's share of a press: the account whose queue it goes in, and what is asked of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Asking {
@@ -144,9 +152,10 @@ pub trait OperationLog: Send + Sync {
     /// Writes down that the server refused this one outright the first time it was told, before
     /// any of it was done, so that it counts as never told.
     ///
-    /// What lets a person take back a filing the server refused: taken back, one the server never
-    /// heard of is taken away (`give_up`), and one it heard of may have been carried out in part.
-    /// Only while it is stopped; `ChangedUnderneath` when it no longer is.
+    /// What keeps the refusal from being read as the filing carried out: asked again, a filing the
+    /// server was told of whose message has left its folder is taken to have gone where it was
+    /// sent (`RecordedOperation::already_told`), and one it refused with nothing done is not. Only
+    /// while it is stopped; `ChangedUnderneath` when it no longer is.
     fn refused_untouched(&self, id: OperationId) -> Result<(), OperationLogError>;
 
     /// Takes away a change of flags the server refused, which is let go rather than stopped
@@ -191,15 +200,14 @@ pub trait OperationLog: Send + Sync {
         target: OperationTarget,
     ) -> Result<usize, OperationLogError>;
 
-    /// Takes away the filings about one message that stopped with nothing of them done, a person
-    /// having taken back what they asked for: never told, or refused outright the first time the
-    /// server was told (`refused_untouched`).
+    /// Takes away the filings about one message that stopped, a person having taken back what they
+    /// asked for.
     ///
-    /// The other answer to a stopped filing than asking again: nothing happened, so nothing is left
-    /// to undo, and what it asked for is no longer wanted. Only those: told otherwise, it may have
-    /// been carried out in part—a move made as a copy and then a delete the server refused leaves
-    /// the copy where it was going. And only while it is still stopped: asked again since, it is
-    /// waiting or carried out, and not this one's to remove. Answers with how many were taken away.
+    /// The other answer to a stopped filing than asking again: what it asked for is no longer
+    /// wanted. Told or not, since what the server did of it stays either way: a move made as a copy
+    /// whose original the server then would not remove leaves the copy where it was going, and
+    /// taking it back leaves both. Only while it is still stopped: asked again since, it is waiting
+    /// or carried out, and not this one's to remove. Answers with how many were taken away.
     fn give_up(
         &self,
         account_id: &str,
@@ -287,6 +295,22 @@ pub trait OperationLog: Send + Sync {
         account_id: &str,
         still_there: &[FolderId],
     ) -> Result<usize, OperationLogError>;
+
+    /// Every instruction one account's queue holds stopped for a person, whatever it asked for.
+    ///
+    /// What a pass weighs against the folders it reads (`clear_stops`). Asked before the pass reads
+    /// a folder, for the reason `owed_a_read` is: a stop made after the reading began may be about
+    /// a message that reached its folder after the folder was read.
+    fn stops(&self, account_id: &str) -> Result<Vec<Stop>, OperationLogError>;
+
+    /// Takes away stops a pass has found to be about nothing: the folder each is about was read to
+    /// its end without the message, or is gone from the account.
+    ///
+    /// A stop is shown on the message's row in that folder, and with no row left nothing answers
+    /// it: asked again it stops again, and taken back it is refused, there being nowhere to say the
+    /// message is back. Only while each is still stopped: asked again since, it is waiting or
+    /// carried out, the person's latest word. Answers with how many were taken away.
+    fn clear_stops(&self, ids: &[OperationId]) -> Result<usize, OperationLogError>;
 
     /// Whether something the server did to this message is still waiting to be read back.
     ///
@@ -442,6 +466,14 @@ impl<L: OperationLog + ?Sized> OperationLog for &L {
         still_there: &[FolderId],
     ) -> Result<usize, OperationLogError> {
         (**self).folders_gone(account_id, still_there)
+    }
+
+    fn stops(&self, account_id: &str) -> Result<Vec<Stop>, OperationLogError> {
+        (**self).stops(account_id)
+    }
+
+    fn clear_stops(&self, ids: &[OperationId]) -> Result<usize, OperationLogError> {
+        (**self).clear_stops(ids)
     }
 
     fn record(

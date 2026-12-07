@@ -242,6 +242,9 @@ pub fn wrote_down_a_pass(pass: &crate::application::sync::AccountPass, took: std
             Value::Millis(pass.opening_took.as_millis() as u64),
         ),
         ("opened", Value::Count(pass.opened.altogether())),
+        // How many conversations read the folders at once: with more than one, the time each phase
+        // took below is added up over them, and comes to more than the pass took.
+        ("readers", Value::Count(u64::from(pass.readers))),
         ("folders", Value::Count(u64::from(pass.folders))),
         ("arrived", Value::Count(u64::from(pass.arrived))),
         ("bodies", Value::Count(u64::from(pass.bodies_read))),

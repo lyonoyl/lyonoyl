@@ -121,13 +121,31 @@ pub trait ProviderFactory: Send + Sync {
     ///
     /// A provider keeps its session, so this is what a pass costs a server: one conversation where
     /// one provider serves it all, and one for each of the three where they are separate, which is
-    /// what this default builds for a factory that does not override it.
+    /// what this default builds for a factory that does not override it — and one more for each
+    /// conversation [`ProviderFactory::alongside`] hands the pass beside it.
     fn pass(
         &self,
         account: &MailAccount,
         credential: &Credential,
     ) -> Result<Box<dyn MailPass>, MailProviderError> {
         three_providers(self, account, credential)
+    }
+
+    /// Another conversation for a pass under way, beside its own, where there is room for one.
+    ///
+    /// A pass a person waits on reads its folders over several conversations at once, and each one
+    /// beside the pass's own holds a place among the connections every reading shares until it
+    /// goes. It is open when it is handed over, so one the server would not take is never handed
+    /// over at all. Nothing where there is no room or it could not be opened, which leaves the pass
+    /// to the conversations it has; and nothing from a factory building for nobody waiting, or
+    /// opening no connections at all, which is what this default says.
+    fn alongside(
+        &self,
+        account: &MailAccount,
+        credential: &Credential,
+    ) -> Option<Box<dyn MailPass>> {
+        let _ = (account, credential);
+        None
     }
 }
 

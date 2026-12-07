@@ -8,6 +8,7 @@ import { Panel } from "@/shared/ui/Panel";
 import { useOneAnswer } from "@/shared/ui/useOneAnswer";
 import { Button } from "@/shared/ui/primitives/button";
 import { SendButton } from "@/shared/ui/SendButton";
+import type { SignInDto } from "@/shared/ipc/generated/SignInDto";
 import { FolderRefusal } from "./FolderRefusal";
 import { refusalOf, type Refusal } from "./refusal";
 import { WorkingLine } from "./WorkingLine";
@@ -23,6 +24,7 @@ import { WorkingLine } from "./WorkingLine";
 export function AddFolder({
   accountId,
   email,
+  signsIn,
   onChanged,
   onReconnect,
   onClose,
@@ -30,6 +32,8 @@ export function AddFolder({
   accountId: string;
   /** The address of the account it is made in, which the panel names. */
   email: string;
+  /** How the account signs in, which decides what signing it in again is called. */
+  signsIn: SignInDto;
   /**
    * Called once the folder is made, or once the server's answer shows the sidebar is behind it,
    * so the sidebar reads the folders again.
@@ -62,7 +66,7 @@ export function AddFolder({
               return true;
             },
             (reason: unknown) => {
-              const said = refusalOf(reason, email, t);
+              const said = refusalOf(reason, email, signsIn, t);
               setRefusal(said);
               if (said.refresh) onChanged();
               return false;

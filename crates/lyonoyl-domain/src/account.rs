@@ -1,6 +1,7 @@
 use std::fmt;
 
 use crate::error::DomainError;
+use crate::sign_in::SignIn;
 use crate::signature::Signature;
 
 /// How the connection to a mail server is protected.
@@ -161,6 +162,11 @@ impl MailAccountSummary {
         &self.provider
     }
 
+    /// How this account signs in to its servers, read from the provider it was stored with.
+    pub fn sign_in(&self) -> SignIn {
+        SignIn::from_stored(&self.provider)
+    }
+
     pub fn signature(&self) -> &Signature {
         &self.signature
     }
@@ -264,6 +270,18 @@ impl MailAccount {
             imap_username: self.imap_username,
             submission: self.submission,
         })
+    }
+
+    /// The same account, shown by another name and signing its mail with it. An empty name is
+    /// none, as it is for an account added without one.
+    pub fn named(self, display_name: impl Into<String>) -> Self {
+        Self {
+            summary: MailAccountSummary {
+                display_name: display_name.into(),
+                ..self.summary
+            },
+            ..self
+        }
     }
 
     pub fn summary(&self) -> &MailAccountSummary {
@@ -491,5 +509,28 @@ mod tests {
         let account = MailAccountSummary::new("acc-1", "user@example.com", "", "imap")
             .expect("an empty display name falls back to the address in the UI");
         assert_eq!(account.display_name(), "");
+    }
+
+    #[test]
+    fn naming_an_account_changes_its_name_and_nothing_else() {
+        let summary = MailAccountSummary::new("acc-1", "zeta@example.com", "Zeta Quorin", "google")
+            .expect("a valid account")
+            .with_signature(Signature::new("Zeta").expect("a signature"));
+        let reading =
+            ServerSettings::new("imap.example.com", 993, Encryption::Tls).expect("a server");
+        let sending = Submission::new(
+            ServerSettings::new("smtp.example.com", 465, Encryption::Tls).expect("a server"),
+            "zeta@example.com",
+        )
+        .expect("a way to send");
+        let account = MailAccount::new(summary, reading, "zeta@example.com")
+            .expect("a valid account")
+            .sending_through(sending);
+
+        let named = account.clone().named("Kappa Vandel");
+
+        assert_eq!(named.summary().display_name(), "Kappa Vandel");
+        // Given its name back, it is the account it was: nothing else was touched.
+        assert_eq!(named.named("Zeta Quorin"), account);
     }
 }

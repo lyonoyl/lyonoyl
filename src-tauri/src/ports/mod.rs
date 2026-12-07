@@ -30,5 +30,6 @@ pub mod placement;
 pub mod progress;
 pub mod provider_directory;
 pub mod settings_repository;
+pub mod sign_in;
 pub mod signatures;
 pub mod updates;

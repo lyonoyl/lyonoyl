@@ -8,8 +8,7 @@
 
 use crate::application::error::UseCaseError;
 use crate::ports::account_repository::AccountRepository;
-use crate::ports::credential::Credential;
-use crate::ports::credential_store::{CredentialPurpose, CredentialRef, CredentialStore};
+use crate::ports::credential_store::CredentialStore;
 use crate::ports::mail_provider::ProviderFactory;
 use crate::ports::message_bodies::MessageBodies;
 use lyonoyl_domain::message::{MessageId, Uid, UidValidity};
@@ -73,14 +72,11 @@ where
             .find(account_id)?
             .ok_or(UseCaseError::UnknownAccount)?;
 
-        let password = self.credentials.read(&CredentialRef::new(
-            account_id.to_owned(),
-            CredentialPurpose::ImapPassword,
-        ))?;
+        let credential = self.credentials.credential_for(&account)?;
 
         let raw = self
             .providers
-            .reading(&account, &Credential::password(password))?
+            .reading(&account, &credential)?
             .whole_message(mailbox, uid_validity, uid)?;
 
         // Failing to keep it is not failing to read it: the message is in hand, and what is lost

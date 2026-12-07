@@ -59,6 +59,14 @@ describe("error text", () => {
     ).toBe("The local database could not be opened");
   });
 
+  it("names the account a sign-in had to be, where the refusal is about that", () => {
+    expect(
+      describeError(failure("signedInAsAnother"), createTranslator("en"), false, {
+        email: "zeta@example.com",
+      }),
+    ).toBe("That was a different account. Sign in as zeta@example.com");
+  });
+
   it("never shows the raw diagnostic for a code it knows", () => {
     const rendered = describeError(
       failure("internal", "thread 'main' panicked"),

@@ -8,6 +8,7 @@ import { I18nProvider, LANGUAGES } from "@/shared/i18n";
 import { secretStoreName } from "@/shared/platform";
 import type { CommandError } from "@/shared/ipc/generated/CommandError";
 import { AccountSetup } from "./AccountSetup";
+import type { AccountStep } from "./useAccountSteps";
 
 vi.mock("@/shared/ipc/client", async () => {
   const actual = await vi.importActual<typeof import("@/shared/ipc/client")>(
@@ -58,7 +59,7 @@ const ACCOUNT = {
   id: "acc-1",
   email: "user@example.com",
   displayName: "User",
-  provider: "imap",
+  signsIn: "password" as const,
   canSend: false,
 };
 
@@ -141,7 +142,7 @@ function renderFlow(
   const leave: { current: (() => void) | null } = { current: null };
 
   function Flow() {
-    const [step, setStep] = useState<"start" | "settings">("start");
+    const [step, setStep] = useState<AccountStep>("start");
     return (
       <ScreenPane
         paneRef={{ current: null }}
@@ -695,7 +696,7 @@ describe("AccountSetup, removing an account", () => {
     const question = await ask();
     expect(
       screen.getByRole("alertdialog", {
-        name: "Remove user@example.com from this device?",
+        name: "Remove user@example.com?",
       }),
     ).toBe(question);
     // Aligned to the start of the line, which is the right in a window that runs right to left.
@@ -732,7 +733,7 @@ describe("AccountSetup, removing an account", () => {
       await ask();
       expect(
         screen.getByRole("alertdialog", {
-          name: "Remove zeta@example.com from this device?",
+          name: "Remove zeta@example.com?",
         }),
       ).toBeTruthy();
 
@@ -772,19 +773,18 @@ describe("AccountSetup, removing an account", () => {
     expect(classes).not.toMatch(/red-|#[0-9a-f]{3}|rgb|oklch/i);
   });
 
-  it("asks in a dialog that names the address and what goes with it", async () => {
+  it("asks in a dialog that names the address, and asks only for it to be typed back", async () => {
     showEdit();
 
     const question = await ask();
 
     expect(
       screen.getByRole("alertdialog", {
-        name: "Remove user@example.com from this device?",
+        name: "Remove user@example.com?",
       }),
     ).toBe(question);
-    expect(question.textContent).toContain(
-      "Its mail, its password and anything waiting to be sent go with it",
-    );
+    expect(question.getAttribute("aria-describedby")).toBeNull();
+    expect(question.textContent).not.toContain("go with it");
     // The field says which address it wants, not only the title above it.
     expect(address()).toBe(
       screen.getByLabelText("To confirm, type user@example.com"),
@@ -1027,7 +1027,7 @@ describe("AccountSetup, removing an account", () => {
     await ask();
     expect(
       screen.getByRole("alertdialog", {
-        name: "Remove user@example.com from this device?",
+        name: "Remove user@example.com?",
       }),
     ).toBeTruthy();
 
@@ -1538,7 +1538,7 @@ describe("AccountSetup, the group a new mailbox goes into", () => {
         submission: null,
       },
     });
-    const added = { id: "acc-1", email: "zeta@example.com", displayName: "", provider: "imap", canSend: false };
+    const added = { id: "acc-1", email: "zeta@example.com", displayName: "", signsIn: "password" as const, canSend: false };
     add.mockResolvedValue(added);
     const { onAdded } = renderStart({ kind: "group", groupId: "g2" });
 
@@ -1565,7 +1565,7 @@ describe("AccountSetup, the group a new mailbox goes into", () => {
         submission: null,
       },
     });
-    const added = { id: "acc-1", email: "zeta@example.com", displayName: "", provider: "imap", canSend: false };
+    const added = { id: "acc-1", email: "zeta@example.com", displayName: "", signsIn: "password" as const, canSend: false };
     add.mockResolvedValue(added);
     const { onAdded } = renderStart(null);
 
@@ -1631,7 +1631,7 @@ describe("AccountSetup, the group a new mailbox goes into", () => {
         submission: null,
       },
     });
-    const added = { id: "acc-1", email: "zeta@example.com", displayName: "", provider: "imap", canSend: false };
+    const added = { id: "acc-1", email: "zeta@example.com", displayName: "", signsIn: "password" as const, canSend: false };
     add.mockResolvedValue(added);
     const { onAdded, sidebarChanged } = renderBesideSidebar({ kind: "group", groupId: "g2" });
     const control = await chooser();
@@ -1680,6 +1680,7 @@ describe("AccountSetup, the group a new mailbox goes into", () => {
 describe("AccountSetup, servers already here", () => {
   const SHARED = {
     like: "kappa@example.net",
+    called: "kappa@example.net",
     settings: {
       email: "user@example.com",
       displayName: "",
@@ -1698,6 +1699,19 @@ describe("AccountSetup, servers already here", () => {
     type(/^Email address$/, "user@example.com");
     fireEvent.click(await screen.findByRole("combobox", { name: "Same servers as" }));
     fireEvent.click(within(await screen.findByRole("listbox")).getByRole("option", { name: "kappa@example.net" }));
+
+    await waitFor(() => expect(field(/^Server address$/).value).toBe("mail.example.net"));
+  });
+
+  it("calls each mailbox as the sidebar does: by its name, or else its address", async () => {
+    alike.mockResolvedValue([{ ...SHARED, called: "Work" }]);
+    renderForm();
+
+    type(/^Email address$/, "user@example.com");
+    fireEvent.click(await screen.findByRole("combobox", { name: "Same servers as" }));
+    const listed = within(await screen.findByRole("listbox"));
+    expect(listed.queryByRole("option", { name: "kappa@example.net" })).toBeNull();
+    fireEvent.click(listed.getByRole("option", { name: "Work" }));
 
     await waitFor(() => expect(field(/^Server address$/).value).toBe("mail.example.net"));
   });
@@ -1735,6 +1749,7 @@ describe("AccountSetup, servers already here", () => {
 
   const OTHER = {
     like: "zeta@example.com",
+    called: "zeta@example.com",
     settings: {
       ...SHARED.settings,
       imapHost: "imap.example.com",
@@ -1800,6 +1815,7 @@ describe("AccountSetup, servers already here", () => {
   it("names a mailbox that only reads by its reading servers, whatever the sending fields hold", async () => {
     const READING_ONLY = {
       like: "sigma@example.org",
+      called: "sigma@example.org",
       settings: { ...SHARED.settings, imapHost: "imap.example.org", submission: null },
     };
     alike.mockResolvedValue([SHARED, READING_ONLY]);
@@ -1819,6 +1835,7 @@ describe("AccountSetup, servers already here", () => {
     // and two choices, each of which has to stay the one shown once it is taken.
     const BY_NAME = {
       like: "sigma@example.org",
+      called: "sigma@example.org",
       settings: {
         ...SHARED.settings,
         imapUsername: "user",

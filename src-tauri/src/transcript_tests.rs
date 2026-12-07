@@ -132,9 +132,10 @@ async fn a_mailbox_that_was_renumbered_is_read_from_its_first_message() {
         // A cursor the numbering could plausibly hold: what decides here is the generation the
         // server reports, not a stored position that is obviously past the end.
         .read(examined("A0002", 77, 1, 2_000).as_bytes())
-        // A first pass again, from the newest window of the numbering the server now has — not
-        // from the stored position, which belongs to a numbering that no longer exists.
-        .write(b"A0003 UID FETCH 1500:* (UID FLAGS MODSEQ RFC822.SIZE INTERNALDATE BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.2048>)\r\n")
+        // A first pass again over the numbering the server now has, which holds one message and
+        // is read whole — not from the stored position, which belongs to a numbering that no
+        // longer exists.
+        .write(b"A0003 UID FETCH 1:* (UID FLAGS MODSEQ RFC822.SIZE INTERNALDATE BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.2048>)\r\n")
         .read(b"A0003 OK FETCH completed\r\n");
 
     let asked = SyncRequest {
@@ -797,14 +798,14 @@ async fn mail_numbered_after_a_first_pass_opened_the_mailbox_is_left_for_the_nex
 
 #[tokio::test]
 async fn a_line_about_a_message_below_a_first_pass_floor_is_not_mail_arriving() {
-    // A first pass reads the newest five hundred numbers, and a phone marks an old message read
-    // while it does. The line saying so names 3 by its UID; taken for an answer, it is a row with
-    // nothing in it, put in the place of a message the reading further back would have stored
-    // whole.
+    // A first pass over a folder of more messages than a window reads the newest five hundred
+    // numbers, and a phone marks an old message read while it does. The line saying so names 3 by
+    // its UID; taken for an answer, it is a row with nothing in it, put in the place of a message
+    // the reading further back would have stored whole.
     let mut script = opening(Builder::new());
     script
         .write(b"A0002 EXAMINE \"INBOX\"\r\n")
-        .read(examined("A0002", 1, 2, 1_000).as_bytes())
+        .read(examined("A0002", 1, 600, 1_000).as_bytes())
         .write(format!("A0003 UID FETCH 500:* {PASS_QUERY}\r\n").as_bytes())
         .read(
             format!(
@@ -829,16 +830,140 @@ async fn a_line_about_a_message_below_a_first_pass_floor_is_not_mail_arriving() 
 
 #[tokio::test]
 async fn a_folder_whose_newest_message_is_below_a_first_pass_floor_shows_it_on_that_pass() {
-    // An inbox kept empty, or a folder of drafts a phone saves over and over: sixty thousand
-    // numbers spent, and three messages left far below the newest five hundred. `59500:*` names the
-    // newest of them, 30, and says every number from it to the floor holds nothing. Read from the
-    // floor, the folder shows nothing until the reading further back has walked down to 30 five
-    // hundred numbers a pass — four hours. Read from 30, it arrives now, and the reading further
-    // back takes up below it.
+    // An archive of seven hundred messages up to 3000, and fifty-seven thousand numbers spent since
+    // on mail that passed through it and left. `59500:*` names the newest of them, 3000, and says
+    // every number from it to the floor holds nothing. Read from the floor, the folder shows nothing
+    // until the reading further back has walked down to 3000 five hundred numbers a pass — four
+    // hours. Read from 3000, it arrives now, and the reading further back takes up below it.
+    let mut script = opening(Builder::new());
+    script
+        .write(b"A0002 EXAMINE \"INBOX\"\r\n")
+        .read(examined("A0002", 1, 700, 60_000).as_bytes())
+        .write(format!("A0003 UID FETCH 59500:* {PASS_QUERY}\r\n").as_bytes())
+        .read(
+            format!(
+                "{}A0003 OK FETCH completed\r\n",
+                arriving(700, 3_000, "Three thousand", "")
+            )
+            .as_bytes(),
+        );
+
+    let batch = pass_against(script, &request())
+        .await
+        .expect("the first pass completes");
+
+    assert_eq!(arrived_in(&batch), vec![3_000]);
+    assert_eq!(
+        batch.per_mailbox[0].arrived[0].envelope.subject.as_deref(),
+        Some("Three thousand")
+    );
+    assert_eq!(
+        batch.per_mailbox[0].covered_from,
+        Uid::new(3_000).ok(),
+        "the reading further back starts below the newest message, not below the floor"
+    );
+    // Nothing between 3000 and the newest number there was is mail, and the next pass asks from
+    // past it.
+    assert_eq!(batch.cursor_after, SyncCursor::new("59999".to_owned()));
+}
+
+#[tokio::test]
+async fn a_folder_whose_newest_message_below_a_first_pass_floor_is_refused_shows_it_on_that_pass() {
+    // The same folder, and the server will not describe 3000. Its facts are what say it is there,
+    // and it is kept as a row of them like any other message the server will not describe: read
+    // from the floor instead, the folder shows nothing for four hours, and a refused message never
+    // arrives before the reading further back walks down to it.
+    let mut script = opening(Builder::new());
+    script
+        .write(b"A0002 EXAMINE \"INBOX\"\r\n")
+        .read(examined("A0002", 1, 700, 60_000).as_bytes())
+        .write(format!("A0003 UID FETCH 59500:* {PASS_QUERY}\r\n").as_bytes())
+        .read(b"A0003 NO [SERVERBUG] Internal error occurred\r\n")
+        .write(format!("A0004 UID FETCH 59500:* {FACTS_QUERY}\r\n").as_bytes())
+        .read(
+            b"* 700 FETCH (UID 3000 FLAGS () RFC822.SIZE 4096 INTERNALDATE \"17-Jul-1996 02:44:25 -0700\")\r\n\
+              A0004 OK FETCH completed\r\n",
+        );
+
+    let batch = pass_against(script, &request())
+        .await
+        .expect("the first pass completes");
+
+    assert_eq!(arrived_in(&batch), vec![3_000]);
+    let refused = &batch.per_mailbox[0].arrived[0].envelope;
+    assert_eq!(refused.subject, None, "nothing was read from it");
+    assert_eq!(refused.rfc822_size, Some(4096));
+    assert_eq!(
+        batch.per_mailbox[0].covered_from,
+        Uid::new(3_000).ok(),
+        "the reading further back starts below the newest message, not below the floor"
+    );
+    assert_eq!(batch.cursor_after, SyncCursor::new("59999".to_owned()));
+}
+
+#[tokio::test]
+async fn a_first_pass_over_a_folder_of_a_few_messages_reads_them_all_whatever_it_numbered() {
+    // Three messages, and sixty thousand numbers spent on mail that has since left. Read from the
+    // newest window of numbers, the newest arrives and the other two wait for the reading further
+    // back to walk down to them, five hundred numbers a pass. All of a folder this small is one
+    // answer, and nothing is left to read further back.
     let mut script = opening(Builder::new());
     script
         .write(b"A0002 EXAMINE \"INBOX\"\r\n")
         .read(examined("A0002", 1, 3, 60_000).as_bytes())
+        .write(format!("A0003 UID FETCH 1:* {PASS_QUERY}\r\n").as_bytes())
+        .read(
+            format!(
+                "{}{}{}A0003 OK FETCH completed\r\n",
+                arriving(1, 10, "Ten", ""),
+                arriving(2, 20, "Twenty", ""),
+                arriving(3, 30, "Thirty", "")
+            )
+            .as_bytes(),
+        );
+
+    let batch = pass_against(script, &request())
+        .await
+        .expect("the first pass completes");
+
+    assert_eq!(arrived_in(&batch), vec![10, 20, 30]);
+    assert_eq!(
+        batch.per_mailbox[0].covered_from,
+        Uid::new(1).ok(),
+        "read from the first number, so nothing is left to read further back"
+    );
+    assert_eq!(batch.cursor_after, SyncCursor::new("59999".to_owned()));
+}
+
+#[tokio::test]
+async fn a_first_pass_over_a_folder_holding_nothing_leaves_nothing_to_read_further_back() {
+    // A junk folder its server empties, sixty thousand numbers in. Taken for a folder read down to
+    // its floor, it is read further back five hundred numbers a pass, asking about nothing each
+    // time.
+    let mut script = opening(Builder::new());
+    script
+        .write(b"A0002 EXAMINE \"INBOX\"\r\n")
+        .read(examined("A0002", 1, 0, 60_000).as_bytes())
+        .write(format!("A0003 UID FETCH 59500:* {PASS_QUERY}\r\n").as_bytes())
+        .read(b"A0003 OK FETCH completed\r\n");
+
+    let batch = pass_against(script, &request())
+        .await
+        .expect("the first pass completes");
+
+    assert!(arrived_in(&batch).is_empty());
+    assert_eq!(batch.per_mailbox[0].covered_from, Uid::new(1).ok());
+    assert_eq!(batch.cursor_after, SyncCursor::new("59999".to_owned()));
+}
+
+#[tokio::test]
+async fn a_folder_said_to_hold_nothing_that_names_its_newest_message_is_still_read_further_back() {
+    // A server that never said how many messages a mailbox holds reads as saying it holds none. Its
+    // answer names the newest message all the same, and what is below it is read further back.
+    let mut script = opening(Builder::new());
+    script
+        .write(b"A0002 EXAMINE \"INBOX\"\r\n")
+        .read(examined("A0002", 1, 0, 60_000).as_bytes())
         .write(format!("A0003 UID FETCH 59500:* {PASS_QUERY}\r\n").as_bytes())
         .read(
             format!(
@@ -854,51 +979,10 @@ async fn a_folder_whose_newest_message_is_below_a_first_pass_floor_shows_it_on_t
 
     assert_eq!(arrived_in(&batch), vec![30]);
     assert_eq!(
-        batch.per_mailbox[0].arrived[0].envelope.subject.as_deref(),
-        Some("Thirty")
-    );
-    assert_eq!(
         batch.per_mailbox[0].covered_from,
         Uid::new(30).ok(),
-        "the reading further back starts below the newest message, not below the floor"
+        "the reading further back starts below it, not at the first number"
     );
-    // Nothing between 30 and the newest number there was is mail, and the next pass asks from
-    // past it.
-    assert_eq!(batch.cursor_after, SyncCursor::new("59999".to_owned()));
-}
-
-#[tokio::test]
-async fn a_folder_whose_newest_message_below_a_first_pass_floor_is_refused_shows_it_on_that_pass() {
-    // The same folder, and the server will not describe 30. Its facts are what say it is there,
-    // and it is kept as a row of them like any other message the server will not describe: read
-    // from the floor instead, the folder shows nothing for four hours, and a refused message never
-    // arrives before the reading further back walks down to it.
-    let mut script = opening(Builder::new());
-    script
-        .write(b"A0002 EXAMINE \"INBOX\"\r\n")
-        .read(examined("A0002", 1, 3, 60_000).as_bytes())
-        .write(format!("A0003 UID FETCH 59500:* {PASS_QUERY}\r\n").as_bytes())
-        .read(b"A0003 NO [SERVERBUG] Internal error occurred\r\n")
-        .write(format!("A0004 UID FETCH 59500:* {FACTS_QUERY}\r\n").as_bytes())
-        .read(
-            b"* 3 FETCH (UID 30 FLAGS () RFC822.SIZE 4096 INTERNALDATE \"17-Jul-1996 02:44:25 -0700\")\r\n\
-              A0004 OK FETCH completed\r\n",
-        );
-
-    let batch = pass_against(script, &request())
-        .await
-        .expect("the first pass completes");
-
-    assert_eq!(arrived_in(&batch), vec![30]);
-    let refused = &batch.per_mailbox[0].arrived[0].envelope;
-    assert_eq!(refused.subject, None, "nothing was read from it");
-    assert_eq!(refused.rfc822_size, Some(4096));
-    assert_eq!(
-        batch.per_mailbox[0].covered_from,
-        Uid::new(30).ok(),
-        "the reading further back starts below the newest message, not below the floor"
-    );
-    assert_eq!(batch.cursor_after, SyncCursor::new("59999".to_owned()));
 }
 
 /// The line a server answers a pass's question about one message with: its flags, its size, its
@@ -1692,9 +1776,10 @@ async fn a_server_that_cannot_push_is_not_asked_to() {
 mod acting {
     use super::*;
     use crate::infrastructure::imap::actions::{carry_out_on, file_and_leave, file_on, holds_on};
+    use crate::infrastructure::imap::conversation::still_answering;
     use crate::infrastructure::imap::read_only::ReadOnly;
     use crate::ports::mail_actions::{
-        Filing, FilingError, MailActionError, RefusedSearch, ServerAction,
+        Filing, FilingError, MailActionError, Moving, RefusedSearch, ServerAction,
     };
     use lyonoyl_domain::message::Flags;
 
@@ -1738,7 +1823,7 @@ mod acting {
             &mut session,
             ServerAction::SetFlags {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
                 add: Flags::SEEN,
                 remove: Flags::NONE,
@@ -1746,6 +1831,58 @@ mod acting {
         )
         .await
         .expect("the server did it");
+    }
+
+    /// A conversation kept from one round to the next is asked a question that changes nothing
+    /// before the next round takes it up, and what the server says unasked in the meantime is read
+    /// past.
+    #[tokio::test]
+    async fn a_kept_conversation_that_answers_is_taken_up_again() {
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 NOOP\r\n")
+            .read(b"* 2 EXPUNGE\r\n")
+            .read(b"* 4 EXISTS\r\n")
+            .read(b"A0002 OK NOOP completed\r\n");
+
+        let session = acting_session(script).await;
+
+        assert!(still_answering(session).await.is_some());
+    }
+
+    /// A connection that closed before the answer came is no answer, though the library's own
+    /// `noop` reads it as one: the round would send its instruction down a closed conversation.
+    #[tokio::test]
+    async fn a_kept_conversation_whose_connection_closed_is_not_taken_up() {
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 NOOP\r\n");
+
+        let session = acting_session(script).await;
+
+        assert!(still_answering(session).await.is_none());
+    }
+
+    /// A server ending a conversation says goodbye first, and nothing after that is an answer.
+    #[tokio::test]
+    async fn a_kept_conversation_the_server_said_goodbye_in_is_not_taken_up() {
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 NOOP\r\n")
+            .read(b"* BYE Autologout; idle for too long\r\n");
+
+        let session = acting_session(script).await;
+
+        assert!(still_answering(session).await.is_none());
     }
 
     /// The message a copy is kept of, and what its literal length comes to.
@@ -2653,7 +2790,7 @@ mod acting {
             &mut session,
             ServerAction::SetFlags {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
                 add: Flags::SEEN,
                 remove: Flags::NONE,
@@ -2686,7 +2823,7 @@ mod acting {
             &mut session,
             ServerAction::SetFlags {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
                 add: Flags::SEEN,
                 remove: Flags::NONE,
@@ -2716,10 +2853,71 @@ mod acting {
             &mut session,
             ServerAction::SetFlags {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
                 add: Flags::NONE,
                 remove: Flags::SEEN,
+            },
+        )
+        .await
+        .expect("the server did it");
+    }
+
+    #[tokio::test]
+    async fn marking_several_names_each_by_its_own_number_in_one_store() {
+        // Never as a range: 41:43 would mark 42, which nobody marked.
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 SELECT \"INBOX\"\r\n")
+            .read(b"* OK [UIDVALIDITY 7] .\r\n")
+            .read(b"A0002 OK [READ-WRITE] SELECT completed\r\n")
+            .write(b"A0003 UID STORE 7,41,43 +FLAGS.SILENT (\\Seen)\r\n")
+            .read(b"A0003 OK STORE completed\r\n");
+
+        let mut session = acting_session(script).await;
+
+        carry_out_on(
+            &mut session,
+            ServerAction::SetFlags {
+                mailbox: "INBOX",
+                uids: &[uid(7), uid(41), uid(43)],
+                uid_validity: generation(),
+                add: Flags::SEEN,
+                remove: Flags::NONE,
+            },
+        )
+        .await
+        .expect("the server did it");
+    }
+
+    #[tokio::test]
+    async fn a_change_of_several_adds_and_takes_away_over_the_same_set() {
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 SELECT \"INBOX\"\r\n")
+            .read(b"* OK [UIDVALIDITY 7] .\r\n")
+            .read(b"A0002 OK [READ-WRITE] SELECT completed\r\n")
+            .write(b"A0003 UID STORE 7,41,43 +FLAGS.SILENT (\\Seen)\r\n")
+            .read(b"A0003 OK STORE completed\r\n")
+            .write(b"A0004 UID STORE 7,41,43 -FLAGS.SILENT (\\Flagged)\r\n")
+            .read(b"A0004 OK STORE completed\r\n");
+
+        let mut session = acting_session(script).await;
+
+        carry_out_on(
+            &mut session,
+            ServerAction::SetFlags {
+                mailbox: "INBOX",
+                uids: &[uid(7), uid(41), uid(43)],
+                uid_validity: generation(),
+                add: Flags::SEEN,
+                remove: Flags::FLAGGED,
             },
         )
         .await
@@ -2749,10 +2947,9 @@ mod acting {
             &mut session,
             ServerAction::MoveTo {
                 mailbox: "INBOX",
-                uid: uid(42),
                 uid_validity: generation(),
                 destination: "Archive",
-                earlier_copy_named: None,
+                moving: Moving::Together(&[uid(42)]),
             },
         )
         .await
@@ -2782,7 +2979,7 @@ mod acting {
             &mut session,
             ServerAction::Erase {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
             },
         )
@@ -2816,7 +3013,44 @@ mod acting {
             &mut session,
             ServerAction::Erase {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
+                uid_validity: generation(),
+            },
+        )
+        .await
+        .expect("the server did it");
+    }
+
+    #[tokio::test]
+    async fn erasing_several_marks_those_and_removes_those_each_named_by_its_own_number() {
+        // One mark and one removal however many there are, and never a range: 41 to 43 would
+        // name 42 as well, whoever it now belongs to.
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 SELECT \"Trash\"\r\n")
+            .read(b"* OK [UIDVALIDITY 7] .\r\n")
+            .read(b"A0002 OK [READ-WRITE] SELECT completed\r\n")
+            .write(b"A0003 CAPABILITY\r\n")
+            .read(b"* CAPABILITY IMAP4rev1 UIDPLUS\r\n")
+            .read(b"A0003 OK CAPABILITY completed\r\n")
+            .write(b"A0004 UID STORE 7,41,43 +FLAGS.SILENT (\\Deleted)\r\n")
+            .read(b"A0004 OK STORE completed\r\n")
+            .write(b"A0005 UID EXPUNGE 7,41,43\r\n")
+            .read(b"* 1 EXPUNGE\r\n")
+            .read(b"* 4 EXPUNGE\r\n")
+            .read(b"* 4 EXPUNGE\r\n")
+            .read(b"A0005 OK EXPUNGE completed\r\n");
+
+        let mut session = acting_session(script).await;
+
+        carry_out_on(
+            &mut session,
+            ServerAction::Erase {
+                mailbox: "Trash",
+                uids: &[uid(7), uid(41), uid(43)],
                 uid_validity: generation(),
             },
         )
@@ -2846,10 +3080,9 @@ mod acting {
             &mut session,
             ServerAction::MoveTo {
                 mailbox: "INBOX",
-                uid: uid(42),
                 uid_validity: generation(),
                 destination: "Archive",
-                earlier_copy_named: None,
+                moving: Moving::Together(&[uid(42)]),
             },
         )
         .await;
@@ -2884,10 +3117,82 @@ mod acting {
             &mut session,
             ServerAction::MoveTo {
                 mailbox: "INBOX",
-                uid: uid(42),
                 uid_validity: generation(),
                 destination: "Archive",
-                earlier_copy_named: None,
+                moving: Moving::Together(&[uid(42)]),
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn moving_several_names_each_by_its_own_number_in_one_move() {
+        // Never as a range: 41:43 would take 42, which nobody filed.
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 SELECT \"INBOX\"\r\n")
+            .read(b"* OK [UIDVALIDITY 7] .\r\n")
+            .read(b"A0002 OK [READ-WRITE] SELECT completed\r\n")
+            .write(b"A0003 CAPABILITY\r\n")
+            .read(b"* CAPABILITY IMAP4rev1 MOVE UIDPLUS\r\n")
+            .read(b"A0003 OK CAPABILITY completed\r\n")
+            .write(b"A0004 UID MOVE 7,41,43 \"Archive\"\r\n")
+            .read(b"A0004 OK MOVE completed\r\n");
+
+        let mut session = acting_session(script).await;
+
+        let outcome = carry_out_on(
+            &mut session,
+            ServerAction::MoveTo {
+                mailbox: "INBOX",
+                uid_validity: generation(),
+                destination: "Archive",
+                moving: Moving::Together(&[uid(7), uid(41), uid(43)]),
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn moving_several_without_move_copies_marks_and_removes_those_each_named() {
+        // One copy of the set, then one mark and one removal of the same set, and nothing else.
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 SELECT \"INBOX\"\r\n")
+            .read(b"* OK [UIDVALIDITY 7] .\r\n")
+            .read(b"A0002 OK [READ-WRITE] SELECT completed\r\n")
+            .write(b"A0003 CAPABILITY\r\n")
+            .read(b"* CAPABILITY IMAP4rev1 UIDPLUS\r\n")
+            .read(b"A0003 OK CAPABILITY completed\r\n")
+            .write(b"A0004 UID COPY 7,41,43 \"Archive\"\r\n")
+            .read(b"A0004 OK COPY completed\r\n")
+            .write(b"A0005 UID STORE 7,41,43 +FLAGS.SILENT (\\Deleted)\r\n")
+            .read(b"A0005 OK STORE completed\r\n")
+            .write(b"A0006 UID EXPUNGE 7,41,43\r\n")
+            .read(b"* 1 EXPUNGE\r\n")
+            .read(b"* 3 EXPUNGE\r\n")
+            .read(b"* 4 EXPUNGE\r\n")
+            .read(b"A0006 OK EXPUNGE completed\r\n");
+
+        let mut session = acting_session(script).await;
+
+        let outcome = carry_out_on(
+            &mut session,
+            ServerAction::MoveTo {
+                mailbox: "INBOX",
+                uid_validity: generation(),
+                destination: "Archive",
+                moving: Moving::Together(&[uid(7), uid(41), uid(43)]),
             },
         )
         .await;
@@ -2918,10 +3223,9 @@ mod acting {
             &mut session,
             ServerAction::MoveTo {
                 mailbox: "INBOX",
-                uid: uid(42),
                 uid_validity: generation(),
                 destination: "Archive",
-                earlier_copy_named: None,
+                moving: Moving::Together(&[uid(42)]),
             },
         )
         .await;
@@ -2955,10 +3259,9 @@ mod acting {
             &mut session,
             ServerAction::MoveTo {
                 mailbox: "INBOX",
-                uid: uid(42),
                 uid_validity: generation(),
                 destination: "Archive",
-                earlier_copy_named: None,
+                moving: Moving::Together(&[uid(42)]),
             },
         )
         .await;
@@ -2992,10 +3295,9 @@ mod acting {
             &mut session,
             ServerAction::MoveTo {
                 mailbox: "INBOX",
-                uid: uid(42),
                 uid_validity: generation(),
                 destination: "Archive",
-                earlier_copy_named: None,
+                moving: Moving::Together(&[uid(42)]),
             },
         )
         .await;
@@ -3025,15 +3327,138 @@ mod acting {
             &mut session,
             ServerAction::MoveTo {
                 mailbox: "INBOX",
-                uid: uid(42),
                 uid_validity: generation(),
                 destination: "Archive",
-                earlier_copy_named: None,
+                moving: Moving::Together(&[uid(42)]),
             },
         )
         .await;
 
         assert_eq!(outcome, Err(MailActionError::Refused));
+    }
+
+    /// The conversation as far as a mailbox opened for writing, on a server that offers `caps`.
+    fn opened_offering(caps: &'static [u8]) -> Builder {
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 SELECT \"INBOX\"\r\n")
+            .read(b"* OK [UIDVALIDITY 7] .\r\n")
+            .read(b"A0002 OK [READ-WRITE] SELECT completed\r\n")
+            .write(b"A0003 CAPABILITY\r\n")
+            .read(caps)
+            .read(b"A0003 OK CAPABILITY completed\r\n");
+        script
+    }
+
+    async fn moved(script: Builder) -> Result<(), MailActionError> {
+        let mut session = acting_session(script).await;
+        carry_out_on(
+            &mut session,
+            ServerAction::MoveTo {
+                mailbox: "INBOX",
+                uid_validity: generation(),
+                destination: "Archive",
+                moving: Moving::Together(&[uid(42)]),
+            },
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn a_move_the_server_puts_off_waits_for_a_later_round_rather_than_stopping() {
+        // `[INUSE]`: another session holds the mailbox. Asked again later the move goes, so it is
+        // not a refusal to stop and show a person.
+        let mut script = opened_offering(b"* CAPABILITY IMAP4rev1 MOVE UIDPLUS\r\n");
+        script
+            .write(b"A0004 UID MOVE 42 \"Archive\"\r\n")
+            .read(b"A0004 NO [INUSE] Mailbox is locked by another session\r\n");
+
+        assert_eq!(moved(script).await, Err(MailActionError::NotNow));
+    }
+
+    #[tokio::test]
+    async fn a_copy_the_server_puts_off_waits_with_nothing_done() {
+        let mut script = opened_offering(b"* CAPABILITY IMAP4rev1 UIDPLUS\r\n");
+        script
+            .write(b"A0004 UID COPY 42 \"Archive\"\r\n")
+            .read(b"A0004 NO [UNAVAILABLE] Backend temporarily down\r\n");
+
+        assert_eq!(moved(script).await, Err(MailActionError::NotNow));
+    }
+
+    #[tokio::test]
+    async fn a_removal_the_server_puts_off_after_the_copy_waits_rather_than_stopping() {
+        // Told again, the move finds its copy in the destination and asks only for the original
+        // to go.
+        let mut script = opened_offering(b"* CAPABILITY IMAP4rev1 UIDPLUS\r\n");
+        script
+            .write(b"A0004 UID COPY 42 \"Archive\"\r\n")
+            .read(b"A0004 OK COPY completed\r\n")
+            .write(b"A0005 UID STORE 42 +FLAGS.SILENT (\\Deleted)\r\n")
+            .read(b"A0005 OK STORE completed\r\n")
+            .write(b"A0006 UID EXPUNGE 42\r\n")
+            .read(b"A0006 NO [EXPUNGEISSUED] Another session is expunging\r\n");
+
+        assert_eq!(moved(script).await, Err(MailActionError::NotNow));
+    }
+
+    #[tokio::test]
+    async fn a_move_a_full_mailbox_refuses_stops_for_a_person_to_free_space() {
+        // Over quota is not a moment's matter: only a person freeing space ends it.
+        let mut script = opened_offering(b"* CAPABILITY IMAP4rev1 MOVE UIDPLUS\r\n");
+        script
+            .write(b"A0004 UID MOVE 42 \"Archive\"\r\n")
+            .read(b"A0004 NO [OVERQUOTA] Quota exceeded\r\n");
+
+        assert_eq!(moved(script).await, Err(MailActionError::Refused));
+    }
+
+    #[tokio::test]
+    async fn a_mailbox_the_server_cannot_open_now_waits_rather_than_stopping() {
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 SELECT \"INBOX\"\r\n")
+            .read(b"A0002 NO [UNAVAILABLE] Mail storage is not reachable\r\n");
+
+        assert_eq!(moved(script).await, Err(MailActionError::NotNow));
+    }
+
+    #[tokio::test]
+    async fn a_flag_the_server_puts_off_waits_rather_than_being_let_go() {
+        // A flag refused is let go, and the message keeps what the server holds; one put off is
+        // asked again. The code in lower case, which a server may write.
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 SELECT \"INBOX\"\r\n")
+            .read(b"* OK [UIDVALIDITY 7] .\r\n")
+            .read(b"A0002 OK [READ-WRITE] SELECT completed\r\n")
+            .write(b"A0003 UID STORE 42 +FLAGS.SILENT (\\Seen)\r\n")
+            .read(b"A0003 NO [inuse] Mailbox is locked\r\n");
+
+        let mut session = acting_session(script).await;
+
+        let outcome = carry_out_on(
+            &mut session,
+            ServerAction::SetFlags {
+                mailbox: "INBOX",
+                uids: &[uid(42)],
+                uid_validity: generation(),
+                add: Flags::SEEN,
+                remove: Flags::NONE,
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, Err(MailActionError::NotNow));
     }
 
     #[tokio::test]
@@ -3058,7 +3483,7 @@ mod acting {
             &mut session,
             ServerAction::Erase {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
             },
         )
@@ -3091,7 +3516,7 @@ mod acting {
             &mut session,
             ServerAction::Erase {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
             },
         )
@@ -3121,7 +3546,7 @@ mod acting {
             &mut session,
             ServerAction::SetFlags {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
                 add: Flags::SEEN,
                 remove: Flags::FLAGGED,
@@ -3151,7 +3576,7 @@ mod acting {
             &mut session,
             ServerAction::SetFlags {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
                 add: Flags::SEEN,
                 remove: Flags::FLAGGED,
@@ -3180,7 +3605,7 @@ mod acting {
             &mut session,
             ServerAction::SetFlags {
                 mailbox: "Gone",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
                 add: Flags::SEEN,
                 remove: Flags::NONE,
@@ -3202,9 +3627,10 @@ mod acting {
     }
 
     fn marking_read() -> ServerAction<'static> {
+        static FORTY_TWO: std::sync::LazyLock<[Uid; 1]> = std::sync::LazyLock::new(|| [uid(42)]);
         ServerAction::SetFlags {
             mailbox: "INBOX",
-            uid: uid(42),
+            uids: &*FORTY_TWO,
             uid_validity: generation(),
             add: Flags::SEEN,
             remove: Flags::NONE,
@@ -3214,17 +3640,20 @@ mod acting {
     fn moving(earlier_copy_named: Option<&'static str>) -> ServerAction<'static> {
         ServerAction::MoveTo {
             mailbox: "INBOX",
-            uid: uid(42),
             uid_validity: generation(),
             destination: "Archive",
-            earlier_copy_named,
+            moving: Moving::Again {
+                uid: uid(42),
+                earlier_copy_named,
+            },
         }
     }
 
     fn erasing() -> ServerAction<'static> {
+        static FORTY_TWO: std::sync::LazyLock<[Uid; 1]> = std::sync::LazyLock::new(|| [uid(42)]);
         ServerAction::Erase {
             mailbox: "INBOX",
-            uid: uid(42),
+            uids: &*FORTY_TWO,
             uid_validity: generation(),
         }
     }
@@ -3413,7 +3842,7 @@ mod acting {
             &mut session,
             ServerAction::SetFlags {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
                 add: Flags::NONE,
                 remove: Flags::SEEN,
