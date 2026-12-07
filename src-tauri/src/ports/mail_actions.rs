@@ -44,11 +44,17 @@ pub enum ServerAction<'a> {
         /// twice, and an original removed beside no copy is mail lost.
         earlier_copy_named: Option<&'a str>,
     },
-    /// Mark and expunge: for an account with nowhere to keep deleted mail, and only ever when the
-    /// person asked for that plainly.
+    /// Mark and expunge the messages named, and nothing else: for an account with nowhere to keep
+    /// deleted mail, and only ever when the person asked for that plainly.
+    ///
+    /// Several in one mailbox go as one mark and one removal. Told one at a time, every message is
+    /// four commands, each a trip to the server and back: over a server a fifth of a second away, a
+    /// trash of 150 takes 129 s told so and 10.9 s told a round at a time
+    /// (`erasing_over_a_slow_server_alone_and_together` in `account_tests.rs`).
     Erase {
         mailbox: &'a str,
-        uid: Uid,
+        /// At least one, each a message of its own.
+        uids: &'a [Uid],
         uid_validity: UidValidity,
     },
 }

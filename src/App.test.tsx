@@ -24,6 +24,7 @@ import {
   vi,
 } from "vitest";
 
+import { NOTICE_MS } from "@/features/message-list/FilingNotice";
 import { I18nProvider } from "@/shared/i18n";
 import { systemHere } from "@/shared/platform";
 import { CARRYING_MAIL } from "@/shared/ui/carriedMail";
@@ -4522,6 +4523,20 @@ describe("reading, as the window does it", () => {
   });
 
   describe("emptying the trash", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /**
+     * Lets the notice about what was filed run its course: a second at a time, since each second of
+     * its countdown is set going by the one before, and then its way off the screen.
+     */
+    async function theNoticeRunsOut() {
+      for (let passed = 0; passed <= NOTICE_MS / 1000; passed += 1) {
+        await act(() => vi.advanceTimersByTimeAsync(1000));
+      }
+    }
+
     it("takes what it threw away out of the list at once, rather than drawing it faint until the server answers", async () => {
       // A server answers for each message in its own time -- seconds each, on some -- and until it
       // has, the index keeps the rows on their way out. To the person, the trash is empty at once.
@@ -4619,6 +4634,54 @@ describe("reading, as the window does it", () => {
           offset: 100,
         }),
       );
+      expect(screen.queryAllByText(/^About t-/)).toHaveLength(0);
+    });
+
+    it("shows none of it in the trash opened again once its notice has gone, the server still at work", async () => {
+      // The notice goes in seconds, and a server can take longer: the trash opened again then is a
+      // new list, which reads every row still on its way out.
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const trash = { ...INBOX, folderId: "3", name: "Trash", role: "trash" as const };
+      tree.mockResolvedValue(sidebar([{ ...ACCOUNT, folders: [INBOX, trash] }]));
+      const thrown = ["t-1", "t-2", "t-3"].map((messageId) => ({
+        messageId,
+        folderId: "3",
+      }));
+      let emptied = false;
+      emptying.mockImplementation(async () => {
+        emptied = true;
+        return thrown;
+      });
+      trashCount.mockImplementation(async () => (emptied ? 0 : 3));
+      window_.mockImplementation(async (request) => {
+        const inTrash =
+          request.scope.kind === "folder" && request.scope.folderId === "3";
+        const rows = inTrash
+          ? thrown.map(({ messageId }) => ({
+              ...row(messageId, "3"),
+              leaving: emptied,
+            }))
+          : [row("m-1", "1")];
+        return { rows, total: rows.length, viewEpoch: "1", notAnswering: [] };
+      });
+      renderApp();
+      fireEvent.click(await screen.findByRole("button", { name: /^trash/i }));
+      expect(await screen.findByText("About t-1")).toBeTruthy();
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Empty the trash" }),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Delete them for good" }),
+      );
+      expect(await screen.findByText("This folder is empty")).toBeTruthy();
+      await theNoticeRunsOut();
+      expect(screen.queryByText("3 messages deleted for good")).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: /^inbox/i }));
+      expect(await screen.findByText("About m-1")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /^trash/i }));
+
+      expect(await screen.findByText("This folder is empty")).toBeTruthy();
       expect(screen.queryAllByText(/^About t-/)).toHaveLength(0);
     });
   });

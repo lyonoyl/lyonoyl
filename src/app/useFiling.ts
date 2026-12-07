@@ -6,6 +6,7 @@ import {
   type Notice,
   type PutAway,
 } from "@/features/message-list/filed";
+import type { FiledOut } from "@/features/message-list/useMessageWindows";
 import { onPutAwayFromANotice } from "@/shared/ipc/client";
 import type { ChosenDto } from "@/shared/ipc/generated/ChosenDto";
 import type { CommandError } from "@/shared/ipc/generated/CommandError";
@@ -72,6 +73,11 @@ export function useFiling(
     messageId: string;
     others?: ChosenDto[];
   } | null>(null);
+  /**
+   * Every message filed away here, kept for the window's life: a list made later, for a folder
+   * opened again before the server has answered, takes out what it reads still on its way.
+   */
+  const [filedOut] = useState<FiledOut>(() => new Map());
   /** A message marked read by being opened and put back to unread from the notice. */
   const [unreadAgain, setUnreadAgain] = useState<{
     messageId: string;
@@ -239,6 +245,7 @@ export function useFiling(
 
   return {
     filed,
+    filedOut,
     notice,
     takeBackAsked,
     inFlight,

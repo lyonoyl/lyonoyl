@@ -756,7 +756,7 @@ fn what_a_person_does_is_taken_and_goes_nowhere() {
         },
         ServerAction::Erase {
             mailbox: "Trash",
-            uid: uid(1),
+            uids: &[uid(1)],
             uid_validity: generation,
         },
     ] {

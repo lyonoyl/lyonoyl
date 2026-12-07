@@ -792,6 +792,7 @@ function App() {
     onRefused: filing.refused,
     onHolds: setHolds,
     filed: filing.told,
+    filedOut: filing.filedOut,
     // Only when there is nothing to read anywhere. An empty folder is an ordinary thing that says
     // so itself; putting the welcome there instead offered to connect an account to somebody who
     // has one, in a folder they had just emptied.

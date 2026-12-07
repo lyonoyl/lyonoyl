@@ -35,6 +35,12 @@ export interface ViewQuery {
   unreadOnly: boolean;
 }
 
+/**
+ * Messages filed away in this window, by message, with the folder each was filed from: kept above
+ * the lists, so a list made later -- a folder opened again -- takes out what is still on its way.
+ */
+export type FiledOut = Map<string, FolderIdDto | undefined>;
+
 export interface MessageWindows {
   /** Size of the whole set, not of what is loaded. */
   total: number;
@@ -106,13 +112,18 @@ export interface MessageWindows {
    */
   showGone: (messageIds: readonly string[]) => void;
   /**
-   * The same for messages a press filed that no loaded page holds: each is taken out as the page
-   * holding it is read, while it is read on its way out. A press reaches past what the list has
-   * read -- the trash emptied, everything selected in a long folder -- and a row read after it
-   * would otherwise be drawn on its way out, faint, for as long as the server takes to answer.
+   * The same, for every message of a press wherever it is read next: each is taken out as a page
+   * holding it is read, for as long as it is read on its way out. A press reaches past what the
+   * list has read -- the trash emptied, everything selected in a long folder -- and a folder is
+   * opened again before its server has answered; read there, a row would otherwise be drawn on its
+   * way out, faint, for as long as the server takes.
+   *
+   * `slidOutHere` names those this list holds and slides out itself: a page read before the slide
+   * ends leaves them to it, and `showGone` takes them out when it does.
    */
   showGoneWhenRead: (
     ones: readonly { messageId: string; folderId?: FolderIdDto }[],
+    slidOutHere?: Iterable<string>,
   ) => void;
   /** Puts them back, for a filing that turned out not to have happened. */
   showBack: (messageIds: readonly string[]) => void;
@@ -140,6 +151,7 @@ export interface MessageWindows {
 export function useMessageWindows(
   query: ViewQuery,
   reading: string | null = null,
+  filedOut?: FiledOut,
 ): MessageWindows {
   // The scope is an object rebuilt on every render; what identifies it is its contents — all of
   // them, the words being looked for included, or a search would be asked once and never again.
@@ -175,10 +187,17 @@ export function useMessageWindows(
     goneIds.current = new Set(next.map((one) => one.messageId));
   }, []);
   /**
-   * Messages filed here before any page held them, with the folder each was filed from: each joins
-   * `gone` when the page holding it is read.
+   * Messages filed away, with the folder each was filed from: each joins `gone` when a page holding
+   * it is read with it on its way out. Kept above every list when the window hands it down, so a
+   * list made later takes out what is still on its way; this list's own when it does not.
    */
-  const goneWhenRead = useRef(new Map<string, FolderIdDto | undefined>());
+  const goneWhenRead = useRef<FiledOut>(filedOut ?? new Map());
+  /**
+   * Those of them this list held when they were filed, which it slides out itself and takes out
+   * through `showGone` once the slide ends. A page read while one slides leaves it to the slide:
+   * taken out then, the row would vanish halfway through.
+   */
+  const sliding = useRef(new Set<string>());
   const inFlight = useRef(new Set<number>());
   /** How many pages have been asked for, which orders an answer against a write. */
   const asks = useRef(0);
@@ -232,10 +251,11 @@ export function useMessageWindows(
       const to = from + rows.length;
       const held = new Map(rows.map((row, at) => [row.messageId, at]));
 
-      // A message filed before any page held it goes as the page holding it is read, when its
-      // copy in the folder it was filed from is read on its way out. Not one that came back
-      // stopped, whose row is where its reason is, nor one read with nothing on its way: the press
-      // was written before the list was told of it, so that is mail come back by another way.
+      // A message filed away goes as a page holding it is read, when its copy in the folder it was
+      // filed from is read on its way out -- a press that reached past the pages read, or a folder
+      // opened again before its server has answered. Not one that came back stopped, whose row is
+      // where its reason is, nor one read with nothing on its way: the press was written before
+      // the list was told of it, so that is mail come back by another way, and it is forgotten.
       const reached: { at: number; messageId: string }[] = [];
       rows.forEach((row, at) => {
         if (!goneWhenRead.current.has(row.messageId)) return;
@@ -246,11 +266,11 @@ export function useMessageWindows(
           row.folderId !== folderId
         )
           return;
-        goneWhenRead.current.delete(row.messageId);
-        if (
-          row.leaving &&
-          row.stopped === null &&
-          !goneIds.current.has(row.messageId)
+        if (!row.leaving || row.stopped !== null) {
+          goneWhenRead.current.delete(row.messageId);
+        } else if (
+          !goneIds.current.has(row.messageId) &&
+          !sliding.current.has(row.messageId)
         ) {
           reached.push({ at: from + at, messageId: row.messageId });
         }
@@ -417,7 +437,7 @@ export function useMessageWindows(
     open.current.clear();
     setOpened(new Map());
     keepGone([]);
-    goneWhenRead.current.clear();
+    sliding.current.clear();
     inFlight.current.clear();
     shownRead.current.clear();
     epoch.current = null;
@@ -605,6 +625,7 @@ export function useMessageWindows(
 
   const showGone = useCallback(
     (messageIds: readonly string[]) => {
+      for (const messageId of messageIds) sliding.current.delete(messageId);
       const already = new Set(gone.current.map((one) => one.messageId));
       const leaving = new Set(messageIds.filter((id) => !already.has(id)));
       if (leaving.size === 0) return;
@@ -628,17 +649,23 @@ export function useMessageWindows(
   );
 
   const showGoneWhenRead = useCallback(
-    (ones: readonly { messageId: string; folderId?: FolderIdDto }[]) => {
+    (
+      ones: readonly { messageId: string; folderId?: FolderIdDto }[],
+      slidOutHere: Iterable<string> = [],
+    ) => {
       for (const one of ones)
         goneWhenRead.current.set(one.messageId, one.folderId);
+      for (const messageId of slidOutHere) sliding.current.add(messageId);
     },
     [],
   );
 
   const showBack = useCallback(
     (messageIds: readonly string[]) => {
-      for (const messageId of messageIds)
+      for (const messageId of messageIds) {
         goneWhenRead.current.delete(messageId);
+        sliding.current.delete(messageId);
+      }
       const coming = new Set(messageIds);
       const left = gone.current.filter((one) => !coming.has(one.messageId));
       if (left.length === gone.current.length) return;

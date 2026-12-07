@@ -81,6 +81,7 @@ export function MessageList({
   onChoose,
   covered = false,
   onRefused,
+  filedOut,
 }: MessageListProps) {
   const { t, language, dir } = useI18n();
   const query = useMemo(() => ({ scope, unreadOnly }), [scope, unreadOnly]);
@@ -99,7 +100,7 @@ export function MessageList({
   const announcedUnder = useRef<string | null>(
     returnTo?.conversationId ?? null,
   );
-  const windows = useMessageWindows(query, reading);
+  const windows = useMessageWindows(query, reading, filedOut);
   const {
     total,
     opened,
@@ -694,9 +695,8 @@ export function MessageList({
     // Each one's copy in the folder it was filed from: the same message in another folder has not
     // moved.
     const positions = positionsOf(together);
-    // What no loaded page holds goes as its page is read -- the trash emptied, everything selected
-    // in a long folder -- rather than drawn on its way out until the server has answered.
-    showGoneWhenRead(together.filter((one) => !positions.has(one.messageId)));
+    // Taken out wherever a list reads them on their way out; those held here slide out first.
+    showGoneWhenRead(together, positions.keys());
     if (positions.size === 0) {
       // No loaded page holds it, so there is no position to close up over. A conversation's row
       // stood in for it no longer does: it has left the conversation too.

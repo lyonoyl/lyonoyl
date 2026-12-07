@@ -1638,7 +1638,7 @@ fn erasing_a_message_on_a_real_server_takes_that_one_and_leaves_the_other() {
     a_conversation(&actions)
         .carry_out(ServerAction::Erase {
             mailbox: "INBOX",
-            uid: Uid::new(going).expect("non-zero"),
+            uids: &[Uid::new(going).expect("non-zero")],
             uid_validity: generation_of(address, "INBOX"),
         })
         .expect("the server removes it");
@@ -1652,6 +1652,93 @@ fn erasing_a_message_on_a_real_server_takes_that_one_and_leaves_the_other() {
     assert!(
         left.contains("acting-erase-staying"),
         "a message marked deleted by somebody else went with it: {left}"
+    );
+    remove_leftovers(address);
+}
+
+/// Erasing several messages at once on a real server, and the ones not named still being there.
+///
+/// One mark and one removal name every message the trash emptied: the set must take exactly those.
+/// Beside them, a message nobody named and one another client marked deleted and has not finished
+/// with, which a bare `EXPUNGE` would take too.
+#[test]
+fn erasing_several_on_a_real_server_takes_those_and_leaves_the_rest() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    use crate::infrastructure::imap::actions::ImapMailActions;
+    use crate::infrastructure::imap::imap_account;
+    use crate::ports::mail_actions::ServerAction;
+    use lyonoyl_domain::message::Uid;
+
+    let address = a_mailbox_of_its_own("acting-erase-several");
+    let address = address.as_str();
+
+    let first = deliver(address, "erase-several-first");
+    let unnamed = deliver(address, "erase-several-unnamed");
+    let second = deliver(address, "erase-several-second");
+    let marked = deliver(address, "erase-several-marked");
+    let third = deliver(address, "erase-several-third");
+    // Numbered between named ones: a range from the first to the third would take both.
+    assert!(
+        first < unnamed && unnamed < second && second < marked && marked < third,
+        "delivered in order: {first} {unnamed} {second} {marked} {third}"
+    );
+
+    on_the_server(&[
+        "flags",
+        "add",
+        "-u",
+        address,
+        "\\Deleted",
+        "mailbox",
+        "INBOX",
+        "uid",
+        &marked.to_string(),
+    ]);
+
+    let account = development_account("acc-1", address);
+    let actions = ImapMailActions::new(
+        imap_account(
+            &account,
+            &Credential::password(SecretString::from("lyonoyl".to_owned())),
+        ),
+        runtime().handle().clone(),
+    )
+    .expect("the acting adapter builds");
+
+    let subjects = || on_the_server(&["fetch", "-u", address, "hdr.subject", "mailbox", "INBOX"]);
+    let named: Vec<Uid> = [first, second, third]
+        .into_iter()
+        .map(|uid| Uid::new(uid).expect("non-zero"))
+        .collect();
+
+    a_conversation(&actions)
+        .carry_out(ServerAction::Erase {
+            mailbox: "INBOX",
+            uids: &named,
+            uid_validity: generation_of(address, "INBOX"),
+        })
+        .expect("the server removes them");
+
+    let left = subjects();
+
+    for gone in [
+        "erase-several-first",
+        "erase-several-second",
+        "erase-several-third",
+    ] {
+        assert!(!left.contains(gone), "{gone} is still there: {left}");
+    }
+    assert!(
+        left.contains("erase-several-unnamed"),
+        "a message nobody named went with them: {left}"
+    );
+    assert!(
+        left.contains("erase-several-marked"),
+        "a message marked deleted by somebody else went with them: {left}"
     );
     remove_leftovers(address);
 }
@@ -2660,4 +2747,92 @@ fn first_passes_over_spent_numbers_on_a_slow_server() {
     told("side by side", &beside, &beside_held);
 
     assert_eq!(beside_held, alone_held);
+}
+
+/// How long emptying a trash of nine and of a hundred and fifty takes over a server a fifth of a
+/// second away for every command, the way a large provider answered when it was measured: each
+/// message told alone, and the messages of a round told together.
+///
+/// A conversation for each of the queue's rounds, as the queue opens one. A measurement rather than
+/// a check, so it runs only when asked for: `cargo test -p lyonoyl --lib -- --ignored --nocapture
+/// erasing_over_a_slow_server`.
+#[test]
+#[ignore = "a measurement of about three minutes, run by hand"]
+fn erasing_over_a_slow_server_alone_and_together() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    let port = farther_away(std::time::Duration::from_millis(100));
+    for many in [9, 150] {
+        let alone = erased_far_away(port, many, 1);
+        let together = erased_far_away(port, many, crate::application::apply_operations::ROUND);
+        eprintln!(
+            "{many} messages: each told alone {alone:?}, a round's told together {together:?}"
+        );
+        assert!(
+            together * 3 < alone,
+            "together took {together:?} against {alone:?} alone"
+        );
+    }
+}
+
+/// Fills a mailbox of its own with `many` messages, erases every one of them over the server on
+/// `port`, `at_once` to a telling, and answers how long the erasing took.
+fn erased_far_away(port: u16, many: usize, at_once: usize) -> std::time::Duration {
+    use crate::application::apply_operations::ROUND;
+    use crate::infrastructure::imap::actions::ImapMailActions;
+    use crate::infrastructure::imap::imap_account;
+    use crate::ports::mail_actions::ServerAction;
+    use lyonoyl_domain::message::Uid;
+
+    let address = crate::infrastructure::imap::corpus_mailbox::holding_nothing(&format!(
+        "slow-erase-{many}-{at_once}"
+    ));
+    for one in 0..many {
+        save_into(&address, "INBOX", &a_message(&format!("slow-erase-{one}")));
+    }
+    let numbers = || on_the_server(&["fetch", "-u", &address, "uid", "mailbox", "INBOX"]);
+    let uids: Vec<Uid> = numbers()
+        .lines()
+        .filter_map(|line| line.strip_prefix("uid: "))
+        .map(|uid| Uid::new(uid.trim().parse().expect("a number")).expect("non-zero"))
+        .collect();
+    assert_eq!(uids.len(), many, "every message saved");
+
+    let account = MailAccount::new(
+        MailAccountSummary::new("acc-1", &address, "Test", "imap").expect("valid summary"),
+        ServerSettings::new("127.0.0.1", port, Encryption::None).expect("valid server"),
+        &address,
+    )
+    .expect("valid account");
+    let actions = ImapMailActions::new(
+        imap_account(
+            &account,
+            &Credential::password(SecretString::from("lyonoyl".to_owned())),
+        ),
+        runtime().handle().clone(),
+    )
+    .expect("the acting adapter builds");
+    let uid_validity = generation_of(&address, "INBOX");
+
+    let began = std::time::Instant::now();
+    for round in uids.chunks(ROUND) {
+        let mut conversation = a_conversation(&actions);
+        for telling in round.chunks(at_once) {
+            conversation
+                .carry_out(ServerAction::Erase {
+                    mailbox: "INBOX",
+                    uids: telling,
+                    uid_validity,
+                })
+                .expect("the server removes them");
+        }
+    }
+    let took = began.elapsed();
+
+    let left = numbers();
+    assert!(left.trim().is_empty(), "left behind: {left}");
+    took
 }

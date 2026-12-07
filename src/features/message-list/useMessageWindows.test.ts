@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ViewWindowDto } from "@/shared/ipc/generated/ViewWindowDto";
-import { useMessageWindows } from "./useMessageWindows";
+import { useMessageWindows, type FiledOut } from "./useMessageWindows";
 
 vi.mock("@/shared/ipc/client", async () => {
   const actual = await vi.importActual<typeof import("@/shared/ipc/client")>(
@@ -476,7 +476,9 @@ describe("useMessageWindows", () => {
         expect(result.current.rowAt(4)?.messageId).toBe("6");
       });
 
-      it("forgets them once the list shows something else, as it forgets the rows it took out", async () => {
+      it("keeps taking it out once the list shows something else, while it is read on its way", async () => {
+        // Unread mail alone, then all of it again: the person filed it away, and no view of the
+        // folder shows it back to them until the server has answered.
         windowFor.mockImplementation(async (request) =>
           onTheirWay(request.offset, 250, ["150"]),
         );
@@ -493,6 +495,176 @@ describe("useMessageWindows", () => {
 
         rerender({ unreadOnly: true });
         await waitFor(() => expect(windowFor).toHaveBeenCalledTimes(2));
+        act(() => result.current.requestRange(100, 160));
+
+        await waitFor(() => expect(result.current.total).toBe(249));
+        expect(result.current.rowAt(149)?.messageId).toBe("151");
+      });
+
+      it("leaves a row it slides out itself to the slide, when its page is read again meanwhile", async () => {
+        // The index changes as the press is written down, and the page is read again while the row
+        // slides: taken out then, the row would vanish halfway through.
+        let leaving: string[] = [];
+        windowFor.mockImplementation(async (request) =>
+          onTheirWay(request.offset, 250, leaving),
+        );
+        const { result } = windows();
+        await waitFor(() => expect(result.current.total).toBe(250));
+
+        leaving = ["5"];
+        act(() =>
+          result.current.showGoneWhenRead(
+            [{ messageId: "5", folderId: "1" }],
+            ["5"],
+          ),
+        );
+        act(() => result.current.reread());
+
+        await waitFor(() =>
+          expect(result.current.rowAt(4)?.leaving).toBe(true),
+        );
+        expect(result.current.total).toBe(250);
+        act(() => result.current.showGone(["5"]));
+        expect(result.current.total).toBe(249);
+      });
+
+      it("takes out a row whose slide a change of view cut short, once the new view reads it", async () => {
+        // The view changed while the row slid: the slide is dropped with the old view, and the
+        // press still stands.
+        let leaving: string[] = [];
+        windowFor.mockImplementation(async (request) =>
+          onTheirWay(request.offset, 250, leaving),
+        );
+        const { result, rerender } = renderHook(
+          ({ unreadOnly }: { unreadOnly: boolean }) =>
+            useMessageWindows({
+              scope: { kind: "folder", folderId: "1" },
+              unreadOnly,
+            }),
+          { initialProps: { unreadOnly: false } },
+        );
+        await waitFor(() => expect(result.current.total).toBe(250));
+
+        leaving = ["5"];
+        act(() =>
+          result.current.showGoneWhenRead(
+            [{ messageId: "5", folderId: "1" }],
+            ["5"],
+          ),
+        );
+        rerender({ unreadOnly: true });
+
+        await waitFor(() => expect(result.current.isGone("5")).toBe(true));
+        expect(result.current.rowAt(4)?.messageId).toBe("6");
+      });
+
+      it("takes out a row it slid out that new mail moved onto a page read later", async () => {
+        // Message 100 slid out from the foot of the first page, and a new message at the top moved
+        // every row down by one: read on the second page, still on its way out, it goes there too.
+        let arrived = false;
+        windowFor.mockImplementation(async (request) =>
+          arrived
+            ? {
+                ...onTheirWay(request.offset - 1, 251, ["100"]),
+                viewEpoch: "2",
+              }
+            : onTheirWay(request.offset, 250, []),
+        );
+        const { result } = windows();
+        await waitFor(() => expect(result.current.total).toBe(250));
+        act(() => {
+          result.current.showGoneWhenRead(
+            [{ messageId: "100", folderId: "1" }],
+            ["100"],
+          );
+          result.current.showGone(["100"]);
+        });
+
+        arrived = true;
+        act(() => result.current.reread());
+        await waitFor(() =>
+          expect(result.current.rowAt(0)?.messageId).toBe("0"),
+        );
+        act(() => result.current.requestRange(100, 160));
+
+        await waitFor(() => expect(result.current.isGone("100")).toBe(true));
+        expect(result.current.rowAt(100)?.messageId).toBe("101");
+      });
+
+      it("takes out a row put back while it slid, once it is filed again from elsewhere", async () => {
+        // Taken back halfway through its slide, then filed from the reader with no slide here.
+        let leaving: string[] = [];
+        windowFor.mockImplementation(async (request) =>
+          onTheirWay(request.offset, 250, leaving),
+        );
+        const { result } = windows();
+        await waitFor(() => expect(result.current.total).toBe(250));
+        const filed = [{ messageId: "5", folderId: "1" }];
+        act(() => {
+          result.current.showGoneWhenRead(filed, ["5"]);
+          result.current.showBack(["5"]);
+          result.current.showGoneWhenRead(filed);
+        });
+
+        leaving = ["5"];
+        act(() => result.current.reread());
+
+        await waitFor(() => expect(result.current.isGone("5")).toBe(true));
+        expect(result.current.total).toBe(249);
+      });
+
+      it("takes it out of a list made later, from what the window keeps above the lists", async () => {
+        // The trash emptied, the inbox opened, the trash opened again before the server has
+        // answered: a new list, which reads the rows still on their way out.
+        windowFor.mockImplementation(async (request) =>
+          onTheirWay(request.offset, 250, ["150"]),
+        );
+        const filedOut: FiledOut = new Map();
+        const scope = { kind: "folder" as const, folderId: "1" };
+        const before = renderHook(() =>
+          useMessageWindows({ scope, unreadOnly: false }, null, filedOut),
+        );
+        await waitFor(() => expect(before.result.current.total).toBe(250));
+        act(() => before.result.current.showGoneWhenRead(FILED));
+        act(() => before.result.current.requestRange(100, 160));
+        await waitFor(() => expect(before.result.current.total).toBe(249));
+        before.unmount();
+
+        const { result } = renderHook(() =>
+          useMessageWindows({ scope, unreadOnly: false }, null, filedOut),
+        );
+        await waitFor(() => expect(result.current.total).toBe(250));
+        act(() => result.current.requestRange(100, 160));
+
+        await waitFor(() => expect(result.current.total).toBe(249));
+        expect(result.current.isGone("150")).toBe(true);
+      });
+
+      it("forgets it once a list reads it with nothing on its way, for every list after", async () => {
+        // Its server answered and it came back, or it never went: either way it is mail to show.
+        let leaving = ["150"];
+        windowFor.mockImplementation(async (request) =>
+          onTheirWay(request.offset, 250, leaving),
+        );
+        const filedOut: FiledOut = new Map();
+        const scope = { kind: "folder" as const, folderId: "1" };
+        const before = renderHook(() =>
+          useMessageWindows({ scope, unreadOnly: false }, null, filedOut),
+        );
+        await waitFor(() => expect(before.result.current.total).toBe(250));
+        act(() => before.result.current.showGoneWhenRead(FILED));
+        leaving = [];
+        act(() => before.result.current.requestRange(100, 160));
+        await waitFor(() =>
+          expect(before.result.current.rowAt(149)?.messageId).toBe("150"),
+        );
+        before.unmount();
+
+        leaving = ["150"];
+        const { result } = renderHook(() =>
+          useMessageWindows({ scope, unreadOnly: false }, null, filedOut),
+        );
+        await waitFor(() => expect(result.current.total).toBe(250));
         act(() => result.current.requestRange(100, 160));
 
         await waitFor(() =>

@@ -625,10 +625,10 @@ where
             mark_and_remove(session, &uid).await.map_err(part_way)
         }
 
-        ServerAction::Erase { uid, .. } => {
-            let uid = uid.get().to_string();
-
-            erase(session, &uid).await
+        // Each by its own number and never as a range, which names whatever lies between.
+        ServerAction::Erase { uids, .. } => {
+            let named: Vec<String> = uids.iter().map(|uid| uid.get().to_string()).collect();
+            erase(session, &named.join(",")).await
         }
     }
 }
@@ -752,10 +752,11 @@ where
     }
 }
 
-/// Marks one message deleted and removes that one message.
+/// Marks the messages named deleted and removes those messages: one mark and one removal, however
+/// many are named.
 ///
 /// Refused outright on a server without `UIDPLUS`: see the note at the top of this file.
-async fn erase<S>(session: &mut async_imap::Session<S>, uid: &str) -> Result<(), MailActionError>
+async fn erase<S>(session: &mut async_imap::Session<S>, set: &str) -> Result<(), MailActionError>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
 {
@@ -763,25 +764,25 @@ where
         return Err(MailActionError::Refused);
     }
 
-    mark_and_remove(session, uid).await
+    mark_and_remove(session, set).await
 }
 
-/// Marks one message deleted and removes that one message, on a server known to offer `UIDPLUS`.
+/// Marks the messages named deleted and removes them, on a server known to offer `UIDPLUS`.
 ///
 /// A refusal of the mark leaves nothing done; a refusal of the removal leaves the mark.
 async fn mark_and_remove<S>(
     session: &mut async_imap::Session<S>,
-    uid: &str,
+    set: &str,
 ) -> Result<(), MailActionError>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
 {
-    store(session, uid, "+FLAGS.SILENT (\\Deleted)").await?;
+    store(session, set, "+FLAGS.SILENT (\\Deleted)").await?;
 
     // What the answer names is of no interest: what was removed is what was named.
     {
         let _unread = session
-            .uid_expunge(uid)
+            .uid_expunge(set)
             .await
             .map_err(|error| part_way(refused_or_not_now(&error)))?;
     }

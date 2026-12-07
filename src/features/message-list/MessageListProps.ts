@@ -9,6 +9,7 @@ import type { ViewScopeDto } from "@/shared/ipc/generated/ViewScopeDto";
 
 import type { Choice } from "./chosen";
 import type { Filed } from "./filed";
+import type { FiledOut } from "./useMessageWindows";
 
 /** What the message list is given, and what it tells whoever draws around it. */
 export interface MessageListProps {
@@ -68,6 +69,11 @@ export interface MessageListProps {
   onHolds?: (holds: number | null) => void;
   /** Bumped by the caller when the index changed, which is when this reads what it holds again. */
   generation?: number;
+  /**
+   * What the window filed away, kept above the lists: a list made when a folder is opened again
+   * takes out what it reads of it still on its way. Without it, a list keeps its own.
+   */
+  filedOut?: FiledOut;
   /**
    * Told when a message was thrown away or filed from here, in the same words the reader uses.
    *

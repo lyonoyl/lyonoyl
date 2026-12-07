@@ -2866,7 +2866,7 @@ mod acting {
             &mut session,
             ServerAction::Erase {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
             },
         )
@@ -2900,7 +2900,44 @@ mod acting {
             &mut session,
             ServerAction::Erase {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
+                uid_validity: generation(),
+            },
+        )
+        .await
+        .expect("the server did it");
+    }
+
+    #[tokio::test]
+    async fn erasing_several_marks_those_and_removes_those_each_named_by_its_own_number() {
+        // One mark and one removal however many there are, and never a range: 41 to 43 would
+        // name 42 as well, whoever it now belongs to.
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 SELECT \"Trash\"\r\n")
+            .read(b"* OK [UIDVALIDITY 7] .\r\n")
+            .read(b"A0002 OK [READ-WRITE] SELECT completed\r\n")
+            .write(b"A0003 CAPABILITY\r\n")
+            .read(b"* CAPABILITY IMAP4rev1 UIDPLUS\r\n")
+            .read(b"A0003 OK CAPABILITY completed\r\n")
+            .write(b"A0004 UID STORE 7,41,43 +FLAGS.SILENT (\\Deleted)\r\n")
+            .read(b"A0004 OK STORE completed\r\n")
+            .write(b"A0005 UID EXPUNGE 7,41,43\r\n")
+            .read(b"* 1 EXPUNGE\r\n")
+            .read(b"* 4 EXPUNGE\r\n")
+            .read(b"* 4 EXPUNGE\r\n")
+            .read(b"A0005 OK EXPUNGE completed\r\n");
+
+        let mut session = acting_session(script).await;
+
+        carry_out_on(
+            &mut session,
+            ServerAction::Erase {
+                mailbox: "Trash",
+                uids: &[uid(7), uid(41), uid(43)],
                 uid_validity: generation(),
             },
         )
@@ -3142,7 +3179,7 @@ mod acting {
             &mut session,
             ServerAction::Erase {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
             },
         )
@@ -3175,7 +3212,7 @@ mod acting {
             &mut session,
             ServerAction::Erase {
                 mailbox: "INBOX",
-                uid: uid(42),
+                uids: &[uid(42)],
                 uid_validity: generation(),
             },
         )
@@ -3306,9 +3343,10 @@ mod acting {
     }
 
     fn erasing() -> ServerAction<'static> {
+        static FORTY_TWO: std::sync::LazyLock<[Uid; 1]> = std::sync::LazyLock::new(|| [uid(42)]);
         ServerAction::Erase {
             mailbox: "INBOX",
-            uid: uid(42),
+            uids: &*FORTY_TWO,
             uid_validity: generation(),
         }
     }

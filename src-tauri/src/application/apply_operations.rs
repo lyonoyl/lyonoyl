@@ -60,6 +60,7 @@ impl Applied {
 }
 
 /// What became of one instruction, as far as the queue is concerned.
+#[derive(Debug, Clone, Copy)]
 enum Answer {
     /// It was tried, and this is what it became.
     Became(OperationState, Option<Stopped>),
@@ -84,6 +85,13 @@ enum Answer {
 /// Opened late on purpose: a round whose every instruction is settled without the server — a
 /// message that is not there any more, a folder that went — never connects at all.
 type Conversation<'a> = Option<Box<dyn Acting + 'a>>;
+
+/// Where the message an instruction names sits now, or what the instruction is without asking the
+/// server where.
+enum Found {
+    At(Position),
+    Settled(Answer),
+}
 
 pub struct ApplyOperations<L, P, A>
 where
@@ -117,6 +125,9 @@ where
     /// out or nothing more is due: the queue hands out only the first of each message's line, and
     /// what was behind one carried out a moment ago is due now, in the same round, down the same
     /// conversation.
+    ///
+    /// Messages removed for good from one folder are told together, at the first of them, and each
+    /// of the others is written down at its own turn with the answer the server gave them all.
     pub fn execute(&self, account_id: &str, number: i64) -> Result<Applied, UseCaseError> {
         let mut applied = Applied::default();
         let mut conversation: Conversation<'_> = None;
@@ -129,8 +140,40 @@ where
                 break;
             }
 
+            // Told together with one before them, and answered with it.
+            let mut answered: Vec<(OperationId, Answer)> = Vec::new();
+            // The server said "not now": nothing more is told this round, and what was not told
+            // with the one it said it about is given back.
+            let mut halted = false;
+            let mut untold: Vec<OperationId> = Vec::new();
+
             for (at, waiting) in batch.iter().enumerate() {
-                let answer = self.carry_out(account_id, number, waiting, &mut conversation)?;
+                let ahead = answered
+                    .iter()
+                    .position(|(id, _)| *id == waiting.id)
+                    .map(|found| answered.swap_remove(found).1);
+                let answer = match ahead {
+                    Some(answer) => answer,
+                    None if halted => {
+                        untold.push(waiting.id);
+                        continue;
+                    }
+                    None if self.erases_for_good(number, waiting)? => {
+                        let rest = batch[at + 1..]
+                            .iter()
+                            .filter(|one| answered.iter().all(|(id, _)| *id != one.id));
+                        let (answer, others) = self.erase_together(
+                            account_id,
+                            number,
+                            waiting,
+                            rest,
+                            &mut conversation,
+                        )?;
+                        answered.extend(others);
+                        answer
+                    }
+                    None => self.carry_out(account_id, number, waiting, &mut conversation)?,
+                };
 
                 let (became, stopped) = match answer {
                     Answer::Withdrawn => {
@@ -204,16 +247,103 @@ where
                     Err(error) => return Err(error.into()),
                 }
 
-                if matches!(answer, Answer::NotNow) {
-                    let untouched: Vec<_> = batch[at + 1..].iter().map(|one| one.id).collect();
-                    self.operations.release(&untouched)?;
-                    applied.stopped_short = true;
-                    break 'round;
-                }
+                halted |= matches!(answer, Answer::NotNow);
+            }
+
+            if halted {
+                self.operations.release(&untold)?;
+                applied.stopped_short = true;
+                break 'round;
             }
         }
 
         Ok(applied)
+    }
+
+    /// Whether an instruction removes its message for good, decided against the account as it is
+    /// now, as carrying it out decides.
+    fn erases_for_good(
+        &self,
+        number: i64,
+        waiting: &RecordedOperation,
+    ) -> Result<bool, UseCaseError> {
+        let OperationKind::Delete { intent } = waiting.operation.kind else {
+            return Ok(false);
+        };
+        let trash = self.placements.folder_for(number, FolderRole::Trash)?;
+
+        Ok(delete_mechanism(intent, trash) == Some(DeleteMechanism::MarkAndExpunge))
+    }
+
+    /// Removes `first`'s message for good together with every other in `rest` that is removed for
+    /// good from the same mailbox, under the same generation: one mark and one removal for all of
+    /// them, rather than four commands for each. Answers with what `first` became and what each of
+    /// the others did, which is the same answer for all that were told.
+    ///
+    /// Each is looked up now and used once, as one told alone is. One found nowhere, or in another
+    /// mailbox, is left for its own turn: settled then as it would be alone, or told with the
+    /// others in that mailbox.
+    fn erase_together<'a, 'r>(
+        &'a self,
+        account_id: &str,
+        number: i64,
+        first: &RecordedOperation,
+        rest: impl Iterator<Item = &'r RecordedOperation>,
+        conversation: &mut Conversation<'a>,
+    ) -> Result<(Answer, Vec<(OperationId, Answer)>), UseCaseError> {
+        let at = match self.found(account_id, number, first, conversation)? {
+            Found::At(position) => position,
+            Found::Settled(answer) => return Ok((answer, Vec::new())),
+        };
+
+        let mut together = vec![(first.id, at.uid)];
+        for one in rest {
+            if !self.erases_for_good(number, one)? {
+                continue;
+            }
+            if let Found::At(there) = self.found(account_id, number, one, conversation)? {
+                if there.mailbox == at.mailbox && there.uid_validity == at.uid_validity {
+                    together.push((one.id, there.uid));
+                }
+            }
+        }
+
+        // The conversation before the notes that the server is being told, as for one alone. Not
+        // reached, nothing is said about any of them, and the round gives them all back.
+        let Some(acting) = self.reached(conversation) else {
+            return Ok((Answer::Unreachable, Vec::new()));
+        };
+
+        // Each written down before the server hears anything; one taken back since it was handed
+        // out is told nothing, and the rest go without it.
+        let mut withdrawn = Vec::new();
+        let mut uids = Vec::new();
+        for (id, uid) in &together {
+            match self.operations.about_to_tell(*id) {
+                Ok(()) => uids.push(*uid),
+                Err(OperationLogError::ChangedUnderneath) => withdrawn.push(*id),
+                Err(error) => return Err(error.into()),
+            }
+        }
+
+        let told = match uids.is_empty() {
+            true => Answer::Withdrawn,
+            false => heard(acting.carry_out(ServerAction::Erase {
+                mailbox: &at.mailbox,
+                uids: &uids,
+                uid_validity: at.uid_validity,
+            })),
+        };
+        let answer_for = |id: OperationId| match withdrawn.contains(&id) {
+            true => Answer::Withdrawn,
+            false => told,
+        };
+
+        let others = together[1..]
+            .iter()
+            .map(|(id, _)| (*id, answer_for(*id)))
+            .collect();
+        Ok((answer_for(first.id), others))
     }
 
     /// Resolves one instruction and tells the server, answering with what it has become.
@@ -225,41 +355,9 @@ where
         conversation: &mut Conversation<'a>,
     ) -> Result<Answer, UseCaseError> {
         let target = waiting.operation.target;
-
-        // Looked up now, used once. This is the line the whole design is built around.
-        let Some(position) = self
-            .placements
-            .where_it_sits(target.folder, target.message)?
-        else {
-            // Not where the instruction expects it, and what that means depends on whether the
-            // server has already been told. Already told, of a folder this device still has: this
-            // is what carrying it out looks like from here, and the run that stopped before writing
-            // the outcome down is why nothing says so. Calling that a conflict tells a person their
-            // instruction failed when it is the one thing that certainly happened.
-            //
-            // Of a folder gone from this device, it says nothing: the folder went with every copy
-            // it held, whether or not the message had left it first.
-            if waiting.already_told {
-                if self.placements.mailbox_of(target.folder)?.is_some() {
-                    return Ok(Answer::Became(OperationState::Done, None));
-                }
-                return self.where_it_went(number, waiting, conversation);
-            }
-
-            // Never told, and this device moved it a moment ago: the server has it wherever the
-            // earlier instruction sent it, and the index has not read that back yet. It waits for
-            // the pass that does, which is what finding it again means. (Nothing still waiting
-            // about the same message can be the reason: the queue hands out nothing behind it.)
-            if self.operations.owes_a_read(account_id, target.message)? {
-                return Ok(Answer::Became(OperationState::NeedsReresolve, None));
-            }
-
-            // Never told, and nothing here moved it: somebody else did, and only a person can
-            // decide what that means.
-            return Ok(Answer::Became(
-                when_the_message_cannot_be_found(),
-                Some(Stopped::MessageIsNotThere),
-            ));
+        let position = match self.found(account_id, number, waiting, conversation)? {
+            Found::At(position) => position,
+            Found::Settled(answer) => return Ok(answer),
         };
 
         let Position {
@@ -365,13 +463,70 @@ where
                         waiting.id,
                         ServerAction::Erase {
                             mailbox,
-                            uid: *uid,
+                            uids: std::slice::from_ref(uid),
                             uid_validity: *uid_validity,
                         },
                     ),
                 }
             }
         }
+    }
+
+    /// Where the message an instruction names sits, looked up now, or what the instruction is when
+    /// it sits nowhere this device knows of.
+    fn found<'a>(
+        &'a self,
+        account_id: &str,
+        number: i64,
+        waiting: &RecordedOperation,
+        conversation: &mut Conversation<'a>,
+    ) -> Result<Found, UseCaseError> {
+        let target = waiting.operation.target;
+
+        // Looked up now, used once. This is the line the whole design is built around.
+        let Some(position) = self
+            .placements
+            .where_it_sits(target.folder, target.message)?
+        else {
+            // Not where the instruction expects it, and what that means depends on whether the
+            // server has already been told. Already told, of a folder this device still has: this
+            // is what carrying it out looks like from here, and the run that stopped before writing
+            // the outcome down is why nothing says so. Calling that a conflict tells a person their
+            // instruction failed when it is the one thing that certainly happened.
+            //
+            // Of a folder gone from this device, it says nothing: the folder went with every copy
+            // it held, whether or not the message had left it first.
+            if waiting.already_told {
+                if self.placements.mailbox_of(target.folder)?.is_some() {
+                    return Ok(Found::Settled(Answer::Became(OperationState::Done, None)));
+                }
+                return Ok(Found::Settled(self.where_it_went(
+                    number,
+                    waiting,
+                    conversation,
+                )?));
+            }
+
+            // Never told, and this device moved it a moment ago: the server has it wherever the
+            // earlier instruction sent it, and the index has not read that back yet. It waits for
+            // the pass that does, which is what finding it again means. (Nothing still waiting
+            // about the same message can be the reason: the queue hands out nothing behind it.)
+            if self.operations.owes_a_read(account_id, target.message)? {
+                return Ok(Found::Settled(Answer::Became(
+                    OperationState::NeedsReresolve,
+                    None,
+                )));
+            }
+
+            // Never told, and nothing here moved it: somebody else did, and only a person can
+            // decide what that means.
+            return Ok(Found::Settled(Answer::Became(
+                when_the_message_cannot_be_found(),
+                Some(Stopped::MessageIsNotThere),
+            )));
+        };
+
+        Ok(Found::At(position))
     }
 
     /// What became of an instruction told before, once the folder it was told about is gone from
@@ -475,25 +630,28 @@ where
             Err(error) => return Err(error.into()),
         }
 
-        let outcome = match acting.carry_out(action) {
-            Ok(()) => Attempt::Carried,
-            Err(MailActionError::NotNow) => return Ok(Answer::NotNow),
-            Err(MailActionError::Refused) => return Ok(Answer::Refused { untouched: true }),
-            // Refused once part of it was done—a move's copy stands where it was going—which is
-            // not taken away as if nothing happened.
-            Err(MailActionError::RefusedPartWay) => {
-                return Ok(Answer::Refused { untouched: false })
-            }
-            // The address is stale, not the instruction. A pass over that folder rewrites what
-            // this was resolved against, and the same instruction then addresses the message it
-            // was always about. Showing a person a conflict here would be showing them ours.
-            Err(MailActionError::FolderRenumbered) => Attempt::NotNow,
-        };
-
-        // No reason to give: "not now" is our problem rather than the person's, and "done" has
-        // nothing to explain.
-        Ok(Answer::Became(after_attempt(outcome), None))
+        Ok(heard(acting.carry_out(action)))
     }
+}
+
+/// What the server's answer to a telling makes of the instruction told, or of each one told with it.
+fn heard(answer: Result<(), MailActionError>) -> Answer {
+    let outcome = match answer {
+        Ok(()) => Attempt::Carried,
+        Err(MailActionError::NotNow) => return Answer::NotNow,
+        Err(MailActionError::Refused) => return Answer::Refused { untouched: true },
+        // Refused once part of it was done—a move's copy stands where it was going—which is not
+        // taken away as if nothing happened.
+        Err(MailActionError::RefusedPartWay) => return Answer::Refused { untouched: false },
+        // The address is stale, not the instruction. A pass over that folder rewrites what this
+        // was resolved against, and the same instruction then addresses the message it was always
+        // about. Showing a person a conflict here would be showing them ours.
+        Err(MailActionError::FolderRenumbered) => Attempt::NotNow,
+    };
+
+    // No reason to give: "not now" is our problem rather than the person's, and "done" has nothing
+    // to explain.
+    Answer::Became(after_attempt(outcome), None)
 }
 
 #[cfg(test)]
@@ -599,6 +757,8 @@ mod tests {
         owes: bool,
         /// Whether the instruction was taken back after being handed out.
         withdrawn: bool,
+        /// Which of several were taken back after being handed out.
+        taken_back: Vec<OperationId>,
         /// What was written down as refused with nothing done.
         untouched: Mutex<Vec<OperationId>>,
         /// What was let go, refused.
@@ -691,8 +851,8 @@ mod tests {
             Ok(())
         }
 
-        fn about_to_tell(&self, _id: OperationId) -> Result<(), OperationLogError> {
-            if self.withdrawn {
+        fn about_to_tell(&self, id: OperationId) -> Result<(), OperationLogError> {
+            if self.withdrawn || self.taken_back.contains(&id) {
                 return Err(OperationLogError::ChangedUnderneath);
             }
             self.happened.lock().expect("test lock").push("warned");
@@ -802,6 +962,9 @@ mod tests {
     /// What the index says about where things are.
     struct Index {
         sitting: Option<Position>,
+        /// Where each message sits, by its number, when the test places them apart; a message it
+        /// does not place sits nowhere.
+        placed: Vec<(u64, Position)>,
         names: Vec<(u64, &'static str)>,
         /// The name the message carries in its `Message-ID`.
         named: Option<&'static str>,
@@ -822,6 +985,7 @@ mod tests {
                     uid: Uid::new(42).expect("non-zero"),
                     uid_validity: generation(),
                 }),
+                placed: Vec::new(),
                 names: vec![(1, "INBOX"), (2, "Archive"), (4, "Trash")],
                 named: Some("one@example.com"),
                 trash: Some(folder(4)),
@@ -836,8 +1000,15 @@ mod tests {
         fn where_it_sits(
             &self,
             _folder: FolderId,
-            _message: MessageId,
+            message: MessageId,
         ) -> Result<Option<Position>, crate::ports::placement::PlacementError> {
+            if !self.placed.is_empty() {
+                return Ok(self
+                    .placed
+                    .iter()
+                    .find(|(placed, _)| *placed == message.get())
+                    .map(|(_, at)| at.clone()));
+            }
             Ok(self.sitting.clone())
         }
 
@@ -917,6 +1088,10 @@ mod tests {
         /// What it answers when asked whether a mailbox holds a message, and what it was asked.
         holding: Result<bool, MailActionError>,
         asked: Mutex<Vec<String>>,
+        /// Answers given in turn, one a telling, before `answer` is given to the rest.
+        in_turn: Mutex<std::collections::VecDeque<Result<(), MailActionError>>>,
+        /// Each erase it was told, as the mailbox and the numbers it named.
+        erased: Mutex<Vec<(String, Vec<u32>)>>,
     }
 
     impl Default for Server {
@@ -929,6 +1104,8 @@ mod tests {
                 out_of_reach: false,
                 holding: Ok(true),
                 asked: Mutex::new(Vec::new()),
+                in_turn: Mutex::default(),
+                erased: Mutex::new(Vec::new()),
             }
         }
     }
@@ -951,6 +1128,10 @@ mod tests {
 
         fn asked(&self) -> Vec<String> {
             self.asked.lock().expect("test lock").clone()
+        }
+
+        fn erased(&self) -> Vec<(String, Vec<u32>)> {
+            self.erased.lock().expect("test lock").clone()
         }
     }
 
@@ -976,8 +1157,15 @@ mod tests {
                 .lock()
                 .expect("test lock")
                 .push(format!("{action:?}"));
+            if let ServerAction::Erase { mailbox, uids, .. } = action {
+                self.0.erased.lock().expect("test lock").push((
+                    mailbox.to_owned(),
+                    uids.iter().map(|uid| uid.get()).collect(),
+                ));
+            }
 
-            self.0.answer
+            let next = self.0.in_turn.lock().expect("test lock").pop_front();
+            next.unwrap_or(self.0.answer)
         }
 
         fn holds(&mut self, mailbox: &str, named: &str) -> Result<bool, MailActionError> {
@@ -1912,5 +2100,346 @@ mod tests {
 
         assert_eq!(applied.handed as usize, ROUND);
         assert!(applied.more());
+    }
+
+    /// An instruction to remove message `id` for good, from folder 1.
+    fn erasing(id: i64) -> RecordedOperation {
+        numbered(id, thrown_away())
+    }
+
+    /// Where a message sits: a mailbox and a number in it, under the generation of these tests.
+    fn at(mailbox: &str, uid: u32) -> Position {
+        Position {
+            mailbox: mailbox.to_owned(),
+            uid: Uid::new(uid).expect("non-zero"),
+            uid_validity: generation(),
+        }
+    }
+
+    fn placing(placed: Vec<(u64, Position)>) -> Index {
+        Index {
+            placed,
+            ..Index::default()
+        }
+    }
+
+    fn became(queue: &Queue) -> Vec<(i64, OperationState, Option<Stopped>)> {
+        queue
+            .written()
+            .iter()
+            .map(|outcome| (outcome.id.0, outcome.became, outcome.stopped))
+            .collect()
+    }
+
+    #[test]
+    fn messages_removed_for_good_from_one_folder_are_told_as_one() {
+        // A trash emptied is one instruction a message. Told one at a time, each is four commands
+        // to the server and back, and a server across the world takes seconds over every one.
+        let queue = Queue::holding(vec![erasing(1), erasing(2), erasing(3)]);
+        let index = placing(vec![
+            (1, at("INBOX", 41)),
+            (2, at("INBOX", 42)),
+            (3, at("INBOX", 43)),
+        ]);
+        let server = Server::default();
+
+        let applied = round(&queue, &index, &server);
+
+        assert_eq!(
+            server.erased(),
+            vec![("INBOX".to_owned(), vec![41, 42, 43])]
+        );
+        assert_eq!(server.told().len(), 1, "{:?}", server.told());
+        assert_eq!(
+            became(&queue),
+            vec![
+                (1, OperationState::Done, None),
+                (2, OperationState::Done, None),
+                (3, OperationState::Done, None),
+            ]
+        );
+        assert_eq!(applied.carried_out, 3);
+        assert_eq!(applied.relocated, 3, "each is read back");
+    }
+
+    #[test]
+    fn a_full_round_of_them_is_one_telling() {
+        let queue = Queue::holding((1..=ROUND as i64).map(erasing).collect());
+        let index = placing(
+            (1..=ROUND as u64)
+                .map(|message| (message, at("Trash", 100 + message as u32)))
+                .collect(),
+        );
+        let server = Server::default();
+
+        let applied = round(&queue, &index, &server);
+
+        assert_eq!(
+            server.erased(),
+            vec![("Trash".to_owned(), (101..=100 + ROUND as u32).collect())]
+        );
+        assert_eq!(applied.carried_out as usize, ROUND);
+    }
+
+    #[test]
+    fn each_folder_is_told_its_own() {
+        let queue = Queue::holding(vec![erasing(1), erasing(2), erasing(3), erasing(4)]);
+        let index = placing(vec![
+            (1, at("INBOX", 41)),
+            (2, at("Trash", 7)),
+            (3, at("INBOX", 43)),
+            (4, at("Trash", 8)),
+        ]);
+        let server = Server::default();
+
+        round(&queue, &index, &server);
+
+        assert_eq!(
+            server.erased(),
+            vec![
+                ("INBOX".to_owned(), vec![41, 43]),
+                ("Trash".to_owned(), vec![7, 8]),
+            ]
+        );
+        assert_eq!(queue.written().len(), 4);
+    }
+
+    #[test]
+    fn what_is_not_removed_for_good_is_told_on_its_own_and_its_number_named_by_no_erase() {
+        // A message marked read between two thrown away sits in the same folder: its number in
+        // the set would remove it for good.
+        let queue = Queue::holding(vec![erasing(1), numbered(2, read()), erasing(3)]);
+        let index = placing(vec![
+            (1, at("INBOX", 41)),
+            (2, at("INBOX", 42)),
+            (3, at("INBOX", 43)),
+        ]);
+        let server = Server::default();
+
+        round(&queue, &index, &server);
+
+        assert_eq!(server.erased(), vec![("INBOX".to_owned(), vec![41, 43])]);
+        assert_eq!(server.told().len(), 2);
+        assert!(
+            server.told()[1].starts_with("SetFlags"),
+            "{:?}",
+            server.told()
+        );
+        assert_eq!(queue.written().len(), 3);
+    }
+
+    #[test]
+    fn a_folder_that_renumbered_between_two_of_them_is_not_told_them_together() {
+        // A number taken under one generation names another message under the next.
+        let renumbered = Position {
+            uid_validity: UidValidity::new(8).expect("non-zero"),
+            ..at("INBOX", 42)
+        };
+        let queue = Queue::holding(vec![erasing(1), erasing(2)]);
+        let index = placing(vec![(1, at("INBOX", 41)), (2, renumbered)]);
+        let server = Server::default();
+
+        round(&queue, &index, &server);
+
+        assert_eq!(
+            server.erased(),
+            vec![
+                ("INBOX".to_owned(), vec![41]),
+                ("INBOX".to_owned(), vec![42]),
+            ]
+        );
+    }
+
+    #[test]
+    fn one_found_nowhere_stops_by_itself_and_the_rest_go_together() {
+        let queue = Queue::holding(vec![erasing(1), erasing(2), erasing(3)]);
+        let index = placing(vec![(1, at("INBOX", 41)), (3, at("INBOX", 43))]);
+        let server = Server::default();
+
+        round(&queue, &index, &server);
+
+        assert_eq!(server.erased(), vec![("INBOX".to_owned(), vec![41, 43])]);
+        assert_eq!(
+            became(&queue),
+            vec![
+                (1, OperationState::Done, None),
+                (
+                    2,
+                    when_the_message_cannot_be_found(),
+                    Some(Stopped::MessageIsNotThere)
+                ),
+                (3, OperationState::Done, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn one_taken_back_since_it_was_handed_out_is_left_out_of_what_the_server_is_told() {
+        let queue = Queue {
+            taken_back: vec![OperationId(2)],
+            ..Queue::holding(vec![erasing(1), erasing(2), erasing(3)])
+        };
+        let index = placing(vec![
+            (1, at("INBOX", 41)),
+            (2, at("INBOX", 42)),
+            (3, at("INBOX", 43)),
+        ]);
+        let server = Server::default();
+
+        let applied = round(&queue, &index, &server);
+
+        assert_eq!(server.erased(), vec![("INBOX".to_owned(), vec![41, 43])]);
+        assert_eq!(
+            became(&queue),
+            vec![
+                (1, OperationState::Done, None),
+                (3, OperationState::Done, None),
+            ]
+        );
+        assert_eq!(applied.handed, 3);
+    }
+
+    #[test]
+    fn all_of_them_taken_back_tells_the_server_nothing() {
+        let queue = Queue {
+            withdrawn: true,
+            ..Queue::holding(vec![erasing(1), erasing(2)])
+        };
+        let index = placing(vec![(1, at("INBOX", 41)), (2, at("INBOX", 42))]);
+        let server = Server::default();
+
+        round(&queue, &index, &server);
+
+        assert!(server.told().is_empty(), "{:?}", server.told());
+        assert!(queue.written().is_empty());
+    }
+
+    #[test]
+    fn a_mark_refused_stops_every_one_told_with_it_and_none_of_them_was_ever_told() {
+        let queue = Queue::holding(vec![erasing(1), erasing(2)]);
+        let index = placing(vec![(1, at("INBOX", 41)), (2, at("INBOX", 42))]);
+        let server = Server::answering(Err(MailActionError::Refused));
+
+        round(&queue, &index, &server);
+
+        assert_eq!(
+            became(&queue)
+                .iter()
+                .map(|(id, _, stopped)| (*id, *stopped))
+                .collect::<Vec<_>>(),
+            vec![
+                (1, Some(Stopped::TheServerRefused)),
+                (2, Some(Stopped::TheServerRefused)),
+            ]
+        );
+        assert_eq!(
+            *queue.untouched.lock().expect("test lock"),
+            vec![OperationId(1), OperationId(2)]
+        );
+    }
+
+    #[test]
+    fn a_removal_refused_after_the_mark_leaves_every_one_told() {
+        let queue = Queue::holding(vec![erasing(1), erasing(2)]);
+        let index = placing(vec![(1, at("INBOX", 41)), (2, at("INBOX", 42))]);
+        let server = Server::answering(Err(MailActionError::RefusedPartWay));
+
+        round(&queue, &index, &server);
+
+        assert_eq!(
+            became(&queue)
+                .iter()
+                .map(|(id, _, stopped)| (*id, *stopped))
+                .collect::<Vec<_>>(),
+            vec![
+                (1, Some(Stopped::TheServerRefused)),
+                (2, Some(Stopped::TheServerRefused)),
+            ]
+        );
+        assert!(
+            queue.untouched.lock().expect("test lock").is_empty(),
+            "marked deleted on the server, and said to have never happened"
+        );
+    }
+
+    #[test]
+    fn not_now_for_them_leaves_each_waiting_and_gives_back_what_was_not_told() {
+        let queue = Queue::holding(vec![erasing(1), erasing(2), numbered(3, read())]);
+        let index = placing(vec![
+            (1, at("INBOX", 41)),
+            (2, at("INBOX", 42)),
+            (3, at("INBOX", 43)),
+        ]);
+        let server = Server::answering(Err(MailActionError::NotNow));
+
+        let applied = round(&queue, &index, &server);
+
+        assert_eq!(server.told().len(), 1);
+        assert_eq!(
+            queue
+                .written()
+                .iter()
+                .map(|outcome| (outcome.id.0, outcome.became, outcome.retry))
+                .collect::<Vec<_>>(),
+            vec![
+                (1, OperationState::Pending, retry_after(0)),
+                (2, OperationState::Pending, retry_after(0)),
+            ],
+            "each heard the same answer, and waits as long"
+        );
+        assert_eq!(queue.released(), vec![OperationId(3)]);
+        assert!(applied.stopped_short);
+    }
+
+    #[test]
+    fn one_told_with_the_first_keeps_its_answer_when_one_between_them_meets_not_now() {
+        // Told together and answered, the second is carried out whatever happens after.
+        let queue = Queue::holding(vec![erasing(1), numbered(2, read()), erasing(3)]);
+        let index = placing(vec![
+            (1, at("INBOX", 41)),
+            (2, at("INBOX", 42)),
+            (3, at("INBOX", 43)),
+        ]);
+        let server = Server {
+            in_turn: Mutex::new(vec![Ok(()), Err(MailActionError::NotNow)].into()),
+            ..Server::default()
+        };
+
+        let applied = round(&queue, &index, &server);
+
+        assert_eq!(
+            became(&queue),
+            vec![
+                (1, OperationState::Done, None),
+                (2, OperationState::Pending, None),
+                (3, OperationState::Done, None),
+            ]
+        );
+        assert!(queue.released().is_empty(), "{:?}", queue.released());
+        assert!(applied.stopped_short);
+    }
+
+    #[test]
+    fn a_server_out_of_reach_is_told_none_of_them_and_all_are_given_back() {
+        let queue = Queue::holding(vec![erasing(1), erasing(2), erasing(3)]);
+        let index = placing(vec![
+            (1, at("INBOX", 41)),
+            (2, at("INBOX", 42)),
+            (3, at("INBOX", 43)),
+        ]);
+        let server = Server {
+            out_of_reach: true,
+            ..Server::default()
+        };
+
+        let applied = round(&queue, &index, &server);
+
+        assert!(server.told().is_empty());
+        assert!(queue.written().is_empty(), "counted against them");
+        assert_eq!(
+            queue.released(),
+            vec![OperationId(1), OperationId(2), OperationId(3)]
+        );
+        assert!(applied.stopped_short);
     }
 }
