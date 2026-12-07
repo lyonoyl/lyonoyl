@@ -1743,6 +1743,78 @@ fn erasing_several_on_a_real_server_takes_those_and_leaves_the_rest() {
     remove_leftovers(address);
 }
 
+/// Several filed at once on a real server: the messages named, each by its own number, go where
+/// they were sent, and a message numbered between them stays where it was.
+#[test]
+fn moving_several_on_a_real_server_takes_those_and_leaves_the_rest() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    use crate::infrastructure::imap::actions::ImapMailActions;
+    use crate::infrastructure::imap::imap_account;
+    use crate::ports::mail_actions::{Moving, ServerAction};
+    use lyonoyl_domain::message::Uid;
+
+    let address = a_mailbox_of_its_own("acting-move-several");
+    let address = address.as_str();
+    on_the_server(&["mailbox", "create", "-u", address, "Filed-together"]);
+    on_the_server(&["expunge", "-u", address, "mailbox", "Filed-together", "all"]);
+
+    let first = deliver(address, "move-several-first");
+    let unnamed = deliver(address, "move-several-unnamed");
+    let second = deliver(address, "move-several-second");
+    let third = deliver(address, "move-several-third");
+    // Numbered between named ones: a range from the first to the third would take it.
+    assert!(
+        first < unnamed && unnamed < second && second < third,
+        "delivered in order: {first} {unnamed} {second} {third}"
+    );
+
+    let account = development_account("acc-1", address);
+    let actions = ImapMailActions::new(
+        imap_account(
+            &account,
+            &Credential::password(SecretString::from("lyonoyl".to_owned())),
+        ),
+        runtime().handle().clone(),
+    )
+    .expect("the acting adapter builds");
+    let named: Vec<Uid> = [first, second, third]
+        .into_iter()
+        .map(|uid| Uid::new(uid).expect("non-zero"))
+        .collect();
+
+    a_conversation(&actions)
+        .carry_out(ServerAction::MoveTo {
+            mailbox: "INBOX",
+            uid_validity: generation_of(address, "INBOX"),
+            destination: "Filed-together",
+            moving: Moving::Together(&named),
+        })
+        .expect("the server moves them");
+
+    let subjects_in =
+        |mailbox: &str| on_the_server(&["fetch", "-u", address, "hdr.subject", "mailbox", mailbox]);
+    let left = subjects_in("INBOX");
+    let arrived = subjects_in("Filed-together");
+
+    for went in [
+        "move-several-first",
+        "move-several-second",
+        "move-several-third",
+    ] {
+        assert!(!left.contains(went), "{went} is still in the inbox: {left}");
+        assert!(arrived.contains(went), "{went} did not arrive: {arrived}");
+    }
+    assert!(
+        left.contains("move-several-unnamed") && !arrived.contains("move-several-unnamed"),
+        "a message nobody named went with them: {left} / {arrived}"
+    );
+    remove_leftovers(address);
+}
+
 /// The whole path a click takes: written down, told to the server, and gone from the folder it left.
 ///
 /// The third part is what this is for. The instruction reached the server and the index went on
@@ -2834,5 +2906,106 @@ fn erased_far_away(port: u16, many: usize, at_once: usize) -> std::time::Duratio
 
     let left = numbers();
     assert!(left.trim().is_empty(), "left behind: {left}");
+    took
+}
+
+/// How long filing nine and a hundred and fifty takes over a server a fifth of a second away for
+/// every command: each message told alone, and the messages of a round told together. Deleting into
+/// the trash is the same move.
+///
+/// A conversation for each of the queue's rounds, as the queue opens one. A measurement rather than
+/// a check, so it runs only when asked for: `cargo test -p lyonoyl --lib -- --ignored --nocapture
+/// moving_over_a_slow_server`.
+#[test]
+#[ignore = "a measurement of about two minutes, run by hand"]
+fn moving_over_a_slow_server_alone_and_together() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    let port = farther_away(std::time::Duration::from_millis(100));
+    for many in [9, 150] {
+        let alone = moved_far_away(port, many, 1);
+        let together = moved_far_away(port, many, crate::application::apply_operations::ROUND);
+        eprintln!(
+            "{many} messages: each told alone {alone:?}, a round's told together {together:?}"
+        );
+        assert!(
+            together * 3 < alone,
+            "together took {together:?} against {alone:?} alone"
+        );
+    }
+}
+
+/// Fills a mailbox of its own with `many` messages, files every one of them into another folder
+/// over the server on `port`, `at_once` to a telling, and answers how long the filing took.
+fn moved_far_away(port: u16, many: usize, at_once: usize) -> std::time::Duration {
+    use crate::application::apply_operations::ROUND;
+    use crate::infrastructure::imap::actions::ImapMailActions;
+    use crate::infrastructure::imap::imap_account;
+    use crate::ports::mail_actions::{Moving, ServerAction};
+    use lyonoyl_domain::message::Uid;
+
+    let address = crate::infrastructure::imap::corpus_mailbox::holding_nothing(&format!(
+        "slow-move-{many}-{at_once}"
+    ));
+    on_the_server(&["mailbox", "create", "-u", &address, "Filed"]);
+    on_the_server(&["expunge", "-u", &address, "mailbox", "Filed", "all"]);
+    for one in 0..many {
+        save_into(&address, "INBOX", &a_message(&format!("slow-move-{one}")));
+    }
+    let numbers =
+        |mailbox: &str| on_the_server(&["fetch", "-u", &address, "uid", "mailbox", mailbox]);
+    let uids: Vec<Uid> = numbers("INBOX")
+        .lines()
+        .filter_map(|line| line.strip_prefix("uid: "))
+        .map(|uid| Uid::new(uid.trim().parse().expect("a number")).expect("non-zero"))
+        .collect();
+    assert_eq!(uids.len(), many, "every message saved");
+
+    let account = MailAccount::new(
+        MailAccountSummary::new("acc-1", &address, "Test", "imap").expect("valid summary"),
+        ServerSettings::new("127.0.0.1", port, Encryption::None).expect("valid server"),
+        &address,
+    )
+    .expect("valid account");
+    let actions = ImapMailActions::new(
+        imap_account(
+            &account,
+            &Credential::password(SecretString::from("lyonoyl".to_owned())),
+        ),
+        runtime().handle().clone(),
+    )
+    .expect("the acting adapter builds");
+    let uid_validity = generation_of(&address, "INBOX");
+
+    let began = std::time::Instant::now();
+    for round in uids.chunks(ROUND) {
+        let mut conversation = a_conversation(&actions);
+        for telling in round.chunks(at_once) {
+            conversation
+                .carry_out(ServerAction::MoveTo {
+                    mailbox: "INBOX",
+                    uid_validity,
+                    destination: "Filed",
+                    moving: Moving::Together(telling),
+                })
+                .expect("the server moves them");
+        }
+    }
+    let took = began.elapsed();
+
+    let left = numbers("INBOX");
+    assert!(left.trim().is_empty(), "left behind: {left}");
+    let arrived = numbers("Filed");
+    assert_eq!(
+        arrived
+            .lines()
+            .filter(|line| line.starts_with("uid: "))
+            .count(),
+        many,
+        "every one arrived: {arrived}"
+    );
     took
 }

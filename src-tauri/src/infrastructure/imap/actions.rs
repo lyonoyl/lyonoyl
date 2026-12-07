@@ -36,12 +36,12 @@ use crate::infrastructure::net::{Deadline, Silence, TransportPolicy, Waiting};
 use crate::ports::credential::Credential;
 use crate::ports::mail_actions::{
     Acting, Filing, FilingError, MailActionError, MailActions, MailboxChange, MailboxChangeError,
-    MailboxChanged, MailboxChanges, MailboxServers, RefusedSearch, SentMail, ServerAction,
+    MailboxChanged, MailboxChanges, MailboxServers, Moving, RefusedSearch, SentMail, ServerAction,
 };
 use crate::ports::mail_provider::MailProviderError;
 use async_imap::types::NameAttribute;
 use lyonoyl_domain::account::MailAccount;
-use lyonoyl_domain::message::{Flags, UidValidity};
+use lyonoyl_domain::message::{Flags, Uid, UidValidity};
 use lyonoyl_domain::outgoing::Outgoing;
 
 /// Acts on one account's mailboxes, one conversation per round of instructions.
@@ -581,12 +581,17 @@ where
         }
 
         ServerAction::MoveTo {
-            uid,
             destination,
-            earlier_copy_named,
+            moving,
             ..
         } => {
-            let uid = uid.get().to_string();
+            let (set, earlier_copy_named) = match moving {
+                Moving::Together(uids) => (each_by_its_number(uids), None),
+                Moving::Again {
+                    uid,
+                    earlier_copy_named,
+                } => (uid.get().to_string(), earlier_copy_named),
+            };
 
             // A server that offers MOVE does it as one step, which is the only way the message
             // is never in both places or in neither. Without it the three steps below are what
@@ -595,7 +600,7 @@ where
             let offered = offered_by(session).await?;
             if offered.has_str("MOVE") {
                 return session
-                    .uid_mv(&uid, destination)
+                    .uid_mv(&set, destination)
                     .await
                     .map_err(|error| refused_or_not_now(&error));
             }
@@ -616,19 +621,22 @@ where
             };
             if !copied {
                 session
-                    .uid_copy(&uid, destination)
+                    .uid_copy(&set, destination)
                     .await
                     .map_err(|error| refused_or_not_now(&error))?;
             }
 
             // From here a refusal leaves the copy where it was going.
-            mark_and_remove(session, &uid).await.map_err(part_way)
+            mark_and_remove(session, &set).await.map_err(part_way)
         }
 
-        // Each by its own number and never as a range, which names whatever lies between.
+        // One mark and one removal, however many are named. Refused outright on a server without
+        // `UIDPLUS`: see the note at the top of this file.
         ServerAction::Erase { uids, .. } => {
-            let named: Vec<String> = uids.iter().map(|uid| uid.get().to_string()).collect();
-            erase(session, &named.join(",")).await
+            if !offered_by(session).await?.has_str("UIDPLUS") {
+                return Err(MailActionError::Refused);
+            }
+            mark_and_remove(session, &each_by_its_number(uids)).await
         }
     }
 }
@@ -752,19 +760,11 @@ where
     }
 }
 
-/// Marks the messages named deleted and removes those messages: one mark and one removal, however
-/// many are named.
-///
-/// Refused outright on a server without `UIDPLUS`: see the note at the top of this file.
-async fn erase<S>(session: &mut async_imap::Session<S>, set: &str) -> Result<(), MailActionError>
-where
-    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
-{
-    if !offered_by(session).await?.has_str("UIDPLUS") {
-        return Err(MailActionError::Refused);
-    }
-
-    mark_and_remove(session, set).await
+/// Messages named in one command, each by its own number and never as a range, which names
+/// whatever lies between.
+fn each_by_its_number(uids: &[Uid]) -> String {
+    let named: Vec<String> = uids.iter().map(|uid| uid.get().to_string()).collect();
+    named.join(",")
 }
 
 /// Marks the messages named deleted and removes them, on a server known to offer `UIDPLUS`.

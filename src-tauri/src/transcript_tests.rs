@@ -1778,7 +1778,7 @@ mod acting {
     use crate::infrastructure::imap::actions::{carry_out_on, file_and_leave, file_on, holds_on};
     use crate::infrastructure::imap::read_only::ReadOnly;
     use crate::ports::mail_actions::{
-        Filing, FilingError, MailActionError, RefusedSearch, ServerAction,
+        Filing, FilingError, MailActionError, Moving, RefusedSearch, ServerAction,
     };
     use lyonoyl_domain::message::Flags;
 
@@ -2833,10 +2833,9 @@ mod acting {
             &mut session,
             ServerAction::MoveTo {
                 mailbox: "INBOX",
-                uid: uid(42),
                 uid_validity: generation(),
                 destination: "Archive",
-                earlier_copy_named: None,
+                moving: Moving::Together(&[uid(42)]),
             },
         )
         .await
@@ -2967,10 +2966,9 @@ mod acting {
             &mut session,
             ServerAction::MoveTo {
                 mailbox: "INBOX",
-                uid: uid(42),
                 uid_validity: generation(),
                 destination: "Archive",
-                earlier_copy_named: None,
+                moving: Moving::Together(&[uid(42)]),
             },
         )
         .await;
@@ -3005,10 +3003,82 @@ mod acting {
             &mut session,
             ServerAction::MoveTo {
                 mailbox: "INBOX",
-                uid: uid(42),
                 uid_validity: generation(),
                 destination: "Archive",
-                earlier_copy_named: None,
+                moving: Moving::Together(&[uid(42)]),
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn moving_several_names_each_by_its_own_number_in_one_move() {
+        // Never as a range: 41:43 would take 42, which nobody filed.
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 SELECT \"INBOX\"\r\n")
+            .read(b"* OK [UIDVALIDITY 7] .\r\n")
+            .read(b"A0002 OK [READ-WRITE] SELECT completed\r\n")
+            .write(b"A0003 CAPABILITY\r\n")
+            .read(b"* CAPABILITY IMAP4rev1 MOVE UIDPLUS\r\n")
+            .read(b"A0003 OK CAPABILITY completed\r\n")
+            .write(b"A0004 UID MOVE 7,41,43 \"Archive\"\r\n")
+            .read(b"A0004 OK MOVE completed\r\n");
+
+        let mut session = acting_session(script).await;
+
+        let outcome = carry_out_on(
+            &mut session,
+            ServerAction::MoveTo {
+                mailbox: "INBOX",
+                uid_validity: generation(),
+                destination: "Archive",
+                moving: Moving::Together(&[uid(7), uid(41), uid(43)]),
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn moving_several_without_move_copies_marks_and_removes_those_each_named() {
+        // One copy of the set, then one mark and one removal of the same set, and nothing else.
+        let mut script = Builder::new();
+        script
+            .read(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+            .write(b"A0001 LOGIN \"person\" \"secret\"\r\n")
+            .read(b"A0001 OK LOGIN completed\r\n")
+            .write(b"A0002 SELECT \"INBOX\"\r\n")
+            .read(b"* OK [UIDVALIDITY 7] .\r\n")
+            .read(b"A0002 OK [READ-WRITE] SELECT completed\r\n")
+            .write(b"A0003 CAPABILITY\r\n")
+            .read(b"* CAPABILITY IMAP4rev1 UIDPLUS\r\n")
+            .read(b"A0003 OK CAPABILITY completed\r\n")
+            .write(b"A0004 UID COPY 7,41,43 \"Archive\"\r\n")
+            .read(b"A0004 OK COPY completed\r\n")
+            .write(b"A0005 UID STORE 7,41,43 +FLAGS.SILENT (\\Deleted)\r\n")
+            .read(b"A0005 OK STORE completed\r\n")
+            .write(b"A0006 UID EXPUNGE 7,41,43\r\n")
+            .read(b"* 1 EXPUNGE\r\n")
+            .read(b"* 3 EXPUNGE\r\n")
+            .read(b"* 4 EXPUNGE\r\n")
+            .read(b"A0006 OK EXPUNGE completed\r\n");
+
+        let mut session = acting_session(script).await;
+
+        let outcome = carry_out_on(
+            &mut session,
+            ServerAction::MoveTo {
+                mailbox: "INBOX",
+                uid_validity: generation(),
+                destination: "Archive",
+                moving: Moving::Together(&[uid(7), uid(41), uid(43)]),
             },
         )
         .await;
@@ -3039,10 +3109,9 @@ mod acting {
             &mut session,
             ServerAction::MoveTo {
                 mailbox: "INBOX",
-                uid: uid(42),
                 uid_validity: generation(),
                 destination: "Archive",
-                earlier_copy_named: None,
+                moving: Moving::Together(&[uid(42)]),
             },
         )
         .await;
@@ -3076,10 +3145,9 @@ mod acting {
             &mut session,
             ServerAction::MoveTo {
                 mailbox: "INBOX",
-                uid: uid(42),
                 uid_validity: generation(),
                 destination: "Archive",
-                earlier_copy_named: None,
+                moving: Moving::Together(&[uid(42)]),
             },
         )
         .await;
@@ -3113,10 +3181,9 @@ mod acting {
             &mut session,
             ServerAction::MoveTo {
                 mailbox: "INBOX",
-                uid: uid(42),
                 uid_validity: generation(),
                 destination: "Archive",
-                earlier_copy_named: None,
+                moving: Moving::Together(&[uid(42)]),
             },
         )
         .await;
@@ -3146,10 +3213,9 @@ mod acting {
             &mut session,
             ServerAction::MoveTo {
                 mailbox: "INBOX",
-                uid: uid(42),
                 uid_validity: generation(),
                 destination: "Archive",
-                earlier_copy_named: None,
+                moving: Moving::Together(&[uid(42)]),
             },
         )
         .await;
@@ -3335,10 +3401,12 @@ mod acting {
     fn moving(earlier_copy_named: Option<&'static str>) -> ServerAction<'static> {
         ServerAction::MoveTo {
             mailbox: "INBOX",
-            uid: uid(42),
             uid_validity: generation(),
             destination: "Archive",
-            earlier_copy_named,
+            moving: Moving::Again {
+                uid: uid(42),
+                earlier_copy_named,
+            },
         }
     }
 

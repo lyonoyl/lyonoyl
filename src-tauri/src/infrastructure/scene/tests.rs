@@ -731,7 +731,9 @@ fn a_picture_that_is_not_there_or_not_a_picture_is_refused_where_it_is_named() {
 /// done, without a connection to anybody's: the window goes on as it would, and nothing waits.
 #[test]
 fn what_a_person_does_is_taken_and_goes_nowhere() {
-    use crate::ports::mail_actions::{Filing, MailActions, RefusedSearch, SentMail, ServerAction};
+    use crate::ports::mail_actions::{
+        Filing, MailActions, Moving, RefusedSearch, SentMail, ServerAction,
+    };
     use crate::ports::mail_submission::MailSubmission;
     use lyonoyl_domain::message::Flags;
     use lyonoyl_domain::outgoing::{EmailAddress, Outgoing, Subject};
@@ -749,10 +751,9 @@ fn what_a_person_does_is_taken_and_goes_nowhere() {
         },
         ServerAction::MoveTo {
             mailbox: "INBOX",
-            uid: uid(1),
             uid_validity: generation,
             destination: "Archive",
-            earlier_copy_named: None,
+            moving: Moving::Together(&[uid(1)]),
         },
         ServerAction::Erase {
             mailbox: "Trash",

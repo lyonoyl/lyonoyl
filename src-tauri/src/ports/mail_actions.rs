@@ -33,16 +33,9 @@ pub enum ServerAction<'a> {
     },
     MoveTo {
         mailbox: &'a str,
-        uid: Uid,
         uid_validity: UidValidity,
         destination: &'a str,
-        /// For a move the server was told of before, the name the message carries in its
-        /// `Message-ID`. The earlier telling may have left its copy in the destination—its answer
-        /// lost, or the original refused after the copy—and the destination is asked for a message
-        /// of that name before a second copy is made. Nothing for a move told for the first time,
-        /// and for a message that carries no name, which is copied again: two copies are mail kept
-        /// twice, and an original removed beside no copy is mail lost.
-        earlier_copy_named: Option<&'a str>,
+        moving: Moving<'a>,
     },
     /// Mark and expunge the messages named, and nothing else: for an account with nowhere to keep
     /// deleted mail, and only ever when the person asked for that plainly.
@@ -56,6 +49,26 @@ pub enum ServerAction<'a> {
         /// At least one, each a message of its own.
         uids: &'a [Uid],
         uid_validity: UidValidity,
+    },
+}
+
+/// What a move takes: messages the server is hearing of for the first time, or one it was told of
+/// before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Moving<'a> {
+    /// At least one, each a message of its own, none of them told before. Several from one mailbox
+    /// to one destination go as one command: told one at a time, every message is three commands,
+    /// each a trip to the server and back.
+    Together(&'a [Uid]),
+    /// One move the server was told of before, and the name the message carries in its
+    /// `Message-ID`. The earlier telling may have left its copy in the destination—its answer lost,
+    /// or the original refused after the copy—and the destination is asked for a message of that
+    /// name before a second copy is made. Nothing for a message that carries no name, which is
+    /// copied again: two copies are mail kept twice, and an original removed beside no copy is mail
+    /// lost. Alone, because the question asked first is about this one message.
+    Again {
+        uid: Uid,
+        earlier_copy_named: Option<&'a str>,
     },
 }
 
