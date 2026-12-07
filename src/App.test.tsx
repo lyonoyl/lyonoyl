@@ -73,6 +73,7 @@ vi.mock("@/shared/ipc/client", async () => {
     makeFolder: vi.fn(),
     undoActions: vi.fn(),
     emptyFolder: vi.fn(),
+    emptyingTakes: vi.fn(),
     getAccountSettings: vi.fn(),
     getPaneWidths: vi.fn(),
     setPaneWidth: vi.fn(),
@@ -151,6 +152,7 @@ const moving = vi.mocked(client.moveMessage);
 const makingFolder = vi.mocked(client.makeFolder);
 const undoingMany = vi.mocked(client.undoActions);
 const emptying = vi.mocked(client.emptyFolder);
+const trashCount = vi.mocked(client.emptyingTakes);
 const reading = vi.mocked(client.getMessage);
 const opening = vi.mocked(client.openingMessage);
 const paneWidths = vi.mocked(client.getPaneWidths);
@@ -294,6 +296,8 @@ beforeEach(() => {
     isLocalFirst: true,
   });
   tree.mockResolvedValue(sidebar([ACCOUNT]));
+  trashCount.mockReset();
+  trashCount.mockResolvedValue(0);
   window_.mockResolvedValue({
     rows: [],
     total: 0,
@@ -4481,7 +4485,8 @@ describe("reading, as the window does it", () => {
     });
 
     it("says emptying the trash cannot be undone, rather than bringing back what went before it", async () => {
-      emptying.mockResolvedValue(1);
+      emptying.mockResolvedValue([{ messageId: "t-1", folderId: "3" }]);
+      trashCount.mockResolvedValue(1);
       tree.mockResolvedValue(
         sidebar([{ ...ACCOUNT, folders: [INBOX, ARCHIVE, TRASH] }]),
       );
@@ -4513,6 +4518,108 @@ describe("reading, as the window does it", () => {
         await screen.findByText("Emptying the trash cannot be undone"),
       ).toBeTruthy();
       expect(undoing).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("emptying the trash", () => {
+    it("takes what it threw away out of the list at once, rather than drawing it faint until the server answers", async () => {
+      // A server answers for each message in its own time -- seconds each, on some -- and until it
+      // has, the index keeps the rows on their way out. To the person, the trash is empty at once.
+      const trash = { ...INBOX, folderId: "3", name: "Trash", role: "trash" as const };
+      tree.mockResolvedValue(sidebar([{ ...ACCOUNT, folders: [INBOX, trash] }]));
+      const thrown = ["t-1", "t-2", "t-3"].map((messageId) => ({
+        messageId,
+        folderId: "3",
+      }));
+      let emptied = false;
+      emptying.mockImplementation(async () => {
+        emptied = true;
+        return thrown;
+      });
+      trashCount.mockImplementation(async () => (emptied ? 0 : 3));
+      window_.mockImplementation(async (request) => {
+        const inTrash =
+          request.scope.kind === "folder" && request.scope.folderId === "3";
+        const rows = inTrash
+          ? thrown.map(({ messageId }) => ({
+              ...row(messageId, "3"),
+              leaving: emptied,
+            }))
+          : [row("m-1", "1")];
+        return { rows, total: rows.length, viewEpoch: "1", notAnswering: [] };
+      });
+      renderApp();
+      fireEvent.click(await screen.findByRole("button", { name: /^trash/i }));
+      expect(await screen.findByText("About t-1")).toBeTruthy();
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Empty the trash" }),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Delete them for good" }),
+      );
+
+      expect(
+        await screen.findByText("3 messages deleted for good"),
+      ).toBeTruthy();
+      // Empty, which the list says only once it holds nothing: not a moment between two reads.
+      expect(await screen.findByText("This folder is empty")).toBeTruthy();
+      expect(screen.queryAllByText(/^About t-/)).toHaveLength(0);
+    });
+
+    it("takes it out of the pages the list had not read yet as well", async () => {
+      // A hundred and fifty in the trash, and the list has read the first page when it is emptied:
+      // the rest goes as it is read, rather than drawn faint until the server has answered for it.
+      const trash = { ...INBOX, folderId: "3", name: "Trash", role: "trash" as const };
+      tree.mockResolvedValue(sidebar([{ ...ACCOUNT, folders: [INBOX, trash] }]));
+      const thrown = Array.from({ length: 150 }, (_, at) => ({
+        messageId: `t-${at + 1}`,
+        folderId: "3",
+      }));
+      let emptied = false;
+      emptying.mockImplementation(async () => {
+        emptied = true;
+        return thrown;
+      });
+      trashCount.mockImplementation(async () => (emptied ? 0 : 150));
+      window_.mockImplementation(async (request) => {
+        const inTrash =
+          request.scope.kind === "folder" && request.scope.folderId === "3";
+        const all = inTrash
+          ? thrown.map(({ messageId }) => ({
+              ...row(messageId, "3"),
+              leaving: emptied,
+            }))
+          : [row("m-1", "1")];
+        return {
+          rows: all.slice(request.offset, request.offset + request.limit),
+          total: all.length,
+          viewEpoch: "1",
+          notAnswering: [],
+        };
+      });
+      renderApp();
+      fireEvent.click(await screen.findByRole("button", { name: /^trash/i }));
+      expect(await screen.findByText("About t-1")).toBeTruthy();
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Empty the trash" }),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Delete them for good" }),
+      );
+
+      expect(
+        await screen.findByText("150 messages deleted for good"),
+      ).toBeTruthy();
+      expect(await screen.findByText("This folder is empty")).toBeTruthy();
+      expect(window_).toHaveBeenCalledWith(
+        expect.objectContaining({
+          scope: { kind: "folder", folderId: "3" },
+          offset: 100,
+        }),
+      );
+      expect(screen.queryAllByText(/^About t-/)).toHaveLength(0);
     });
   });
 
@@ -4806,7 +4913,9 @@ describe("App, unread mail alone", () => {
   it("names the whole trash in its offer while unread mail alone is shown, since emptying takes the read mail too", async () => {
     const trash = { ...INBOX, folderId: "3", name: "Trash", role: "trash" as const };
     tree.mockResolvedValue(sidebar([{ ...ACCOUNT, folders: [INBOX, trash] }]));
-    // Two messages in the trash, one of them unread: emptying it takes both.
+    // Two messages in the trash, one of them unread: emptying it takes both, and the core counts
+    // both whatever the list shows.
+    trashCount.mockResolvedValue(2);
     window_.mockImplementation(async (request) => {
       const inTrash = request.scope.kind === "folder" && request.scope.folderId === "3";
       const rows = !inTrash
@@ -4848,8 +4957,12 @@ describe("App, unread mail alone", () => {
     let emptied = false;
     emptying.mockImplementation(async () => {
       emptied = true;
-      return 2;
+      return [
+        { messageId: "t-1", folderId: "3" },
+        { messageId: "t-2", folderId: "3" },
+      ];
     });
+    trashCount.mockImplementation(async () => (emptied ? 0 : 2));
     window_.mockImplementation(async (request) => {
       const inTrash = request.scope.kind === "folder" && request.scope.folderId === "3";
       const rows =
@@ -4875,6 +4988,7 @@ describe("App, unread mail alone", () => {
     const trash = { ...INBOX, folderId: "3", name: "Trash", role: "trash" as const };
     tree.mockResolvedValue(sidebar([{ ...ACCOUNT, folders: [INBOX, trash] }]));
     // The trash holds two; a search finds one of them, among all mail.
+    trashCount.mockResolvedValue(2);
     window_.mockImplementation(async (request) => {
       const rows =
         request.scope.kind === "looking"

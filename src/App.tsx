@@ -1110,11 +1110,9 @@ function App() {
                   holds !== null && (
                     <EmptyTrash
                       folderId={mailbox.folderId}
-                      holds={holds}
-                      unreadOnly={unreadOnly}
                       generation={listGeneration}
-                      onEmptied={() => {
-                        filing.trashEmptied();
+                      onEmptied={(emptied) => {
+                        filing.trashEmptied(emptied);
                         setListGeneration((generation) => generation + 1);
                       }}
                       t={t}

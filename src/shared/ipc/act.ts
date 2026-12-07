@@ -79,14 +79,26 @@ export function archiveMessages(chosen: ChosenDto[]): Promise<ChosenDto[]> {
 }
 
 /**
- * Throws away everything one folder holds, for good, and answers with how many were asked for.
+ * Throws away everything one folder holds, for good, and answers with the messages it threw away,
+ * which the list takes out at once.
  *
  * One instruction per message, queued the same way a single deletion is: nothing here is a second
  * path for the same act. There is no way back from these -- what the trash keeps is what a person
  * already decided to be rid of, and this is them saying it a second time.
  */
-export function emptyFolder(folderId: FolderIdDto): Promise<number> {
-  return invoke("empty_folder", { folderId });
+export function emptyFolder(folderId: FolderIdDto): Promise<ChosenDto[]> {
+  return invoke<ChosenDto[]>("empty_folder", { folderId });
+}
+
+/**
+ * How many messages emptying a folder takes now, which is what the question before it names.
+ *
+ * Not what the list holds: a message deleted a moment ago keeps its row until its server answers,
+ * and emptying does not take it again; and under a filter of unread mail the list shows only part
+ * of what goes.
+ */
+export function emptyingTakes(folderId: FolderIdDto): Promise<number> {
+  return invoke<number>("emptying_takes", { folderId });
 }
 
 /**

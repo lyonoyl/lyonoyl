@@ -189,14 +189,46 @@ pub async fn delete_messages(
 /// the carrier does with each instruction, how a server without a trash folder is handled, what
 /// happens when one of them fails, is the path that is already there.
 ///
-/// Answers with how many were asked for, which is what the window says out loud.
+/// Answers with the messages it threw away, which the window takes out of the list at once, as it
+/// does a press of several: to the person they are gone the moment they answer the question, and
+/// what a server makes of them is the queue's business from there.
 #[tauri::command]
 pub async fn empty_folder(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     folder_id: String,
+) -> Result<Vec<ChosenDto>, CommandError> {
+    let (folder, holds) = what_emptying_takes(&state, &folder_id).await?;
+
+    let targets = holds
+        .into_iter()
+        .map(|message| OperationTarget::new(message, folder))
+        .collect();
+    filed(press(app, targets, Press::Delete(DeleteIntent::Permanently)).await?)
+}
+
+/// How many messages emptying a folder takes now: the number the question before it names.
+///
+/// Counted the way emptying chooses them rather than read off the list. A message already on its
+/// way out keeps its row until its server answers, and emptying does not take it again: counted
+/// from the list, a trash emptied a moment ago would offer to be emptied once more for as long as
+/// the server takes, and a press of that offer would take nothing. Under a filter of unread mail
+/// the list shows only part of what goes, and this counts all of it.
+#[tauri::command]
+pub async fn emptying_takes(
+    state: State<'_, AppState>,
+    folder_id: String,
 ) -> Result<u32, CommandError> {
-    let folder = folder_of(&folder_id)?;
+    let (_, holds) = what_emptying_takes(&state, &folder_id).await?;
+    Ok(u32::try_from(holds.len()).unwrap_or(u32::MAX))
+}
+
+/// What emptying a folder takes now, read off the thread that answers the window.
+async fn what_emptying_takes(
+    state: &AppState,
+    folder_id: &str,
+) -> Result<(FolderId, Vec<MessageId>), CommandError> {
+    let folder = folder_of(folder_id)?;
     let profile = state.storage.profile()?;
     let indexes = state.storage.index_across()?;
 
@@ -208,13 +240,7 @@ pub async fn empty_folder(
     .await
     .map_err(|_| CommandError::new(ErrorCode::Internal, "A background task failed."))??;
 
-    let targets = holds
-        .into_iter()
-        .map(|message| OperationTarget::new(message, folder))
-        .collect();
-    let pressed = press(app, targets, Press::Delete(DeleteIntent::Permanently)).await?;
-
-    Ok(u32::try_from(pressed.filed.len()).unwrap_or(u32::MAX))
+    Ok((folder, holds))
 }
 
 /// Takes back the last filing of a message — the move, or the delete — that the window offers to

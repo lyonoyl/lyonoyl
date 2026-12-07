@@ -105,6 +105,15 @@ export interface MessageWindows {
    * and rewriting one would move every row of every page after it. Every message of a press at once.
    */
   showGone: (messageIds: readonly string[]) => void;
+  /**
+   * The same for messages a press filed that no loaded page holds: each is taken out as the page
+   * holding it is read, while it is read on its way out. A press reaches past what the list has
+   * read -- the trash emptied, everything selected in a long folder -- and a row read after it
+   * would otherwise be drawn on its way out, faint, for as long as the server takes to answer.
+   */
+  showGoneWhenRead: (
+    ones: readonly { messageId: string; folderId?: FolderIdDto }[],
+  ) => void;
   /** Puts them back, for a filing that turned out not to have happened. */
   showBack: (messageIds: readonly string[]) => void;
   /** Whether a message has been taken out of the list here, and not yet out of the index. */
@@ -165,6 +174,11 @@ export function useMessageWindows(
     gone.current = next;
     goneIds.current = new Set(next.map((one) => one.messageId));
   }, []);
+  /**
+   * Messages filed here before any page held them, with the folder each was filed from: each joins
+   * `gone` when the page holding it is read.
+   */
+  const goneWhenRead = useRef(new Map<string, FolderIdDto | undefined>());
   const inFlight = useRef(new Set<number>());
   /** How many pages have been asked for, which orders an answer against a write. */
   const asks = useRef(0);
@@ -218,9 +232,33 @@ export function useMessageWindows(
       const to = from + rows.length;
       const held = new Map(rows.map((row, at) => [row.messageId, at]));
 
+      // A message filed before any page held it goes as the page holding it is read, when its
+      // copy in the folder it was filed from is read on its way out. Not one that came back
+      // stopped, whose row is where its reason is, nor one read with nothing on its way: the press
+      // was written before the list was told of it, so that is mail come back by another way.
+      const reached: { at: number; messageId: string }[] = [];
+      rows.forEach((row, at) => {
+        if (!goneWhenRead.current.has(row.messageId)) return;
+        const folderId = goneWhenRead.current.get(row.messageId);
+        if (
+          folderId !== undefined &&
+          row.folderId !== null &&
+          row.folderId !== folderId
+        )
+          return;
+        goneWhenRead.current.delete(row.messageId);
+        if (
+          row.leaving &&
+          row.stopped === null &&
+          !goneIds.current.has(row.messageId)
+        ) {
+          reached.push({ at: from + at, messageId: row.messageId });
+        }
+      });
+
       keepGone(
-        gone.current
-          .flatMap((one) => {
+        [
+          ...gone.current.flatMap((one) => {
             const at = held.get(one.messageId);
             if (at !== undefined) {
               return rows[at].stopped === null
@@ -228,8 +266,9 @@ export function useMessageWindows(
                 : [];
             }
             return one.at >= from && one.at < to ? [] : [one];
-          })
-          .sort((one, other) => one.at - other.at),
+          }),
+          ...reached,
+        ].sort((one, other) => one.at - other.at),
       );
     },
     [keepGone],
@@ -378,6 +417,7 @@ export function useMessageWindows(
     open.current.clear();
     setOpened(new Map());
     keepGone([]);
+    goneWhenRead.current.clear();
     inFlight.current.clear();
     shownRead.current.clear();
     epoch.current = null;
@@ -587,8 +627,18 @@ export function useMessageWindows(
     [keepGone],
   );
 
+  const showGoneWhenRead = useCallback(
+    (ones: readonly { messageId: string; folderId?: FolderIdDto }[]) => {
+      for (const one of ones)
+        goneWhenRead.current.set(one.messageId, one.folderId);
+    },
+    [],
+  );
+
   const showBack = useCallback(
     (messageIds: readonly string[]) => {
+      for (const messageId of messageIds)
+        goneWhenRead.current.delete(messageId);
       const coming = new Set(messageIds);
       const left = gone.current.filter((one) => !coming.has(one.messageId));
       if (left.length === gone.current.length) return;
@@ -710,6 +760,7 @@ export function useMessageWindows(
     reread,
     kept: keptNow,
     showGone,
+    showGoneWhenRead,
     showBack,
     isGone,
     positionOf,

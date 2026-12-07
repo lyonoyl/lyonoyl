@@ -172,6 +172,7 @@ fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::act::delete_message,
         commands::act::delete_messages,
         commands::act::empty_folder,
+        commands::act::emptying_takes,
         commands::act::try_action_again,
         commands::act::undo_action,
         commands::act::undo_actions,

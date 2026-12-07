@@ -183,11 +183,27 @@ export function useFiling(
   /**
    * The trash emptied: the last thing done to mail now, and the one thing nothing brings back, so
    * the key says so rather than reaching past it for what was put away before.
+   *
+   * What it threw away leaves the list at once, as a press of several deleted for good does, and
+   * the line under the list says how many: to the person they are gone when they answer the
+   * question, and the server's part is the queue's.
    */
-  const trashEmptied = useCallback(() => {
-    putAway.current = "forGood";
-    setCanTakeBack(false);
-  }, []);
+  const trashEmptied = useCallback(
+    (emptied: ChosenDto[]) => {
+      const apart = namedAndOthers(emptied);
+      if (apart !== null) {
+        filedAway({
+          messageId: apart.named.messageId,
+          folderId: apart.named.folderId,
+          what: "erased",
+          others: apart.others,
+        });
+      }
+      putAway.current = "forGood";
+      setCanTakeBack(false);
+    },
+    [filedAway],
+  );
 
   /**
    * The key: the notice is raised about what was last put away and asked for it back. Nothing

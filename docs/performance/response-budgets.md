@@ -23,7 +23,7 @@ Measure on a Mac with Apple Silicon; apply a ×1.5 multiplier for a mid-range Wi
 ## Rules
 
 - The network **never** blocks the UI. Every user action is one `op_log` write, a press on several messages included, which is written whole in one transaction; taking a press back is the one exception, written a message at a time as each one's way back is. That write **is** the local state: the list, a conversation, every count in the sidebar, and the number on the icon read the `op_log` laid over the index, through one fold. The network catches up in the background, by a push to that account's server a moment later.
-- Optimistic UI: the user never waits for the server to see the result of archive/delete/flag/read. The row changes under the finger, and so do the counts around it for a message marked read or unread; for everything else they are read again the moment the write commits.
+- Optimistic UI: the user never waits for the server to see the result of archive/delete/flag/read, or of emptying the trash. The row changes under the finger, and a row of the same press on a page the list has not read yet leaves as that page is read; the counts around it change at once for a message marked read or unread, and for everything else they are read again the moment the write commits.
 - Never roll back silently: a conflict appears on the row itself, with a reason and a Retry action.
 - **Nothing gates on these numbers.** They are measured by hand against a checklist, on the machine making the change, with the tool described below.
 

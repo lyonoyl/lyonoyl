@@ -113,6 +113,7 @@ export function MessageList({
     holdsAll,
     reread,
     showGone,
+    showGoneWhenRead,
     showBack,
     positionOf,
     positionsOf,
@@ -693,10 +694,12 @@ export function MessageList({
     // Each one's copy in the folder it was filed from: the same message in another folder has not
     // moved.
     const positions = positionsOf(together);
+    // What no loaded page holds goes as its page is read -- the trash emptied, everything selected
+    // in a long folder -- rather than drawn on its way out until the server has answered.
+    showGoneWhenRead(together.filter((one) => !positions.has(one.messageId)));
     if (positions.size === 0) {
-      // No loaded page holds it, so there is no position to close up over. The row leaves when the
-      // server has answered and the list reads itself again, which is the wait this spares. A
-      // conversation's row stood in for it no longer does: it has left the conversation too.
+      // No loaded page holds it, so there is no position to close up over. A conversation's row
+      // stood in for it no longer does: it has left the conversation too.
       if (filed.messageId === announced.current) announcedUnder.current = null;
       if (several) letGo();
       return;
