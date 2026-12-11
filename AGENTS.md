@@ -74,6 +74,7 @@ npm run app:release:mac:x64       # the same, for x64, Intel
 npm run app:release:mac:both      # the same for arm64, then for x64
 npm run app:release:mac:arm64:notes  # the release itself, laid out with the version's notes; :x64:notes and :both:notes too
 npm run app:screenshots           # macOS: the application over a made-up scene, for screenshots
+npm run app:clean                 # macOS: the application at its first start, beside the real one, gone once quit
 npm run typecheck                 # tsc --noEmit
 npm run build                     # tsc && vite build — the frontend only, no app
 npm test                          # vitest

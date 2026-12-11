@@ -29,7 +29,14 @@ use crate::ports::credential_store::{CredentialError, CredentialRef, CredentialS
 
 /// The name the entries are filed under. Visible to the user in Keychain Access and its
 /// equivalents, so it says what it is.
+#[cfg(not(feature = "clean"))]
 const SERVICE: &str = "Lyonoyl Mail";
+
+/// The build that shows the first start files its entries under a name of its own, so it never
+/// reads, writes, or removes one of the real application's, and `npm run app:clean` takes every one
+/// of them away by that name once it is quit.
+#[cfg(feature = "clean")]
+const SERVICE: &str = "Lyonoyl Mail Clean";
 
 /// How long a read waits for the system store before treating it as unavailable.
 ///

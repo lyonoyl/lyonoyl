@@ -257,10 +257,12 @@ pub fn run() {
             // screen instead. Only a failure to resolve the data directory is fatal here.
             let app_data_dir = bootstrap::data_directory(app.handle())?;
 
-            // The build made for screenshots starts from nothing every time: its scene is written
-            // again, dated from now, into a folder of its own that no other build opens.
-            #[cfg(feature = "screenshots")]
-            bootstrap::scene::start_over(&app_data_dir)?;
+            // The build made for screenshots and the one that shows the first start begin from
+            // nothing every time, in a folder of their own that no other build opens: the first
+            // writes its scene into it again, dated from now, and the second meets it as a person
+            // starting the application for the first time does.
+            #[cfg(any(feature = "screenshots", feature = "clean"))]
+            bootstrap::start_over(&app_data_dir)?;
 
             // Before anything that could want to say something. The folder is beside the databases
             // because that is the folder the owner already knows about, and how much is written is

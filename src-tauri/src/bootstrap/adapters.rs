@@ -57,9 +57,10 @@ pub fn mail_links() -> SystemMailLinks {
 /// Whether this copy may ask the system for mail links.
 ///
 /// Not a development run, which would hand the system a program in a build folder that the next
-/// build replaces, nor the build made for screenshots, which plays a scene and is nobody's mail.
+/// build replaces, nor the build made for screenshots, which plays a scene and is nobody's mail,
+/// nor the application at its first start, which is taken away once it is quit.
 pub fn takes_mail_links() -> bool {
-    !tauri::is_dev() && !cfg!(feature = "screenshots")
+    !tauri::is_dev() && !cfg!(feature = "screenshots") && !cfg!(feature = "clean")
 }
 
 /// What this machine remembers of the window: its panes and what is folded.
