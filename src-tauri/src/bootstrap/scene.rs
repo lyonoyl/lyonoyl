@@ -69,28 +69,6 @@ pub fn opened() -> Option<(MessageId, FolderId)> {
     PLAYED.get().and_then(|played| played.opening)
 }
 
-/// Empties the folder this build keeps its profile in, before anything opens a file there.
-///
-/// That folder and no other: its name is one no other build uses, and it is checked here rather
-/// than trusted, because what follows removes everything in it.
-#[cfg(feature = "screenshots")]
-pub fn start_over(data: &std::path::Path) -> Result<(), String> {
-    if data.file_name() != Some(std::ffi::OsStr::new(super::DATA_DIRECTORY)) {
-        return Err(format!(
-            "{} is not the folder a build for screenshots keeps its profile in",
-            data.display()
-        ));
-    }
-
-    match std::fs::remove_dir_all(data) {
-        Ok(()) => {}
-        Err(why) if why.kind() == std::io::ErrorKind::NotFound => {}
-        Err(why) => return Err(format!("{}: {why}", data.display())),
-    }
-
-    std::fs::create_dir_all(data).map_err(|why| format!("{}: {why}", data.display()))
-}
-
 /// Reads the scene this build carries and writes it into `storage`, dated from now.
 ///
 /// A scene that cannot be read or played stops the start, saying which file and what is wrong with

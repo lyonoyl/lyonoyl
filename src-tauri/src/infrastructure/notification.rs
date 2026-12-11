@@ -50,6 +50,13 @@ impl SystemNotifier {
 
 impl Notifier for SystemNotifier {
     fn show(&self, notice: &Notice) -> Result<(), NotifyError> {
+        // The application at its first start shows none: on macOS the first notice has the system
+        // ask the person for permission and keep a line for the application in its notification
+        // settings, which outlasts the copy `npm run app:clean` takes away once it is quit.
+        if cfg!(feature = "clean") {
+            return Ok(());
+        }
+
         #[cfg(target_os = "macos")]
         if centre::answers_here() {
             centre::show(self.app.clone(), notice.clone(), Arc::clone(&self.answered));

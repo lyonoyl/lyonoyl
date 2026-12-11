@@ -324,6 +324,8 @@ cargo clippy --workspace --all-targets -- -D warnings || bad "cargo clippy"
 # The build made for screenshots, which nothing else here compiles: code behind its feature is
 # otherwise found broken on the day somebody needs a screenshot.
 cargo clippy -p lyonoyl --features screenshots -- -D warnings || bad "cargo clippy --features screenshots"
+# The application at its first start, which nothing else here compiles either.
+cargo clippy -p lyonoyl --features clean -- -D warnings || bad "cargo clippy --features clean"
 
 step "Rust tests"
 # Past a test program that failed, so every failed test is named, whichever program it is in.

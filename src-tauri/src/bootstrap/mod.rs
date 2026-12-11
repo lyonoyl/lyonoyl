@@ -22,6 +22,12 @@ pub use servers::{
 pub mod scene;
 #[cfg(test)]
 mod scene_tests;
+#[cfg(any(test, feature = "screenshots", feature = "clean"))]
+mod starting_over;
+#[cfg(test)]
+mod starting_over_tests;
+#[cfg(any(feature = "screenshots", feature = "clean"))]
+pub use starting_over::start_over;
 
 mod gathering;
 #[cfg(test)]
@@ -54,9 +60,17 @@ use crate::infrastructure::sqlite::{
 /// Named after the product rather than after the bundle identifier: a person opening their data
 /// directory should recognise the folder without decoding a reverse-domain string. Linux keeps the
 /// lowercase, hyphenated form its file managers and shells expect.
-#[cfg(all(target_os = "linux", not(feature = "screenshots")))]
+#[cfg(all(
+    target_os = "linux",
+    not(feature = "screenshots"),
+    not(feature = "clean")
+))]
 const DATA_DIRECTORY: &str = "lyonoyl-mail";
-#[cfg(all(not(target_os = "linux"), not(feature = "screenshots")))]
+#[cfg(all(
+    not(target_os = "linux"),
+    not(feature = "screenshots"),
+    not(feature = "clean")
+))]
 const DATA_DIRECTORY: &str = "Lyonoyl Mail";
 
 /// The build made for screenshots keeps its profile beside the real one, under a name nothing else
@@ -65,6 +79,17 @@ const DATA_DIRECTORY: &str = "Lyonoyl Mail";
 const DATA_DIRECTORY: &str = "lyonoyl-mail-screenshots";
 #[cfg(all(not(target_os = "linux"), feature = "screenshots"))]
 const DATA_DIRECTORY: &str = "Lyonoyl Mail Screenshots";
+
+/// So does the build that shows the first start, under a name of its own. What it writes there it
+/// throws away at its next start, and `npm run app:clean` throws it away once it is quit.
+#[cfg(all(target_os = "linux", feature = "clean"))]
+const DATA_DIRECTORY: &str = "lyonoyl-mail-clean";
+#[cfg(all(not(target_os = "linux"), feature = "clean"))]
+const DATA_DIRECTORY: &str = "Lyonoyl Mail Clean";
+
+// Each of the two keeps a profile of its own, so one build cannot be both.
+#[cfg(all(feature = "screenshots", feature = "clean"))]
+compile_error!("`screenshots` and `clean` are two different builds: turn on one of them");
 
 /// Resolves that folder. Failing to resolve it is fatal: there is nowhere to keep anything.
 ///

@@ -19,6 +19,12 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 # rather than from any server, and passes on to none what is done in it. No other build compiles any
 # of it in.
 screenshots = []
+# The application at its first start, and nothing else: `npm run app:clean` turns it on. It is the
+# application with real mail, over a profile of its own that it empties at every start, with its
+# secrets filed in the system's store under a name of its own: it never opens the real application's
+# profile or reads its secrets. It shows no notifications, which the system would remember it by once
+# it is gone. No other build compiles any of it in.
+clean = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

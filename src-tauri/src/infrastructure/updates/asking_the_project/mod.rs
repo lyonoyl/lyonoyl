@@ -34,12 +34,13 @@ use crate::ports::updates::{Notes, Offered, Staged, UpdateError, Updates, Watchi
 /// The key this build will accept an update from, put here when it was built.
 ///
 /// `option_env!` rather than `env!`: a checkout anybody clones has no key and must still build.
-#[cfg(not(feature = "screenshots"))]
+#[cfg(not(any(feature = "screenshots", feature = "clean")))]
 const KEY: Option<&str> = option_env!("LYONOYL_UPDATE_PUBKEY");
 
-/// None in the build made for screenshots, whatever the machine it is built on holds: an update
-/// would replace the scene that build plays with the application itself.
-#[cfg(feature = "screenshots")]
+/// None in the build made for screenshots and in the application at its first start, whatever the
+/// machine they are built on holds: an update would replace either with the application itself,
+/// which plays no scene and opens the real profile.
+#[cfg(any(feature = "screenshots", feature = "clean"))]
 const KEY: Option<&str> = None;
 
 pub struct AskingTheProject {

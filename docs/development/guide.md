@@ -33,6 +33,7 @@ The preflight needs more than a build:
 | `npm run app:dev-build` | macOS. A debug build of the same bundle, signed, at `target/debug/bundle/macos/Lyonoyl Mail.app`, for working against rather than for sending anybody. |
 | `npm run app:release:mac` | macOS. The one thing here another machine opens: signed, notarized, stapled, and then asked what Gatekeeper makes of it. The other processors, and the release itself, are in [Every release](#every-release). |
 | `npm run app:screenshots` | macOS. The application over a made-up scene, for taking screenshots: [A build for screenshots](#a-build-for-screenshots). |
+| `npm run app:clean` | macOS. The application at its first start, beside the real one, and gone once it is quit: [The application at its first start](#the-application-at-its-first-start). |
 
 **Only a release signs for anybody else.** What `app:build` makes is refused by Gatekeeper on every machine but the one that built it—which is the right answer for a build you made yourself, and the script says so rather than leaving it to be discovered.
 
@@ -83,6 +84,15 @@ docker exec lyonoyl-mail-server doveadm search -u kappa@second-domain.test mailb
 
 Stop it with `docker compose -f docker/mail-server/compose.yml down -v`; the `-v` throws the mailboxes away as well.
 
+### The application at its first start
+
+`npm run app:clean` builds the application with the `clean` feature, which no other build compiles in, opens it, and waits for it to be quit. It is the application, reading and sending real mail and signing in to Google when the identity file gives the client, as a person meets it the first time it starts: for showing that start from the beginning, as often as it is wanted.
+
+- **It touches nothing of the real application's.** Its profile is `~/Library/Application Support/Lyonoyl Mail Clean`, emptied at every start, its secrets are filed in the keychain under `Lyonoyl Mail Clean`, it never looks for an update or offers to open email links, and the system knows it as another application, `com.lyonoyl.mail.clean`, so it runs beside the real one.
+- **Quitting it takes away everything it left**: the profile, the keychain entries filed under its name, what macOS keeps for it by its identifier, and the application itself. It shows no notifications, since the first would leave it a line in the system's notification settings that nothing takes away. Ctrl-C in the terminal ends it the same way, and a second Ctrl-C stops the command at once and leaves the rest to the next run.
+- **Show it with a Google account the real application does not hold.** Removing an account here takes back what Google granted the client both of them sign in as.
+- **An application `app:build` left in `target/release/bundle/`** is set aside while it builds and put back.
+
 ### A build for screenshots
 
 `npm run app:screenshots` builds the application with the `screenshots` feature, which no other build compiles in, and opens it. It is the application in every part a person sees, over a profile of its own that is emptied at every start and filled from a scene: the accounts, their groups, the language, and the mail, read by the pass every account is read with, from servers that answer out of the scene.
@@ -123,6 +133,7 @@ A field nothing reads, an address that is not one, an answer to nothing, and a f
 | The development mail server | Alone, the tests that ask a real mail server what it did skip themselves and pass when nothing answers, so this run starts the server itself and sets `LYONOYL_MAIL_SERVER_REQUIRED=1`, which turns each of those skips into a failure. It asks Docker first, and stops at once, saying which, when that gets no answer within 20 seconds or Docker refuses this user. It then starts the server, waits up to 180 seconds for it to report healthy, and stops if either of its two ports does not come up. Where it stops, it names the command that ran and prints what Docker says about the two containers. A server whose development accounts hold no mail at all is filled from the corpus; one where any of them holds mail is left as it is. |
 | `cargo fmt --check`, `cargo clippy -D warnings` | Formatting and lints, with warnings refused. |
 | `cargo clippy --features screenshots` | The same over the build for screenshots, which no other step compiles. |
+| `cargo clippy --features clean` | The same over the application at its first start, which no other step compiles either. |
 | `cargo test --workspace` | Everything, including the tests that talk to that server. |
 | `cargo check --release` | That the release profile still compiles, which the debug one does not prove. |
 | `scripts/check-layering.sh` and its self-test | The boundaries, the permanent prohibitions, the content policy, and the anonymity rules—and then whether the gate would still refuse each of them. |
