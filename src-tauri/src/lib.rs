@@ -2,24 +2,14 @@
 // a server is in it all the same, unused: that is the build being what it is, not code to remove.
 #![cfg_attr(feature = "screenshots", allow(dead_code))]
 
-#[cfg(test)]
-mod account_tests;
 mod application;
 mod bootstrap;
 mod commands;
-#[cfg(test)]
-mod dev_mail_server;
 mod infrastructure;
 mod ports;
 mod read_model;
 #[cfg(test)]
-mod rendering_tests;
-#[cfg(test)]
-mod scale_tests;
-#[cfg(test)]
-mod sending_tests;
-#[cfg(test)]
-mod transcript_tests;
+mod testing;
 
 use application::settings::PendingGeometry;
 use bootstrap::Storage;

@@ -1763,7 +1763,7 @@ mod tests {
         //
         // What this does *not* check is `BEGIN IMMEDIATE`. It cannot: nothing in this transaction
         // reads before it writes, so a deferred one takes the same lock at the same moment and
-        // behaves identically. That invariant is held by a rule in `scripts/check-layering.sh`
+        // behaves identically. That invariant is held by a rule in `scripts/checks/layering.sh`
         // instead, precisely because whether a transaction reads first is the kind of thing a
         // later edit changes without anyone noticing.
         let db = TempProfile::new("waits");

@@ -2,7 +2,7 @@
 //!
 //! AppKit changes a running application's picture only through a call Rust marks `unsafe`. It is
 //! the only one here: the workspace denies `unsafe_code`, the function below alone allows it, and
-//! `scripts/check-layering.sh` refuses `unsafe` in every other file.
+//! `scripts/checks/layering.sh` refuses `unsafe` in every other file.
 
 use objc2::{AllocAnyThread, MainThreadMarker};
 use objc2_app_kit::{NSApplication, NSImage};

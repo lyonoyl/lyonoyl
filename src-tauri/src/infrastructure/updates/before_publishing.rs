@@ -3,7 +3,7 @@
 //! **Ignored in an ordinary run**, because on a machine that has not just made a release there is
 //! nothing to ask about. Two questions, each started by the script that needs the answer.
 //!
-//! [`every_copy_takes_the_release_on_this_disk`] is asked by `scripts/release-update.sh` once it has
+//! [`every_copy_takes_the_release_on_this_disk`] is asked by `scripts/release/update.sh` once it has
 //! made the release's files, the manifest and their seals, and before it says what to publish.
 //! What it refuses is what every installed copy would refuse — a manifest whose shape or size a copy
 //! does not read, a seal that does not hold, an archive that is not the one the manifest names or
@@ -11,11 +11,11 @@
 //! find wrong: a file the sums leave out, a sum that does not hold, a seal over other sums. Found
 //! here, once, rather than by every copy at the same moment after it was published.
 //!
-//! [`every_place_holds_the_release`] is asked by `scripts/release-check.sh` once the files are
-//! published: every file of the release brought back from each place the project publishes to,
-//! through the providers every copy asks with, held to the sums this machine sealed, and whether
-//! each place hands over the manifest made here yet. The manifest is what tells copies a release is
-//! out, so it goes out last, once this says every place holds every file.
+//! [`every_place_holds_the_release`] is asked by `scripts/release/check-published.sh` once the
+//! files are published: every file of the release brought back from each place the project
+//! publishes to, through the providers every copy asks with, held to the sums this machine sealed,
+//! and whether each place hands over the manifest made here yet. The manifest is what tells copies
+//! a release is out, so it goes out last, once this says every place holds every file.
 //!
 //! **What it cannot ask is the copies already out there.** The application inside is held to the
 //! signing requirement of the one it was packed from; a release signed under another identifier or
@@ -45,7 +45,7 @@ fn given(name: &str) -> String {
 }
 
 #[test]
-#[ignore = "asks about a release this machine has just made; started by scripts/release-update.sh"]
+#[ignore = "asks about a release this machine has just made; started by scripts/release/update.sh"]
 fn every_copy_takes_the_release_on_this_disk() {
     let public = given("LYONOYL_RELEASE_PUBKEY");
     let key = TheKey::written_as(&public).expect("the update key's public half");
@@ -131,7 +131,7 @@ fn every_copy_takes_the_release_on_this_disk() {
 }
 
 #[test]
-#[ignore = "asks every place what it holds of a release; started by scripts/release-check.sh"]
+#[ignore = "asks every place what it holds of a release; started by scripts/release/check-published.sh"]
 fn every_place_holds_the_release() {
     let key =
         TheKey::written_as(&given("LYONOYL_RELEASE_PUBKEY")).expect("the update key's public half");

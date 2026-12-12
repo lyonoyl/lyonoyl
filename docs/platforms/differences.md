@@ -35,7 +35,7 @@ What this page marks verified was run on these three. A release is the macOS bui
 | `linux.deb.depends` | the portal, a GTK or KDE backend, Zenity | The file dialog is an XDG portal over D-Bus, with Zenity where there is none |
 | `linux.rpm.depends` | the portal and Zenity | The same |
 
-`macOS.hardenedRuntime` is on by Tauri's default, which is what notarization requires, and `scripts/release-macos.sh` refuses a build without it.
+`macOS.hardenedRuntime` is on by Tauri's default, which is what notarization requires, and `scripts/release/macos.sh` refuses a build without it.
 
 **What the application weighs.** A release build for Apple Silicon is **24.6 MB** on disk, the whole `.app` bundle counted. Taken with `npm run app:build`, which is the same build the installers are cut from. The other two systems are not measured here.
 
@@ -186,7 +186,7 @@ Two rules follow:
 - **Secrets are created by the application, never by a test binary.** An item written by `cargo test` belongs to the test binary, and the application is a stranger to it from the first read. The local development accounts are added through the ordinary account form, like any other.
 - **Signing is what removes the dialog**, and a certificate is what makes a signature stable. Nothing else does: keeping secrets outside the keychain would trade a dialog for the one thing this product promises not to do.
 
-**A certificate is what makes the requirement stop moving.** Measured: signed with a certificate rather than ad-hoc, the designated requirement `codesign` records against a keychain item names the certificate instead of the binary, and is **byte for byte the same after a rebuild**—no `cdhash`, nothing derived from the bytes. That is the whole of why signing removes the dialog, and it holds for any certificate the system trusts for code signing. `scripts/holds-still.sh` is the same question asked of a build, and every signed build here runs it: `npm run app` with a certificate set up, `npm run app:dev-build`, and `npm run app:release:mac`.
+**A certificate is what makes the requirement stop moving.** Measured: signed with a certificate rather than ad-hoc, the designated requirement `codesign` records against a keychain item names the certificate instead of the binary, and is **byte for byte the same after a rebuild**—no `cdhash`, nothing derived from the bytes. That is the whole of why signing removes the dialog, and it holds for any certificate the system trusts for code signing. `scripts/lib/holds-still.sh` is the same question asked of a build, and every signed build here runs it: `npm run app` with a certificate set up, `npm run app:dev-build`, and `npm run app:release:mac`.
 
 **How a build is signed** is in [the development guide](../development/guide.md#signing-and-why-it-is-not-only-for-releases), and the identity it signs with is kept outside the tree. On a checkout nobody has set up, a development build is ad-hoc and asks as above.
 
@@ -243,7 +243,7 @@ Every system writes the same files: SQLCipher 4's format, every page encrypted w
 | Windows | OpenSSL 3.6 | Compiled from source into the build: Windows has no libcrypto of its own | reasoned |
 | Linux | OpenSSL 3.6 | Compiled from source into the build | reasoned |
 
-`a_database_another_build_wrote_opens_in_this_one` opens, under the library the system takes, a database each library wrote, the write-ahead log included. On every system, LIBSQLITE3_SYS_USE_PKG_CONFIG links a SQLCipher of the system's in place of the one built here; on macOS, OPENSSL_DIR, or OPENSSL_LIB_DIR with OPENSSL_INCLUDE_DIR, plain or prefixed with the target, sends SQLCipher to that library, which the Mac that built it has and another may not; and on Windows and Linux, OPENSSL_NO_VENDOR links the system's OpenSSL. The machine check refuses the variables, the provider test a test build made under them, and `scripts/release-macos.sh` an application that links anything outside the system; a build kept for this machine runs here with the library it was pointed at.
+`a_database_another_build_wrote_opens_in_this_one` opens, under the library the system takes, a database each library wrote, the write-ahead log included. On every system, LIBSQLITE3_SYS_USE_PKG_CONFIG links a SQLCipher of the system's in place of the one built here; on macOS, OPENSSL_DIR, or OPENSSL_LIB_DIR with OPENSSL_INCLUDE_DIR, plain or prefixed with the target, sends SQLCipher to that library, which the Mac that built it has and another may not; and on Windows and Linux, OPENSSL_NO_VENDOR links the system's OpenSSL. The machine check refuses the variables, the provider test a test build made under them, and `scripts/release/macos.sh` an application that links anything outside the system; a build kept for this machine runs here with the library it was pointed at.
 
 ## Asking where a file goes
 

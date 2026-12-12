@@ -118,7 +118,7 @@ Every choice in the settings takes effect at once and is kept.
 
 ## Updates
 
-On macOS, with **Check for updates automatically** on, Lyonoyl Mail asks the project's site once a day whether a newer version is out and offers it with its size. It installs one only when you press **Install**, and only when the download carries the project's signature. **Restart now** then starts the new version, and its notes say what changed. [The privacy notes](../../PRIVACY.md) say what the check sends. A copy built from source is brought up to date by building it again from the latest source.
+On macOS, with **Check for updates automatically** on, Lyonoyl Mail asks the project's site once a day whether a newer version is out and offers it with its size. It installs one only when you press **Install**, and only when the download carries the project's signature. **Restart now** then starts the new version, and its notes say what changed. [The privacy policy](https://lyonoyl.com/legal/privacy/privacy_policy) says what the check sends. A copy built from source is brought up to date by building it again from the latest source.
 
 ## Keep your mail safe
 
@@ -142,4 +142,4 @@ Your mail, your accounts, and your settings are kept in a folder [the platform d
 
 ## Get help
 
-A question or a problem goes to [the issue forms](../../SUPPORT.md), and the log sent with a report helps find the cause. A security flaw is reported privately, as [the security policy](../../SECURITY.md) says.
+A question or a problem goes to [the issue forms](../../.github/SUPPORT.md), and the log sent with a report helps find the cause. A security flaw is reported privately, as [the security policy](../../.github/SECURITY.md) says.

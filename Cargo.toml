@@ -24,7 +24,7 @@ panic = "unwind"
 [workspace.lints.rust]
 # No `unsafe` anywhere but one call: AppKit changes the picture of a running application in the Dock
 # only through a method Rust marks `unsafe`, and `src-tauri/src/infrastructure/app_icon/dock.rs`
-# allows it for that call alone. `forbid` would refuse that allow; `scripts/check-layering.sh`
+# allows it for that call alone. `forbid` would refuse that allow; `scripts/checks/layering.sh`
 # refuses `unsafe` in any other file.
 unsafe_code = "deny"
 

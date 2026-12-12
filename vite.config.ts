@@ -43,7 +43,7 @@ export default defineConfig(async () => ({
       happyDOM: { settings: { disableIframePageLoading: true } },
     },
     globals: true,
-    include: ["src/**/*.{test,spec}.{ts,tsx}", "scripts/**/*.test.mjs"],
+    include: ["src/**/*.{test,spec}.{ts,tsx}", "scripts/**/*.test.mjs", "tests/**/*.test.ts"],
   },
 
   resolve: {
@@ -51,6 +51,10 @@ export default defineConfig(async () => ({
       "@": path.resolve(import.meta.dirname, "./src"),
     },
   },
+
+  // The window's build lies in `target/` with Cargo's, so everything a build writes is in one
+  // folder. `frontendDist` in `src-tauri/tauri.conf.json` names the same place.
+  build: { outDir: "target/frontend" },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

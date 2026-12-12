@@ -1006,7 +1006,7 @@ mod tests {
     /// kept after.
     #[test]
     fn a_filed_message_is_let_go_once_the_account_is_read_back() {
-        if !crate::dev_mail_server::answering() {
+        if !crate::testing::dev_mail_server::answering() {
             eprintln!("the development mail server is not running; skipping");
             return;
         }
@@ -1029,7 +1029,7 @@ mod tests {
     /// leaves the account, and the window says to sign in again rather than nothing at all.
     #[test]
     fn a_refused_password_reaches_the_schedule_and_the_window_from_a_watch_and_from_a_pass() {
-        if !crate::dev_mail_server::answering() {
+        if !crate::testing::dev_mail_server::answering() {
             eprintln!("the development mail server is not running; skipping");
             return;
         }
@@ -1065,7 +1065,7 @@ mod tests {
     /// round that left it would keep everybody it went to on this device until a push came.
     #[test]
     fn a_round_lets_go_of_what_was_filed_before_it_once_its_pass_has_read_the_account() {
-        if !crate::dev_mail_server::answering() {
+        if !crate::testing::dev_mail_server::answering() {
             eprintln!("the development mail server is not running; skipping");
             return;
         }
@@ -1087,7 +1087,7 @@ mod tests {
     /// ends, so the message goes from this device in the same round rather than the next.
     #[test]
     fn a_round_files_a_copy_and_lets_its_message_go_before_it_ends() {
-        if !crate::dev_mail_server::answering() {
+        if !crate::testing::dev_mail_server::answering() {
             eprintln!("the development mail server is not running; skipping");
             return;
         }
@@ -1364,7 +1364,7 @@ mod tests {
     /// it hangs up.
     #[test]
     fn a_push_keeps_its_conversation_until_it_hangs_up() {
-        if !crate::dev_mail_server::answering() {
+        if !crate::testing::dev_mail_server::answering() {
             eprintln!("the development mail server is not running; skipping");
             return;
         }
@@ -1382,7 +1382,7 @@ mod tests {
     /// kept one, and one left kept would stay open beside every account until its next push.
     #[test]
     fn a_rounds_own_push_keeps_no_conversation() {
-        if !crate::dev_mail_server::answering() {
+        if !crate::testing::dev_mail_server::answering() {
             eprintln!("the development mail server is not running; skipping");
             return;
         }

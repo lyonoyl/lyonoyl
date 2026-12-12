@@ -83,7 +83,7 @@ npm run app:build
 | [Defenses](docs/security/defenses.md) | Every defense Lyonoyl Mail has, and the test or check that holds it |
 | [Development](docs/development/guide.md) | How to run, test and build Lyonoyl Mail with a mail server for development |
 | [Platforms](docs/platforms/differences.md) | Where macOS, Windows and Linux differ, and what the code does about it |
-| [Privacy](PRIVACY.md) | What reaches the project from your copy, and what its site keeps |
+| [Privacy](https://lyonoyl.com/legal/privacy/privacy_policy) | What reaches the project from your copy, and what its site keeps |
 | [Response budgets](docs/performance/response-budgets.md) | How long each action may take, and what was measured |
 | [Review checklists](docs/review-checklists/README.md) | What a review checks in mail handling, security, architecture and responsiveness |
 | [Sponsors](docs/sponsors/README.md) | The sponsor levels, and the badge that shows each |
@@ -92,11 +92,11 @@ npm run app:build
 
 ## Contributing
 
-Pull requests are welcome: [the contributing guide](CONTRIBUTING.md) says what one needs, and taking part means keeping to [the code of conduct](CODE_OF_CONDUCT.md). The [working contract](AGENTS.md) describes where code goes, what must never break, and the recipe for adding a feature end to end. The [development guide](docs/development/guide.md) explains how to run, test and build Lyonoyl Mail, and the checks to pass before opening a pull request.
+Pull requests are welcome: [the contributing guide](.github/CONTRIBUTING.md) says what one needs, and taking part means keeping to [the code of conduct](.github/CODE_OF_CONDUCT.md). The [working contract](AGENTS.md) describes where code goes, what must never break, and the recipe for adding a feature end to end. The [development guide](docs/development/guide.md) explains how to run, test and build Lyonoyl Mail, and the checks to pass before opening a pull request.
 
 ## Security
 
-Found a vulnerability? Report it privately, the way the [security policy](SECURITY.md) describes, rather than in a public issue. An idea that would make Lyonoyl Mail safer is an issue, opened as [getting help](SUPPORT.md) describes.
+Found a vulnerability? Report it privately, the way the [security policy](.github/SECURITY.md) describes, rather than in a public issue. An idea that would make Lyonoyl Mail safer is an issue, opened as [getting help](.github/SUPPORT.md) describes.
 
 ## Support the Project
 

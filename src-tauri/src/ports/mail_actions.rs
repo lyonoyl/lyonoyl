@@ -5,7 +5,7 @@
 //! resolved that late on purpose.
 //!
 //! The implementation is `infrastructure/imap/actions.rs`, and it is the one place in this
-//! application that changes somebody else's mailbox. The gate in `scripts/check-layering.sh`
+//! application that changes somebody else's mailbox. The gate in `scripts/checks/layering.sh`
 //! refuses `STORE`, `MOVE`, `EXPUNGE` and `APPEND` everywhere except there.
 
 use thiserror::Error;
@@ -30,7 +30,7 @@ pub enum ServerAction<'a> {
     /// what is taken away. Told one at a time, every message opens the folder again and is a command
     /// of its own, each a trip to the server and back: over a server a fifth of a second away,
     /// marking 150 read takes 68 s told so and 7.8 s told a round at a time
-    /// (`marking_read_over_a_slow_server_alone_and_together` in `account_tests.rs`).
+    /// (`marking_read_over_a_slow_server_alone_and_together` in `testing/accounts.rs`).
     SetFlags {
         mailbox: &'a str,
         /// At least one, each a message of its own.
@@ -51,7 +51,7 @@ pub enum ServerAction<'a> {
     /// Several in one mailbox go as one mark and one removal. Told one at a time, every message is
     /// four commands, each a trip to the server and back: over a server a fifth of a second away, a
     /// trash of 150 takes 129 s told so and 10.9 s told a round at a time
-    /// (`erasing_over_a_slow_server_alone_and_together` in `account_tests.rs`).
+    /// (`erasing_over_a_slow_server_alone_and_together` in `testing/accounts.rs`).
     Erase {
         mailbox: &'a str,
         /// At least one, each a message of its own.

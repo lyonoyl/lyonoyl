@@ -19,8 +19,8 @@ So there is one script per **role**:
 | | Runs on | Its job |
 | --- | --- | --- |
 | `prepare-host.sh` | The host, a Mac | Makes the key, and packs what has to travel into a guest |
-| `prepare-linux-vm.sh` | Inside the Linux guest | Opens it to SSH with that key and installs what a build needs |
-| `prepare-windows-vm.ps1` | Inside the Windows guest | Opens it to SSH with that key |
+| `prepare-linux.sh` | Inside the Linux guest | Opens it to SSH with that key and installs what a build needs |
+| `prepare-windows.ps1` | Inside the Windows guest | Opens it to SSH with that key |
 
 On a host that is not a Mac, the two guest scripts are unaffected; only the disc-building step in `prepare-host.sh` has nowhere to run, and it says so and names what to use instead.
 
@@ -59,7 +59,7 @@ No paid runner, no subscription, and no signing certificate is involved in measu
 ### 0. On your machine: make the key and the disc
 
 ```bash
-bash scripts/prepare-host.sh --for windows     # or --for linux, or --for both
+bash scripts/vm/prepare-host.sh --for windows     # or --for linux, or --for both
 ```
 
 It makes `~/.ssh/id_lyonoyl_vm` if it is not there yet—an ed25519 key with no passphrase, because these guests are driven without a person present and a passphrase means answering a prompt at every connection. It opens throwaway machines behind a local port forward and nothing else, and it is not the key you push with.
@@ -94,12 +94,12 @@ In UTM, attach the `.iso` from step 0 as a CD/DVD drive, then open it in the gue
 **Linux**: open the disc in the file manager, right-click inside it, **Open in Terminal**, then:
 
 ```bash
-bash prepare-linux-vm.sh --nopasswd-sudo
+bash prepare-linux.sh --nopasswd-sudo
 ```
 
 `bash`, not `./`—a mounted disc is read-only and usually marked no-exec, and running the file directly fails for a reason that has nothing to do with the script.
 
-**Windows**: open the disc and **right-click `prepare-windows-vm.cmd` → Run as administrator**. That is the whole of it.
+**Windows**: open the disc and **right-click `prepare-windows.cmd` → Run as administrator**. That is the whole of it.
 
 The launcher is there because the window Windows opens by default is `cmd`, where a `.ps1` cannot simply be typed, and because the disc is not always drive `D:`. It works from a double-click, from `cmd`, and from PowerShell alike, refuses to run unelevated with a sentence saying so, and finds the script and the key by its own path rather than by a letter.
 
@@ -204,7 +204,7 @@ Each of these reports itself somewhere other than where it happens, which is wha
 
 **Windows: the key is not read from the profile.** For an account in the Administrators group, sshd reads `C:\ProgramData\ssh\administrators_authorized_keys` and ignores `~\.ssh\authorized_keys` completely. It also ignores that file unless Administrators and SYSTEM are the only ones who can write it—and the rights have to be granted **by SID**, because on a localized Windows those two group names are translated and a grant by name fails while looking like it worked.
 
-**Windows: the firewall rule covers the wrong network.** The rule the OpenSSH capability leaves behind applies to the **Private** profile. Step 4 then changes the network, and the adapter that appears is classified **Public**—so a running `sshd`, listening on `0.0.0.0:22`, is blocked, and the only symptom is a connection that opens and never receives a banner. `prepare-windows-vm.ps1` sets the rule to every profile and checks that it took. Where a guest's rule covers only Private:
+**Windows: the firewall rule covers the wrong network.** The rule the OpenSSH capability leaves behind applies to the **Private** profile. Step 4 then changes the network, and the adapter that appears is classified **Public**—so a running `sshd`, listening on `0.0.0.0:22`, is blocked, and the only symptom is a connection that opens and never receives a banner. `prepare-windows.ps1` sets the rule to every profile and checks that it took. Where a guest's rule covers only Private:
 
 ```powershell
 Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -Profile Any
@@ -212,7 +212,7 @@ Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -Profile Any
 
 **Windows: a native program writing to the error stream is not failing.** Driving a build over SSH through PowerShell with `$ErrorActionPreference = 'Stop'` and `2>&1`, the first line `cargo` prints about updating its index becomes a terminating error, and the run dies before the compiler starts. Read the exit code instead, and set the preference back to `Continue` around anything native.
 
-**Windows: a script that is not ASCII is read as something else.** Windows PowerShell 5.1—the one that ships with Windows 11—reads a file with no byte order mark as ANSI rather than UTF-8. A UTF-8 em dash decoded that way becomes three characters, the last of which is a right double quote, and PowerShell accepts that as a string delimiter. One of them unbalances every quote below it, and the parse error is reported dozens of lines further down, on a line that is perfectly correct. ASCII decodes identically either way, so `scripts/prepare-windows-vm.ps1` stays ASCII and `scripts/check-layering.sh` fails if a byte above 0x7F appears in any `.ps1`, `.cmd`, or `.bat` under `scripts/`.
+**Windows: a script that is not ASCII is read as something else.** Windows PowerShell 5.1—the one that ships with Windows 11—reads a file with no byte order mark as ANSI rather than UTF-8. A UTF-8 em dash decoded that way becomes three characters, the last of which is a right double quote, and PowerShell accepts that as a string delimiter. One of them unbalances every quote below it, and the parse error is reported dozens of lines further down, on a line that is perfectly correct. ASCII decodes identically either way, so `scripts/vm/prepare-windows.ps1` stays ASCII and `scripts/checks/layering.sh` fails if a byte above 0x7F appears in any `.ps1`, `.cmd`, or `.bat` under `scripts/`.
 
 Checking a PowerShell script with `pwsh` on macOS does not catch this: that parser reads UTF-8, so it sees the file the way it was written rather than the way Windows will.
 

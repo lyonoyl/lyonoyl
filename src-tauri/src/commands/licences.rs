@@ -2,7 +2,7 @@
 //!
 //! Every permissive licence in the tree asks for the same thing, and it is the only thing they ask
 //! for: the notice travels with the code. So it travels — collected at build time by
-//! `scripts/collect-licences.sh`, committed, and embedded here.
+//! `scripts/licences/collect.sh`, committed, and embedded here.
 //!
 //! Embedded rather than fetched or read from beside the binary: a notice that can go missing is a
 //! notice that will, and an installation with the code and without the licence is the one state
@@ -15,9 +15,9 @@ use crate::commands::error::{CommandError, ErrorCode};
 
 /// The list as it was collected.
 ///
-/// Written by `scripts/collect-licences.sh`, committed, and rebuilt by `scripts/preflight.sh`, which
+/// Written by `scripts/licences/collect.sh`, committed, and rebuilt by `scripts/checks/preflight.sh`, which
 /// fails on any difference: a dependency added without its notice ships without its licence.
-pub(crate) const COLLECTED: &str = include_str!("../../licences.json");
+pub(crate) const COLLECTED: &str = include_str!("../../licences/collected.json");
 
 /// One notice, and what it covers.
 #[derive(Debug, Clone, Serialize, TS, serde::Deserialize)]

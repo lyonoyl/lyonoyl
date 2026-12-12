@@ -1,7 +1,7 @@
 # A mail server for development and tests: Dovecot for reading, Postfix for sending.
 #
 #   docker compose -f docker/mail-server/compose.yml up -d --build --wait
-#   scripts/reset-mail-server.sh
+#   scripts/mail-server/reset.sh
 #
 # Reachable from this machine only, without encryption: IMAP at 127.0.0.1:1143 and submission at
 # 127.0.0.1:1587. Any user name works; the password is always `lyonoyl`. A message submitted to an

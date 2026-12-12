@@ -1,6 +1,6 @@
 //! A mailbox on the development server that holds the message corpus, for one test.
 //!
-//! The development accounts hold the corpus only once `scripts/reset-mail-server.sh` has filled
+//! The development accounts hold the corpus only once `scripts/mail-server/reset.sh` has filled
 //! them, and from then on they hold whatever a person clicked. A test that reads them is a test of
 //! that afternoon: on a server started fresh they hold nothing, and the test fails for a reason
 //! that has nothing to do with what it checks. So a test that needs mail to read names a mailbox of
@@ -263,7 +263,7 @@ fn filled(runtime: &tokio::runtime::Runtime, address: &str, corpus: &[Vec<u8>]) 
 ///
 /// IMAP has no way to ask for this. A removed message keeps its number, and the inbox can be
 /// neither deleted nor renamed — Dovecot refuses both. On the development server a user's mail is
-/// one directory, and removing it is how `scripts/reset-mail-server.sh` starts every account over.
+/// one directory, and removing it is how `scripts/mail-server/reset.sh` starts every account over.
 fn start_over(address: &str) {
     let removed = std::process::Command::new("docker")
         .args(["exec", SERVER, "rm", "-rf", "--"])
@@ -443,7 +443,7 @@ fn a_mailbox_holds_the_corpus_only_exactly_as_filling_it_leaves_it() {
 
 #[test]
 fn a_mailbox_is_filled_with_the_corpus_once_and_started_over_when_it_holds_anything_else() {
-    if !crate::dev_mail_server::answering() {
+    if !crate::testing::dev_mail_server::answering() {
         eprintln!("the development mail server is not running; skipping");
         return;
     }
