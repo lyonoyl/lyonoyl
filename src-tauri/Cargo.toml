@@ -205,7 +205,7 @@ rustix = { version = "1", default-features = false, features = ["std", "process"
 
 # Where SQLCipher takes its ciphers from, and the one place that decides it. Every system writes the
 # same files, SQLCipher 4's format, and `encryption_tests.rs` opens what each library wrote. The
-# provider test's constant there, `scripts/check-machine.mjs`, `scripts/release-macos.sh`,
+# provider test's constant there, `scripts/checks/machine.mjs`, `scripts/release/macos.sh`,
 # `docs/platforms/differences.md`, the threat model, the defenses, item 9 of the security checklist
 # and the two licence comments name the library each system takes, and change with this table.
 #

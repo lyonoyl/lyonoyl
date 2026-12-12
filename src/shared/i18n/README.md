@@ -1,6 +1,6 @@
 # Interface text
 
-Everything a person reads in the interface lives here. Nothing outside this directory holds copy, and nothing outside it imports a catalog directly—`scripts/check-layering.sh` fails a build that tries.
+Everything a person reads in the interface lives here. Nothing outside this directory holds copy, and nothing outside it imports a catalog directly—`scripts/checks/layering.sh` fails a build that tries.
 
 ```
 locales/en.json     the source language: keys are defined here
@@ -22,7 +22,7 @@ The settings list every language under the name it gives itself, with its code b
 
 ## Adding a language
 
-Copy `locales/en.json` to `locales/<tag>.json`, translate the values, and put its `$name` in its place in the order `catalog.test.ts` writes out. The README shows a flag for every catalog: add the language to `LANGUAGE_FLAGS` in `scripts/check-readme.py`, with its flag and English name, and its flag to the README's line of languages in the order of the English names, or `scripts/check-layering.sh` refuses the change. `<tag>` is a BCP-47 tag: `de`, `pt-BR`, `zh-Hans`.
+Copy `locales/en.json` to `locales/<tag>.json`, translate the values, and put its `$name` in its place in the order `catalog.test.ts` writes out. The README shows a flag for every catalog: add the language to `LANGUAGE_FLAGS` in `scripts/checks/readme.py`, with its flag and English name, and its flag to the README's line of languages in the order of the English names, or `scripts/checks/layering.sh` refuses the change. `<tag>` is a BCP-47 tag: `de`, `pt-BR`, `zh-Hans`.
 
 Two keys in the file are not text but metadata:
 
@@ -62,4 +62,4 @@ Then run `npm test`. `catalog.test.ts` fails by name on:
 - **Three things a person reads are not catalog text** ([the working contract](../../../AGENTS.md), invariant 16): the product name *Lyonoyl Mail*; what a mail server or a message supplies—a folder's own name, a subject; and the licenses of the code the product ships, shown word for word as their authors wrote them. Everything around a license—the heading, the hint, the button, the count—is catalog text like any other.
 - **A catalog is data, never markup.** Values are rendered as React text nodes; nothing here may reach `dangerouslySetInnerHTML`, or a translation becomes an injection point.
 - **Failures are addressed by code.** The native core sends an `ErrorCode`, never a sentence, and a different failure gets a different code. Add the code to `ERROR_MESSAGE_KEYS` in `errors.ts` and the text to every catalog—`tsc` refuses to compile until you do. The `message` the core sends is written in English at the place it is raised and is never displayed.
-- **Text in the markup is caught mechanically.** `scripts/check-layering.sh` reads every component for a sentence written between tags and for a literal `aria-label`, `placeholder`, `title`, or `alt`. A key that does not exist fails `tsc`; a translation that is missing fails `catalog.test.ts`; text that never asked for a key fails the gate.
+- **Text in the markup is caught mechanically.** `scripts/checks/layering.sh` reads every component for a sentence written between tags and for a literal `aria-label`, `placeholder`, `title`, or `alt`. A key that does not exist fails `tsc`; a translation that is missing fails `catalog.test.ts`; text that never asked for a key fails the gate.

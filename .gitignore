@@ -2,7 +2,6 @@
 
 ### Built here
 /target/
-/dist/
 node_modules/
 /src-tauri/gen/schemas/
 __pycache__/
@@ -44,9 +43,14 @@ GEMINI.md
 # No workflows: the checks run locally. Everything in .github/ is ignored but the community files
 # GitHub reads, so a tool cannot add a workflow unasked.
 .github/*
+!.github/CODE_OF_CONDUCT.md
+!.github/CONTRIBUTING.md
 !.github/FUNDING.yml
+!.github/GOVERNANCE.md
 !.github/ISSUE_TEMPLATE/
 !.github/PULL_REQUEST_TEMPLATE.md
+!.github/SECURITY.md
+!.github/SUPPORT.md
 !.github/VULNERABILITY_REPORT.yml
 
 ### Anything that identifies anybody

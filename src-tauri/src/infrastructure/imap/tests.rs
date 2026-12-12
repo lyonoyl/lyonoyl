@@ -37,7 +37,7 @@ fn account(username: &str, password: &str) -> ImapAccount {
 /// Whether the development mail server is running. Its tests are skipped when it is not, so a
 /// checkout without Docker still has a green suite.
 fn server_is_running() -> bool {
-    crate::dev_mail_server::answering()
+    crate::testing::dev_mail_server::answering()
 }
 
 fn configured_account(host: &str, port: u16, encryption: Encryption) -> MailAccount {

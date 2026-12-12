@@ -21,7 +21,7 @@ The preflight needs more than a build:
 | `cargo-about` | 0.9.2, the one the license list is collected with | `cargo install cargo-about --locked --version 0.9.2` |
 | Python 3 and git | any current | the Xcode Command Line Tools on macOS, the system's packages on Linux |
 
-`npm run check:machine` asks whether this machine has all of it, the Windows row aside, and names what is missing with how to get it; the preflight asks the same as its first step. `npm run app:build` and `npm run app:dev-build` ask the first table, and refuse what sends SQLCipher to another library, before they build, as `node scripts/check-machine.mjs --build` does.
+`npm run check:machine` asks whether this machine has all of it, the Windows row aside, and names what is missing with how to get it; the preflight asks the same as its first step. `npm run app:build` and `npm run app:dev-build` ask the first table, and refuse what sends SQLCipher to another library, before they build, as `node scripts/checks/machine.mjs --build` does.
 
 ## Running it
 
@@ -51,7 +51,7 @@ Finished builds:
 
 ### macOS: the keychain and development builds
 
-Every account keeps its password in the system store, the three development accounts `scripts/reset-mail-server.sh` fills included: there is no development bypass, and the application holds no password of its own. The build for screenshots is apart from this, and holds nobody's mail: [A build for screenshots](#a-build-for-screenshots).
+Every account keeps its password in the system store, the three development accounts `scripts/mail-server/reset.sh` fills included: there is no development bypass, and the application holds no password of its own. The build for screenshots is apart from this, and holds nobody's mail: [A build for screenshots](#a-build-for-screenshots).
 
 macOS asks before letting a development build read a password back, because every `cargo build` produces an ad-hoc signature the system treats as a new application. **Signing with a certificate is what stops it, and `npm run app` does that**—see below. On a checkout with no certificate set up, expect the dialog and answer it with **Always Allow**, which holds until the next Rust rebuild.
 
@@ -63,13 +63,13 @@ Connecting the application to a real mailbox to debug synchronization is how a d
 
 ```bash
 docker compose -f docker/mail-server/compose.yml up -d --build --wait
-scripts/reset-mail-server.sh                   # every development mailbox back to the corpus
-scripts/seed-mail-server.sh you@example.com 50 # a larger mailbox, 50 copies of the corpus
+scripts/mail-server/reset.sh                   # every development mailbox back to the corpus
+scripts/mail-server/seed.sh you@example.com 50 # a larger mailbox, 50 copies of the corpus
 ```
 
 It reads on `127.0.0.1:1143` and takes mail to send on `127.0.0.1:1587`, both without encryption, which the client accepts for loopback addresses and nothing else. Any address works as a user name—its mailbox is made the first time it is used—and the password is always `lyonoyl`. It advertises `CONDSTORE`, `QRESYNC`, and `SPECIAL-USE`, so all three synchronization strategies can be exercised against it.
 
-**The tests do not read the development accounts.** A test that needs mail signs in as an address of its own and fills that mailbox itself—`corpus-…@lyonoyl.local` with the corpus, over IMAP, left alone while it holds the corpus byte for byte from the first UID, and started over and filled again when it holds anything else—so a server started on an empty volume is enough for the whole suite. The development accounts are for a person looking at the application. `scripts/reset-mail-server.sh --if-fresh` fills them only when none of them holds a message in any folder and empties nothing; `scripts/preflight.sh` runs it that way.
+**The tests do not read the development accounts.** A test that needs mail signs in as an address of its own and fills that mailbox itself—`corpus-…@lyonoyl.local` with the corpus, over IMAP, left alone while it holds the corpus byte for byte from the first UID, and started over and filled again when it holds anything else—so a server started on an empty volume is enough for the whole suite. The development accounts are for a person looking at the application. `scripts/mail-server/reset.sh --if-fresh` fills them only when none of them holds a message in any folder and empties nothing; `scripts/checks/preflight.sh` runs it that way.
 
 **It relays nowhere.** Sending asks you to sign in first, and takes recipients at `example.com`, `example.net`, `example.org`, `lyonoyl.local`, `first-domain.test`, and `second-domain.test` only. Each message is filed in the inbox that signs in as the address it was sent to. Any other recipient is refused while the message is still being addressed, so nothing sent here reaches anybody.
 
@@ -80,7 +80,7 @@ docker logs -f lyonoyl-mail-submission    # "status=sent (250 2.0.0 ... Saved)" 
 docker exec lyonoyl-mail-server doveadm search -u kappa@second-domain.test mailbox INBOX all
 ```
 
-`scripts/reset-mail-server.sh` drops anything still waiting to be delivered before it empties the mailboxes, so a reset leaves nothing behind that arrives afterwards.
+`scripts/mail-server/reset.sh` drops anything still waiting to be delivered before it empties the mailboxes, so a reset leaves nothing behind that arrives afterwards.
 
 Stop it with `docker compose -f docker/mail-server/compose.yml down -v`; the `-v` throws the mailboxes away as well.
 
@@ -101,7 +101,7 @@ Stop it with `docker compose -f docker/mail-server/compose.yml down -v`; the `-v
 - **It touches nothing of the real application's.** Its profile is `~/Library/Application Support/Lyonoyl Mail Screenshots`, its secrets are kept in memory while it runs, and the system's store is never asked, it never looks for an update, and the system knows it as another application, `com.lyonoyl.mail.screenshots`, so it runs beside the real one.
 - **It is left at `target/screenshots/Lyonoyl Mail.app`.** Opening it again plays the scene again, dated from that moment. An application `app:build` left in `target/release/bundle/` is set aside while it builds and put back.
 
-The scenes are in `mocks/screenshots/`, a folder each, named by language; `en` is the one there is, and it is played unless another is named: `npm run app:screenshots -- --<language>` plays `mocks/screenshots/<language>`. A folder holds `scene.json`, and beside it whatever its messages written in HTML show. The test suite reads and plays every folder there, so a scene that would be refused is refused by `scripts/preflight.sh` before anybody builds it.
+The scenes are in `mocks/screenshots/`, a folder each, named by language; `en` is the one there is, and it is played unless another is named: `npm run app:screenshots -- --<language>` plays `mocks/screenshots/<language>`. A folder holds `scene.json`, and beside it whatever its messages written in HTML show. The test suite reads and plays every folder there, so a scene that would be refused is refused by `scripts/checks/preflight.sh` before anybody builds it.
 
 | Field | What it holds |
 | --- | --- |
@@ -123,23 +123,23 @@ A field nothing reads, an address that is not one, an answer to nothing, and a f
 
 ## Before a commit
 
-`scripts/preflight.sh` must be green before every commit, and it is the whole answer: nothing else runs anywhere, on any machine but this one. It fails the run rather than warning: a failed step is recorded and the steps after it still run, so the summary names every failure. Two things stop it outright: a tool it needs and cannot find, at the first step, and a mail server it cannot start, at the second—a check that skips itself and reports green is the fault it refuses.
+`scripts/checks/preflight.sh` must be green before every commit, and it is the whole answer: nothing else runs anywhere, on any machine but this one. It fails the run rather than warning: a failed step is recorded and the steps after it still run, so the summary names every failure. Two things stop it outright: a tool it needs and cannot find, at the first step, and a mail server it cannot start, at the second—a check that skips itself and reports green is the fault it refuses.
 
-**It ends with a summary.** Every step, passed or failed, with how long it took, and under a failed one what failed: for the two test suites, every failed test, grouped by the test program or the file it is in, with where it stopped, the first lines of what it said, and why where the reason is one the summary knows—a mail server that stopped, a connection to it that never completed, a machine with no port left. `scripts/failed-tests.mjs` reads what the suites wrote: the Rust suite's whole output stays in `target/preflight/rust-tests.log` and the component suite's report in `target/preflight/frontend-tests.json`. The Rust suite runs with `--no-fail-fast`, so a failed test program does not keep the ones after it from running.
+**It ends with a summary.** Every step, passed or failed, with how long it took, and under a failed one what failed: for the two test suites, every failed test, grouped by the test program or the file it is in, with where it stopped, the first lines of what it said, and why where the reason is one the summary knows—a mail server that stopped, a connection to it that never completed, a machine with no port left. `scripts/checks/failed-tests.mjs` reads what the suites wrote: the Rust suite's whole output stays in `target/preflight/rust-tests.log` and the component suite's report in `target/preflight/frontend-tests.json`. The Rust suite runs with `--no-fail-fast`, so a failed test program does not keep the ones after it from running.
 
 | What it asks | Why it is in the list |
 | --- | --- |
-| This machine | `scripts/check-machine.mjs`: everything the steps below call, asked at once, each missing thing with how to get it—the two tables in [What a build needs](#what-a-build-needs). The `rustc` first on PATH must be rustup's own, since only it honors `rust-toolchain.toml`, and a newer clippy refuses this tree on lints the pinned one lacks. It refuses an environment that sends SQLCipher to another library, as [What encrypts the databases](../platforms/differences.md#what-encrypts-the-databases) says. On a Mac that has run 49.7 days without a restart, it watches for 35 seconds whether the system still clears closed connections: one that keeps them hangs new connections at random, the tests' to the mail server among them, so it says to restart the Mac. |
+| This machine | `scripts/checks/machine.mjs`: everything the steps below call, asked at once, each missing thing with how to get it—the two tables in [What a build needs](#what-a-build-needs). The `rustc` first on PATH must be rustup's own, since only it honors `rust-toolchain.toml`, and a newer clippy refuses this tree on lints the pinned one lacks. It refuses an environment that sends SQLCipher to another library, as [What encrypts the databases](../platforms/differences.md#what-encrypts-the-databases) says. On a Mac that has run 49.7 days without a restart, it watches for 35 seconds whether the system still clears closed connections: one that keeps them hangs new connections at random, the tests' to the mail server among them, so it says to restart the Mac. |
 | The development mail server | Alone, the tests that ask a real mail server what it did skip themselves and pass when nothing answers, so this run starts the server itself and sets `LYONOYL_MAIL_SERVER_REQUIRED=1`, which turns each of those skips into a failure. It asks Docker first, and stops at once, saying which, when that gets no answer within 20 seconds or Docker refuses this user. It then starts the server, waits up to 180 seconds for it to report healthy, and stops if either of its two ports does not come up. Where it stops, it names the command that ran and prints what Docker says about the two containers. A server whose development accounts hold no mail at all is filled from the corpus; one where any of them holds mail is left as it is. |
 | `cargo fmt --check`, `cargo clippy -D warnings` | Formatting and lints, with warnings refused. |
 | `cargo clippy --features screenshots` | The same over the build for screenshots, which no other step compiles. |
 | `cargo clippy --features clean` | The same over the application at its first start, which no other step compiles either. |
 | `cargo test --workspace` | Everything, including the tests that talk to that server. |
 | `cargo check --release` | That the release profile still compiles, which the debug one does not prove. |
-| `scripts/check-layering.sh` and its self-test | The boundaries, the permanent prohibitions, the content policy, and the anonymity rules—and then whether the gate would still refuse each of them. |
+| `scripts/checks/layering.sh` and its self-test | The boundaries, the permanent prohibitions, the content policy, and the anonymity rules—and then whether the gate would still refuse each of them. |
 | `npm run typecheck`, `npm test` | The types and the component suite. |
 | The generated bindings | Regenerated and compared, so a DTO that drifted cannot be committed. |
-| The license list | Rebuilt from the tree and compared with what is committed: a dependency arrives with its license rather than announcing it. Then the window is built in memory and every package in it must have a notice in the list. A package that publishes no license file stops the collector; its project's notice goes in `src-tauri/licences-copied/` and is named in `scripts/collect-npm-licences.mjs`. |
+| The license list | Rebuilt from the tree and compared with what is committed: a dependency arrives with its license rather than announcing it. Then the window is built in memory and every package in it must have a notice in the list. A package that publishes no license file stops the collector; its project's notice goes in `src-tauri/licences/copied/` and is named in `scripts/licences/collect-npm.mjs`. |
 | `cargo audit --deny yanked`, `npm audit --audit-level=high` | An advisory published against something already here—on the npm side, one rated high or critical—and a crate pulled from the registry. |
 | `npm run build` | The bundle built rather than only checked. |
 | `npx tauri build` | The application, built the way `npm run app:build` builds it: linked, with the frontend it carries, and on macOS packed as the `.app` with its icons and resources. A check that compiles is not a build that builds. |
@@ -173,7 +173,7 @@ touch "<data directory>/logs/detail"   # a person who has never opened one
 
 The file is read at startup, which is also the only way to turn it up on the run where the profile will not open—and that is the run where it is wanted. It stays up for as long as the file is there, and removing it turns it back down.
 
-**Why updating mail takes as long as it does is a question the journal answers.** At `detail`, every pass records what it cost in `took`—`saidHello` of it opening connections, and `inList`, `inFolders`, `inBackfill`, and `inBodies` by phase—beside `opened`, which is how many times the application said hello to a server during it, split by phase the same way in `onList` to `onBodies`, and `readers`, how many connections read its folders at once: with more than one, the phases are added up over them and come to more than `took`. A pass that read its inbox records in `inboxAt` when the inbox was written down, counted as the phases are, from when the account's reading began; on a pass started by a server saying mail arrived, that is when the mail reaches the window, while a round and a press of refresh tell the window when they end. A round records its own total and how many accounts it read at once, and every watch records what it heard—`arrived`, `changed`, `quiet`, `cannotPush`, or `failed`—and how long it `lasted`, which says when a server spoke of new mail. Every build records a mail server that stops answering: `server.paused` says in `for` how long no new connection is opened to it before one probe goes, and `server.resumed` says in `after` how long it was silent once it answers. `scripts/where-the-time-went.sh` reads the newest journal and prints them; it takes `LYONOYL_LOGS` for a directory somewhere else.
+**Why updating mail takes as long as it does is a question the journal answers.** At `detail`, every pass records what it cost in `took`—`saidHello` of it opening connections, and `inList`, `inFolders`, `inBackfill`, and `inBodies` by phase—beside `opened`, which is how many times the application said hello to a server during it, split by phase the same way in `onList` to `onBodies`, and `readers`, how many connections read its folders at once: with more than one, the phases are added up over them and come to more than `took`. A pass that read its inbox records in `inboxAt` when the inbox was written down, counted as the phases are, from when the account's reading began; on a pass started by a server saying mail arrived, that is when the mail reaches the window, while a round and a press of refresh tell the window when they end. A round records its own total and how many accounts it read at once, and every watch records what it heard—`arrived`, `changed`, `quiet`, `cannotPush`, or `failed`—and how long it `lasted`, which says when a server spoke of new mail. Every build records a mail server that stops answering: `server.paused` says in `for` how long no new connection is opened to it before one probe goes, and `server.resumed` says in `after` how long it was silent once it answers. `scripts/dev/where-the-time-went.sh` reads the newest journal and prints them; it takes `LYONOYL_LOGS` for a directory somewhere else.
 
 `opened` is the number that decides the rest. The rule it exists for is in [the response budgets](../performance/response-budgets.md): a unit of work may not carry its own connection. A pass says `opened` as many as its `readers`—one, and up to four for a pass somebody asked for—and more only where a failure made it start a conversation again. One over six folders that says `opened=7` is opening one per folder; one that says `opened=57` is opening one per message as well.
 
@@ -234,9 +234,9 @@ Three scripts build the machines the other two engines run on, and [the virtual 
 
 | | Run it | What it does |
 | --- | --- | --- |
-| `scripts/prepare-host.sh` | On your machine | Makes the key the guests will trust, and gathers the script and the public key into a folder and an `.iso` to carry in |
-| `scripts/prepare-linux-vm.sh` | Once, inside the Linux guest | SSH with that key, the Tauri build dependencies, Rust, Node |
-| `scripts/prepare-windows-vm.ps1` | Once, inside the Windows guest, elevated | SSH with that key, and PowerShell as the shell a session is given |
+| `scripts/vm/prepare-host.sh` | On your machine | Makes the key the guests will trust, and gathers the script and the public key into a folder and an `.iso` to carry in |
+| `scripts/vm/prepare-linux.sh` | Once, inside the Linux guest | SSH with that key, the Tauri build dependencies, Rust, Node |
+| `scripts/vm/prepare-windows.ps1` | Once, inside the Windows guest, elevated | SSH with that key, and PowerShell as the shell a session is given |
 
 Each guest script checks every step after taking it and stops at the first that did not hold, and each is safe to run again. The first one has to be run by a person at the guest's own keyboard: until it has, there is no way in—which is what it is for.
 
@@ -248,7 +248,7 @@ The interface is built on shadcn/ui, and shadcn/ui is copied in rather than inst
 npx shadcn@latest add <component>
 ```
 
-It writes into `src/shared/ui/primitives/`, as `components.json` says. If it adds `shadcn` to `package.json` or `@import "shadcn/tailwind.css"` to `src/index.css`, take both out again: a variant the new component uses and `src/index.css` does not hold yet is copied there from that stylesheet. The notice for everything copied is `src-tauri/licences-copied/shadcn-ui.md`, and the license list `scripts/preflight.sh` rebuilds carries it.
+It writes into `src/shared/ui/primitives/`, as `components.json` says. If it adds `shadcn` to `package.json` or `@import "shadcn/tailwind.css"` to `src/index.css`, take both out again: a variant the new component uses and `src/index.css` does not hold yet is copied there from that stylesheet. The notice for everything copied is `src-tauri/licences/copied/shadcn-ui.md`, and the license list `scripts/checks/preflight.sh` rebuilds carries it.
 
 ## A crate's new version
 
@@ -256,17 +256,17 @@ It writes into `src/shared/ui/primitives/`, as `components.json` says. If it add
 
 **An urgent fix is taken by naming it.** `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update -p <crate> --precise <version>` takes that version however new it is; without the variable, Cargo refuses even a version named exactly. The fix's own new dependencies come in with it, each named with its age as Cargo locks them, so the lock's diff is read before it is committed.
 
-**That file is everyone's, and holds nothing else.** A setting of your own—a runner that signs above all, since it names an identity—goes in `.cargo/local.toml`, which git ignores and the shared file reads when it is there, and the shared file's setting wins over anything in it. `scripts/check-layering.sh` refuses the shared file holding anything more, the setting cut below a week or gone, and a file tracked under any other `.cargo/`.
+**That file is everyone's, and holds nothing else.** A setting of your own—a runner that signs above all, since it names an identity—goes in `.cargo/local.toml`, which git ignores and the shared file reads when it is there, and the shared file's setting wins over anything in it. `scripts/checks/layering.sh` refuses the shared file holding anything more, the setting cut below a week or gone, and a file tracked under any other `.cargo/`.
 
 ## Signing, and why it is not only for releases
 
 **The keychain is the reason a development build is signed**, and not distributing anything. An unsigned build is named to the system by the hash of its own binary, so every rebuild is a new application, the keychain stops recognizing it, and it can end up unable to read the key its own databases are encrypted under. Signed, it is named by the bundle and the certificate instead, and that name does not move. [The platform differences](../platforms/differences.md) carry the measurement.
 
-`scripts/holds-still.sh` is that property as a check: it asks what a build is named by and refuses one named by a hash. Everything below runs it, because "it is signed" is a different claim—a signature can still leave the hash in the name.
+`scripts/lib/holds-still.sh` is that property as a check: it asks what a build is named by and refuses one named by a hash. Everything below runs it, because "it is signed" is a different claim—a signature can still leave the hash in the name.
 
-**`npm run app` signs what it launches**, which is where this matters most—a session of hot reloading is a rebuild every few minutes, and an unsigned rebuild is a new application to the keychain. Tauri only signs when it bundles and `tauri dev` never bundles, so the build and the launch are taken apart by a runner: `scripts/dev-runner-macos.sh` builds, signs, and then launches. Tauri is handed a process either way.
+**`npm run app` signs what it launches**, which is where this matters most—a session of hot reloading is a rebuild every few minutes, and an unsigned rebuild is a new application to the keychain. Tauri only signs when it bundles and `tauri dev` never bundles, so the build and the launch are taken apart by a runner: `scripts/dev/runner-macos.sh` builds, signs, and then launches. Tauri is handed a process either way.
 
-That runner is a shell script and the keychain it exists for is macOS's, so `scripts/dev.mjs` hands it to Tauri on macOS and nowhere else—Windows and Linux get an ordinary `tauri dev`. On macOS without a certificate set up, the runner says so at every rebuild and carries on as an ordinary `cargo`: a development session is not worth stopping over.
+That runner is a shell script and the keychain it exists for is macOS's, so `scripts/dev/app.mjs` hands it to Tauri on macOS and nowhere else—Windows and Linux get an ordinary `tauri dev`. On macOS without a certificate set up, the runner says so at every rebuild and carries on as an ordinary `cargo`: a development session is not worth stopping over.
 
 **The identifier is the part that is easy to get wrong.** A bare binary's identity is its file name unless it is told otherwise, so a signed `lyonoyl` would be a *different* application from `Lyonoyl Mail.app` and would need its own permission. The runner names it with the bundle's own identifier, read from `tauri.conf.json` so the two cannot drift apart, and then both carry the same rule byte for byte—one answer covers everything.
 
@@ -280,7 +280,7 @@ That runner is a shell script and the keychain it exists for is macOS's, so `scr
 ~/.config/lyonoyl/signing.env      chmod 600
 ```
 
-`LYONOYL_SIGNING_ENV` names another path for it. Each value in single quotes—a certificate name holds spaces and parentheses, and a line that does not quote it is a shell syntax error about a parenthesis. The first is all a development build needs; the next three are what notarizing a release needs on top; the next two are the update key, which `scripts/make-update-key.sh` writes there itself. Every build made with the file compiles the public half in, a development build as well, so a development build asks about updates like any other copy, and a signed one is offered a newer release once there is one. The last two are the client Google issued the project, which a build signs people in to Google as—[signing in to Google](#signing-in-to-google) says what they do:
+`LYONOYL_SIGNING_ENV` names another path for it. Each value in single quotes—a certificate name holds spaces and parentheses, and a line that does not quote it is a shell syntax error about a parenthesis. The first is all a development build needs; the next three are what notarizing a release needs on top; the next two are the update key, which `scripts/release/make-update-key.sh` writes there itself. Every build made with the file compiles the public half in, a development build as well, so a development build asks about updates like any other copy, and a signed one is offered a newer release once there is one. The last two are the client Google issued the project, which a build signs people in to Google as—[signing in to Google](#signing-in-to-google) says what they do:
 
 | Name | What it is | Needed for |
 | --- | --- | --- |
@@ -340,7 +340,7 @@ What a copy fetches is two small files—`updates/v1/macos/latest.json` and its 
 ### The key, once
 
 ```
-scripts/make-update-key.sh
+scripts/release/make-update-key.sh
 ```
 
 It makes the key outside this tree—`~/.config/lyonoyl/update.key`, locked with a password the tool asks for at the terminal—and adds `LYONOYL_UPDATE_PUBKEY` and `LYONOYL_UPDATE_KEY_PATH` to the identity file. Every build made from then on compiles the public half in, and **a copy takes an update sealed by that key and by no other, for as long as it exists**: a second key is a release every installed copy refuses, and so is a lost one. Keep the key and its password somewhere that outlives this machine. The script refuses to run over a key that is there, or one the identity file already names, and refuses a key that opens with no password.
@@ -359,7 +359,7 @@ A release command names the system, then the processor as Apple, Microsoft and N
 | `npm run app:release:mac:both` | Both, one full build after the other, each with an image of its own |
 | `npm run app:release:mac:arm64:notes`, `:mac:x64:notes`, `:mac:both:notes` | The release: the same, laid out for publishing with the version's notes |
 
-The version is the tree's own: `[workspace.package] version` in `Cargo.toml`, repeated in `package.json` and `tauri.conf.json`, which `src/app/release.test.ts` holds equal. A release says the version and the processor first. A processor other than this Mac's own needs Rust's library for it, and the release names the one to add before it starts.
+The version is the tree's own: `[workspace.package] version` in `Cargo.toml`, repeated in `package.json` and `tauri.conf.json`, which `tests/repository/release.test.ts` holds equal. A release says the version and the processor first. A processor other than this Mac's own needs Rust's library for it, and the release names the one to add before it starts.
 
 1. **The notes**, in `publish/<version>/` at the root of the tree, which git leaves out: `notes.json`, a non-empty text under the name of every catalog in `src/shared/i18n/locales/`, which a copy shows in the language its user chose, and `release.md`, the text of the GitHub release, in English. Notes that leave a catalog out or name a language without one are refused.
 2. **The release**, from the commit to publish, with `:notes`. Before anything is built it refuses a tree with changes not committed and a missing note, and asks for the update key's password once, trying it on a throwaway file. It ends with *Updates: on*; one made without the key ends with *Updates: off*, and nothing made from it is ever updated in place. Everything of the version is then in `publish/<version>/`:
@@ -375,8 +375,8 @@ The version is the tree's own: `[workspace.package] version` in `Cargo.toml`, re
 
    Once it is laid out, the code every copy runs reads all of it back: the seals, the manifest, the sums and every file they name, and the application inside each archive, its signature, its version and the processors it holds code for.
 3. **The GitHub release**, by hand: tagged `v<version>` at the commit it was built from and titled `Lyonoyl Mail <version>`, with `release.md` as its text and every file in `files/`. GitHub archives the tag's source itself.
-4. **`scripts/release-check.sh <version>`**, which brings every file back through the site, the way a copy asks, and holds each to the sums sealed here.
-5. **The manifest, last**: the site answering for `updates/v1/macos/` with what is in `manifest/`, and `scripts/release-check.sh <version>` once more, which says it is out. A manifest out before its files sends every copy after a file that is not there.
+4. **`scripts/release/check-published.sh <version>`**, which brings every file back through the site, the way a copy asks, and holds each to the sums sealed here.
+5. **The manifest, last**: the site answering for `updates/v1/macos/` with what is in `manifest/`, and `scripts/release/check-published.sh <version>` once more, which says it is out. A manifest out before its files sends every copy after a file that is not there.
 
 **What the site must do** is answer for each of those paths over HTTPS, with the file itself or by redirecting the copy, in a chain of at most ten addresses, the first included, and with no bot check or challenge in front of it: a copy is not a browser.
 

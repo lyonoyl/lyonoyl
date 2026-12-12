@@ -2,7 +2,7 @@
 #
 # A setting that is yours alone, a runner that signs above all, since it names an identity, goes in
 # `.cargo/local.toml` beside this file. Git ignores that one, and this file reads it when it is
-# there; whatever it says, the setting below wins over it. `scripts/check-layering.sh` refuses
+# there; whatever it says, the setting below wins over it. `scripts/checks/layering.sh` refuses
 # anything in this file but that include and the setting, so nothing personal is committed here.
 include = [{ path = "local.toml", optional = true }]
 

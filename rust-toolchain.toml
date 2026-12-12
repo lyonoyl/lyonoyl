@@ -7,8 +7,8 @@
 # `rustup` reads this and installs what it names, so a checkout on a machine that has never built
 # this gets the right compiler and the components the checks and the build need, clippy among them.
 #
-# Raising it is a change like any other: bump the version, run `scripts/preflight.sh`, and fix what
-# the new release has started refusing.
+# Raising it is a change like any other: bump the version, run `scripts/checks/preflight.sh`, and
+# fix what the new release has started refusing.
 #
 # `llvm-tools` is here because the release build strips debug information with `rust-objcopy`, which
 # comes from it and from nothing else. A toolchain without it strips nothing: the run aborts looking

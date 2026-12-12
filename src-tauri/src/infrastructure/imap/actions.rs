@@ -442,7 +442,7 @@ where
 /// Carries out one instruction on a session that is already open.
 ///
 /// Free and generic over the stream so that a scripted server can drive it: what this sends is
-/// asserted byte for byte in `transcript_tests`, which is the only way to see the difference
+/// asserted byte for byte in `testing::transcripts`, which is the only way to see the difference
 /// between a command that names a message and one that names a position.
 pub(crate) async fn carry_out_on<S>(
     session: &mut async_imap::Session<S>,

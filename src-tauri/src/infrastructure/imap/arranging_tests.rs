@@ -17,7 +17,7 @@ use lyonoyl_domain::message::UidValidity;
 
 /// Whether the development mail server is running. Its tests are skipped when it is not.
 fn server_is_running() -> bool {
-    crate::dev_mail_server::answering()
+    crate::testing::dev_mail_server::answering()
 }
 
 /// One runtime for every test here, as the application has one.

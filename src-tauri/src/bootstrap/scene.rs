@@ -8,7 +8,7 @@
 //! application's identity are all its own. What a person asks the window for still goes where it
 //! would: a link, the pictures in a message, the settings a domain publishes for its mail.
 //!
-//! The scene is the folder the build carries as `scene`, which `scripts/screenshots.mjs` puts
+//! The scene is the folder the build carries as `scene`, which `scripts/dev/screenshots.mjs` puts
 //! there from `mocks/screenshots/`; `docs/development/guide.md` says what it may hold.
 
 use secrecy::SecretString;

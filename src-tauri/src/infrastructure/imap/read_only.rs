@@ -1,6 +1,6 @@
 //! The catch that stops a debugging session from deleting someone's mail.
 //!
-//! `scripts/check-layering.sh` refuses some of the commands that change a mailbox, spelled out or
+//! `scripts/checks/layering.sh` refuses some of the commands that change a mailbox, spelled out or
 //! called the plain way in a file they do not belong in, which is the first line and the cheap one.
 //! This is the second, and the one every command meets: the bytes on their way to the server are
 //! read, and a command that would change the mailbox never leaves the machine — whoever wrote it,
@@ -41,7 +41,7 @@
 //!
 //! What an acting connection can still do that the list does not hold is fetch a whole message in a
 //! mailbox it opened for writing, and so mark the message read. The guard reads no further than the
-//! command, so it cannot tell that fetch from one that marks nothing. `scripts/check-layering.sh`
+//! command, so it cannot tell that fetch from one that marks nothing. `scripts/checks/layering.sh`
 //! refuses `BODY[` written in capitals in a string, since one word is all that separates such a
 //! fetch from the ones this adapter sends, and nothing checks `RFC822`, `RFC822.TEXT` or `BINARY[`,
 //! which mark a message read as well. In what ships, nothing is fetched on an acting connection.

@@ -1,24 +1,24 @@
 # Defenses
 
-Every defense Lyonoyl Mail has, each beside what holds it: a test that fails without it, or a file that refuses its absence—`scripts/check-layering.sh` for the rules a test cannot hold, and `scripts/preflight.sh`, which runs both before every commit. A test named here is a Rust test unless a test file is named instead. `src/app/defenses.test.ts` fails when a row names a test or a file the tree no longer has. What each defense is against, and what is not covered, is in [the threat model](threat-model.md).
+Every defense Lyonoyl Mail has, each beside what holds it: a test that fails without it, or a file that refuses its absence—`scripts/checks/layering.sh` for the rules a test cannot hold, and `scripts/checks/preflight.sh`, which runs both before every commit. A test named here is a Rust test unless a test file is named instead. `tests/repository/defenses.test.ts` fails when a row names a test or a file the tree no longer has. What each defense is against, and what is not covered, is in [the threat model](threat-model.md).
 
 ## A message cannot run code
 
 | Defense | Held by |
 | --- | --- |
-| A message's HTML is cleaned in Rust, and the window parses none of it | `scripts/check-layering.sh`, `no_message_in_the_corpus_produces_anything_that_runs`, `a_message_written_only_in_html_still_gets_a_preview_and_it_is_text` |
-| The body reaches the frame only through the application's own scheme, never as text across IPC and never through `srcdoc` | `scripts/check-layering.sh`, `every_answer_carries_the_headers_that_make_it_safe_to_look_at` |
+| A message's HTML is cleaned in Rust, and the window parses none of it | `scripts/checks/layering.sh`, `no_message_in_the_corpus_produces_anything_that_runs`, `a_message_written_only_in_html_still_gets_a_preview_and_it_is_text` |
+| The body reaches the frame only through the application's own scheme, never as text across IPC and never through `srcdoc` | `scripts/checks/layering.sh`, `every_answer_carries_the_headers_that_make_it_safe_to_look_at` |
 | Every answer of that scheme carries its own policy: no script, no network, no frame, nothing but its own pictures | `the_policy_says_no_to_everything_and_spells_out_the_three_style_directives`, `what_is_not_a_document_is_served_under_a_policy_that_permits_nothing` |
-| Every message is drawn in one frame, `<iframe sandbox="" referrerpolicy="no-referrer">` with no `allow-*`, in the reader and beneath a message being forwarded alike | `src/features/message-reader/MessageBody.test.tsx`, `src/features/composer/ForwardedOriginal.test.tsx`, `scripts/check-layering.sh` |
-| The application's own policy is never `null`, in development too, and lets no frame or picture from the web in | `scripts/check-layering.sh` |
+| Every message is drawn in one frame, `<iframe sandbox="" referrerpolicy="no-referrer">` with no `allow-*`, in the reader and beneath a message being forwarded alike | `src/features/message-reader/MessageBody.test.tsx`, `src/features/composer/ForwardedOriginal.test.tsx`, `scripts/checks/layering.sh` |
+| The application's own policy is never `null`, in development too, and lets no frame or picture from the web in | `scripts/checks/layering.sh` |
 | Each render answers to a name of its own, 32 random bytes, only while its message is open | `names_are_never_shared_between_renders`, `a_name_answers_while_the_message_is_open_and_not_after` |
-| A script cannot be put into every frame, under any of the names Tauri ships that ability under | `scripts/check-layering.sh` |
+| A script cannot be put into every frame, under any of the names Tauri ships that ability under | `scripts/checks/layering.sh` |
 | The window holds exactly the permissions it uses, and none by default | `src/shared/ipc/capability.test.ts` |
 | A link handed to the system opens only after its real address is shown, read by the same parser that opens it | `the_host_a_person_is_asked_about_is_the_host_that_opens`, `an_address_nothing_can_read_is_not_offered` |
 | An address written alone in text opens only as `mailto:` and the address itself, a name of ASCII letters, digits and `._+-` and a domain of letters, digits, dots and hyphens, so it carries no header and no second address | `every_shared_example_is_found_as_written_and_opens_what_it_says`, `src/shared/ui/links.test.ts` |
 | A link in a message's text is drawn left to right and set apart, so a character that turns text around cannot show one address over the one that opens | `an_address_after_a_character_that_turns_text_around_is_drawn_as_it_opens` |
 | An address a message names is shown without the characters that turn text around, so one built for them cannot read as somebody else's | `an_address_is_shown_without_the_characters_that_turn_text_around` |
-| `unsafe` Rust stands in one file, for one call into AppKit | `scripts/check-layering.sh` |
+| `unsafe` Rust stands in one file, for one call into AppKit | `scripts/checks/layering.sh` |
 
 ## The mail is not lost
 
@@ -30,12 +30,12 @@ Every defense Lyonoyl Mail has, each beside what holds it: a test that fails wit
 | A removal reported for the folder being closed is never applied to the next | `what_left_one_mailbox_is_not_taken_for_what_left_the_next` |
 | A message is named by an id of its own, never by the number a server gave it | `a_message_has_no_uid_column` |
 | What arrives is written together with how far the folder was read, in one transaction | `arrivals_are_applied_together_with_the_new_cursor` |
-| Drafts, the outbox, and the settings are written with `synchronous = FULL`, and every write begins `IMMEDIATE` | `applies_pragmas_to_every_pooled_connection`, `scripts/check-layering.sh` |
+| Drafts, the outbox, and the settings are written with `synchronous = FULL`, and every write begins `IMMEDIATE` | `applies_pragmas_to_every_pooled_connection`, `scripts/checks/layering.sh` |
 | A message is in the outbox before the call that wrote it answers | `a_message_is_committed_before_the_call_that_wrote_it_answers` |
 | A message a server took is never handed over again | `a_message_is_taken_to_be_handed_over_once`, `a_message_a_round_took_and_never_finished_is_never_handed_over_again` |
 | A message the outbox gives back returns to the drafts whole, with its files | `a_message_that_came_back_brings_the_files_it_carried`, `a_message_comes_back_whole_or_not_at_all` |
 | What is being written is kept as a draft when the application ends | `a_note_is_written_down_as_a_draft_when_the_application_ends` |
-| A connection opened to read cannot change a mailbox, whatever command it is handed; a mailbox is made, renamed, or deleted only over a connection opened for that one change a person asked for, which changes no message and opens no mailbox, not even to read it; and no connection names a message by its position or expunges one it did not name | `a_command_that_changes_the_server_never_leaves_the_machine`, `nothing_may_replace_a_message_whatever_it_was_opened_for_or_names_it_by`, `a_connection_opened_to_read_opens_a_mailbox_only_to_read_it`, `only_a_connection_opened_to_arrange_makes_renames_or_deletes_a_mailbox`, `a_connection_opened_to_arrange_changes_no_message_and_opens_no_mailbox`, `even_a_connection_opened_to_act_may_not_name_a_message_by_its_position`, `a_bare_expunge_is_refused_on_every_connection_there_is`, `scripts/check-layering.sh` |
+| A connection opened to read cannot change a mailbox, whatever command it is handed; a mailbox is made, renamed, or deleted only over a connection opened for that one change a person asked for, which changes no message and opens no mailbox, not even to read it; and no connection names a message by its position or expunges one it did not name | `a_command_that_changes_the_server_never_leaves_the_machine`, `nothing_may_replace_a_message_whatever_it_was_opened_for_or_names_it_by`, `a_connection_opened_to_read_opens_a_mailbox_only_to_read_it`, `only_a_connection_opened_to_arrange_makes_renames_or_deletes_a_mailbox`, `a_connection_opened_to_arrange_changes_no_message_and_opens_no_mailbox`, `even_a_connection_opened_to_act_may_not_name_a_message_by_its_position`, `a_bare_expunge_is_refused_on_every_connection_there_is`, `scripts/checks/layering.sh` |
 | A folder name never ends the command that carries it and begins another: it goes to the server quoted, in the protocol's own spelling for names, where every character outside printable ASCII is written as printable text, and a quoted name no line can carry sends nothing; a name holding a control character is refused before that, since nobody could tell it from the name without one | `a_line_break_or_another_control_character_is_no_part_of_a_name`, `a_name_no_line_can_carry_sends_nothing`, `a_quote_or_a_backslash_in_a_name_is_quoted_as_the_protocol_quotes_it` |
 | Only a folder the server does not mark for a purpose is renamed or deleted, never the inbox, nor the inbox handed to the server under another spelling; and a folder is not deleted while a message is still on its way out of it, whose filing is sent at once instead | `the_inbox_and_a_folder_the_server_marks_are_never_renamed_or_deleted`, `the_inbox_is_neither_renamed_nor_deleted_whatever_it_is_spelled_like`, `a_folder_a_message_is_still_leaving_is_not_deleted_and_the_message_goes_at_the_next_push`, `a_filing_out_of_a_folder_the_server_has_not_carried_out_holds_its_deletion_back`, `a_delete_waiting_or_sent_back_to_be_found_holds_a_folders_deletion_back_and_a_flag_does_not`, `a_filing_out_of_a_folder_held_back_for_a_moment_is_due_again_once_hurried` |
 | A folder is deleted from its server only once its name is typed, under the sentence saying its messages go with it, and the panel can be neither cancelled nor left once the server is asked | `src/features/mailbox-tree/DeleteFolder.test.tsx` |
@@ -59,8 +59,8 @@ Every defense Lyonoyl Mail has, each beside what holds it: a test that fails wit
 
 | Defense | Held by |
 | --- | --- |
-| Passwords and the database key live only in the system's keychain, or on a Linux desktop without one in a file a master password opens | `scripts/check-layering.sh` |
-| Every page of every database is encrypted, by the system's CommonCrypto on macOS and by OpenSSL built in on Windows and Linux, and a file opens only under the key it was written with | `a_file_does_not_open_under_a_key_it_was_not_written_under`, `the_databases_are_encrypted_by_the_library_this_system_is_built_with`, `scripts/check-machine.mjs`, `scripts/release-macos.sh` |
+| Passwords and the database key live only in the system's keychain, or on a Linux desktop without one in a file a master password opens | `scripts/checks/layering.sh` |
+| Every page of every database is encrypted, by the system's CommonCrypto on macOS and by OpenSSL built in on Windows and Linux, and a file opens only under the key it was written with | `a_file_does_not_open_under_a_key_it_was_not_written_under`, `the_databases_are_encrypted_by_the_library_this_system_is_built_with`, `scripts/checks/machine.mjs`, `scripts/release/macos.sh` |
 | Message bodies are sealed again inside that, under a key of their own | `another_key_does_not_open_it`, `bytes_that_were_never_sealed_do_not_open` |
 | The data folder and its databases are this person's alone | `a_database_is_unreadable_by_anybody_else_from_the_first_run`, `the_data_directory_is_this_persons_alone_however_it_was_made` |
 | What SQLite sorts stays in memory, and what it frees is overwritten | `keeps_what_it_sorts_in_memory_and_overwrites_what_it_frees` |
@@ -105,7 +105,7 @@ Every defense Lyonoyl Mail has, each beside what holds it: a test that fails wit
 
 | Defense | Held by |
 | --- | --- |
-| A file is saved only through the system's dialog and opened only from a copy the core writes: no path comes from the window | `scripts/check-layering.sh` |
+| A file is saved only through the system's dialog and opened only from a copy the core writes: no path comes from the window | `scripts/checks/layering.sh` |
 | A saved file's name is made rather than taken: every character that reorders text goes, and a name Windows keeps for a device is refused | `every_character_that_reorders_text_is_removed`, `a_name_windows_keeps_for_a_device_is_not_offered` |
 | A saved file never keeps a leading dot | `a_space_between_the_dots_does_not_keep_one_of_them` |
 | A saved file carries the mark of a download, on macOS and on Windows | `a_file_saved_out_of_a_message_carries_the_mark_of_a_download`, `a_file_saved_out_of_a_message_carries_the_mark_of_the_internet_on_windows` |
@@ -134,7 +134,7 @@ Every defense Lyonoyl Mail has, each beside what holds it: a test that fails wit
 | A header naming a crowd reaches the window as a hundred addresses and a number, none of them longer than an address can be | `a_header_naming_a_crowd_is_shown_as_its_first_hundred_and_a_number`, `what_is_longer_than_an_address_can_be_is_counted_and_not_shown` |
 | Finding an address written alone, and where the columns of a text matter, costs what the text's length costs, in the core and in the composer | `text_made_of_almost_names_costs_what_its_length_costs`, `finding_where_columns_matter_costs_what_the_text_s_length_costs`, `src/shared/ui/links.test.ts` |
 | Marks after an address are left behind in one pass, and a stretch of text is read for at most four beginnings that open nothing, in the core and in the composer | `a_run_of_marks_after_an_address_costs_what_its_length_costs`, `a_stretch_of_beginnings_that_open_nothing_costs_what_its_length_costs`, `src/shared/ui/links.test.ts` |
-| A message the parser panics on costs only itself, and the pass goes on | `a_message_the_parser_panics_on_is_read_once_and_whoever_asked_goes_on`, `scripts/check-layering.sh` |
+| A message the parser panics on costs only itself, and the pass goes on | `a_message_the_parser_panics_on_is_read_once_and_whoever_asked_goes_on`, `scripts/checks/layering.sh` |
 | An answer from a mail server is bounded in what it makes the application hold | `an_answer_past_what_it_may_hold_is_refused` |
 | A host that trickles is given up on, and so is a server that never greets | `a_host_that_keeps_trickling_is_given_up_on_all_the_same`, `a_server_that_takes_the_connection_and_never_greets_is_given_up_on` |
 | A mail server that keeps talking instead of answering what it was told is given up on | `a_server_that_keeps_talking_instead_of_answering_is_not_listened_to_for_ever`, `a_server_that_keeps_talking_instead_of_answering_the_search_adds_no_copy`, `a_server_that_keeps_talking_instead_of_answering_a_change_is_not_listened_to_for_ever`, `a_change_not_asked_or_not_confirmed_ends_the_conversation_without_a_sign_out` |
@@ -172,9 +172,9 @@ Every defense Lyonoyl Mail has, each beside what holds it: a test that fails wit
 
 | Defense | Held by |
 | --- | --- |
-| Every check here runs before every commit, on the machine making it, and nothing runs anywhere else | `scripts/preflight.sh` |
-| Each prohibition is refused by what it does rather than how it is spelled, and every rule a planted file can trip is fed one it must refuse | `scripts/check-layering.sh`, `scripts/check-layering.test.sh` |
-| Every license the application ships is collected from the tree, the C code inside crates included, and none stops the product being sold | `nothing_in_the_tree_is_licensed_in_a_way_this_product_cannot_be_sold_under`, `a_refused_licence_is_caught_in_either_spelling`, `scripts/collect-vendored-licences.mjs` |
-| Nothing in the tree identifies anybody, and a database kept as a fixture holds no file, table, column, row, or page but those the generator writes | `scripts/check-anonymity.py`, `a_database_another_build_wrote_opens_in_this_one` |
-| Advisories against what the tree holds are read on every run | `scripts/preflight.sh` |
-| A crate version is taken only once it has been public for seven days, unless the lock already holds it, and the shared Cargo configuration that says so holds nothing of anybody's own | `.cargo/config.toml`, `scripts/check-layering.sh`, `scripts/check-layering.test.sh` |
+| Every check here runs before every commit, on the machine making it, and nothing runs anywhere else | `scripts/checks/preflight.sh` |
+| Each prohibition is refused by what it does rather than how it is spelled, and every rule a planted file can trip is fed one it must refuse | `scripts/checks/layering.sh`, `scripts/checks/layering.test.sh` |
+| Every license the application ships is collected from the tree, the C code inside crates included, and none stops the product being sold | `nothing_in_the_tree_is_licensed_in_a_way_this_product_cannot_be_sold_under`, `a_refused_licence_is_caught_in_either_spelling`, `scripts/licences/collect-vendored.mjs` |
+| Nothing in the tree identifies anybody, and a database kept as a fixture holds no file, table, column, row, or page but those the generator writes | `scripts/checks/anonymity.py`, `a_database_another_build_wrote_opens_in_this_one` |
+| Advisories against what the tree holds are read on every run | `scripts/checks/preflight.sh` |
+| A crate version is taken only once it has been public for seven days, unless the lock already holds it, and the shared Cargo configuration that says so holds nothing of anybody's own | `.cargo/config.toml`, `scripts/checks/layering.sh`, `scripts/checks/layering.test.sh` |
