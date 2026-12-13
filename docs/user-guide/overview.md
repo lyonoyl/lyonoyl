@@ -6,7 +6,7 @@ This guide takes you from installing Lyonoyl Mail to reading and writing mail, a
 
 **On macOS 13 Ventura or later**, download the disk image from [the latest release](https://github.com/lyonoyl/lyonoyl/releases/latest): the file ending in `macos-arm64.dmg` for a Mac with Apple silicon, or the one ending in `macos-x64.dmg` for a Mac with an Intel processor. Open it, drag Lyonoyl Mail onto Applications as its window shows, and start it from there. The release is signed and notarized.
 
-**On Windows 11 and on Linux**, Lyonoyl Mail is built from its source on the machine that runs it. [The development guide](../development/guide.md#what-a-build-needs) lists what each system needs and says where the build leaves the application, and [the platform differences](../platforms/differences.md#what-is-supported) say which versions it runs on and what another Linux distribution needs.
+**On Windows 11 and on Linux**, Lyonoyl Mail is built from its source on the machine that runs it. [The build guide](../building/overview.md) lists what each system needs, the commands that build it, and where each leaves the application, and [the platform differences](../platforms/differences.md#what-is-supported) say which versions it runs on and what another Linux distribution needs.
 
 ## The first start
 

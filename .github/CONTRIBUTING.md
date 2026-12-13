@@ -6,7 +6,8 @@ Pull requests are welcome. Taking part means keeping to [the code of conduct](CO
 
 - **Start from the latest commit** of the default branch, and bring your branch up to it again before you open a pull request: the working contract may have changed since, and a pull request is judged by the rules as they stand.
 - The [working contract](../AGENTS.md) says where code goes, what must never break, which test fits which job, and the order a feature is built in. It holds for code written by people and by tools alike.
-- The [development guide](../docs/development/guide.md) says how to run, test, and build Lyonoyl Mail, and how to start the mail server the tests need.
+- The [build guide](../docs/building/overview.md) says what each system needs to build Lyonoyl Mail, and the commands that build it.
+- The [development guide](../docs/development/guide.md) says how to run and test it, and how to start the mail server the tests need.
 - The [architecture overview](../docs/architecture/overview.md) says how it is put together.
 - **A change larger than a fix starts as an issue**, with the form *An idea*, so that what it does is agreed before the work is done.
 
