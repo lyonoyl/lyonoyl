@@ -239,6 +239,8 @@ It asks for each tool first, installs only what is missing, and asks again after
 
 A debug build of the whole application then takes about five minutes on four cores, and leaves roughly 19 GB free on a 40 GB disk. The release builds `npm run app:release:all` leaves there take 2.7 GB for arm64 and 1.4 GB for x64, and Visual Studio's C++ tools, those for x64 included, 3.1 GB.
 
+Windows Update restarts the guest on its own whenever it judges nobody is using it, and a session over SSH does not count as using it, so a build there can stop halfway with its connection closed. `npm run app:release:all` waits for the guest and makes that build again; a build run by hand is run again.
+
 ---
 
 ## When you are done

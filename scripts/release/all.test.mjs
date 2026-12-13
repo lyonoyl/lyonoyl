@@ -5,7 +5,7 @@ import { devNull, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { BUILDS, CONTAINER_RUNS, GUEST_RUNS, SSH_LOST, chosen, filesOf, fromWords, guestProblem, madeBefore, signedWords, sourceOf, table, titleOf, whereMade } from "./all.mjs";
+import { BUILDS, CONTAINER_RUNS, GUEST_RUNS, SSH_LOST, chosen, filesOf, fromWords, guestProblem, madeBefore, madeInTheGuest, signedWords, sourceOf, table, titleOf, whereMade } from "./all.mjs";
 
 const names = (builds) => builds.map(titleOf);
 const build = (system, processor) => BUILDS.find((one) => one.system === system && one.processor === processor);
@@ -172,6 +172,57 @@ describe("why a step in the guest failed", () => {
     const code = await new Promise((done) => spawn("ssh", [...options, "127.0.0.1", "exit 0"], { stdio: "ignore" }).on("close", done));
     server.close();
     expect(code).toBe(SSH_LOST);
+  });
+});
+
+describe("a build in the guest that loses the guest", () => {
+  const lost = { problem: guestProblem(SSH_LOST, { doing: "built", failed: "" }), lost: true };
+  const made = { from: "the folder it was brought back to" };
+  const gone = "Windows 11 ARM64 did not answer over SSH within 30 min";
+
+  /** Answers each attempt in turn from `answers`, and the wait with `cameBack`, counting both and what is said. */
+  const fakes = (answers, cameBack = null) => {
+    const calls = { attempts: 0, waits: 0, said: 0 };
+    return {
+      calls,
+      attempt: async () => answers[calls.attempts++],
+      back: async () => {
+        calls.waits++;
+        return cameBack;
+      },
+      say: () => calls.said++,
+    };
+  };
+
+  it("is made once, with no wait, where the guest stays", async () => {
+    const fake = fakes([made]);
+    expect(await madeInTheGuest(fake.attempt, fake.back, fake.say)).toEqual(made);
+    expect(fake.calls).toEqual({ attempts: 1, waits: 0, said: 0 });
+  });
+
+  it("is not made again where the build itself failed in a guest that stayed", async () => {
+    const failed = { problem: "the release failed: its last lines are above, and in its log" };
+    const fake = fakes([failed, made]);
+    expect(await madeInTheGuest(fake.attempt, fake.back, fake.say)).toEqual(failed);
+    expect(fake.calls).toEqual({ attempts: 1, waits: 0, said: 0 });
+  });
+
+  it("is made again, once, after waiting for the guest to answer again", async () => {
+    const fake = fakes([lost, made]);
+    expect(await madeInTheGuest(fake.attempt, fake.back, fake.say)).toEqual(made);
+    expect(fake.calls).toEqual({ attempts: 2, waits: 1, said: 1 });
+  });
+
+  it("is not made a third time where the guest goes away again", async () => {
+    const fake = fakes([lost, lost, made]);
+    expect(await madeInTheGuest(fake.attempt, fake.back, fake.say)).toEqual(lost);
+    expect(fake.calls).toEqual({ attempts: 2, waits: 1, said: 1 });
+  });
+
+  it("says why the build stopped and why the guest did not come back, and is not made again", async () => {
+    const fake = fakes([lost, made], gone);
+    expect(await madeInTheGuest(fake.attempt, fake.back, fake.say)).toEqual({ problem: `${lost.problem}, and ${gone}` });
+    expect(fake.calls).toEqual({ attempts: 1, waits: 1, said: 1 });
   });
 });
 

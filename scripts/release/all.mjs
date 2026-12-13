@@ -23,11 +23,13 @@
 // Windows is the guest `docs/platforms/virtual-machines.md` builds, which SSH reaches as
 // `lyonoyl-windows`, or as LYONOYL_WINDOWS_SSH names, and UTM knows as "Windows 11 ARM64", or as
 // LYONOYL_WINDOWS_VM names. A guest that is off is started, and shut down again once its builds are
-// done; one that stops answering in the middle of a build, as Windows does when it restarts, is waited
-// for again before the next. Before each build, `scripts/dev/windows-toolchain.ps1` installs what the tree asks for that
-// the guest has not got. The tree goes to `Development\lyonoyl` in the profile of the account SSH
-// signs in as, where `target` is kept from one run to the next: OpenSSL alone takes a quarter of an
-// hour to build there.
+// done. Windows restarts on its own to finish its updates whenever it judges nobody uses it, and a
+// guest reached only over SSH never seems used: a build that loses the guest is made again, once,
+// when the guest answers again, and a guest still lost is waited for before the next build. Before
+// each build, `scripts/dev/windows-toolchain.ps1` installs what the tree asks for that the guest has
+// not got. The tree goes to `Development\lyonoyl` in the profile of the account SSH signs in as,
+// where `target` is kept from one run to the next: OpenSSL alone takes a quarter of an hour to build
+// there.
 //
 // Linux is `docker/linux-build/Dockerfile`, built for each processor, x64 under Rosetta. The tree, the
 // toolchain and the build live in a volume for each, `lyonoyl-linux-arm64` and `lyonoyl-linux-x64`,
@@ -73,8 +75,12 @@ export const SYSTEM_OF = { darwin: "macos", win32: "windows", linux: "linux" };
 const GUEST = { ssh: process.env.LYONOYL_WINDOWS_SSH || "lyonoyl-windows", vm: process.env.LYONOYL_WINDOWS_VM || "Windows 11 ARM64" };
 const UTMCTL = "/Applications/UTM.app/Contents/MacOS/utmctl";
 
-/** How long the guest may take to answer once started, and to stop once told to, in seconds. */
+/**
+ * How long the guest may take to answer once started, to answer again once it went away, and to stop
+ * once told to, in seconds. Windows finishing its updates on the way down took 18 minutes alone.
+ */
 const STARTING = 6 * 60;
+const RETURNING = 30 * 60;
 const STOPPING = 5 * 60;
 
 /**
@@ -93,6 +99,18 @@ export const SSH_LOST = 255;
  */
 export function guestProblem(code, { doing, failed }) {
   return code === SSH_LOST ? `the guest stopped answering over SSH while it ${doing}, as it does when Windows restarts, shuts down, or hangs` : failed;
+}
+
+/**
+ * A build in the guest, made again once where SSH lost the guest in the middle of it: `attempt` makes
+ * the build, and `back` waits for the guest to answer again, answering with why it did not, or nothing.
+ */
+export async function madeInTheGuest(attempt, back, say) {
+  const made = await attempt();
+  if (!made.lost) return made;
+  say("The guest stopped answering in the middle of the build: once it answers again, the build is made again\n");
+  const gone = await back();
+  return gone ? { problem: `${made.problem}, and ${gone}` } : attempt();
 }
 
 /** Into the tree in the guest, as the first command of each. */
@@ -302,8 +320,8 @@ async function onTheMac({ processor }, { relay }) {
 /** UTM's command line, asked about or told to act on the guest. */
 const utm = (...args) => ask(UTMCTL, args);
 
-/** The guest, started where it is off, once it answers over SSH: whether this started it, or why it is not there. */
-async function guestUp({ say }) {
+/** The guest, started where it is off, once it answers over SSH within `within` seconds: whether this started it, or why it is not there. */
+async function guestUp({ say, within = STARTING }) {
   if (!existsSync(UTMCTL)) return { problem: "UTM's command line is not where UTM puts it, in /Applications/UTM.app" };
   if (/^hostname (.*)$/m.exec(ask("ssh", ["-G", GUEST.ssh]).out)?.[1] === GUEST.ssh) {
     return { problem: `SSH has no entry for ${GUEST.ssh}: docs/platforms/virtual-machines.md, step 6, says what to add` };
@@ -318,13 +336,13 @@ async function guestUp({ say }) {
     utm("start", "--hide", GUEST.vm);
     startedHere = true;
   }
-  const until = Date.now() + STARTING * 1000;
+  const until = Date.now() + within * 1000;
   while (Date.now() < until) {
     // SSH takes the first value it is given for an option, so this one stands before the others.
     if ((await run("ssh", ["-o", "ConnectTimeout=15", ...SSH, GUEST.ssh, "exit 0"])) === 0) return { startedHere };
     await sleep(5000);
   }
-  return { problem: `${GUEST.vm} did not answer over SSH within ${span(STARTING)}`, startedHere };
+  return { problem: `${GUEST.vm} did not answer over SSH within ${span(within)}`, startedHere };
 }
 
 /** The guest, shut down and waited for: what is wrong, or nothing. Windows is told over SSH, or by UTM where SSH does not reach it. */
@@ -491,14 +509,21 @@ async function main() {
         if (build.system === "macos") {
           made = await onTheMac(build, { relay });
         } else if (build.system === "windows") {
-          // A guest lost in the middle of a build is waited for again before the next, as when it starts.
-          if (!guest || guest.lost) {
-            if (guest?.lost) say(`${GUEST.vm} stopped answering, so it is waited for again\n`);
-            const up = await guestUp({ say });
+          // The guest, reached once and again wherever it went away, keeps whether this started it, so
+          // that it is shut down at the end however often it came back.
+          const reach = async (within) => {
+            const up = await guestUp({ say, within });
             guest = { ...up, startedHere: Boolean(guest?.startedHere || up.startedHere) };
+            return guest.problem ?? null;
+          };
+          if (!guest) await reach(STARTING);
+          else if (guest.lost) {
+            say(`${GUEST.vm} stopped answering in the build before, so it is waited for again\n`);
+            await reach(RETURNING);
           }
           began = Date.now();
-          made = guest.problem ? { problem: guest.problem } : await inTheGuest(build, { version, archive: tree.archive, client, scratch, relay, say, done });
+          const attempt = () => inTheGuest(build, { version, archive: tree.archive, client, scratch, relay, say, done });
+          made = guest.problem ? { problem: guest.problem } : await madeInTheGuest(attempt, () => reach(RETURNING), say);
           if (made.lost) guest.lost = true;
         } else if (!ask("docker", ["info"]).ok) {
           made = { problem: "Docker does not answer: open Docker Desktop, then run this again" };
