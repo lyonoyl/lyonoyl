@@ -23,7 +23,8 @@
 // Windows is the guest `docs/platforms/virtual-machines.md` builds, which SSH reaches as
 // `lyonoyl-windows`, or as LYONOYL_WINDOWS_SSH names, and UTM knows as "Windows 11 ARM64", or as
 // LYONOYL_WINDOWS_VM names. A guest that is off is started, and shut down again once its builds are
-// done. Before each build, `scripts/dev/windows-toolchain.ps1` installs what the tree asks for that
+// done; one that stops answering in the middle of a build, as Windows does when it restarts, is waited
+// for again before the next. Before each build, `scripts/dev/windows-toolchain.ps1` installs what the tree asks for that
 // the guest has not got. The tree goes to `Development\lyonoyl` in the profile of the account SSH
 // signs in as, where `target` is kept from one run to the next: OpenSSL alone takes a quarter of an
 // hour to build there.
@@ -82,6 +83,17 @@ const STOPPING = 5 * 60;
  * connection open through a long quiet build.
  */
 const SSH = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=45", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=20"];
+
+/** What SSH exits with where it could not reach the guest or lost it, in place of the command's own code. */
+export const SSH_LOST = 255;
+
+/**
+ * Why a step in the guest failed, from the code SSH exited with: where SSH lost the guest, that the
+ * guest went away while it was `doing` the step, and otherwise `failed`, the step's own words.
+ */
+export function guestProblem(code, { doing, failed }) {
+  return code === SSH_LOST ? `the guest stopped answering over SSH while it ${doing}, as it does when Windows restarts, shuts down, or hangs` : failed;
+}
 
 /** Into the tree in the guest, as the first command of each. */
 const IN_TREE = "Set-Location -LiteralPath (Join-Path $env:USERPROFILE 'Development\\lyonoyl')";
@@ -330,21 +342,27 @@ async function guestDown({ say }) {
 /** The release of one processor in the Windows guest, and what it made brought back into a folder of `scratch`. */
 async function inTheGuest({ processor }, { version, archive, client, scratch, relay, say, done }) {
   const guest = (command, options) => run("ssh", [...SSH, GUEST.ssh, command], options);
+  // A step that fails says why in its own words, unless SSH lost the guest, which is said instead.
+  const failed = (code, doing, problem) => ({ problem: guestProblem(code, { doing, failed: problem }), lost: code === SSH_LOST });
   if (!done.has("tree")) {
     say("The tree, sent to the guest\n");
     if ((await run("scp", ["-q", ...SSH, archive, `${GUEST.ssh}:lyonoyl.tar`], { each: relay })) !== 0) return { problem: "the tree could not be sent to the guest" };
-    if ((await guest(GUEST_RUNS.receive, { each: relay })) !== 0) return { problem: "the guest could not unpack the tree" };
+    const unpacked = await guest(GUEST_RUNS.receive, { each: relay });
+    if (unpacked !== 0) return failed(unpacked, "unpacked the tree", "the guest could not unpack the tree");
     done.add("tree");
   }
   say(`What a build for ${processor} needs, installed where the guest has not got it\n`);
-  if ((await guest(GUEST_RUNS.toolchain(processor), { each: relay })) !== 0) return { problem: `the guest has not got what a build for ${processor} needs, and could not install it` };
+  const ready = await guest(GUEST_RUNS.toolchain(processor), { each: relay });
+  if (ready !== 0) return failed(ready, `checked what a build for ${processor} needs`, `the guest has not got what a build for ${processor} needs, and could not install it`);
   if (!done.has("packages")) {
     say("The packages package-lock.json names\n");
-    if ((await guest(GUEST_RUNS.packages, { each: relay })) !== 0) return { problem: "npm ci failed in the guest" };
+    const installed = await guest(GUEST_RUNS.packages, { each: relay });
+    if (installed !== 0) return failed(installed, "installed the packages", "npm ci failed in the guest");
     done.add("packages");
   }
   say("The release\n");
-  if ((await guest(GUEST_RUNS.build(processor), { each: relay, input: client })) !== 0) return { problem: "the release failed: its last lines are above, and in its log" };
+  const built = await guest(GUEST_RUNS.build(processor), { each: relay, input: client });
+  if (built !== 0) return failed(built, "built", "the release failed: its last lines are above, and in its log");
 
   const from = mkdtempSync(join(scratch, `windows-${processor}-`));
   const made = `${GUEST.ssh}:Development/lyonoyl/publish/${version}`;
@@ -473,9 +491,15 @@ async function main() {
         if (build.system === "macos") {
           made = await onTheMac(build, { relay });
         } else if (build.system === "windows") {
-          guest ??= await guestUp({ say });
+          // A guest lost in the middle of a build is waited for again before the next, as when it starts.
+          if (!guest || guest.lost) {
+            if (guest?.lost) say(`${GUEST.vm} stopped answering, so it is waited for again\n`);
+            const up = await guestUp({ say });
+            guest = { ...up, startedHere: Boolean(guest?.startedHere || up.startedHere) };
+          }
           began = Date.now();
           made = guest.problem ? { problem: guest.problem } : await inTheGuest(build, { version, archive: tree.archive, client, scratch, relay, say, done });
+          if (made.lost) guest.lost = true;
         } else if (!ask("docker", ["info"]).ok) {
           made = { problem: "Docker does not answer: open Docker Desktop, then run this again" };
         } else {

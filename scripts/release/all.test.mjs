@@ -1,10 +1,11 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { createServer } from "node:net";
+import { devNull, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { BUILDS, CONTAINER_RUNS, GUEST_RUNS, chosen, filesOf, fromWords, madeBefore, signedWords, sourceOf, table, titleOf, whereMade } from "./all.mjs";
+import { BUILDS, CONTAINER_RUNS, GUEST_RUNS, SSH_LOST, chosen, filesOf, fromWords, guestProblem, madeBefore, signedWords, sourceOf, table, titleOf, whereMade } from "./all.mjs";
 
 const names = (builds) => builds.map(titleOf);
 const build = (system, processor) => BUILDS.find((one) => one.system === system && one.processor === processor);
@@ -148,6 +149,29 @@ describe("the table the run ends with", () => {
       "lyonoyl-mail-macos-arm64.dmg   21.4 MB   arm64       signed, notarized   12 min",
       "lyonoyl-mail-linux-x64.deb      9.8 MB   x64         not signed          made before",
     ]);
+  });
+});
+
+describe("why a step in the guest failed", () => {
+  const step = { doing: "built", failed: "the release failed: its last lines are above, and in its log" };
+
+  it("says the guest went away, and what it was doing, where SSH lost it", () => {
+    expect(guestProblem(SSH_LOST, step)).toBe("the guest stopped answering over SSH while it built, as it does when Windows restarts, shuts down, or hangs");
+  });
+
+  it("keeps the step's own words where the command ran in the guest and failed, whatever its code", () => {
+    for (const code of [1, 2, 101, 127, 254]) expect([code, guestProblem(code, step)]).toEqual([code, step.failed]);
+  });
+
+  it("is the code SSH exits with where the far side closes the connection, as a guest that restarts does", async () => {
+    // A server that takes the connection and closes it before any greeting, asked by SSH with no
+    // configuration of this machine's, so nothing but SSH itself answers.
+    const server = createServer((socket) => socket.destroy());
+    await new Promise((listening) => server.listen(0, "127.0.0.1", listening));
+    const options = ["-F", devNull, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", `UserKnownHostsFile=${devNull}`, "-p", String(server.address().port)];
+    const code = await new Promise((done) => spawn("ssh", [...options, "127.0.0.1", "exit 0"], { stdio: "ignore" }).on("close", done));
+    server.close();
+    expect(code).toBe(SSH_LOST);
   });
 });
 
