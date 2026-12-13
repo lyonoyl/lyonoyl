@@ -7,6 +7,7 @@ import { AppIcons } from "@/shared/ui/AppIcons";
 import { isDark, useSystemIsDark } from "@/shared/ui/darkness";
 import { Checkbox } from "@/shared/ui/Checkbox";
 import { Chooser } from "@/shared/ui/Chooser";
+import { askForAbout } from "@/shared/ui/aboutAsked";
 import { Button } from "@/shared/ui/primitives/button";
 import { Check } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
@@ -215,7 +216,6 @@ export function SettingsScreen({
   const [placementFailed, setPlacementFailed] = useState(false);
   /** Whether the last press opened the log folder. `null` until somebody presses. */
   const [theJournalOpened, setTheJournalOpened] = useState<boolean | null>(null);
-  /** Whether the last press opened the issue tracker. `null` until somebody presses. */
   /** This copy's version, once the build has said. A copy that cannot say shows no line at all. */
   const [version, setVersion] = useState<string | null>(null);
   useEffect(() => {
@@ -682,9 +682,17 @@ export function SettingsScreen({
       </Section>
 
       <Section id="updates" title={t("settings.updates")}>
-        {version !== null && (
-          <p className="text-sm">{t("settings.thisVersion", { version })}</p>
-        )}
+        {/* The version beside the panel that says the rest: whether a newer one is out, and the
+            project's pages. The panel is how Windows and Linux, which have no application menu,
+            reach it at all. */}
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-2">
+          {version !== null && (
+            <p className="text-sm">{t("settings.thisVersion", { version })}</p>
+          )}
+          <Button variant="outline" size="sm" onClick={askForAbout}>
+            {t("settings.about")}
+          </Button>
+        </div>
         {/* One box: looking once a day, or never. Nobody having been asked yet looks for nothing,
             so the box stands empty until somebody ticks it. */}
         <Checkbox

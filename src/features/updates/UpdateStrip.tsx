@@ -15,6 +15,12 @@ import { inRoundNumbers } from "@/shared/ui/bytes";
 import { Button } from "@/shared/ui/primitives/button";
 import { RailButton } from "@/shared/ui/RailButton";
 
+import {
+  onHandedToTheStrip,
+  sayWhatTheStripOffers,
+  type StripOffer,
+} from "./stripOffer";
+
 /**
  * What the strip is doing, which is what decides what it says.
  *
@@ -153,6 +159,26 @@ export function UpdateStrip({
       stop?.();
     };
   }, []);
+
+  // A version somebody found by asking, in the About panel, is offered here as one found on the
+  // timer is, and over one they hid: this time they asked. Never over something already happening.
+  useEffect(
+    () =>
+      onHandedToTheStrip((offered) =>
+        setDoing((was) =>
+          was.at === "nothing" || was.at === "hidden"
+            ? { at: "offered", offered }
+            : was,
+        ),
+      ),
+    [],
+  );
+
+  // What the About panel reads of it, and nothing once the strip is gone.
+  useEffect(() => {
+    sayWhatTheStripOffers(offerOf(doing));
+  }, [doing]);
+  useEffect(() => () => sayWhatTheStripOffers(null), []);
 
   const install = useCallback((offered: OfferedDto) => {
     going.current = true;
@@ -310,6 +336,24 @@ function said(
       return t("update.ready");
     case "failed":
       return t(doing.why);
+  }
+}
+
+/** What the strip is doing about a newer version, as the About panel reads it. */
+function offerOf(doing: Doing): StripOffer {
+  switch (doing.at) {
+    case "nothing":
+    case "hidden":
+      return null;
+    case "offered":
+      return { at: "offering", version: doing.offered.version };
+    // A failed install is the strip's to explain, whatever went wrong: "install it from the sidebar"
+    // beside "this copy cannot be replaced" would send somebody to a door that is shut.
+    case "failed":
+    case "coming":
+    case "putting":
+    case "ready":
+      return { at: "installing", version: doing.offered.version };
   }
 }
 

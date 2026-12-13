@@ -2,6 +2,7 @@ import React, { type ReactNode } from "react";
 import ReactDOM from "react-dom/client";
 import { Direction } from "radix-ui";
 import App from "./App";
+import { AboutWhenAsked } from "@/app/AboutWhenAsked";
 import { NativeWords } from "@/app/native-words";
 import { I18nProvider, useI18n } from "@/shared/i18n";
 import { systemLanguages } from "@/shared/ipc/client";
@@ -24,6 +25,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
       <Directed>
         <NativeWords />
         <App />
+        <AboutWhenAsked />
       </Directed>
     </I18nProvider>
   </React.StrictMode>,

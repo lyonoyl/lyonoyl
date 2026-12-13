@@ -1,14 +1,7 @@
-import {
-  useContext,
-  useId,
-  useLayoutEffect,
-  useRef,
-  type ReactNode,
-} from "react";
+import { useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-import { FocusFallback } from "./focusFallback";
-import { panelUp } from "./panelsUp";
+import { useCovering } from "./useCovering";
 
 /**
  * The panel over the window, drawn at the top of the document so that nothing it is asked from —
@@ -50,45 +43,18 @@ export function Panel({
   children: ReactNode;
 }) {
   const heading = useId();
-  const root = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
-  // Read when the panel goes rather than when it came, since what stands in for the control it
-  // was opened from may have changed while it was up.
-  const fallback = useRef<(() => void) | null>(null);
-  fallback.current = useContext(FocusFallback);
-
-  // Before the window is drawn again, in both directions: given back a frame later, the focus
-  // sat on nothing for that frame, and a key pressed in it went nowhere. What a line already holds
-  // is selected, so a name being changed is typed over rather than added to; text of several lines
-  // is not, since a key pressed would take all of it, and the caret waits at its end.
-  useLayoutEffect(() => {
-    const counted = panelUp();
-    const before = document.activeElement;
-    // Only what this panel made inert is given back: what was inert already stays so.
-    const stilled = [...document.body.children].filter(
-      (other): other is HTMLElement =>
-        other instanceof HTMLElement &&
-        other !== root.current &&
-        !other.hasAttribute("inert"),
-    );
-    for (const other of stilled) other.setAttribute("inert", "");
-
+  // What a line already holds is selected, so a name being changed is typed over rather than
+  // added to; text of several lines is not, since a key pressed would take all of it, and the
+  // caret waits at its end.
+  const root = useCovering(() => {
     const field = form.current?.querySelector<
       HTMLInputElement | HTMLTextAreaElement
     >("input, textarea");
     field?.focus({ preventScroll: true });
     if (field instanceof HTMLInputElement) field.select();
     else field?.setSelectionRange(field.value.length, field.value.length);
-
-    return () => {
-      counted();
-      // Given back first: an inert control does not take the focus.
-      for (const other of stilled) other.removeAttribute("inert");
-      if (!(before instanceof HTMLElement) || before === document.body) return;
-      if (before.isConnected) before.focus();
-      else fallback.current?.();
-    };
-  }, []);
+  });
 
   return createPortal(
     <div

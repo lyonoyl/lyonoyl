@@ -1,3 +1,4 @@
+pub mod about;
 pub mod account_groups;
 pub mod accounts;
 pub mod act;

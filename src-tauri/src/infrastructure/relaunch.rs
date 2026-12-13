@@ -63,14 +63,23 @@ pub fn restart(app: &tauri::AppHandle) {
 
 /// Leaves behind a shell that opens `bundle` with `open` once the process `pid` has ended.
 ///
-/// Not waited for: it has to outlive this process, and launchd takes it over when this one ends. A
-/// process group of its own, so nothing sent to this application's group on its way out reaches it.
+/// Not waited for: it has to outlive this process, and launchd takes it over when this one ends.
 #[cfg(target_os = "macos")]
 fn open_once_gone(pid: u32, bundle: &Path, open: &Path, waits_at_most: u32) -> std::io::Result<()> {
+    the_shell(pid, bundle, open, waits_at_most)
+        .spawn()
+        .map(drop)
+}
+
+/// The shell [`open_once_gone`] leaves behind, with what it is handed. A process group of its own,
+/// so nothing sent to this application's group on its way out reaches it.
+#[cfg(target_os = "macos")]
+fn the_shell(pid: u32, bundle: &Path, open: &Path, waits_at_most: u32) -> std::process::Command {
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
 
-    Command::new("/bin/sh")
+    let mut shell = Command::new("/bin/sh");
+    shell
         .arg("-c")
         .arg(WAIT_THEN_OPEN)
         .arg("restart")
@@ -81,9 +90,8 @@ fn open_once_gone(pid: u32, bundle: &Path, open: &Path, waits_at_most: u32) -> s
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .map(drop)
+        .process_group(0);
+    shell
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -93,7 +101,7 @@ mod tests {
     use std::process::{Child, Command};
     use std::time::{Duration, Instant};
 
-    use super::open_once_gone;
+    use super::{open_once_gone, the_shell};
 
     /// Far more than the shell needs, so a busy machine is not a failing test.
     const AT_MOST: Duration = Duration::from_secs(10);
@@ -273,10 +281,13 @@ mod tests {
         let pid = copy.id();
         ended(copy);
 
-        open_once_gone(pid, &bundle, &opener.path(), 300).expect("the shell is left");
+        // The shell is waited for to its end, the one state in which no try can still come: a fixed
+        // pause was cut short by a busy machine, which got four tries in, and could hide a sixth.
+        let gave_up = the_shell(pid, &bundle, &opener.path(), 300)
+            .status()
+            .expect("the shell runs to its end");
 
-        // Four pauses of a fifth of a second, then nothing more.
-        std::thread::sleep(Duration::from_millis(2_500));
+        assert!(!gave_up.success(), "the shell did not say it gave up");
         assert_eq!(opener.calls(), 5);
         assert!(!opener.has_opened());
     }

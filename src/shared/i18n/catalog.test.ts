@@ -86,6 +86,7 @@ function numbersIn(language: string, category: string): number[] {
 
 /** Keys whose text is the same in every language: names nobody translates. */
 const SAME_IN_EVERY_LANGUAGE = new Set([
+  "about.name",
   "account.encryptionStartTls",
   "account.encryptionTls",
   "account.google",
@@ -124,6 +125,7 @@ const KEYBOARD_LABELS = new Set([
  */
 const SAME_AS_ENGLISH: Readonly<Record<string, readonly string[]>> = {
   de: [
+    "about.version",
     "account.port",
     "group.menuSortByName",
     "settings.updates",
@@ -150,6 +152,7 @@ const SAME_AS_ENGLISH: Readonly<Record<string, readonly string[]>> = {
     "size.pb",
   ],
   fr: [
+    "about.version",
     "account.port",
     "compose.body",
     "compose.signature",
@@ -279,6 +282,13 @@ const LATIN_EVERYWHERE = new Set([
   "PB",
 ]);
 
+/**
+ * The name of the license Lyonoyl Mail is offered under, as the license names itself. A license's
+ * name translated names no license, so every language keeps it letter for letter wherever English
+ * writes it, and in a language written in other letters it is not English left untranslated.
+ */
+const LICENSE_NAME = "Apache License 2.0";
+
 /** Which letters a language is written in, as Unicode names the script. */
 function scriptPattern(language: string): RegExp {
   const script = new Intl.Locale(language).maximize().script;
@@ -304,6 +314,8 @@ function inItsOwnLetters(text: string, own: RegExp): boolean {
   // Only the characters an address is made of: a script written without spaces runs straight on
   // from one, and taking everything up to the next space would take the sentence with it.
   const bare = text
+    .split(LICENSE_NAME)
+    .join(" ")
     .replace(/\{\w+\}/g, " ")
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g, " ")
     .replace(
@@ -510,6 +522,24 @@ describe("catalogs", () => {
       );
 
       expect(changed).toEqual([]);
+    },
+  );
+
+  it.each(SUPPORTED_LANGUAGES)(
+    "%s names the license as the license does, wherever English names it",
+    (language) => {
+      const source = LANGUAGES[SOURCE_LANGUAGE].catalog;
+      const renamed = Object.entries(LANGUAGES[language].catalog)
+        .filter(([key, entry]) => {
+          const english = source[key as keyof Catalog];
+          return (
+            typeof english === "string" &&
+            english.includes(LICENSE_NAME) &&
+            !(typeof entry === "string" && entry.includes(LICENSE_NAME))
+          );
+        })
+        .map(([key]) => key);
+      expect(renamed).toEqual([]);
     },
   );
 
