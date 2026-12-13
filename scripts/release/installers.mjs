@@ -1,20 +1,31 @@
 // The installers of Lyonoyl Mail, made on the system this runs on.
 //
-//   npm run app:release          the installers for this system and this machine's processor
-//   npm run app:release:tests    the same, with the Rust tests run here first
+//   npm run app:release                  the installers for this system, for this machine's processor
+//   npm run app:release:tests            the same, with the Rust tests run here first
+//   npm run app:release:windows:x64      on Windows, for the processor it names: :windows:arm64 too
 //
-// On macOS it is the disk image `scripts/release/macos.sh` signs and notarizes, for this Mac's kind;
-// on Windows the `-setup.exe` installer; on Linux the `.AppImage` and the `.deb`. Whoever has the
-// source makes them on the system they are for, with nothing but this tree and the tools the machine
-// check names: a Windows machine makes Windows's, a Linux machine Linux's.
+// On macOS it is the disk image `scripts/release/macos.sh` signs and notarizes; on Windows the
+// `-setup.exe` installer; on Linux the `.AppImage` and the `.deb`. Whoever has the source makes them
+// on the system they are for, with nothing but this tree and the tools the machine check names: a
+// Windows machine makes Windows's, a Linux machine Linux's. A Mac builds for either processor, and
+// Windows on arm64 builds for x64 as well, with the compiler Visual Studio has for it. Linux builds
+// for its own processor alone, since a build links against the system's libraries for the processor
+// it is for. `npm run app:release:all` makes every one of them from a Mac, and each command for a
+// system and a processor runs this on its own system: `scripts/release/all.mjs`.
 //
 // Before it builds, it asks the machine for every tool a build needs, through
 // `scripts/checks/machine.mjs`, which names what is missing and how to get it. After, it asks each
 // file what it is rather than taking the build's word: the version and the processor read from the
 // file itself, and the program inside, which must not carry the directory it was built in. Then it
-// lays the files out in `target/installers/<version>/`, named `lyonoyl-mail-<version>-<system>-
-// <processor>` as every file of a release is, beside `SHA256SUMS`, and keeps the whole of what it
-// printed in `logs/` there.
+// lays them out where everything of a version is, `publish/<version>/` at the root of the tree,
+// which git leaves out: in `files/`, named `lyonoyl-mail-<system>-<processor>` as every file of a
+// release is, beside `SHA256SUMS` over every file there; and in `logs/`, the whole of what it
+// printed and `<system>-<processor>.json`: each file it laid out, its size, its digest, and whether
+// it is signed, which is what `npm run app:release:all` gathers.
+//
+// The Google client is what the identity file holds, as for every build. With --client-on-stdin it
+// is read from the standard input instead, two lines written as in that file, which is how a build on
+// another machine is handed it without it being written down there.
 //
 // The Rust tests are asked for because code behind a `cfg` for Windows or for Linux is compiled
 // nowhere else: the preflight runs on macOS, where that code does not exist. On macOS the release
@@ -22,14 +33,15 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
 
-import { buildEnvironment, COMPILED_IN, signsInToGoogle } from "../lib/build-inputs.mjs";
+import { buildEnvironment, COMPILED_IN, signsInToGoogle, valuesIn } from "../lib/build-inputs.mjs";
+import { processorOf, tripleFor } from "../lib/processors.mjs";
 import { progress as track, span } from "../lib/progress.mjs";
 
 /** The systems this makes installers on, as Node names them, and what each makes. */
@@ -39,12 +51,16 @@ export const SYSTEMS = {
   linux: { name: "linux", kinds: ["appimage", "deb"], program: "lyonoyl" },
 };
 
-/** Each kind of installer: the folder the bundler writes it to, how its name ends, and the name it is laid out under. */
+/**
+ * Each kind of installer: the folder the bundler writes it to, how its name ends, and the name it is
+ * laid out under. No name holds the version, which is the folder's: a file keeps its name from one
+ * release to the next, so a link to the latest release's file can name it.
+ */
 export const KINDS = {
-  dmg: { folder: "dmg", ends: ".dmg", named: (version, processor) => `lyonoyl-mail-${version}-macos-${processor}.dmg` },
-  nsis: { folder: "nsis", ends: "-setup.exe", named: (version, processor) => `lyonoyl-mail-${version}-windows-${processor}-setup.exe` },
-  appimage: { folder: "appimage", ends: ".AppImage", named: (version, processor) => `lyonoyl-mail-${version}-linux-${processor}.AppImage` },
-  deb: { folder: "deb", ends: ".deb", named: (version, processor) => `lyonoyl-mail-${version}-linux-${processor}.deb` },
+  dmg: { folder: "dmg", ends: ".dmg", named: (processor) => `lyonoyl-mail-macos-${processor}.dmg` },
+  nsis: { folder: "nsis", ends: "-setup.exe", named: (processor) => `lyonoyl-mail-windows-${processor}-setup.exe` },
+  appimage: { folder: "appimage", ends: ".AppImage", named: (processor) => `lyonoyl-mail-linux-${processor}.AppImage` },
+  deb: { folder: "deb", ends: ".deb", named: (processor) => `lyonoyl-mail-linux-${processor}.deb` },
 };
 
 /** Debian's name for each processor, which a `.deb` says it is for. */
@@ -53,8 +69,18 @@ const DEBIAN = { arm64: "arm64", x64: "amd64" };
 /** The name a `.deb` of this application installs under, the product's name as the bundler writes it. */
 const PACKAGE = "lyonoyl-mail";
 
-/** The files a folder of installers holds besides them. */
+/** The file a folder of installers holds besides them, and the seal a release with `:notes` makes over it. */
 const SUMS = "SHA256SUMS";
+const SEAL = `${SUMS}.minisig`;
+
+/** What a run says when sums that changed took away the seal over them. */
+export const UNSEALED = "The sums changed, so the seal over them no longer held and was taken away: the release with :notes seals them again.";
+
+/** Where everything of `version` is laid out: `publish/<version>/` at the root of the tree, which git leaves out, its files in `files/` and its logs in `logs/`. */
+export function versionFolders(root, version) {
+  const folder = join(root, "publish", version);
+  return { files: join(folder, "files"), logs: join(folder, "logs") };
+}
 
 /** How many files the sums cover, in words. */
 const covering = (count) => (count === 1 ? "the one file" : count === 2 ? "both files" : `all ${count} files`);
@@ -65,11 +91,18 @@ export function versionIn(cargoToml) {
   return /^version\s*=\s*"([^"]+)"\s*$/m.exec(section)?.[1] ?? null;
 }
 
-/** The processor a Rust target is for, in the names Apple, Microsoft and Node use: arm64 or x64. */
-export function processorOf(triple) {
-  if (/^aarch64-/.test(triple ?? "")) return "arm64";
-  if (/^x86_64-/.test(triple ?? "")) return "x64";
-  return null;
+/** What the words after the command ask for: a processor, the tests, the client on standard input; or what is wrong with them. */
+export function asks(words) {
+  const unknown = words.filter((word) => !["--arm64", "--x64", "--tests", "--client-on-stdin"].includes(word));
+  if (unknown.length) return { problem: `Not something this takes: ${unknown.join(" ")}. A build is asked for by its own command: npm run app:release for this machine's processor, npm run app:release:tests with the Rust tests run first, or the system and the processor, as npm run app:release:windows:x64.` };
+  const processors = [...new Set(words.filter((word) => word === "--arm64" || word === "--x64"))];
+  if (processors.length > 1) return { problem: "One of --arm64 and --x64, not both." };
+  return { processor: processors[0]?.slice(2) ?? null, tests: words.includes("--tests"), clientOnStdin: words.includes("--client-on-stdin") };
+}
+
+/** Where cargo writes a release for `triple`: `target/release` for the machine's own, `target/<triple>/release` for another. */
+export function releaseFolder(root, triple, host) {
+  return triple === host ? join(root, "target", "release") : join(root, "target", triple, "release");
 }
 
 /** The processor an ELF file holds code for, read from its header, or null when it is not one. */
@@ -168,6 +201,67 @@ export function debianPackage(bytes) {
   if (!file) return null;
   const dataTar = data && unpacked(data);
   return { fields: controlFields(file.toString("utf8")), program: dataTar ? tarFile(dataTar, "usr/bin/lyonoyl") : null };
+}
+
+/** The bytes of an ELF file's section, found by its name, or null where the file is not one or has no such section. */
+export function elfSection(bytes, wanted) {
+  if (elfProcessor(bytes) === null || bytes.length < 64) return null;
+  const wide = bytes[4] === 2;
+  const little = bytes[5] !== 2;
+  const half = (at) => (little ? bytes.readUInt16LE(at) : bytes.readUInt16BE(at));
+  const word = (at) => (little ? bytes.readUInt32LE(at) : bytes.readUInt32BE(at));
+  const long = (at) => (wide ? Number(little ? bytes.readBigUInt64LE(at) : bytes.readBigUInt64BE(at)) : word(at));
+  const table = long(wide ? 0x28 : 0x20);
+  const size = half(wide ? 0x3a : 0x2e);
+  const count = half(wide ? 0x3c : 0x30);
+  const names = half(wide ? 0x3e : 0x32);
+  if (size < (wide ? 0x28 : 0x18) || names >= count || table + count * size > bytes.length) return null;
+  const section = (index) => {
+    const at = table + index * size;
+    return { name: word(at), offset: long(at + (wide ? 0x18 : 0x10)), length: long(at + (wide ? 0x20 : 0x14)) };
+  };
+  const strings = section(names);
+  for (let index = 0; index < count; index += 1) {
+    const { name, offset, length } = section(index);
+    const from = strings.offset + name;
+    const end = from < bytes.length ? bytes.indexOf(0, from) : -1;
+    if (end < 0 || bytes.toString("latin1", from, end) !== wanted) continue;
+    return offset + length <= bytes.length ? bytes.subarray(offset, offset + length) : null;
+  }
+  return null;
+}
+
+/** Whether a Windows program carries a signature: the certificate table its headers point at holds something. */
+export function peSigned(bytes) {
+  if (peProcessor(bytes) === null) return false;
+  const optional = bytes.readUInt32LE(0x3c) + 24;
+  if (optional + 2 > bytes.length) return false;
+  const wide = bytes.readUInt16LE(optional) === 0x20b;
+  // The certificate table is the fifth of the data directories that follow the optional header's
+  // fixed part, each eight bytes: where the table is, and how long.
+  const counted = optional + (wide ? 108 : 92);
+  const table = optional + (wide ? 112 : 96) + 4 * 8;
+  if (table + 8 > bytes.length || bytes.readUInt32LE(counted) < 5) return false;
+  return bytes.readUInt32LE(table + 4) > 0;
+}
+
+/**
+ * Whether an installer is signed, read from the file: a Windows installer's certificate table, an
+ * AppImage's signature section, which holds nothing but zeros until something signs it, and a
+ * Debian package's member that a signing tool adds.
+ */
+export function signedOf(kind, bytes) {
+  if (kind === "nsis") return peSigned(bytes);
+  if (kind === "appimage") return (elfSection(bytes, ".sha256_sig") ?? []).some((byte) => byte !== 0);
+  if (kind === "deb") return (arMembers(bytes) ?? []).some((member) => member.name.startsWith("_gpg"));
+  return false;
+}
+
+/** What Gatekeeper says of a disk image, read from what `spctl` prints: whether it is signed, and whether Apple notarized it. */
+export function gatekeeperSaid(text) {
+  const accepted = /:\s*accepted\s*$/m.test(text);
+  const source = /^source=(.*)$/m.exec(text)?.[1]?.trim() ?? "";
+  return { signed: accepted && /Developer ID/.test(source), notarized: accepted && /^Notarized /.test(source) };
 }
 
 /** How many times a file holds `home`, as written either way round, in any letter case, and in UTF-16. */
@@ -326,16 +420,35 @@ export function asked(kind, bytes, { version, processor, program }) {
   return { problems, facts };
 }
 
-/** Recomputes `SHA256SUMS` over every installer in the folder, and answers with what it holds. */
-function summed(folder) {
+/** The name a build's record is kept under in `logs/`, beside its log. */
+export const recordName = (system, processor) => `${system}-${processor}.json`;
+
+/** Keeps what a build made beside its log, for `npm run app:release:all` to gather. */
+function keep(logs, record) {
+  mkdirSync(logs, { recursive: true });
+  writeFileSync(join(logs, recordName(record.system, record.processor)), `${JSON.stringify(record, null, 2)}\n`);
+}
+
+/**
+ * Writes `SHA256SUMS` over every file in the folder but the sums and their seal, and answers with
+ * the digests, and whether a seal was taken away. The seal a release with `:notes` makes vouches for
+ * the sums it was made over, so sums that changed take it away rather than leave it vouching for
+ * files that are not those.
+ */
+export function summed(folder) {
   const digests = new Map();
   for (const name of readdirSync(folder)) {
     const path = join(folder, name);
     if (name === SUMS || name.startsWith(`${SUMS}.`) || !statSync(path).isFile()) continue;
     digests.set(name, sha256(path));
   }
-  writeFileSync(join(folder, SUMS), sumsOf(digests));
-  return digests;
+  const written = sumsOf(digests);
+  const sums = join(folder, SUMS);
+  const changed = !existsSync(sums) || readFileSync(sums, "utf8") !== written;
+  const unsealed = changed && existsSync(join(folder, SEAL));
+  if (unsealed) rmSync(join(folder, SEAL));
+  writeFileSync(sums, written);
+  return { digests, unsealed };
 }
 
 /** The Rust target this machine's compiler builds for by default: the toolchain the tree pins, asked here. */
@@ -345,7 +458,7 @@ function hostTriple() {
 }
 
 /** The release on macOS: what `scripts/release/macos.sh` makes, laid out with its sum. */
-async function onMacos({ version, processor, out, tests }) {
+async function onMacos({ version, processor, host, files, logs, tests }) {
   if (tests) {
     console.log("On macOS the release runs the preflight, every test included, so the tests are not run a second time.");
   }
@@ -356,30 +469,41 @@ async function onMacos({ version, processor, out, tests }) {
   });
   if (status !== 0) return status;
 
-  const image = join(ROOT, "target", "release", "bundle", "dmg", KINDS.dmg.named(version, processor));
+  const release = releaseFolder(ROOT, tripleFor(host, processor), host);
+  const named = KINDS.dmg.named(processor);
+  const image = join(release, "bundle", "dmg", named);
   if (!existsSync(image) || statSync(image).mtimeMs < since - 2000) {
-    console.log(red(`The release made no ${KINDS.dmg.named(version, processor)} where it writes one.`));
+    console.log(red(`The release made no ${named} where it writes one.`));
     return 1;
   }
   // The application the image was made from, asked for the version it says it is: the release has
   // asked the image itself everything else, from its signature to the processor it holds code for.
-  const plist = join(ROOT, "target", "release", "bundle", "macos", "Lyonoyl Mail.app", "Contents", "Info.plist");
+  const plist = join(release, "bundle", "macos", "Lyonoyl Mail.app", "Contents", "Info.plist");
   const said = existsSync(plist) ? /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/.exec(readFileSync(plist, "utf8"))?.[1] : null;
   if (said !== version) {
     console.log(red(`The application in the image says it is version ${said ?? "nothing"}, and this tree is ${version}.`));
     return 1;
   }
-  mkdirSync(out, { recursive: true });
-  copyFileSync(image, join(out, KINDS.dmg.named(version, processor)));
-  const digests = summed(out);
+  // What Gatekeeper says of the image, for the table `npm run app:release:all` ends with. What it
+  // prints beside that names the certificate, so none of it is shown.
+  const gatekeeper = gatekeeperSaid(spawnSync("spctl", ["-a", "-t", "open", "--context", "context:primary-signature", "-v", image], { encoding: "utf8" }).stderr ?? "");
+  mkdirSync(files, { recursive: true });
+  copyFileSync(image, join(files, named));
+  const { digests, unsealed } = summed(files);
+  const bytes = statSync(join(files, named)).size;
+  const google = signsInToGoogle(buildEnvironment(process.env));
+  keep(logs, { system: "macos", processor, version, seconds: Math.round((Date.now() - since) / 1000), google, files: [{ name: named, bytes, sha256: digests.get(named), ...gatekeeper }] });
   console.log(`\n${bold("Laid out")}\n`);
-  console.log(`  ${KINDS.dmg.named(version, processor)}  ${megabytes(statSync(image).size)}  version ${said}, code for ${processor}`);
-  console.log(`\n  ${relative(ROOT, out)}/, with ${SUMS} for ${covering(digests.size)} there\n`);
+  console.log(`  ${named}  ${megabytes(bytes)}  version ${said}, code for ${processor}, ${gatekeeper.notarized ? "signed and notarized" : gatekeeper.signed ? "signed" : "not signed"}`);
+  console.log(`\n  ${relative(ROOT, files)}/, with ${SUMS} for ${covering(digests.size)} there${unsealed ? `\n  ${UNSEALED}` : ""}\n`);
   return 0;
 }
 
 /** The release on Windows and Linux: built, asked and laid out here, step by step. */
-async function elsewhere({ system, version, processor, out, tests }) {
+async function elsewhere({ system, version, processor, host, files, logs, tests, client }) {
+  const triple = tripleFor(host, processor);
+  const cross = triple !== host;
+  const release = releaseFolder(ROOT, triple, host);
   const STEP_MACHINE = "What this machine has for building Lyonoyl Mail";
   const STEP_TESTS = "The Rust tests";
   const STEP_BUILD = "Building the application and its installers";
@@ -387,14 +511,13 @@ async function elsewhere({ system, version, processor, out, tests }) {
   const STEP_LAID = "The installers laid out, with their sums";
   const titles = [STEP_MACHINE, ...(tests ? [STEP_TESTS] : []), STEP_BUILD, STEP_ASKED, STEP_LAID];
 
-  const logs = join(out, "logs");
   mkdirSync(logs, { recursive: true });
   const logPath = join(logs, `${system.name}-${processor}.log`);
   const log = createWriteStream(logPath);
   const copy = (text) => log.write(text.replace(COLOUR, "").replaceAll("\r", ""));
   const terminal = process.stdout;
   const shown = { write: (text) => terminal.write(text), isTTY: terminal.isTTY, columns: terminal.columns };
-  const steps = track(tests ? `installers-${system.name}-tests` : `installers-${system.name}`, "Step", titles, { root: ROOT, out: shown, copy });
+  const steps = track(`installers-${system.name}-${processor}${tests ? "-tests" : ""}`, "Step", titles, { root: ROOT, out: shown, copy });
   const say = (text) => {
     terminal.write(text);
     copy(text);
@@ -432,7 +555,7 @@ async function elsewhere({ system, version, processor, out, tests }) {
   say(`${bold(`Lyonoyl Mail ${version}, ${system.name === "windows" ? "Windows" : "Linux"} ${processor}`)}\n`);
 
   steps.step(STEP_MACHINE);
-  if ((await child("node", ["scripts/checks/machine.mjs", "--build"])) !== 0) {
+  if ((await child("node", ["scripts/checks/machine.mjs", "--build", `--${processor}`])) !== 0) {
     return stop(STEP_MACHINE, ["This machine is not ready for a build: the list above says what stands in the way, and what to do."]);
   }
   results.push({ step: STEP_MACHINE, ok: true, lines: [] });
@@ -446,7 +569,7 @@ async function elsewhere({ system, version, processor, out, tests }) {
     }
     const testsLog = join(logs, `${system.name}-${processor}-tests.log`);
     const testsOut = createWriteStream(testsLog);
-    const status = await child("cargo", ["test", "--workspace", "--no-fail-fast"], { also: (text) => testsOut.write(text) });
+    const status = await child("cargo", ["test", "--workspace", "--no-fail-fast", ...(cross ? ["--target", triple] : [])], { also: (text) => testsOut.write(text) });
     await new Promise((done) => testsOut.end(done));
     if (status !== 0) {
       const described = spawnSync("node", ["scripts/checks/failed-tests.mjs", "rust", testsLog], { cwd: ROOT, encoding: "utf8" });
@@ -456,16 +579,16 @@ async function elsewhere({ system, version, processor, out, tests }) {
   }
 
   steps.step(STEP_BUILD);
-  const environment = releaseEnvironment(process.env, { root: ROOT, home: homedir() });
+  const environment = releaseEnvironment({ ...process.env, ...client }, { root: ROOT, home: homedir() });
   const since = Date.now();
   const bundles = system.kinds.join(",");
-  if ((await child("npx", ["tauri", "build", "--bundles", bundles], { env: environment })) !== 0) {
+  if ((await child("npx", ["tauri", "build", "--bundles", bundles, ...(cross ? ["--target", triple] : [])], { env: environment })) !== 0) {
     return stop(STEP_BUILD, ["The build failed: its last lines are above."]);
   }
   results.push({ step: STEP_BUILD, ok: true, lines: [] });
 
   steps.step(STEP_ASKED);
-  const programPath = join(ROOT, "target", "release", system.program);
+  const programPath = join(release, system.program);
   if (!existsSync(programPath) || statSync(programPath).mtimeMs < since - 2000) {
     return stop(STEP_ASKED, [`The build left no new ${relative(ROOT, programPath)}.`]);
   }
@@ -488,16 +611,18 @@ async function elsewhere({ system, version, processor, out, tests }) {
 
   const laid = [];
   for (const kind of system.kinds) {
-    const found = made(join(ROOT, "target", "release", "bundle"), kind, version, since);
+    const found = made(join(release, "bundle"), kind, version, since);
     if (found.length !== 1) {
       problems.push(found.length === 0 ? `the build made no ${KINDS[kind].ends} where it writes one` : `the build made ${found.length} files ending ${KINDS[kind].ends}, and one was expected`);
       continue;
     }
     const [file] = found;
-    const answer = asked(kind, readFileSync(file.path), { version, processor, program });
+    const bytes = readFileSync(file.path);
+    const answer = asked(kind, bytes, { version, processor, program });
+    const signed = signedOf(kind, bytes);
     problems.push(...answer.problems.map((problem) => `${file.name}: ${problem}`));
-    say(`${file.name}: ${answer.facts.join(", ")}\n`);
-    laid.push({ from: file.path, named: KINDS[kind].named(version, processor), facts: answer.facts });
+    say(`${file.name}: ${[...answer.facts, signed ? "signed" : "not signed"].join(", ")}\n`);
+    laid.push({ from: file.path, named: KINDS[kind].named(processor), facts: [...answer.facts, signed ? "signed" : "not signed"], signed });
   }
   if (problems.length) return stop(STEP_ASKED, problems);
   results.push({
@@ -507,20 +632,29 @@ async function elsewhere({ system, version, processor, out, tests }) {
   });
 
   steps.step(STEP_LAID);
-  for (const file of laid) copyFileSync(file.from, join(out, file.named));
-  const digests = summed(out);
-  const lines = laid.map((file) => `${file.named}  ${megabytes(statSync(join(out, file.named)).size)}  ${file.facts.join(", ")}`);
-  lines.push(`${relative(ROOT, out)}${process.platform === "win32" ? "\\" : "/"}, with ${SUMS} for ${covering(digests.size)} there`);
+  mkdirSync(files, { recursive: true });
+  for (const file of laid) copyFileSync(file.from, join(files, file.named));
+  const { digests, unsealed } = summed(files);
+  const lines = laid.map((file) => `${file.named}  ${megabytes(statSync(join(files, file.named)).size)}  ${file.facts.join(", ")}`);
+  keep(logs, {
+    system: system.name,
+    processor,
+    version,
+    seconds: steps.elapsed(),
+    google: signsInToGoogle(environment),
+    files: laid.map((file) => ({ name: file.named, bytes: statSync(join(files, file.named)).size, sha256: digests.get(file.named), signed: file.signed })),
+  });
+  lines.push(`${relative(ROOT, files)}${process.platform === "win32" ? "\\" : "/"}, with ${SUMS} for ${covering(digests.size)} there`);
+  if (unsealed) lines.push(UNSEALED);
   results.push({ step: STEP_LAID, ok: true, lines });
   return finished(0);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
-  const words = process.argv.slice(2);
-  const unknown = words.filter((word) => word !== "--tests");
-  if (unknown.length) {
-    console.error(red(`Not something this takes: ${unknown.join(" ")}. It takes --tests, and nothing else.`));
+  const wanted = asks(process.argv.slice(2));
+  if (wanted.problem) {
+    console.error(red(wanted.problem));
     process.exit(2);
   }
   const system = SYSTEMS[process.platform];
@@ -533,13 +667,36 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     console.error(red("Cargo.toml names no version under [workspace.package], so there is nothing to call this build."));
     process.exit(1);
   }
-  const triple = hostTriple();
-  const processor = processorOf(triple);
-  if (!processor) {
-    console.error(red(triple ? `Lyonoyl Mail is built for arm64 and x64, and this machine's Rust builds for ${triple}.` : "rustc did not answer, so which processor to build for is unknown. npm run check:machine says what is missing."));
+  const host = hostTriple();
+  const own = processorOf(host);
+  if (!own) {
+    console.error(red(host ? `Lyonoyl Mail is built for arm64 and x64, and this machine's Rust builds for ${host}.` : "rustc did not answer, so which processor to build for is unknown. npm run check:machine says what is missing."));
     process.exit(1);
   }
-  const out = join(ROOT, "target", "installers", version);
-  const options = { system, version, processor, out, tests: words.includes("--tests") };
+  const processor = wanted.processor ?? own;
+  if (process.platform === "linux" && processor !== own) {
+    console.error(
+      red(
+        `A Linux build is made on the processor it is for, since it links against the system's libraries for that processor, and this machine builds for ${own}. A Mac makes the Linux build for ${processor} in a container: npm run app:release:linux:${processor}`,
+      ),
+    );
+    process.exit(1);
+  }
+  if (wanted.clientOnStdin && process.platform === "darwin") {
+    console.error(red("On macOS the Google client is what the identity file holds, which scripts/release/macos.sh reads, so --client-on-stdin is not taken there."));
+    process.exit(2);
+  }
+  let client = {};
+  if (wanted.clientOnStdin) {
+    const chunks = [];
+    for await (const chunk of process.stdin) chunks.push(chunk);
+    client = valuesIn(Buffer.concat(chunks).toString("utf8"));
+    if (!signsInToGoogle(client)) {
+      console.error(red(`The standard input did not hold ${COMPILED_IN.join(" and ")}, which --client-on-stdin reads from it.`));
+      process.exit(2);
+    }
+  }
+  const { files, logs } = versionFolders(ROOT, version);
+  const options = { system, version, processor, host, files, logs, tests: wanted.tests, client };
   process.exit(process.platform === "darwin" ? await onMacos(options) : await elsewhere(options));
 }

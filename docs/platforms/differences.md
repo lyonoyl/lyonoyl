@@ -12,7 +12,7 @@ Verified means someone ran the application and watched the behavior, the engine 
 | Windows | 11 | Windows 11 on arm64, a virtual machine | the source, built there |
 | Linux | Ubuntu 24.04 LTS | Ubuntu 24.04 on arm64, a virtual machine | the source, built there |
 
-What this page marks verified was run on these three. A release is the macOS build and the source; Windows and Linux are built by whoever runs them, and only what this page records has been checked there.
+What this page marks verified was run on these three. A release is the macOS build and the source; Windows and Linux are built by whoever runs them, and only what this page records has been checked there. The installers for x64 are made on a Mac, Windows's in the arm64 guest with Visual Studio's compiler for x64 and Linux's in a container under Rosetta, and no x64 machine here runs them: what this page verifies, it verified on arm64.
 
 **Windows 11 rather than 10**, because WebView2 ships with the system there. On Windows 10 it is a runtime a person has to have, and the frame a message is shown in is the whole of how a message is rendered.
 
@@ -37,7 +37,7 @@ What this page marks verified was run on these three. A release is the macOS bui
 
 `macOS.hardenedRuntime` is on by Tauri's default, which is what notarization requires, and `scripts/release/macos.sh` refuses a build without it.
 
-**What the application weighs.** A release build for Apple Silicon is **24.6 MB** on disk, the whole `.app` bundle counted. Taken with `npm run app:build`, which is the same build the installers are cut from. On arm64, as `npm run app:release` made them: on Windows 11 the program is **25.4 MB** and its installer **7.0 MB**, and on Ubuntu 24.04 the program is **41.4 MB**, the `.deb` **14.3 MB**, and the `.AppImage`, which carries the libraries the application runs on, **91.0 MB**.
+**What the application weighs.** A release build for Apple Silicon is **24.6 MB** on disk, the whole `.app` bundle counted. Taken with `npm run app:build`, which is the same build the installers are cut from. On arm64, as `npm run app:release` made them: on Windows 11 the program is **25.4 MB** and its installer **7.0 MB**, and on Ubuntu 24.04 the program is **41.4 MB**, the `.deb` **14.3 MB**, and the `.AppImage`, which carries the libraries the application runs on, **91.0 MB**. For x64, as a Mac makes them, Windows's in its guest and Linux's in a container: the Windows installer **8.1 MB**, the `.deb` **13.6 MB**, and the `.AppImage` **91.1 MB**.
 
 ## Where data is kept
 

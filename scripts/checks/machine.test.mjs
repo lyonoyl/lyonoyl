@@ -225,6 +225,16 @@ describe("Rust", () => {
     );
   });
 
+  it("asks for Rust's library for x64 where a Mac on arm64 builds for it", async () => {
+    const mac = machine({ answers: { "rustc -vV": "rustc 1.98.1\nhost: aarch64-apple-darwin" } });
+
+    const answers = lacking(await checkMachine(mac, { build: true, processor: "x64" }));
+
+    expect(answers.map((answer) => [answer.name, answer.fix])).toEqual([
+      ["Rust 1.98.1 has no library for x86_64-apple-darwin, which a build for x64 needs", "rustup target add x86_64-apple-darwin --toolchain 1.98.1"],
+    ]);
+  });
+
   it("asks for rustup where it is not installed, the way a Mac installs it", async () => {
     const answer = lacking(await checkMachine(machine({ answers: { "rustup --version": null } })))[0];
 
@@ -383,6 +393,53 @@ describe("Windows", () => {
 
     expect([answer.name, answer.fix]).toEqual(["Windows on x86, where arm64 or x64 is needed", "Windows on arm64 or x64"]);
   });
+
+  const HOST = { "rustc -vV": "rustc 1.98.1 (48a229cea)\nbinary: rustc\nhost: aarch64-pc-windows-msvc" };
+  const TARGETS = "rustup target list --installed --toolchain 1.98.1";
+
+  it("asks for the x64 tools and Rust's library for x64, and no clang, where arm64 builds for x64", async () => {
+    const box = windows({ answers: { ...WINDOWS, ...HOST, [ASKED_X64]: "17.14.9", [TARGETS]: "aarch64-pc-windows-msvc\r\nx86_64-pc-windows-msvc" } });
+
+    const answers = await checkMachine(box, { build: true, processor: "x64" });
+
+    expect(lacking(answers)).toEqual([]);
+    expect(answers[0].name).toBe("Visual Studio 17.14.9, with its C++ tools for x64");
+    expect(named(answers)).toContainEqual([true, "Rust's library for x86_64-pc-windows-msvc, for a build for x64"]);
+    expect(box.ran).not.toContain(ASKED_ARM64);
+    expect(box.ran.some((command) => command.startsWith("clang"))).toBe(false);
+  });
+
+  it("sends what a build for x64 lacks on arm64 to the script that installs it, told the processor", async () => {
+    const box = windows({ answers: { ...WINDOWS, ...HOST, [TARGETS]: "aarch64-pc-windows-msvc" } });
+
+    const answers = lacking(await checkMachine(box, { build: true, processor: "x64" }));
+
+    expect(answers.map((answer) => [answer.name, answer.fix])).toEqual([
+      ["Visual Studio's C++ tools for x64 are not installed", `${WINDOWS_TOOLCHAIN} -For x64`],
+      ["Rust 1.98.1 has no library for x86_64-pc-windows-msvc, which a build for x64 needs", `${WINDOWS_TOOLCHAIN} -For x64`],
+    ]);
+  });
+
+  it("asks for clang where x64 builds for arm64, and sends it to the script told the processor", async () => {
+    const box = windows({ processor: "AMD64", answers: { ...WINDOWS, "clang --version": null, "rustc -vV": "host: x86_64-pc-windows-msvc", [TARGETS]: "aarch64-pc-windows-msvc" } });
+
+    const answers = lacking(await checkMachine(box, { build: true, processor: "arm64" }));
+
+    expect(answers.map((answer) => [answer.name, answer.fix])).toEqual([
+      ["LLVM is not installed, and on arm64 the code that encrypts connections is compiled with its clang", `${WINDOWS_TOOLCHAIN} -For arm64`],
+    ]);
+  });
+
+  it("asks nothing more where the processor asked for is this machine's own, and nothing of the kind where none is asked", async () => {
+    const own = windows({ answers: { ...WINDOWS, ...HOST } });
+    const none = windows({ answers: { ...WINDOWS, ...HOST } });
+
+    expect(lacking(await checkMachine(own, { build: true, processor: "arm64" }))).toEqual([]);
+    await checkMachine(none, { build: true });
+
+    expect(own.ran).not.toContain(TARGETS);
+    expect(none.ran).not.toContain("rustc -vV");
+  });
 });
 
 describe("Linux", () => {
@@ -432,6 +489,16 @@ describe("Linux", () => {
     const answers = lacking(await checkMachine(box));
 
     expect(answers.map((answer) => answer.fix)).toEqual(["sudo apt-get install pkg-config"]);
+  });
+
+  it("refuses a build for the other processor, and says where one is made", async () => {
+    const box = machine({ platform: "linux", answers: { ...LINUX, "rustc -vV": "host: aarch64-unknown-linux-gnu" } });
+
+    const answers = lacking(await checkMachine(box, { build: true, processor: "x64" }));
+
+    expect(answers.map((answer) => [answer.name, answer.fix])).toEqual([
+      ["A Linux build for x64 is made on x64, and this machine builds for another", "npm run app:release:linux:x64, on a Mac, which makes it in a container"],
+    ]);
   });
 });
 

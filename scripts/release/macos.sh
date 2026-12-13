@@ -467,10 +467,10 @@ codesign --verify --strict "$image"
 xcrun stapler validate "$image"
 spctl --assess --type open --context context:primary-signature --verbose "$image"
 
-# Named the way every file of a release is: the product, the version, the system and the processor.
-# Tauri names it after the application, with a space in it. The name is no part of what is signed
-# or stapled, so the image is the same one under it.
-named="$(dirname "$image")/lyonoyl-mail-$version-macos-$kind.dmg"
+# Named the way every file of a release is: the product, the system and the processor, and not the
+# version, which is the folder's. Tauri names it after the application, with a space in it. The
+# name is no part of what is signed or stapled, so the image is the same one under it.
+named="$(dirname "$image")/lyonoyl-mail-macos-$kind.dmg"
 mv -f "$image" "$named"
 image="$named"
 

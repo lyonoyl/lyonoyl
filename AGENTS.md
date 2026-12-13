@@ -40,11 +40,12 @@ The third column is the important one. Violating any row blocks the merge.
 | `src/shared/ui/primitives/` | Unmodified shadcn components | Hand edits. Only a new variant in the existing `cva`. Customization goes into wrappers one level up |
 | `src/entities/` | Stable UI types for Account/Message/Folder | Importing from `features/` |
 | `docker/mail-server/` | Dovecot for development and tests, loopback only | Anything a production deployment would need. It is a fixture, not a service |
+| `docker/linux-build/` | The Linux a Mac makes Linux's installers in, an image for each processor: the system and the tools a build needs, and nothing of the tree | The tree, the toolchain, and the build, which live in a volume for each processor. Any secret: the Google client reaches a build on its standard input |
 | `tests/fixtures/eml/` | The message corpus: every parsing or rendering bug found on a real message, kept in that message's shape | Personal data, and anybody's own words. A real message keeps its parts, encodings, and markup; its words, names, addresses, and minted identifiers are replaced before it is added |
 | `tests/fixtures/databases/` | Databases builds of this tree wrote, one directory for each library that encrypted them, named by what that library answered and written only by the generator in `src-tauri/src/infrastructure/sqlite/encryption_tests.rs`, so that every build is shown opening every other's files | Any real profile or index, any key but the fixture key there, and anything but the cast: the test that opens them refuses a file, a table, a column, a row, or a page it does not expect |
 | `tests/repository/` | Tests of the repository as a whole: its documents, the links and paths written in it, its layout, versions, bundle, and build configuration | A test of code in `src/`, which lies next to that code. An import from `src/` |
 | `mocks/screenshots/` | The scenes `npm run app:screenshots` plays, a folder per language: `scene.json`, and what its messages show | A real message, person, or company. An address at a domain that answers, other than an account's own at `lyonoyl.com` |
-| `scripts/` | The scripts, a folder for each purpose: `checks/` the preflight and the checks it runs, `dev/` running and building the application on this machine, and installing on Windows what a build needs, `licences/` collecting the licenses it ships, `lib/` what scripts in more than one folder call and nobody runs by hand, `mail-server/` filling the development mail server, `release/` making the installers on the system it runs on, signing and notarizing a release, laying out its update, and checking what was published, `vm/` preparing the Windows and Linux guests. A script's test lies beside it | A file at the top of `scripts/`. Another folder there: one joins the list in `tests/repository/layout.test.ts` and this row in the same change |
+| `scripts/` | The scripts, a folder for each purpose: `checks/` the preflight and the checks it runs, `dev/` running and building the application on this machine, and installing on Windows what a build needs, `licences/` collecting the licenses it ships, `lib/` what scripts in more than one folder call and nobody runs by hand, `mail-server/` filling the development mail server, `release/` making the installers on the system it runs on, and every system's from a Mac, signing and notarizing a release, laying out its update, and checking what was published, `vm/` preparing the Windows and Linux guests. A script's test lies beside it | A file at the top of `scripts/`. Another folder there: one joins the list in `tests/repository/layout.test.ts` and this row in the same change |
 | `README.md` | **A shop window, and only that.** What the product is, what it protects you from, how to install and build it, where its documents are, how to sponsor it or donate, how to contribute, and the license. Section 7 is the whole of how it is written, and it is not advice | **Anything a developer needs and a user does not.** Plans, tasks, what is coming, and any version. Internals, mechanism, and any paragraph saying *why we built it this way*. Warnings and caveats. Long prose where a sentence does. A promise about what does not run yet, or a number that was not measured |
 | `docs/development/guide.md` | Running it, building it, the development mail server, anything else somebody working on the code needs | Product copy. It is not a second shop window |
 | `.github/` | The files GitHub reads: the code of conduct, the contributing guide, governance, the security policy, getting help, funding, issue forms, the vulnerability report form, the pull request template | Anything that runs—a workflow, an action, a dependency bot. `.gitignore` ignores all but the community files |
@@ -72,13 +73,16 @@ npm install                       # frontend dependencies
 npm start                         # asks what you want and runs it — the one command worth remembering
 npm run app                       # work on the code: Tauri dev, hot reload
 npm run app:build                 # an application to keep and use, unsigned
-npm run app:release               # the installers for this system and processor, each asked what it is, laid out with SHA256SUMS
+npm run app:release               # the installers for this system and processor, each asked what it is, laid out in publish/<version>/ with SHA256SUMS
 npm run app:release:tests         # the same, with the Rust tests run here first
 npm run app:release:mac           # macOS: signed, notarized, stapled — the one another machine opens; arm64, as :mac:arm64
 npm run app:release:mac:arm64     # the same, for arm64, Apple silicon
 npm run app:release:mac:x64       # the same, for x64, Intel
 npm run app:release:mac:both      # the same for arm64, then for x64
 npm run app:release:mac:arm64:notes  # the release itself, laid out with the version's notes; :x64:notes and :both:notes too
+npm run app:release:windows:arm64 # Windows: made here on Windows, or from a Mac in its Windows guest; :windows:x64 for x64
+npm run app:release:linux:arm64   # Linux: made here on Linux on arm64, or from a Mac in a container; :linux:x64 for x64
+npm run app:release:all           # from a Mac, every system for both processors, gathered in publish/<version>/ with a table
 npm run app:screenshots           # macOS: the application over a made-up scene, for screenshots
 npm run app:clean                 # macOS: the application at its first start, beside the real one, gone once quit
 npm run typecheck                 # tsc --noEmit
@@ -92,6 +96,8 @@ cargo test --workspace
 cargo check                       # fast check (~1 s)
 scripts/checks/preflight.sh       # everything that must be true before a commit
 ```
+
+**A release command names what it makes**: `app:release:`, the system, then the processor as Apple, Microsoft, and Node name it, joined by colons—`app:release:windows:x64`. A command for a new system or processor is a new name in `package.json`, never a flag after `--`.
 
 **`scripts/checks/preflight.sh` must be green before every commit**, and it is the whole answer to "what checks this": [the development guide](docs/development/guide.md#before-a-commit) lists its steps, from what this machine has to the application built the way `npm run app:build` builds it. A tool it needs and cannot find stops the run at its first step, with how to get it, rather than being skipped over. The run ends with every step passed or failed, and every failed test named.
 

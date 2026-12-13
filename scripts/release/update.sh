@@ -27,15 +27,17 @@
 # Everything of one version goes under `publish/<version>/`, at the root of the tree and out of git.
 # `files/` is what its GitHub release holds:
 #
-#     lyonoyl-mail-<version>-macos-<kind>.dmg          what a person downloads
-#     lyonoyl-mail-<version>-macos-<kind>.app.tar.gz   what a copy takes
-#     SHA256SUMS, SHA256SUMS.minisig                   every file's digest, sealed
+#     lyonoyl-mail-macos-<kind>.dmg          what a person downloads
+#     lyonoyl-mail-macos-<kind>.app.tar.gz   what a copy takes
+#     SHA256SUMS, SHA256SUMS.minisig         every file's digest, sealed
 #
 # and `manifest/` is what the site answers for at `updates/v1/macos/`: `latest.json` and
 # `latest.json.minisig`, the manifest, sealed, which carries the notes in every language. The
 # source is the commit the release's tag names, which GitHub archives itself.
 #
-# `<kind>` is `arm64`, `x64`, or `universal` for an image carrying both. The code every copy
+# `<kind>` is `arm64`, `x64`, or `universal` for an image carrying both, and no name holds the
+# version, which is the folder's. `files/` holds the installers `npm run app:release:all` lays out
+# there for Windows and Linux as well, and the sums cover every file in it. The code every copy
 # runs reads all of it back before the run ends. It publishes nothing and commits nothing: what goes
 # where, and in which order, it says at the end, and `scripts/release/check-published.sh` asks the
 # site afterwards.
@@ -209,7 +211,7 @@ say "The disk image and the archive"
 out="publish/$version/files"
 manifests="publish/$version/manifest"
 mkdir -p "$out" "$manifests"
-stem="lyonoyl-mail-$version-macos-$label"
+stem="lyonoyl-mail-macos-$label"
 name="$stem.app.tar.gz"
 archive="$out/$name"
 rm -f "$archive"

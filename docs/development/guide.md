@@ -33,8 +33,11 @@ The preflight needs more than a build:
 | `npm run app` | Work on the code: a debug build with hot reload. Editing the interface updates the open window; editing Rust rebuilds and restarts it. On macOS it signs what it launches—see below for why that is not about distributing anything. |
 | `npm run app:build` | An application to keep and use, unsigned, on any of the three systems: the build the preflight makes as its last step, without the checks before it. It says where it put it and what to do with it, because a path inside `target/` does not look like somewhere to keep things. |
 | `npm run app:dev-build` | macOS. A debug build of the same bundle, signed, at `target/debug/bundle/macos/Lyonoyl Mail.app`, for working against rather than for sending anybody. |
-| `npm run app:release` | The installers for this system and this machine's processor, made here: the `-setup.exe` installer on Windows, the `.AppImage` and the `.deb` on Linux, and on macOS the disk image `app:release:mac` makes. It asks the machine first; after, it asks each file for its version and the processor it holds code for, read from the file itself, and the program for the home directory it was built under, which it must not carry; then it lays them out in `target/installers/<version>/` beside `SHA256SUMS`. `npm run app:release:tests` runs the Rust tests here first, since the code behind a `cfg` for a system is compiled only there. |
+| `npm run app:release` | The installers for this system and this machine's processor, made here: the `-setup.exe` installer on Windows, the `.AppImage` and the `.deb` on Linux, and on macOS the disk image `app:release:mac` makes. It asks the machine first; after, it asks each file for its version and the processor it holds code for, read from the file itself, and the program for the home directory it was built under, which it must not carry; then it lays them out where everything of the version is, in `publish/<version>/files/` beside `SHA256SUMS`, with its log in `publish/<version>/logs/`. `npm run app:release:tests` runs the Rust tests here first, since the code behind a `cfg` for a system is compiled only there. |
 | `npm run app:release:mac` | macOS. The one thing here another machine opens: signed, notarized, stapled, and then asked what Gatekeeper makes of it. The other processors, and the release itself, are in [Every release](#every-release). |
+| `npm run app:release:windows:arm64`, `:windows:x64` | Windows's installer for that processor, laid out as `app:release` lays it out. On Windows it is `app:release` for that processor, and Windows on arm64 makes the one for x64 as well, with the compiler Visual Studio has for it. On a Mac it is made in the Windows guest: [Every system's installers, from a Mac](#every-systems-installers-from-a-mac). |
+| `npm run app:release:linux:arm64`, `:linux:x64` | Linux's installers for that processor. On Linux it is `app:release`, for the machine's own processor alone, since a build links against the system's libraries for the processor it is for. On a Mac it is made in a container. |
+| `npm run app:release:all` | A Mac makes every installer, macOS here, Windows in its guest, and Linux in a container, each for arm64 and x64, and gathers them in one folder with a table: [Every system's installers, from a Mac](#every-systems-installers-from-a-mac). |
 | `npm run app:screenshots` | macOS. The application over a made-up scene, for taking screenshots: [A build for screenshots](#a-build-for-screenshots). |
 | `npm run app:clean` | macOS. The application at its first start, beside the real one, and gone once it is quit: [The application at its first start](#the-application-at-its-first-start). |
 
@@ -46,9 +49,9 @@ Finished builds:
 
 | Platform | Application | Installer |
 | --- | --- | --- |
-| macOS | `target/release/bundle/macos/Lyonoyl Mail.app` | `target/release/bundle/dmg/lyonoyl-mail-<version>-macos-arm64.dmg`, from `app:release:mac`; for Intel, `lyonoyl-mail-<version>-macos-x64.dmg` under `target/x86_64-apple-darwin/`; `app:release` lays out the one for this Mac in `target/installers/<version>/` |
-| Windows | `target/release/lyonoyl.exe` | `target/installers/<version>/lyonoyl-mail-<version>-windows-<processor>-setup.exe`, from `app:release` |
-| Linux | `target/release/lyonoyl` | `target/installers/<version>/lyonoyl-mail-<version>-linux-<processor>.AppImage` and `.deb`, from `app:release` |
+| macOS | `target/release/bundle/macos/Lyonoyl Mail.app` | `target/release/bundle/dmg/lyonoyl-mail-macos-arm64.dmg`, from `app:release:mac`; for Intel, `lyonoyl-mail-macos-x64.dmg` under `target/x86_64-apple-darwin/`; `app:release` lays out the one for this Mac in `publish/<version>/files/` |
+| Windows | `target/release/lyonoyl.exe` | `publish/<version>/files/lyonoyl-mail-windows-<processor>-setup.exe`, from `app:release` or `app:release:windows:<processor>` |
+| Linux | `target/release/lyonoyl` | `publish/<version>/files/lyonoyl-mail-linux-<processor>.AppImage` and `.deb`, from `app:release` or `app:release:linux:<processor>` |
 
 `app:build` makes the application and stops there. An installer is a thing to send somebody, and `app:release` makes them on the system they are for: the macOS disk image signed and notarized, the Windows and Linux installers unsigned.
 
@@ -123,6 +126,30 @@ The scenes are in `mocks/screenshots/`, a folder each, named by language; `en` i
 | `groups` | A `name`, the `accounts` in it in the order they are drawn, and `collapsed` where it is folded. An account is in one group at most, and a group with none in it stands last. |
 
 A field nothing reads, an address that is not one, an answer to nothing, and a file outside the scene's folder are refused with the place they are in. The window does not open over a scene it refused, and the script prints what was said.
+
+### Every system's installers, from a Mac
+
+`npm run app:release:all` makes every installer on one Mac, one build at a time: macOS here, Windows in the Windows guest, and Linux in a container, each for arm64 and for x64. `npm run app:release:windows:x64`, and the three other commands for Windows and Linux, make one of them the same way. Each build is `npm run app:release` run on its system, and what each made is gathered in `publish/<version>/`, where everything of the version is.
+
+- **What is built is the tree as it is here.** Every file git holds, or would hold once added, and none it ignores, so a build that needs a file git leaves out fails; the run names the commit and how many changes are not committed in it.
+- **Windows is the guest [the virtual machines guide](../platforms/virtual-machines.md) builds.** SSH reaches it as `lyonoyl-windows` and UTM knows it as *Windows 11 ARM64*, and `LYONOYL_WINDOWS_SSH` and `LYONOYL_WINDOWS_VM` name others; one that is off is started, and shut down once its builds are done.
+- **What a Windows build needs is installed first.** Before each build, `scripts/dev/windows-toolchain.ps1 -For <processor>` installs what the guest lacks, and the build for x64 is compiled on the arm64 guest with Visual Studio's compiler for x64.
+- **Linux is `docker/linux-build/Dockerfile`.** An image for each processor, x64 under Rosetta, with the tree, the toolchain, and the build in a volume for each, `lyonoyl-linux-arm64` and `lyonoyl-linux-x64`, which `docker volume rm` takes away whole.
+- **The Google client goes to each build on its standard input.** It is read from the identity file here, and no guest and no container has it written down.
+- **A build that fails leaves the others to finish**, and the run ends failed, naming the build and its log.
+- **A second run makes only what is missing.** A build made before from the same files, whose installers are here as it made them, is not made again.
+
+`files/` there holds every installer, named by the system and the processor and never by the version, which is the folder's, with `SHA256SUMS` over every file in it; `logs/` holds each build's whole output and its record: each file it made, its size, its digest, and whether it is signed. Sums that change take away the seal a release with `:notes` made over them, and the run says so. The run ends with a table of every file, its size, the processor it is for, whether it is signed, and how long its build took.
+
+**How long each takes**, measured on an Apple silicon Mac:
+
+| Build | How long |
+| --- | --- |
+| macOS for arm64 | 13 min 27 s, the whole preflight included |
+| Linux for arm64 | 5 min 36 s from an empty volume, and 1 min 7 s once it holds a build |
+| Linux for x64, under Rosetta | About ten minutes the first time, and 8 min 28 s once for its image; 2 min 3 s once its volume holds a build |
+| Windows for arm64, in the guest | 28 min 38 s when the application's code has changed, 19 min 14 s of it compiling the application's own crate, and 2 min 36 s when it has not |
+| Windows for x64, in the guest | 21 min 47 s when the application's code has changed, 17 min 27 s of it compiling the application's own crate, and 16 min 41 s the first time, Rust's library for x64 included |
 
 ## Before a commit
 
@@ -369,8 +396,9 @@ The version is the tree's own: `[workspace.package] version` in `Cargo.toml`, re
 
    | Path | What it is |
    | --- | --- |
-   | `files/lyonoyl-mail-<version>-macos-<processor>.dmg` | What a person downloads |
-   | `files/lyonoyl-mail-<version>-macos-<processor>.app.tar.gz` | What a copy takes, with nothing of this machine in it |
+   | `files/lyonoyl-mail-macos-<processor>.dmg` | What a person downloads |
+   | `files/lyonoyl-mail-macos-<processor>.app.tar.gz` | What a copy takes, with nothing of this machine in it |
+   | `files/lyonoyl-mail-windows-<processor>-setup.exe`, `files/lyonoyl-mail-linux-<processor>.AppImage` and `.deb` | Windows's and Linux's installers, where `npm run app:release:all` laid them out |
    | `files/SHA256SUMS`, `files/SHA256SUMS.minisig` | Every file's digest, sealed with the update key |
    | `notes.json` | What changed, in every catalog language, written before the release |
    | `release.md` | The text of the GitHub release, written before the release |

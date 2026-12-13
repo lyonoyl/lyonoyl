@@ -50,6 +50,11 @@ if (canSign) {
     then: "The disk image another Mac opens: signed, notarized, stapled, asked what Gatekeeper makes of it, and laid out with its sum. For whoever publishes this.",
     run: "app:release",
   });
+  doors.push({
+    say: "Make every installer",
+    then: "macOS here, Windows in its guest and Linux in a container, each for arm64 and x64, gathered in one folder with their sums and a table. Needs the Windows guest and Docker.",
+    run: "app:release:all",
+  });
 } else if (!mac) {
   doors.push({
     say: "Make the installers",

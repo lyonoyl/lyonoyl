@@ -1,21 +1,35 @@
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   KINDS,
   arMembers,
   asked,
+  asks,
   controlFields,
   debianPackage,
   elfProcessor,
+  elfSection,
+  gatekeeperSaid,
   isAppImage,
   peProcessor,
-  processorOf,
+  peSigned,
   productVersion,
+  recordName,
   releaseEnvironment,
+  releaseFolder,
+  signedOf,
+  summed,
   sumsOf,
+  SYSTEMS,
   tarFile,
   timesCarried,
+  versionFolders,
   versionIn,
 } from "./installers.mjs";
 
@@ -90,7 +104,9 @@ function deb({ control = CONTROL, program = elf(0xb7), compressed = "gz" } = {})
   });
 }
 
-describe("the version and the processor a build is for", () => {
+const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+describe("the version a build is for, and what the command is asked", () => {
   it("reads the version from [workspace.package], and from nowhere else in Cargo.toml", () => {
     const toml = '[package]\nversion = "9.9.9"\n\n[workspace.package]\nedition = "2024"\nversion = "1.1.0"\n\n[workspace]\nmembers = []\n';
 
@@ -99,9 +115,137 @@ describe("the version and the processor a build is for", () => {
     expect(versionIn('[package]\nversion = "1.1.0"\n')).toBeNull();
   });
 
-  it("names the processor of a Rust target as Apple, Microsoft and Node do, and no other", () => {
-    expect(["aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc", "aarch64-apple-darwin"].map(processorOf)).toEqual(["arm64", "x64", "arm64"]);
-    expect([processorOf("i686-pc-windows-msvc"), processorOf("riscv64gc-unknown-linux-gnu"), processorOf(null)]).toEqual([null, null, null]);
+  it("builds for this machine's processor, without the tests and with the identity file's client, where nothing else is asked", () => {
+    expect(asks([])).toEqual({ processor: null, tests: false, clientOnStdin: false });
+  });
+
+  it("takes a processor, the tests and the client on standard input, in any order, a word given twice once", () => {
+    expect(asks(["--client-on-stdin", "--x64", "--tests"])).toEqual({ processor: "x64", tests: true, clientOnStdin: true });
+    expect(asks(["--arm64", "--arm64"])).toEqual({ processor: "arm64", tests: false, clientOnStdin: false });
+  });
+
+  it("refuses both processors at once, and names every word it does not take", () => {
+    expect(asks(["--arm64", "--x64"])).toEqual({ problem: "One of --arm64 and --x64, not both." });
+    expect(asks(["--x86", "x64", "--tests"]).problem).toBe(
+      "Not something this takes: --x86 x64. A build is asked for by its own command: npm run app:release for this machine's processor, npm run app:release:tests with the Rust tests run first, or the system and the processor, as npm run app:release:windows:x64.",
+    );
+  });
+
+  it("finds a build for this machine's own target in target/release, and one for another under that target's name", () => {
+    expect(releaseFolder("/work/lyonoyl", "aarch64-apple-darwin", "aarch64-apple-darwin")).toBe("/work/lyonoyl/target/release");
+    expect(releaseFolder("/work/lyonoyl", "x86_64-apple-darwin", "aarch64-apple-darwin")).toBe("/work/lyonoyl/target/x86_64-apple-darwin/release");
+  });
+
+  it("keeps a build's record under the system and the processor it is for", () => {
+    expect(recordName("windows", "x64")).toBe("windows-x64.json");
+  });
+});
+
+/** A Windows program's headers down to its data directories: PE32+ where `wide`, a certificate table `certificate` bytes long, `counted` directories, and `cut` bytes short. */
+function pe32({ wide = false, certificate = 0, counted = 16, cut = 0 } = {}) {
+  const at = 0x80;
+  const optional = at + 24;
+  const fixed = wide ? 112 : 96;
+  const bytes = Buffer.alloc(optional + fixed + 16 * 8);
+  bytes.write("MZ", 0, "latin1");
+  bytes.writeUInt32LE(at, 0x3c);
+  bytes.write("PE\0\0", at, "latin1");
+  bytes.writeUInt16LE(0x14c, at + 4);
+  bytes.writeUInt16LE(wide ? 0x20b : 0x10b, optional);
+  bytes.writeUInt32LE(counted, optional + (wide ? 108 : 92));
+  bytes.writeUInt32LE(certificate ? 0x4000 : 0, optional + fixed + 32);
+  bytes.writeUInt32LE(certificate, optional + fixed + 36);
+  return cut ? bytes.subarray(0, bytes.length - cut) : bytes;
+}
+
+/** An ELF file holding `sections`, by name, then the table of their names: 64-bit and little-endian unless said. */
+function elfWith(sections, { wide = true, bigEndian = false, namesAt = null } = {}) {
+  const entries = [...Object.entries(sections), [".shstrtab", null]];
+  let strings = "\0";
+  const nameAt = entries.map(([name]) => {
+    const at = strings.length;
+    strings += `${name}\0`;
+    return at;
+  });
+  const bodies = entries.map(([, body]) => body ?? Buffer.from(strings, "latin1"));
+  const entrySize = wide ? 64 : 40;
+  let offset = wide ? 64 : 52;
+  const placed = bodies.map((body) => {
+    const at = offset;
+    offset += body.length;
+    return at;
+  });
+  const table = offset;
+  // Section 0 is the empty one every ELF file begins its table with.
+  const count = entries.length + 1;
+  const bytes = Buffer.alloc(table + count * entrySize);
+  bytes.writeUInt32BE(0x7f454c46, 0);
+  bytes[4] = wide ? 2 : 1;
+  bytes[5] = bigEndian ? 2 : 1;
+  const half = (value, at) => (bigEndian ? bytes.writeUInt16BE(value, at) : bytes.writeUInt16LE(value, at));
+  const word = (value, at) => (bigEndian ? bytes.writeUInt32BE(value, at) : bytes.writeUInt32LE(value, at));
+  const long = (value, at) => (wide ? (bigEndian ? bytes.writeBigUInt64BE(BigInt(value), at) : bytes.writeBigUInt64LE(BigInt(value), at)) : word(value, at));
+  half(0xb7, 18);
+  long(table, wide ? 0x28 : 0x20);
+  half(entrySize, wide ? 0x3a : 0x2e);
+  half(count, wide ? 0x3c : 0x30);
+  half(namesAt ?? count - 1, wide ? 0x3e : 0x32);
+  bodies.forEach((body, index) => {
+    body.copy(bytes, placed[index]);
+    const at = table + (index + 1) * entrySize;
+    word(nameAt[index], at);
+    long(placed[index], at + (wide ? 0x18 : 0x10));
+    long(body.length, at + (wide ? 0x20 : 0x14));
+  });
+  return bytes;
+}
+
+describe("whether an installer is signed, read from the file", () => {
+  it("takes a Windows program whose certificate table holds something as signed, in either kind of header", () => {
+    expect([peSigned(pe32({ certificate: 0x2000 })), peSigned(pe32({ wide: true, certificate: 0x2000 }))]).toEqual([true, true]);
+    expect([peSigned(pe32()), peSigned(pe32({ wide: true }))]).toEqual([false, false]);
+    expect(signedOf("nsis", pe32({ certificate: 0x2000 }))).toBe(true);
+  });
+
+  it("takes nothing as signed where the headers stop before the table, count too few directories, or are not a program's", () => {
+    expect(peSigned(pe32({ certificate: 0x2000, cut: 100 }))).toBe(false);
+    expect(peSigned(pe32({ certificate: 0x2000, counted: 4 }))).toBe(false);
+    expect([peSigned(pe(0xaa64)), peSigned(Buffer.from("text"))]).toEqual([false, false]);
+  });
+
+  it("finds an ELF file's section by its name, whatever its width and byte order", () => {
+    const note = Buffer.from("the note's bytes");
+
+    expect(elfSection(elfWith({ ".text": Buffer.from("code"), ".note": note }), ".note")).toEqual(note);
+    expect(elfSection(elfWith({ ".note": note }, { wide: false, bigEndian: true }), ".note")).toEqual(note);
+    expect(elfSection(elfWith({ ".text": Buffer.from("code") }), ".note")).toBeNull();
+  });
+
+  it("finds no section in a file cut short, one whose table of names is not in its table, or one that is not ELF", () => {
+    const whole = elfWith({ ".note": Buffer.from("bytes") });
+
+    expect(elfSection(whole.subarray(0, whole.length - 10), ".note")).toBeNull();
+    expect(elfSection(elfWith({ ".note": Buffer.from("bytes") }, { namesAt: 3 }), ".note")).toBeNull();
+    expect(elfSection(Buffer.from("text"), ".note")).toBeNull();
+  });
+
+  it("takes an AppImage as signed only where its signature section holds anything but zeros", () => {
+    expect(signedOf("appimage", elfWith({ ".sha256_sig": Buffer.alloc(1024) }))).toBe(false);
+    expect(signedOf("appimage", elfWith({ ".sha256_sig": Buffer.concat([Buffer.alloc(1023), Buffer.from([1])]) }))).toBe(true);
+    expect(signedOf("appimage", elfWith({ ".text": Buffer.from("code") }))).toBe(false);
+  });
+
+  it("takes a Debian package as signed where it holds the member a signing tool adds", () => {
+    expect(signedOf("deb", deb())).toBe(false);
+    expect(signedOf("deb", ar({ "debian-binary": Buffer.from("2.0\n"), _gpgbuilder: Buffer.from("a signature") }))).toBe(true);
+  });
+
+  it("reads Gatekeeper's word on a disk image: signed and notarized, signed alone, or neither", () => {
+    expect(gatekeeperSaid("/work/a.dmg: accepted\nsource=Notarized Developer ID\norigin=Developer ID Application: A Maker")).toEqual({ signed: true, notarized: true });
+    expect(gatekeeperSaid("/work/a.dmg: accepted\nsource=Developer ID\n")).toEqual({ signed: true, notarized: false });
+    expect(gatekeeperSaid("/work/a.dmg: rejected\nsource=Unnotarized Developer ID\n")).toEqual({ signed: false, notarized: false });
+    expect(gatekeeperSaid("/work/a.dmg: accepted\nsource=Apple System\n")).toEqual({ signed: false, notarized: false });
+    expect(gatekeeperSaid("")).toEqual({ signed: false, notarized: false });
   });
 });
 
@@ -223,13 +367,46 @@ describe("what a made file is asked", () => {
     expect(asked("nsis", Buffer.from("text"), { ...want, program }).problems).toEqual(["it is not a Windows program", "it says it installs version nothing it names, and this tree is 1.1.0"]);
   });
 
-  it("names every kind of installer by the product, the version, the system and the processor", () => {
-    expect(Object.values(KINDS).map((kind) => kind.named("1.1.0", "arm64"))).toEqual([
-      "lyonoyl-mail-1.1.0-macos-arm64.dmg",
-      "lyonoyl-mail-1.1.0-windows-arm64-setup.exe",
-      "lyonoyl-mail-1.1.0-linux-arm64.AppImage",
-      "lyonoyl-mail-1.1.0-linux-arm64.deb",
+  it("names every kind of installer by the product, the system and the processor, and never the version, which is the folder's", () => {
+    expect(Object.values(KINDS).map((kind) => kind.named("arm64"))).toEqual([
+      "lyonoyl-mail-macos-arm64.dmg",
+      "lyonoyl-mail-windows-arm64-setup.exe",
+      "lyonoyl-mail-linux-arm64.AppImage",
+      "lyonoyl-mail-linux-arm64.deb",
     ]);
+    expect(Object.values(KINDS).map((kind) => kind.named("x64"))).toEqual([
+      "lyonoyl-mail-macos-x64.dmg",
+      "lyonoyl-mail-windows-x64-setup.exe",
+      "lyonoyl-mail-linux-x64.AppImage",
+      "lyonoyl-mail-linux-x64.deb",
+    ]);
+  });
+
+  it("names Windows's and Linux's installers as the release's own check takes them beside the Mac's", () => {
+    const check = readFileSync(join(root, "src-tauri", "src", "infrastructure", "updates", "before_publishing.rs"), "utf8");
+    const listed = /const OTHER_SYSTEMS: \[&str; \d+\] = \[([\s\S]*?)\];/.exec(check)?.[1] ?? "";
+    const taken = [...listed.matchAll(/"([^"]+)"/g)].map((match) => match[1]).sort();
+    const laid = ["win32", "linux"].flatMap((system) => SYSTEMS[system].kinds.flatMap((kind) => ["arm64", "x64"].map((processor) => KINDS[kind].named(processor)))).sort();
+
+    expect(laid).toHaveLength(6);
+    expect(taken).toEqual(laid);
+  });
+
+  it("names the Mac's image as the Mac's build writes it, and the release's archive as the release's own check reads it", () => {
+    const build = readFileSync(join(root, "scripts", "release", "macos.sh"), "utf8");
+    const release = readFileSync(join(root, "scripts", "release", "update.sh"), "utf8");
+    const check = readFileSync(join(root, "src-tauri", "src", "infrastructure", "updates", "before_publishing.rs"), "utf8");
+    const image = /named="\$\(dirname "\$image"\)\/([^"]+)"/.exec(build)?.[1] ?? "";
+    const stem = /^stem="([^"]+)"$/m.exec(release)?.[1] ?? "";
+    const [, prefix = "", suffix = ""] = /fn the_kind_in\(name: &str\) -> Option<&str> \{\s*name\.strip_prefix\("([^"]+)"\)\?\s*\.strip_suffix\("([^"]+)"\)/.exec(check) ?? [];
+
+    expect(release).toContain('cp "$image" "$out/$stem.dmg"');
+    expect(release).toContain('name="$stem.app.tar.gz"');
+    for (const processor of ["arm64", "x64"]) {
+      expect(image.replace("$kind", processor)).toBe(KINDS.dmg.named(processor));
+      expect(`${stem.replace("$label", processor)}.dmg`).toBe(KINDS.dmg.named(processor));
+      expect(`${stem.replace("$label", processor)}.app.tar.gz`).toBe(`${prefix}${processor}${suffix}`);
+    }
   });
 });
 
@@ -252,11 +429,11 @@ describe("the directory a program was built in", () => {
 describe("the sums and the build's environment", () => {
   it("writes each file's digest the way shasum does, sorted by name", () => {
     const digests = new Map([
-      ["lyonoyl-mail-1.1.0-linux-arm64.deb", "b".repeat(64)],
-      ["lyonoyl-mail-1.1.0-linux-arm64.AppImage", "a".repeat(64)],
+      ["lyonoyl-mail-linux-arm64.deb", "b".repeat(64)],
+      ["lyonoyl-mail-linux-arm64.AppImage", "a".repeat(64)],
     ]);
 
-    expect(sumsOf(digests)).toBe(`${"a".repeat(64)}  lyonoyl-mail-1.1.0-linux-arm64.AppImage\n${"b".repeat(64)}  lyonoyl-mail-1.1.0-linux-arm64.deb\n`);
+    expect(sumsOf(digests)).toBe(`${"a".repeat(64)}  lyonoyl-mail-linux-arm64.AppImage\n${"b".repeat(64)}  lyonoyl-mail-linux-arm64.deb\n`);
     expect(sumsOf(new Map())).toBe("");
   });
 
@@ -307,5 +484,76 @@ describe("the sums and the build's environment", () => {
     releaseEnvironment(given, { root: "/work/tree", home: "/work/account", file: nowhere });
 
     expect(given).toEqual({ RUSTFLAGS: "-Dwarnings", PATH: "/usr/bin" });
+  });
+});
+
+describe("the folder a version is laid out in", () => {
+  const made = [];
+  afterEach(() => {
+    for (const folder of made.splice(0)) rmSync(folder, { recursive: true, force: true });
+  });
+  /** A folder holding the files named, each holding its own name. */
+  const aFolder = (names) => {
+    const folder = mkdtempSync(join(tmpdir(), "lyonoyl-summed-"));
+    made.push(folder);
+    for (const name of names) writeFileSync(join(folder, name), name);
+    return folder;
+  };
+  const digest = (text) => createHash("sha256").update(text).digest("hex");
+  const seal = (folder) => join(folder, "SHA256SUMS.minisig");
+
+  it("is publish/<version>/ at the root of the tree: files/ for the files, logs/ for the logs", () => {
+    expect(versionFolders("/work/tree", "1.1.0")).toEqual({ files: join("/work/tree", "publish", "1.1.0", "files"), logs: join("/work/tree", "publish", "1.1.0", "logs") });
+  });
+
+  it("sums every file there but the sums and their seal, sorted by name, the way shasum writes them", () => {
+    const folder = aFolder(["lyonoyl-mail-linux-x64.deb", "lyonoyl-mail-linux-x64.AppImage"]);
+    mkdirSync(join(folder, "inside"));
+
+    const { digests, unsealed } = summed(folder);
+
+    expect([...digests.keys()].sort()).toEqual(["lyonoyl-mail-linux-x64.AppImage", "lyonoyl-mail-linux-x64.deb"]);
+    expect(unsealed).toBe(false);
+    expect(readFileSync(join(folder, "SHA256SUMS"), "utf8")).toBe(
+      `${digest("lyonoyl-mail-linux-x64.AppImage")}  lyonoyl-mail-linux-x64.AppImage\n${digest("lyonoyl-mail-linux-x64.deb")}  lyonoyl-mail-linux-x64.deb\n`,
+    );
+  });
+
+  it("keeps the seal over sums that did not change, so a run that makes nothing leaves a sealed release sealed", () => {
+    const folder = aFolder(["lyonoyl-mail-macos-arm64.dmg"]);
+    summed(folder);
+    writeFileSync(seal(folder), "seal");
+
+    expect(summed(folder).unsealed).toBe(false);
+    expect(existsSync(seal(folder))).toBe(true);
+    expect(readFileSync(join(folder, "SHA256SUMS"), "utf8")).not.toContain("minisig");
+  });
+
+  it("takes the seal away once a file joins the sums, rather than leave it vouching for other files", () => {
+    const folder = aFolder(["lyonoyl-mail-macos-arm64.dmg"]);
+    summed(folder);
+    writeFileSync(seal(folder), "seal");
+    writeFileSync(join(folder, "lyonoyl-mail-windows-x64-setup.exe"), "installer");
+
+    expect(summed(folder).unsealed).toBe(true);
+    expect(existsSync(seal(folder))).toBe(false);
+    expect(readFileSync(join(folder, "SHA256SUMS"), "utf8")).toContain("lyonoyl-mail-windows-x64-setup.exe");
+  });
+
+  it("takes the seal away when a file it vouched for changed under the same name", () => {
+    const folder = aFolder(["lyonoyl-mail-macos-arm64.dmg"]);
+    summed(folder);
+    writeFileSync(seal(folder), "seal");
+    writeFileSync(join(folder, "lyonoyl-mail-macos-arm64.dmg"), "another build");
+
+    expect(summed(folder).unsealed).toBe(true);
+    expect(existsSync(seal(folder))).toBe(false);
+  });
+
+  it("writes empty sums for a folder with nothing in it, and has no seal to take away", () => {
+    const folder = aFolder([]);
+
+    expect(summed(folder)).toEqual({ digests: new Map(), unsealed: false });
+    expect(readFileSync(join(folder, "SHA256SUMS"), "utf8")).toBe("");
   });
 });

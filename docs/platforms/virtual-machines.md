@@ -4,7 +4,7 @@ Three of the four layers message rendering rests on are properties of an engine 
 
 Two virtual machines on one desktop close that. This page is how to build them, step by step, and what has to be true before work can carry on inside them.
 
-What the probe is and how to read what it says is in [the development guide](../development/guide.md#asking-a-webview-engine-what-it-does); what has been answered is in [the platform differences](differences.md).
+What the probe is and how to read what it says is in [the development guide](../development/guide.md#asking-a-webview-engine-what-it-does); what has been answered is in [the platform differences](differences.md). The Windows guest is also where a Mac makes Windows's installers: [Every system's installers, from a Mac](../development/guide.md#every-systems-installers-from-a-mac).
 
 ---
 
@@ -153,7 +153,18 @@ Log in graphically and leave the session open. The probe opens a real window, an
 ssh -i ~/.ssh/id_lyonoyl_vm -p 2223 <account>@127.0.0.1
 ```
 
-That is the last step anybody performs by hand.
+`npm run app:release:all` reaches the Windows guest by a name, which `~/.ssh/config` gives it:
+
+```
+Host lyonoyl-windows
+    HostName 127.0.0.1
+    Port 2223
+    User <account>
+    IdentityFile ~/.ssh/id_lyonoyl_vm
+    IdentitiesOnly yes
+```
+
+`IdentitiesOnly` keeps SSH from offering every other key it holds first, which sshd counts as failed attempts and stops answering after six. That is the last step anybody performs by hand.
 
 On Windows, a session opened this way for an account in the Administrators group arrives **already elevated**—sshd builds the full token rather than the filtered one. Installing components, writing under `HKLM`, and running the installer all work over the connection, with no prompt anybody would have to answer at the guest's own screen.
 
@@ -216,20 +227,20 @@ Checking a PowerShell script with `pwsh` on macOS does not catch this: that pars
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\dev\windows-toolchain.ps1
 ```
 
-It asks for each tool first, installs only what is missing, and asks again after, so a run that ends in *Ready* has been checked; running it again changes nothing.
+It asks for each tool first, installs only what is missing, and asks again after, so a run that ends in *Ready* has been checked; running it again changes nothing. With `-For x64` on an arm64 guest, or `-For arm64` on an x64 one, it installs what a build for that processor needs as well.
 
 | | What | Note |
 | --- | --- | --- |
-| Visual Studio Build Tools 2022 | `Microsoft.VisualStudio.Workload.VCTools` and the C++ tools for the processor, `Microsoft.VisualStudio.Component.VC.Tools.ARM64` on arm64 | The bootstrapper from `aka.ms/vs/17/release/vs_BuildTools.exe`, refused unless Microsoft signed it; where Visual Studio is there without the tools for the processor, its own installer adds that component alone |
+| Visual Studio Build Tools 2022 | `Microsoft.VisualStudio.Workload.VCTools` and the C++ tools for the processor built for, `Microsoft.VisualStudio.Component.VC.Tools.ARM64` for arm64 and `Microsoft.VisualStudio.Component.VC.Tools.x86.x64` for x64 | The bootstrapper from `aka.ms/vs/17/release/vs_BuildTools.exe`, refused unless Microsoft signed it; where Visual Studio is there without the tools for the processor, its own installer adds that component alone |
 | Strawberry Perl | `perl` on the path | `libsqlite3-sys` is built with `bundled-sqlcipher-vendored-openssl`—every page of every database is encrypted, and that feature builds OpenSSL from source. On Windows that build is driven by Perl, and without one `cargo build` stops at `openssl-sys` with *Command 'perl' not found* |
-| **LLVM**, on arm64 | `clang.exe` on the path | `ring` does not build on `aarch64-pc-windows-msvc` without it, and the failure names `cc-rs`, not `ring`. The Visual Studio installer's `modify` refuses to add it; winget installs the native one |
-| Rust | `rustup`, and the toolchain `rust-toolchain.toml` pins with the components it names | `rustup-init.exe` from `static.rust-lang.org`, refused unless it matches the digest published beside it; a component the toolchain lacks is added |
+| **LLVM**, for arm64 | `clang.exe` on the path | `ring` does not build on `aarch64-pc-windows-msvc` without it, and the failure names `cc-rs`, not `ring`. The Visual Studio installer's `modify` refuses to add it; winget installs the native one |
+| Rust | `rustup`, and the toolchain `rust-toolchain.toml` pins with the components it names, and Rust's library for the other processor where one is built for | `rustup-init.exe` from `static.rust-lang.org`, refused unless it matches the digest published beside it; a component the toolchain lacks is added |
 | Node.js | The current LTS | Through winget; one already there older than 20.19, 22.12, or 24 is refused, as `package.json` says |
 
-A debug build of the whole application then takes about five minutes on four cores, and leaves roughly 19 GB free on a 40 GB disk.
+A debug build of the whole application then takes about five minutes on four cores, and leaves roughly 19 GB free on a 40 GB disk. The release builds `npm run app:release:all` leaves there take 2.7 GB for arm64 and 1.4 GB for x64, and Visual Studio's C++ tools, those for x64 included, 3.1 GB.
 
 ---
 
 ## When you are done
 
-Shut the guest down. Do not delete it—building one again is an hour, and it is wanted whenever the probe changes, whenever a platform-specific defect shows up, and for every row [the platform differences](differences.md) mark reasoned.
+Shut the guest down, which `npm run app:release:all` does itself for a guest it started. Do not delete it—building one again is an hour, and it is wanted whenever the probe changes, whenever a platform-specific defect shows up, and for every row [the platform differences](differences.md) mark reasoned.
