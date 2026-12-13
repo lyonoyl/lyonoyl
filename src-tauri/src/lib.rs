@@ -110,6 +110,8 @@ fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::accounts::what_is_held,
         commands::settings::show_where_the_journal_writes,
         commands::settings::open_the_support_page,
+        commands::about::about_this_copy,
+        commands::about::open_the_project_page,
         commands::settings::system_languages,
         commands::accounts::account_presets,
         commands::accounts::account_hint,
@@ -352,8 +354,8 @@ pub fn run() {
 
             // The menu's own items, once the window has named them: the settings item, which the
             // window opens the way its own keys do, and Undo, which the window answers as it
-            // answers the key — while it is the window in front. With the About panel in front, or
-            // the window minimized, Undo is about what the person is looking at, and a message taken
+            // answers the key — while it is the window in front. With a file dialog in front, or the
+            // window minimized, Undo is about what the person is looking at, and a message taken
             // back behind it would be taken back where nobody sees.
             //
             // The Message menu's items the same way, and for the same reason: an item chosen behind
@@ -369,11 +371,16 @@ pub fn run() {
 
                 if event.id() == commands::menu::SETTINGS {
                     let _ = app.emit(commands::menu::OPEN_SETTINGS, ());
+                } else if event.id() == commands::menu::ABOUT {
+                    // The panel is drawn in the window, so the window comes forward with it: chosen
+                    // with the window minimized, it would open where nobody sees it.
+                    bootstrap::window::bring_forward(app);
+                    let _ = app.emit(commands::menu::OPEN_ABOUT, ());
                 } else if event.id() == commands::menu::ONLY_UNREAD {
                     // The system has moved the mark already. It goes back to what the list shows,
                     // and the window says what that is once it has changed it — while it is the
-                    // window in front, as Undo is: a list changed behind the About panel changes
-                    // where nobody sees.
+                    // window in front, as Undo is: a list changed behind a file dialog changes where
+                    // nobody sees.
                     #[cfg(target_os = "macos")]
                     let _ = crate::infrastructure::menu_bar::check_only_unread(app, None, None);
                     if in_front() {

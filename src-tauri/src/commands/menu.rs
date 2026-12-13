@@ -14,12 +14,14 @@ use crate::commands::error::{CommandError, ErrorCode};
 use crate::infrastructure::menu_bar::{MenuWords, MessageOffered, Place};
 
 pub use crate::infrastructure::menu_bar::{
-    ARCHIVE, DELETE_FOR_GOOD, MARK_READ, MARK_UNREAD, MOVE_INTO, MOVE_TO_TRASH, ONLY_UNREAD,
+    ABOUT, ARCHIVE, DELETE_FOR_GOOD, MARK_READ, MARK_UNREAD, MOVE_INTO, MOVE_TO_TRASH, ONLY_UNREAD,
     SETTINGS, UNDO,
 };
 
 /// The event the window hears when the settings item is chosen.
 pub const OPEN_SETTINGS: &str = "settings:open";
+/// The event the window hears when the item saying what the application is is chosen.
+pub const OPEN_ABOUT: &str = "about:open";
 
 /// The event the window hears when Undo is chosen: with the pointer, or by the key wherever the
 /// window has left the key to the menu.

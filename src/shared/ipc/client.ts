@@ -73,6 +73,7 @@ import type { WorkspaceOverviewDto } from "./generated/WorkspaceOverviewDto";
  * to their mail is in `act.ts`, as it is in `commands/act.rs` on the other side, and what they do
  * to their folders is in `folders.ts`.
  */
+export * from "./about";
 export * from "./act";
 export * from "./folders";
 export * from "./mailLinks";

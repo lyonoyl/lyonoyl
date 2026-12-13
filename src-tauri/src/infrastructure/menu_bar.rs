@@ -17,6 +17,9 @@ use tauri::{AppHandle, Runtime};
 /// What the settings item is known by when it is chosen.
 pub const SETTINGS: &str = "settings";
 
+/// What the item saying what the application is is known by when it is chosen.
+pub const ABOUT: &str = "about";
+
 /// What the application's own Undo is known by when it is chosen.
 pub const UNDO: &str = "undo";
 
@@ -199,24 +202,16 @@ pub struct MenuWords {
 #[cfg(target_os = "macos")]
 pub fn name_the_menu_bar<R: Runtime>(app: &AppHandle<R>, words: &MenuWords) -> tauri::Result<()> {
     use tauri::menu::{
-        AboutMetadata, CheckMenuItemBuilder, Menu, MenuItemBuilder, PredefinedMenuItem, Submenu,
-        HELP_SUBMENU_ID, WINDOW_SUBMENU_ID,
+        CheckMenuItemBuilder, Menu, MenuItemBuilder, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID,
+        WINDOW_SUBMENU_ID,
     };
 
     let package = app.package_info();
-    let config = app.config();
-    let about = AboutMetadata {
-        name: Some(package.name.clone()),
-        version: Some(package.version.to_string()),
-        copyright: config.bundle.copyright.clone(),
-        authors: config
-            .bundle
-            .publisher
-            .clone()
-            .map(|publisher| vec![publisher]),
-        ..Default::default()
-    };
 
+    // The application's own rather than the system's panel, which shows a name, a version and a
+    // line of copyright and nothing a person can press: the window's panel adds whether a newer
+    // version is out and the project's pages, and it is the one the settings open on every system.
+    let about = MenuItemBuilder::with_id(ABOUT, &words.about).build(app)?;
     let settings = MenuItemBuilder::with_id(SETTINGS, &words.settings)
         .accelerator("CmdOrCtrl+,")
         .build(app)?;
@@ -235,7 +230,7 @@ pub fn name_the_menu_bar<R: Runtime>(app: &AppHandle<R>, words: &MenuWords) -> t
         package.name.clone(),
         true,
         &[
-            &PredefinedMenuItem::about(app, Some(&words.about), Some(about))?,
+            &about,
             &PredefinedMenuItem::separator(app)?,
             &settings,
             &PredefinedMenuItem::separator(app)?,

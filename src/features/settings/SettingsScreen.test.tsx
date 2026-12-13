@@ -20,6 +20,11 @@ import { inRoundNumbers } from "@/shared/ui/bytes";
 import { createTranslator } from "@/shared/i18n";
 import { SettingsScreen } from "./SettingsScreen";
 
+// The panel is drawn beside the shell; what the settings do is ask for it.
+vi.mock("@/shared/ui/aboutAsked", () => ({ askForAbout: vi.fn() }));
+const { askForAbout } = await import("@/shared/ui/aboutAsked");
+const askedForAbout = vi.mocked(askForAbout);
+
 vi.mock("@/shared/ipc/client", async () => {
   const actual = await vi.importActual<typeof import("@/shared/ipc/client")>(
     "@/shared/ipc/client",
@@ -214,6 +219,7 @@ function offered(list: HTMLElement) {
 }
 
 beforeEach(() => {
+  askedForAbout.mockClear();
   for (const write of [
     theme,
     scheme,
@@ -1535,6 +1541,25 @@ describe("SettingsScreen, being told that mail arrived", () => {
     renderSettings();
 
     expect(await screen.findByText("This is version 1.2.3")).toBeTruthy();
+  });
+
+  it("opens the panel saying what the application is, beside the version", async () => {
+    // Windows and Linux have no application menu: this is their one way to it.
+    renderSettings();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "About Lyonoyl\u00a0Mail" }),
+    );
+    expect(askedForAbout).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers the panel even when the build cannot say which version it is", async () => {
+    builtAs.mockRejectedValue(new Error("no version"));
+    renderSettings();
+    await screen.findByRole("heading", { name: "Updates" });
+
+    fireEvent.click(screen.getByRole("button", { name: "About Lyonoyl\u00a0Mail" }));
+    expect(askedForAbout).toHaveBeenCalledTimes(1);
   });
 
   it("draws no version at all when the build cannot say which it is", async () => {

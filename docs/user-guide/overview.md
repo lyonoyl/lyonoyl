@@ -113,12 +113,14 @@ Every choice in the settings takes effect at once and is kept.
 - **Notifications**: whether new mail is announced, and whether a notification shows who it is from, what it is about, and how it begins.
 - **Mailboxes**: each mailbox's connection, signature, and group, and **Remove this account**, which takes its mail, its password, its drafts, and anything waiting to be sent off this device and leaves the mail on the server. For a mailbox signed in with Google, it also asks Google to take back the access you gave Lyonoyl Mail, which then signs that mailbox out of Lyonoyl Mail on every device.
 - **Storage**: how much the mail on this device takes. Nothing is cleared on its own.
-- **Updates**: the update check, and the version you run.
+- **Updates**: the update check, the version you run, and **About Lyonoyl Mail**.
 - **Problems and questions**: **Write a report**, and **Show the log folder**.
 
 ## Updates
 
 On macOS, with **Check for updates automatically** on, Lyonoyl Mail asks the project's site once a day whether a newer version is out and offers it with its size. It installs one only when you press **Install**, and only when the download carries the project's signature. **Restart now** then starts the new version, and its notes say what changed. [The privacy policy](https://lyonoyl.com/legal/privacy/privacy_policy) says what the check sends. A copy built from source is brought up to date by building it again from the latest source.
+
+**About Lyonoyl Mail**, in the Lyonoyl Mail menu on macOS and under **Updates** in the settings, shows the version you run and the license it comes under, and opens the project's pages in your browser: the release notes, the source code, ways to donate, the licenses, the terms of service, and the privacy policy. On macOS it also has **Check for updates**, which asks the project's site at once, whether or not the daily check is on, and offers a newer version it finds in the sidebar.
 
 ## Keep your mail safe
 

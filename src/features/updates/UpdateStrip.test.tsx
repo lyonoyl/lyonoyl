@@ -11,6 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "@/shared/i18n";
 import type { OfferedDto } from "@/shared/ipc/generated/OfferedDto";
+import { handToTheStrip, useStripOffer } from "./stripOffer";
+import { UpdateCheck } from "./UpdateCheck";
 import { UpdateStrip } from "./UpdateStrip";
 
 vi.mock("@/shared/ipc/client", async () => {
@@ -334,6 +336,102 @@ describe("the update strip", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Hide this" }));
 
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  });
+
+  /// A person who asked in the About panel asked this time: what it found is offered here, where
+  /// an update is installed, even for a version they hid before.
+  it("offers a version the About panel found, over one somebody hid", async () => {
+    looking.mockResolvedValue(OFFERED);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Hide this" }));
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+
+    act(() => handToTheStrip(OFFERED));
+
+    expect(await screen.findByRole("button", { name: "Install" })).toBeTruthy();
+  });
+
+  it("takes a version the About panel found before the strip was drawn", async () => {
+    act(() => handToTheStrip({ ...OFFERED, version: "1.2.0" }));
+    show();
+
+    expect(
+      await screen.findByText(/A newer version of Lyonoyl.Mail is out — 1\.2\.0/),
+    ).toBeTruthy();
+  });
+
+  it("does not put a version the About panel found over a download in progress", async () => {
+    looking.mockResolvedValue(OFFERED);
+    installing.mockImplementation(() => new Promise(() => {}));
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await waitFor(() => expect(tellItHowFar).not.toBeNull());
+    act(() => tellItHowFar?.({ soFar: 21_000_000, whole: 42_000_000 }));
+
+    act(() => handToTheStrip({ ...OFFERED, version: "1.2.0" }));
+
+    expect(screen.queryByRole("progressbar")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
+  });
+
+  it("tells the About panel what it is doing, and nothing once it is gone", async () => {
+    looking.mockResolvedValue(OFFERED);
+    installing.mockImplementation(() => new Promise(() => {}));
+    const told: unknown[] = [];
+    function Panel() {
+      told.push(useStripOffer());
+      return null;
+    }
+    const { unmount } = render(
+      <I18nProvider initial="en">
+        <UpdateStrip />
+        <Panel />
+      </I18nProvider>,
+    );
+    expect(told[told.length - 1]).toBeNull();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await waitFor(() =>
+      expect(told).toContainEqual({ at: "offering", version: "1.1.0" }),
+    );
+    await waitFor(() =>
+      expect(told[told.length - 1]).toEqual({ at: "installing", version: "1.1.0" }),
+    );
+
+    unmount();
+    function After() {
+      told.push(useStripOffer());
+      return null;
+    }
+    render(<After />);
+    expect(told[told.length - 1]).toBeNull();
+  });
+
+  // A failed install is the strip's to explain, so a panel opened beside one offers nothing: neither
+  // the version the strip could not install nor a look for another.
+  it("leaves the About panel nothing to offer beside an install that failed", async () => {
+    looking.mockResolvedValue(OFFERED);
+    installing.mockRejectedValue({ code: "notOursToReplace", message: "", path: null });
+    const { rerender } = render(
+      <I18nProvider initial="en">
+        <UpdateStrip />
+      </I18nProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await screen.findByText("Lyonoyl Mail cannot replace this copy of itself");
+
+    // The panel is opened now. Drawing it is a render, and React finishes what the strip's last one
+    // left to do before it starts one, so the panel reads what the strip says about the failure.
+    rerender(
+      <I18nProvider initial="en">
+        <UpdateStrip />
+        <UpdateCheck />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByText("Lyonoyl Mail cannot replace this copy of itself")).toBeTruthy();
+    expect(screen.queryByText(/install it from the sidebar/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check for updates" })).toBeNull();
   });
 
   it("names the reason an install did not happen, and names each one only once", async () => {
