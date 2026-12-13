@@ -49,9 +49,13 @@ pub fn sign_in_services(runtime: Handle) -> SignInServices {
             services.push(Arc::new(GoogleSignIn::new(
                 Arc::new(HttpClient::new(Arc::new(road))),
                 runtime,
+                // Each half copied from where the compiler cannot see what it holds, so the
+                // program keeps it whole, where the release looks for it: a short constant copied
+                // the plain way is written into the instructions themselves on an Intel Mac, eight
+                // bytes at a time, and nothing that searches the program finds it there.
                 GoogleClient {
-                    id: id.to_owned(),
-                    secret: SecretString::from(secret.to_owned()),
+                    id: std::hint::black_box(id).to_owned(),
+                    secret: SecretString::from(std::hint::black_box(secret).to_owned()),
                 },
             )));
         }
