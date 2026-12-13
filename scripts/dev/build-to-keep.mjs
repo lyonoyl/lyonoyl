@@ -9,7 +9,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { buildEnvironment, signsInToGoogle } from "./build-inputs.mjs";
+import { buildEnvironment, signsInToGoogle } from "../lib/build-inputs.mjs";
 
 const where = {
   darwin: { at: "target/release/bundle/macos", ends: ".app", move: "your Applications folder" },
@@ -18,7 +18,7 @@ const where = {
 };
 
 // Compiled with what the identity file holds for a build, when it holds it: see
-// `scripts/dev/build-inputs.mjs`.
+// `scripts/lib/build-inputs.mjs`.
 const environment = buildEnvironment();
 
 const run = (command, args) =>

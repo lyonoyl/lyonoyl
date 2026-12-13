@@ -65,7 +65,7 @@ Download Lyonoyl Mail from [the latest release](https://github.com/lyonoyl/lyono
 
 ### Build
 
-Lyonoyl Mail builds from source. The [documentation](docs/development/guide.md#what-a-build-needs) lists what each system needs.
+Lyonoyl Mail builds from source on macOS, Windows, and Linux: [the build guide](docs/building/overview.md) has the commands for each.
 
 ```bash
 git clone https://github.com/lyonoyl/lyonoyl.git
@@ -79,9 +79,10 @@ npm run app:build
 | Document | What is in it |
 | --- | --- |
 | [Architecture](docs/architecture/overview.md) | How the code is put together, and why |
+| [Building](docs/building/overview.md) | What each system needs to build Lyonoyl Mail, the commands, and where each leaves its files |
 | [Data model](docs/architecture/data-model.md) | The tables your mail is kept in, and how much room they take |
 | [Defenses](docs/security/defenses.md) | Every defense Lyonoyl Mail has, and the test or check that holds it |
-| [Development](docs/development/guide.md) | How to run, test and build Lyonoyl Mail with a mail server for development |
+| [Development](docs/development/guide.md) | How to run and test Lyonoyl Mail with a mail server for development |
 | [Platforms](docs/platforms/differences.md) | Where macOS, Windows and Linux differ, and what the code does about it |
 | [Privacy](https://lyonoyl.com/legal/privacy/privacy_policy) | What reaches the project from your copy, and what its site keeps |
 | [Response budgets](docs/performance/response-budgets.md) | How long each action may take, and what was measured |
@@ -92,7 +93,7 @@ npm run app:build
 
 ## Contributing
 
-Pull requests are welcome: [the contributing guide](.github/CONTRIBUTING.md) says what one needs, and taking part means keeping to [the code of conduct](.github/CODE_OF_CONDUCT.md). The [working contract](AGENTS.md) describes where code goes, what must never break, and the recipe for adding a feature end to end. The [development guide](docs/development/guide.md) explains how to run, test and build Lyonoyl Mail, and the checks to pass before opening a pull request.
+Pull requests are welcome: [the contributing guide](.github/CONTRIBUTING.md) says what one needs, and taking part means keeping to [the code of conduct](.github/CODE_OF_CONDUCT.md). The [working contract](AGENTS.md) describes where code goes, what must never break, and the recipe for adding a feature end to end. The [development guide](docs/development/guide.md) explains how to run and test Lyonoyl Mail, and the checks to pass before opening a pull request.
 
 ## Security
 

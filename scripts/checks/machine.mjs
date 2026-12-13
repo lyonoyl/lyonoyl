@@ -1,15 +1,19 @@
 // Whether this machine has what building and checking Lyonoyl Mail needs, and how to get what it
 // lacks. `scripts/checks/preflight.sh` runs it first; `npm run check:machine` runs it alone. With `--build`
-// it asks only what a build needs, which is what `npm run app:dev-build` runs first.
+// it asks only what a build needs, which is what `npm run app:build`, `npm run app:dev-build` and
+// `npm run app:release` run first. With `--arm64` or `--x64` beside it, it asks what a build for that
+// processor needs, where that is not the one this machine's compiler builds for by itself.
 //
 // Every check runs, so one run names everything that is missing. It installs nothing.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, isAbsolute, join, resolve, win32 } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { processorAsked, tripleFor } from "../lib/processors.mjs";
 
 /** The cargo-about that `src-tauri/licences/rust.json` is collected with. */
 export const ABOUT = "0.9.2";
@@ -85,6 +89,21 @@ const DOCKER = {
   linux: "Docker Engine with its Compose plugin: https://docs.docker.com/engine/install/",
   win32: "Docker Desktop: https://docs.docker.com/desktop/setup/install/windows-install/",
 };
+
+/** What installs everything a Windows build needs, run from the root of the tree. */
+export const WINDOWS_TOOLCHAIN = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\dev\\windows-toolchain.ps1";
+
+/** The Visual Studio component holding the C++ compiler and linker for each processor. */
+const MSVC = {
+  arm64: "Microsoft.VisualStudio.Component.VC.Tools.ARM64",
+  x64: "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+};
+
+/** Where Strawberry Perl puts the Perl a Windows build drives OpenSSL's build with. */
+const STRAWBERRY = "C:\\Strawberry\\perl\\bin";
+
+/** Where LLVM may be installed, whose clang a build on Windows on arm64 needs. */
+const LLVM = ["C:\\LLVM\\bin", "C:\\Program Files\\LLVM\\bin"];
 
 /** How a command that comes with the system's developer tools is installed on each system. */
 const SYSTEM_TOOL = {
@@ -193,6 +212,25 @@ function compiler(machine, state) {
   );
 }
 
+/**
+ * Rust's standard library for the processor a build is for, where that is not the one this machine's
+ * compiler builds for by itself. A Linux build is made on its own processor alone: it links against
+ * the system's libraries for the processor it is for, which a machine of the other one has not got.
+ */
+function targetLibrary(machine, state) {
+  if (!state.toolchain || !state.processor) return null;
+  const host = /^host:\s*(\S+)$/m.exec(machine.run("rustc", ["-vV"]).out)?.[1] ?? null;
+  const triple = tripleFor(host, state.processor);
+  if (!triple || triple === host) return null;
+  if (machine.platform === "linux") {
+    return missing(`A Linux build for ${state.processor} is made on ${state.processor}, and this machine builds for another`, `npm run app:release:linux:${state.processor}, on a Mac, which makes it in a container`);
+  }
+  const installed = machine.run("rustup", ["target", "list", "--installed", "--toolchain", state.channel]).out.split(/\r?\n/).map((line) => line.trim());
+  if (installed.includes(triple)) return found(`Rust's library for ${triple}, for a build for ${state.processor}`);
+  const fix = machine.platform === "win32" ? toolchainScript(windowsProcessor(machine), state.processor) : `rustup target add ${triple} --toolchain ${state.channel}`;
+  return missing(`Rust ${state.channel} has no library for ${triple}, which a build for ${state.processor} needs`, fix);
+}
+
 /** A cargo subcommand, found where cargo finds one: on `PATH` or in cargo's own `bin`. */
 function subcommand(machine, tool, install) {
   const directory = holding(machine, tool, [cargoBin(machine)]);
@@ -274,6 +312,53 @@ function linux(machine) {
   return results;
 }
 
+/** The processor Windows runs on: a program emulated on another is told that one in a second variable. */
+function windowsProcessor(machine) {
+  const named = machine.env.PROCESSOR_ARCHITEW6432 ?? machine.env.PROCESSOR_ARCHITECTURE ?? "";
+  return { ARM64: "arm64", AMD64: "x64" }[named.toUpperCase()] ?? null;
+}
+
+/** The script that installs what a Windows build needs, told the processor where it is not this machine's own. */
+function toolchainScript(own, processor) {
+  return processor === own ? WINDOWS_TOOLCHAIN : `${WINDOWS_TOOLCHAIN} -For ${processor}`;
+}
+
+/** Visual Studio's C++ tools for the processor a build is for, which compile and link everything it makes. */
+function visualStudio(machine, state) {
+  const own = windowsProcessor(machine);
+  if (!own) {
+    return missing(`Windows on ${machine.env.PROCESSOR_ARCHITECTURE || "a processor it does not name"}, where arm64 or x64 is needed`, "Windows on arm64 or x64");
+  }
+  const processor = state.processor ?? own;
+  const installer = win32.join(machine.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)", "Microsoft Visual Studio", "Installer", "vswhere.exe");
+  const asked = ["-latest", "-products", "*", "-requires", MSVC[processor], "-property", "catalog_productDisplayVersion"];
+  const version = machine.exists(installer) ? versionIn(machine.run(installer, asked).out) : null;
+  return version
+    ? found(`Visual Studio ${version}, with its C++ tools for ${processor}`)
+    : missing(`Visual Studio's C++ tools for ${processor} are not installed`, toolchainScript(own, processor));
+}
+
+/** Perl, which drives the build of the OpenSSL the databases are encrypted with. */
+function perl(machine) {
+  const version = versionIn(machine.run("perl", ["-v"]).out);
+  if (version) return found(`Perl ${version}`);
+  if (machine.exists(win32.join(STRAWBERRY, "perl.exe"))) {
+    return missing("Perl is installed and is not on PATH", `add ${STRAWBERRY} to PATH, then open a new terminal`);
+  }
+  return missing("Perl is not installed, and the OpenSSL the databases are encrypted with is built with it", WINDOWS_TOOLCHAIN);
+}
+
+/** LLVM's clang, which compiles the code that encrypts connections in a build for Windows on arm64. */
+function llvm(machine, state) {
+  const own = windowsProcessor(machine);
+  if ((state.processor ?? own) !== "arm64") return null;
+  const version = versionIn(machine.run("clang", ["--version"]).out);
+  if (version) return found(`LLVM ${version}`);
+  const there = LLVM.find((directory) => machine.exists(win32.join(directory, "clang.exe")));
+  if (there) return missing("LLVM is installed and is not on PATH", `add ${there} to PATH, then open a new terminal`);
+  return missing("LLVM is not installed, and on arm64 the code that encrypts connections is compiled with its clang", toolchainScript(own, "arm64"));
+}
+
 /**
  * Whether the databases will be encrypted by the library `src-tauri/Cargo.toml` names for this
  * system. On macOS the OPENSSL variables send SQLCipher to another library, on Windows and Linux
@@ -351,10 +436,14 @@ export const NEEDS = [
   { on: ["darwin"], build: true, check: commandLineTools },
   { on: ["darwin"], build: true, check: macos },
   { on: ["linux"], build: true, check: linux },
+  { on: ["win32"], build: true, check: visualStudio },
+  { on: ["win32"], build: true, check: perl },
+  { on: ["win32"], build: true, check: llvm },
   { build: true, check: node },
   { build: true, check: packages },
   { build: true, check: rust },
   { build: true, check: compiler },
+  { build: true, check: targetLibrary },
   { build: true, check: cipherLibrary },
   { check: audit },
   { check: about },
@@ -364,9 +453,12 @@ export const NEEDS = [
   { on: ["darwin"], check: closedConnections },
 ];
 
-/** Runs every check that applies here, or a build's alone, says each answer as it comes, and returns them. */
-export async function checkMachine(machine, { build = false } = {}) {
-  const state = {};
+/**
+ * Runs every check that applies here, or a build's alone, says each answer as it comes, and returns
+ * them. `processor` is the one a build is for, where that is asked: this machine's own otherwise.
+ */
+export async function checkMachine(machine, { build = false, processor = null } = {}) {
+  const state = { processor };
   const answers = [];
   for (const need of NEEDS) {
     if (need.on && !need.on.includes(machine.platform)) continue;
@@ -398,10 +490,12 @@ function here(root) {
     exists: existsSync,
     read: (path) => readFileSync(join(root, path), "utf8"),
     run: (command, args) => {
+      // Through the shell on Windows, which finds `npm.cmd` and its kind; never for a program named
+      // by its whole path, which needs none and which the shell would split at a space.
       const ran = spawnSync(command, args, {
         cwd: root,
         encoding: "utf8",
-        shell: process.platform === "win32",
+        shell: process.platform === "win32" && !isAbsolute(command),
         env: { ...process.env, RUSTUP_AUTO_INSTALL: "0" },
       });
       return { ok: ran.status === 0, out: `${ran.stdout ?? ""}${ran.stderr ?? ""}`.trim() };
@@ -415,8 +509,9 @@ function here(root) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const machine = here(fileURLToPath(new URL("../..", import.meta.url)));
   const build = process.argv.includes("--build");
-  machine.say(`What this machine has for ${build ? "building" : "building and checking"} Lyonoyl Mail\n\n`);
-  const answers = await checkMachine(machine, { build });
+  const processor = processorAsked(process.argv.slice(2));
+  machine.say(`What this machine has for ${build ? "building" : "building and checking"} Lyonoyl Mail${processor ? ` for ${processor}` : ""}\n\n`);
+  const answers = await checkMachine(machine, { build, processor });
   const lacking = answers.filter((answer) => !answer.ok).length;
   if (lacking) {
     const said = lacking === 1 ? "One thing stands in the way, and its line says" : `${lacking} things stand in the way, and each line says`;

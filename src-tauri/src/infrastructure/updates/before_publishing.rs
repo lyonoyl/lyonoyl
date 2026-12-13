@@ -6,10 +6,11 @@
 //! [`every_copy_takes_the_release_on_this_disk`] is asked by `scripts/release/update.sh` once it has
 //! made the release's files, the manifest and their seals, and before it says what to publish.
 //! What it refuses is what every installed copy would refuse — a manifest whose shape or size a copy
-//! does not read, a seal that does not hold, an archive that is not the one the manifest names or
-//! not the version or the kind of Mac it is named for — and what somebody downloading by hand would
-//! find wrong: a file the sums leave out, a sum that does not hold, a seal over other sums. Found
-//! here, once, rather than by every copy at the same moment after it was published.
+//! does not read, a seal that does not hold, an archive that is not the one the manifest names, not
+//! of the version it is offered as, or not named for the kind of Mac it is for — and what somebody
+//! downloading by hand would find wrong: a file the sums leave out, a sum that does not hold, a seal
+//! over other sums. Found here, once, rather than by every copy at the same moment after it was
+//! published.
 //!
 //! [`every_place_holds_the_release`] is asked by `scripts/release/check-published.sh` once the
 //! files are published: every file of the release brought back from each place the project
@@ -110,7 +111,7 @@ fn every_copy_takes_the_release_on_this_disk() {
             notes_for_every_catalogue(&offered);
 
             let name = offered.file.as_str().to_owned();
-            an_archive_for(&name, version, machine).unwrap_or_else(|why| panic!("{why}"));
+            an_archive_for(&name, machine).unwrap_or_else(|why| panic!("{why}"));
 
             (machine.clone(), offered, name)
         })
@@ -262,9 +263,10 @@ fn the_sums_name_every_file(
 }
 
 /// The kind of Mac an archive's name says it is for, where it is named the way a release names
-/// one: `lyonoyl-mail-<version>-macos-<kind>.app.tar.gz`.
-fn the_kind_in(name: &str, version: Version) -> Option<&str> {
-    name.strip_prefix(&format!("lyonoyl-mail-{version}-macos-"))?
+/// one: `lyonoyl-mail-macos-<kind>.app.tar.gz`. No name holds the version, which is the folder's,
+/// and the application inside is held to the version it is offered as.
+fn the_kind_in(name: &str) -> Option<&str> {
+    name.strip_prefix("lyonoyl-mail-macos-")?
         .strip_suffix(".app.tar.gz")
 }
 
@@ -278,19 +280,30 @@ fn named_in_a_file(machine: &str) -> &str {
     }
 }
 
-/// Whether `name` is an archive of `version` for `machine`: named for that kind of Mac, or for
-/// both kinds in one.
-fn an_archive_for(name: &str, version: Version, machine: &str) -> Result<(), String> {
-    match the_kind_in(name, version) {
+/// Whether `name` is an archive for `machine`: named for that kind of Mac, or for both kinds in
+/// one.
+fn an_archive_for(name: &str, machine: &str) -> Result<(), String> {
+    match the_kind_in(name) {
         Some(kind) if kind == named_in_a_file(machine) || kind == "universal" => Ok(()),
         _ => Err(format!(
-            "{machine} is offered {name}, which is not named as an archive of {version} for it"
+            "{machine} is offered {name}, which is not named as an archive for it"
         )),
     }
 }
 
+/// The installers of the systems that are not a Mac, as `npm run app:release:all` names them in
+/// the folder beside the Mac's: Windows's for each processor, and Linux's two kinds for each.
+const OTHER_SYSTEMS: [&str; 6] = [
+    "lyonoyl-mail-windows-arm64-setup.exe",
+    "lyonoyl-mail-windows-x64-setup.exe",
+    "lyonoyl-mail-linux-arm64.AppImage",
+    "lyonoyl-mail-linux-arm64.deb",
+    "lyonoyl-mail-linux-x64.AppImage",
+    "lyonoyl-mail-linux-x64.deb",
+];
+
 /// Whether the folder holds the release of `version` and nothing else: each archive the manifest
-/// names, with the disk image of the same kind beside it.
+/// names, with the disk image of the same kind beside it, and any of the other systems' installers.
 fn the_release_is(
     on_disk: &BTreeSet<String>,
     version: Version,
@@ -305,7 +318,10 @@ fn the_release_is(
     }
 
     let missing: Vec<&String> = wanted.difference(on_disk).collect();
-    let besides: Vec<&String> = on_disk.difference(&wanted).collect();
+    let besides: Vec<&String> = on_disk
+        .difference(&wanted)
+        .filter(|name| !OTHER_SYSTEMS.contains(&name.as_str()))
+        .collect();
 
     match (missing.is_empty(), besides.is_empty()) {
         (true, true) => Ok(()),
@@ -590,31 +606,30 @@ mod rules {
 
     #[test]
     fn an_archive_is_named_for_its_kind_of_mac_or_for_both() {
-        let v = version();
-
-        assert!(an_archive_for("lyonoyl-mail-1.2.0-macos-arm64.app.tar.gz", v, "aarch64").is_ok());
-        assert!(an_archive_for("lyonoyl-mail-1.2.0-macos-x64.app.tar.gz", v, "x86_64").is_ok());
+        assert!(an_archive_for("lyonoyl-mail-macos-arm64.app.tar.gz", "aarch64").is_ok());
+        assert!(an_archive_for("lyonoyl-mail-macos-x64.app.tar.gz", "x86_64").is_ok());
         for machine in ["aarch64", "x86_64"] {
             assert!(
-                an_archive_for("lyonoyl-mail-1.2.0-macos-universal.app.tar.gz", v, machine).is_ok(),
+                an_archive_for("lyonoyl-mail-macos-universal.app.tar.gz", machine).is_ok(),
                 "{machine}"
             );
         }
 
         for (name, machine) in [
-            ("lyonoyl-mail-1.2.0-macos-x64.app.tar.gz", "aarch64"),
-            ("lyonoyl-mail-1.2.0-macos-arm64.app.tar.gz", "x86_64"),
-            ("lyonoyl-mail-1.1.0-macos-arm64.app.tar.gz", "aarch64"),
-            ("lyonoyl-mail-1.2.0-linux-arm64.app.tar.gz", "aarch64"),
-            ("Lyonoyl-Mail-1.2.0-arm64.app.tar.gz", "aarch64"),
-            ("lyonoyl-mail-1.2.0-macos-arm64.dmg", "aarch64"),
-            ("lyonoyl-mail-1.2.0-macos-.app.tar.gz", "aarch64"),
+            ("lyonoyl-mail-macos-x64.app.tar.gz", "aarch64"),
+            ("lyonoyl-mail-macos-arm64.app.tar.gz", "x86_64"),
+            // The version is the folder's, and a name holding one is not how a release names a file.
+            ("lyonoyl-mail-1.2.0-macos-arm64.app.tar.gz", "aarch64"),
+            ("lyonoyl-mail-linux-arm64.app.tar.gz", "aarch64"),
+            ("Lyonoyl-Mail-arm64.app.tar.gz", "aarch64"),
+            ("lyonoyl-mail-macos-arm64.dmg", "aarch64"),
+            ("lyonoyl-mail-macos-.app.tar.gz", "aarch64"),
             // Rust's own name for it, which a copy asks with and a release's file does not carry.
-            ("lyonoyl-mail-1.2.0-macos-aarch64.app.tar.gz", "aarch64"),
-            ("lyonoyl-mail-1.2.0-macos-x86_64.app.tar.gz", "x86_64"),
+            ("lyonoyl-mail-macos-aarch64.app.tar.gz", "aarch64"),
+            ("lyonoyl-mail-macos-x86_64.app.tar.gz", "x86_64"),
         ] {
             assert!(
-                an_archive_for(name, v, machine).is_err(),
+                an_archive_for(name, machine).is_err(),
                 "{name} was taken as an archive for {machine}"
             );
         }
@@ -623,10 +638,10 @@ mod rules {
     #[test]
     fn the_folder_holds_the_release_and_nothing_besides() {
         let v = version();
-        let archives = names(&["lyonoyl-mail-1.2.0-macos-universal.app.tar.gz"]);
+        let archives = names(&["lyonoyl-mail-macos-universal.app.tar.gz"]);
         let whole = [
-            "lyonoyl-mail-1.2.0-macos-universal.app.tar.gz",
-            "lyonoyl-mail-1.2.0-macos-universal.dmg",
+            "lyonoyl-mail-macos-universal.app.tar.gz",
+            "lyonoyl-mail-macos-universal.dmg",
         ];
 
         assert!(the_release_is(&names(&whole), v, &archives).is_ok());
@@ -642,14 +657,19 @@ mod rules {
         // An archive and an image from an earlier run of another kind, which the manifest no
         // longer names and the folder would still publish.
         let mut stale = whole.to_vec();
-        stale.push("lyonoyl-mail-1.2.0-macos-arm64.app.tar.gz");
+        stale.push("lyonoyl-mail-macos-arm64.app.tar.gz");
         assert!(the_release_is(&names(&stale), v, &archives).is_err());
         let mut stale = whole.to_vec();
-        stale.push("lyonoyl-mail-1.2.0-macos-arm64.dmg");
+        stale.push("lyonoyl-mail-macos-arm64.dmg");
         assert!(the_release_is(&names(&stale), v, &archives).is_err());
 
-        // A source or a notes file an older layout put there, which the release no longer carries.
-        for left_behind in ["lyonoyl-mail-1.2.0-source.tar.gz", "notes.json"] {
+        // A source, a notes file, or an image named with its version, which an older layout put
+        // there and the release no longer carries.
+        for left_behind in [
+            "lyonoyl-mail-1.2.0-source.tar.gz",
+            "notes.json",
+            "lyonoyl-mail-1.2.0-macos-universal.dmg",
+        ] {
             let mut stale = whole.to_vec();
             stale.push(left_behind);
             assert!(
@@ -657,6 +677,47 @@ mod rules {
                 "{left_behind}"
             );
         }
+    }
+
+    #[test]
+    fn the_folder_may_hold_the_installers_of_windows_and_linux_beside_the_macs() {
+        let v = version();
+        let archives = names(&["lyonoyl-mail-macos-arm64.app.tar.gz"]);
+        let mac = [
+            "lyonoyl-mail-macos-arm64.app.tar.gz",
+            "lyonoyl-mail-macos-arm64.dmg",
+        ];
+
+        let mut every = mac.to_vec();
+        every.extend(OTHER_SYSTEMS);
+        assert!(the_release_is(&names(&every), v, &archives).is_ok());
+        for one in OTHER_SYSTEMS {
+            let mut with = mac.to_vec();
+            with.push(one);
+            assert!(the_release_is(&names(&with), v, &archives).is_ok(), "{one}");
+        }
+
+        // Anything else is refused as it is beside a Mac's release: a name holding the version, a
+        // processor no release builds for, a kind of file its system is not given, a system none
+        // is made for.
+        for stranger in [
+            "lyonoyl-mail-1.2.0-windows-x64-setup.exe",
+            "lyonoyl-mail-windows-universal-setup.exe",
+            "lyonoyl-mail-linux-x86_64.deb",
+            "lyonoyl-mail-windows-x64.exe",
+            "lyonoyl-mail-linux-x64.rpm",
+            "lyonoyl-mail-freebsd-x64.pkg",
+        ] {
+            let mut with = mac.to_vec();
+            with.push(stranger);
+            assert!(
+                the_release_is(&names(&with), v, &archives).is_err(),
+                "{stranger} was taken"
+            );
+        }
+
+        // And none of them stands in for the Mac's own files.
+        assert!(the_release_is(&names(&OTHER_SYSTEMS), v, &archives).is_err());
     }
 
     /// Files by their names.

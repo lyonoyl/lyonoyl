@@ -18,7 +18,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { setTimeout as after } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { buildEnvironment, signsInToGoogle } from "./build-inputs.mjs";
+import { buildEnvironment, signsInToGoogle } from "../lib/build-inputs.mjs";
 
 /** What the system knows this build as: the real application's identifier, with a word after it. */
 export const IDENTIFIER = "com.lyonoyl.mail.clean";

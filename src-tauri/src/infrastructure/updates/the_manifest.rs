@@ -204,7 +204,7 @@ mod tests {
             &manifest(
                 "1.1.0",
                 40_000_000,
-                "lyonoyl-mail-1.1.0-macos-universal.app.tar.gz",
+                "lyonoyl-mail-macos-universal.app.tar.gz",
             ),
             running(),
             "aarch64",
@@ -224,7 +224,7 @@ mod tests {
         );
         assert_eq!(
             offered.file,
-            Token::of("lyonoyl-mail-1.1.0-macos-universal.app.tar.gz".to_owned()),
+            Token::of("lyonoyl-mail-macos-universal.app.tar.gz".to_owned()),
             "not the file the manifest names"
         );
     }
@@ -302,7 +302,7 @@ mod tests {
     fn a_file_that_is_not_a_plain_name_in_the_releases_folder_is_refused() {
         assert!(
             what_it_offers(
-                &manifest("1.1.0", 1000, "lyonoyl-mail-1.1.0-macos-arm64.app.tar.gz"),
+                &manifest("1.1.0", 1000, "lyonoyl-mail-macos-arm64.app.tar.gz"),
                 running(),
                 "aarch64"
             )

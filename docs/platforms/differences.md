@@ -12,7 +12,7 @@ Verified means someone ran the application and watched the behavior, the engine 
 | Windows | 11 | Windows 11 on arm64, a virtual machine | the source, built there |
 | Linux | Ubuntu 24.04 LTS | Ubuntu 24.04 on arm64, a virtual machine | the source, built there |
 
-What this page marks verified was run on these three. A release is the macOS build and the source; Windows and Linux are built by whoever runs them, and only what this page records has been checked there.
+What this page marks verified was run on these three. A release is the macOS build and the source; Windows and Linux are built by whoever runs them, and only what this page records has been checked there. The installers for x64 are made on a Mac, Windows's in the arm64 guest with Visual Studio's compiler for x64 and Linux's in a container under Rosetta, and no x64 machine here runs them: what this page verifies, it verified on arm64.
 
 **Windows 11 rather than 10**, because WebView2 ships with the system there. On Windows 10 it is a runtime a person has to have, and the frame a message is shown in is the whole of how a message is rendered.
 
@@ -25,7 +25,7 @@ What this page marks verified was run on these three. A release is the macOS bui
 | An XDG portal backend, or Zenity | The file dialog is a portal over D-Bus, and the dialog library falls back to Zenity where there is none; without either there is no dialog |
 | glibc 2.39 or newer, for the `.deb` | What 24.04 builds against. Below it the package does not install; the `.AppImage` carries more of its own |
 
-**What the packages are told, and where.** `npm run app:build` makes a bare binary on Windows and Linux, and nothing here makes or checks a package; these are the fields `tauri build` reads for whoever bundles one. There is no "minimum Windows version" or "minimum Linux version" to set—those floors are the engine and the libraries, not a field. What `tauri.conf.json` does carry:
+**What the packages are told, and where.** `npm run app:build` makes a bare binary on Windows and Linux, and `npm run app:release` makes the packages there—the `-setup.exe` installer, the `.AppImage`, and the `.deb`—and asks each what it is; these are the fields `tauri build` reads when it bundles them. There is no "minimum Windows version" or "minimum Linux version" to set—those floors are the engine and the libraries, not a field. What `tauri.conf.json` does carry:
 
 | | Set to | Why |
 | --- | --- | --- |
@@ -37,7 +37,7 @@ What this page marks verified was run on these three. A release is the macOS bui
 
 `macOS.hardenedRuntime` is on by Tauri's default, which is what notarization requires, and `scripts/release/macos.sh` refuses a build without it.
 
-**What the application weighs.** A release build for Apple Silicon is **24.6 MB** on disk, the whole `.app` bundle counted. Taken with `npm run app:build`, which is the same build the installers are cut from. The other two systems are not measured here.
+**What the application weighs.** A release build for Apple Silicon is **24.6 MB** on disk, the whole `.app` bundle counted. Taken with `npm run app:build`, which is the same build the installers are cut from. On arm64, as `npm run app:release` made them: on Windows 11 the program is **25.4 MB** and its installer **7.0 MB**, and on Ubuntu 24.04 the program is **41.4 MB**, the `.deb` **14.3 MB**, and the `.AppImage`, which carries the libraries the application runs on, **91.0 MB**. For x64, as a Mac makes them, Windows's in its guest and Linux's in a container: the Windows installer **8.1 MB**, the `.deb` **13.6 MB**, and the `.AppImage` **91.1 MB**.
 
 ## Where data is kept
 
@@ -240,8 +240,8 @@ Every system writes the same files: SQLCipher 4's format, every page encrypted w
 | Platform | Library | Where it comes from | Status |
 | --- | --- | --- | --- |
 | macOS | CommonCrypto | Part of the system, and patched with it | **verified**—`the_databases_are_encrypted_by_the_library_this_system_is_built_with` answers `commoncrypto` |
-| Windows | OpenSSL 3.6 | Compiled from source into the build: Windows has no libcrypto of its own | reasoned |
-| Linux | OpenSSL 3.6 | Compiled from source into the build | reasoned |
+| Windows | OpenSSL 3.6 | Compiled from source into the build: Windows has no libcrypto of its own | **verified**—the same test answers `openssl` on Windows 11 for arm64 |
+| Linux | OpenSSL 3.6 | Compiled from source into the build | **verified**—the same test answers `openssl` on Ubuntu 24.04 for arm64 |
 
 `a_database_another_build_wrote_opens_in_this_one` opens, under the library the system takes, a database each library wrote, the write-ahead log included. On every system, LIBSQLITE3_SYS_USE_PKG_CONFIG links a SQLCipher of the system's in place of the one built here; on macOS, OPENSSL_DIR, or OPENSSL_LIB_DIR with OPENSSL_INCLUDE_DIR, plain or prefixed with the target, sends SQLCipher to that library, which the Mac that built it has and another may not; and on Windows and Linux, OPENSSL_NO_VENDOR links the system's OpenSSL. The machine check refuses the variables, the provider test a test build made under them, and `scripts/release/macos.sh` an application that links anything outside the system; a build kept for this machine runs here with the library it was pointed at.
 
