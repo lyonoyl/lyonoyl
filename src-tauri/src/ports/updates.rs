@@ -9,9 +9,11 @@
 //! runs it as the person. Two rules follow and neither is negotiable.
 //!
 //! The first is that nothing is ever executed on the strength of having arrived. What comes down is
-//! verified against a key compiled into this build before it is unpacked, and what is unpacked is
-//! verified again against the identity of the copy it would replace. An attacker holding one of
-//! those keys strands an update rather than installing their own code.
+//! verified against a key compiled into this build before it is unpacked or installed. On a Mac,
+//! what is unpacked is verified again against the identity of the copy it would replace, so an
+//! attacker holding one of those two keys strands an update rather than installing their own code;
+//! a Windows or Linux build carries no identity to hold it to, and there the key compiled in is the
+//! lock.
 //!
 //! The second is that a failure is silence rather than a dialog. This runs on its own, on a timer,
 //! for somebody who did not ask — so a machine that is offline, a manifest that will not parse and a
@@ -69,9 +71,10 @@ impl Token {
 
 /// A version that has come down, been verified, and is waiting to be put in place.
 ///
-/// Holding one does not mean anything is installed. It means the bytes are on this machine, their
-/// signature was this build's, and the bundle inside satisfies the identity the running copy
-/// carries — all three, or this does not exist.
+/// Holding one does not mean anything is installed. It means the bytes are on this machine, and
+/// their seal and digest were this build's. What they hold is asked about as it goes in: whether it
+/// is what the running copy is, for its processor, at the version offered, and on a Mac whether it
+/// carries the identity the running copy carries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Staged {
     pub version: Version,
@@ -86,31 +89,28 @@ pub enum UpdateError {
     /// nothing to do differently about any of them, and the difference belongs in the log.
     #[error("the project could not be asked")]
     CouldNotAsk,
-    /// What came down was not sealed by the key this build carries, or is not signed as the copy
-    /// it would replace is.
+    /// What came down was not sealed by the key this build carries, is not signed as the copy it
+    /// would replace is, or is not the kind of file that copy is.
     ///
     /// Never quiet. Every other failure is a bad afternoon; this one is somebody serving this
     /// application a file that is not this application's.
     #[error("that download is not this application's")]
     NotOurs,
-    /// What came down is signed, and is not the version that was offered.
-    ///
-    /// Raised by a check only macOS has — reading the version out of a bundle that has just been
-    /// swapped in. Elsewhere there is no swapping at all, so nothing can raise it, and the lint
-    /// that refuses a variant nobody builds is allowed there and only there. Named on every system
-    /// all the same: what a failure is called is not a thing that should differ by platform, and a
-    /// blanket allow would hide the next variant that really did go dead.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    /// What came down is sealed, and is not the version that was offered: read out of the bundle on
+    /// a Mac, the program on Windows, and the package on Linux. An AppImage carries its version only
+    /// inside what it mounts, so there what came down is held to being an AppImage for this
+    /// processor instead.
     #[error("that download is not the version it was offered as")]
     NotTheVersionOffered,
     /// The copy running is not one this can replace: it is somewhere this cannot write, it is
     /// running from a disk image or another volume than the one this application keeps its files
-    /// on, the version that came down does not run on this computer, or the system it is on
-    /// installs software another way.
+    /// on, the version that came down does not run on this computer, or the system would not
+    /// install it.
     #[error("this copy is not one this build can replace")]
     NotOursToReplace,
-    /// Somebody said stop.
-    #[error("the download was stopped")]
+    /// Somebody said stop: while it came down, or by dismissing the system's question for their
+    /// password.
+    #[error("the update was stopped")]
     Stopped,
     /// The disk, the permissions, or somewhere to put it.
     #[error("there is nowhere to put it")]
@@ -141,9 +141,10 @@ pub trait Updates: Send + Sync {
 
     /// Puts a staged version in place of the running one.
     ///
-    /// Answers when the swap is done and the application must be restarted to use it. Refuses
-    /// before touching anything if the staged bundle does not carry the identity of the copy it
-    /// would replace — the second lock, and the one a stolen signing key does not open.
+    /// Answers when it is in place and the application must be restarted to use it. Refuses before
+    /// touching anything if what came down is not what the running copy is: its kind of file, its
+    /// processor, the version offered, and on a Mac the identity of the copy it would replace — the
+    /// second lock, and the one a stolen signing key does not open.
     fn put_it_in_place(&self, staged: &Staged) -> Result<(), UpdateError>;
 
     /// Keeps what changed until somebody has read it.

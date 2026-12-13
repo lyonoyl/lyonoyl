@@ -29,7 +29,7 @@ use std::sync::Arc;
 
 use lyonoyl_domain::version::Version;
 
-use super::providers::{the_projects_providers, Sealed, UpdateProvider};
+use super::providers::{the_projects_providers, Installation, Sealed, UpdateProvider};
 use super::staging;
 use super::the_manifest::{self, a_plain_name, LARGEST, LONGEST};
 use super::the_seal::{what_the_seal_says, TheKey};
@@ -172,8 +172,12 @@ fn every_place_holds_the_release() {
             }
         }
 
-        let (said, fine) =
-            where_the_manifest_stands(place.the_manifest(), &manifest, &seal, version);
+        let (said, fine) = where_the_manifest_stands(
+            place.the_manifest(Installation::Mac),
+            &manifest,
+            &seal,
+            version,
+        );
         held &= fine;
         report.push(format!("{name}: {said}"));
     }
@@ -740,7 +744,7 @@ mod rules {
             "a place"
         }
 
-        fn the_manifest(&self) -> Result<Sealed, UpdateError> {
+        fn the_manifest(&self, _: Installation) -> Result<Sealed, UpdateError> {
             Err(UpdateError::CouldNotAsk)
         }
 

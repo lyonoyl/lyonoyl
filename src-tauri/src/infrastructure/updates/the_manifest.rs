@@ -1,14 +1,15 @@
 //! What the project says is out, and what has to be true of it before anybody is told.
 //!
-//! One document, signed as a whole. Everything an update needs is inside it — the version, the file
-//! of the archive for each kind of Mac in that version's release, how large it is and what it hashes
-//! to, and what changed — so there is one thing to verify and no way for a release to go out
-//! half-signed. It names files and never addresses: where a release is to be had is the providers'
-//! business, and the same manifest is read whichever place handed it over.
+//! One document, signed as a whole, for each kind of copy — a Mac's bundle, Windows's program, an
+//! AppImage, a Debian package — and the same shape for each. Everything an update needs is inside
+//! it — the version, the file of the archive for each processor in that version's release, how
+//! large it is and what it hashes to, and what changed — so there is one thing to verify and no way
+//! for a release to go out half-signed. It names files and never addresses: where a release is to
+//! be had is the providers' business, and the same manifest is read whichever place handed it over.
 //!
 //! **The manifest names one archive and no other.** A seal says the key made a file; the digest says
 //! which file. Without it, any archive ever sealed with that key and carrying the offered version
-//! would pass — the one built for the other kind of Mac among them, served by whoever can change
+//! would pass — the one built for another processor among them, served by whoever can change
 //! what a release address answers with. The digest is also what lets any place hand the archive
 //! over: what comes down is taken by what it hashes to, never by where it came from.
 //!
@@ -70,9 +71,9 @@ pub(super) fn a_plain_name(name: &str) -> bool {
 #[serde(deny_unknown_fields)]
 struct Written {
     version: String,
-    /// One archive for each kind of Mac the release was built for, under the name its processor goes
-    /// by in Rust — `aarch64`, `x86_64`. A copy takes the one for its own kind; a name this build has
-    /// never heard of belongs to some other copy and is not a reason to refuse the rest.
+    /// One archive for each processor the release was built for, under the name the processor goes
+    /// by in Rust — `aarch64`, `x86_64`. A copy takes the one for its own processor; a name this
+    /// build has never heard of belongs to some other copy and is not a reason to refuse the rest.
     archives: BTreeMap<String, Archive>,
     /// What changed, in each language the release wrote it in, under the name of the window's
     /// catalogue for it. A map rather than one text because a person reads it, and a person reads
@@ -94,11 +95,11 @@ struct Archive {
 }
 
 /// Reads a manifest whose signature has already been checked, and decides whether it offers
-/// anything to this kind of Mac.
+/// anything to this copy.
 ///
 /// `running` is this build's own version and `machine` the processor it runs on, as
 /// `std::env::consts::ARCH` names it. `None` means the manifest names this version or an older one,
-/// or carries nothing for this kind of Mac — both ordinary answers, and neither an error. What is
+/// or carries nothing for this processor — both ordinary answers, and neither an error. What is
 /// offered is a file of the release of its version, by name.
 pub(super) fn what_it_offers(
     text: &str,
@@ -190,7 +191,7 @@ mod tests {
         format!(r#"{{"file":{file:?},"bytes":{bytes},"sha256":"{DIGEST}"}}"#)
     }
 
-    /// A manifest with one archive, for this kind of Mac.
+    /// A manifest with one archive, for `aarch64`.
     fn manifest(version: &str, bytes: u64, file: &str) -> String {
         format!(
             r#"{{"version":"{version}","archives":{{"aarch64":{}}},"notes":{{"en":"what changed","ru":"in the second language"}}}}"#,
@@ -229,9 +230,9 @@ mod tests {
         );
     }
 
-    /// Each kind of Mac takes its own archive, and never the other one's.
+    /// Each processor takes its own archive, and never the other one's.
     #[test]
-    fn each_kind_of_mac_is_offered_its_own_archive() {
+    fn each_processor_is_offered_its_own_archive() {
         let both = format!(
             r#"{{"version":"1.1.0","archives":{{"aarch64":{},"x86_64":{}}},"notes":{{}}}}"#,
             archive("arm.tar.gz", 10),
@@ -251,17 +252,17 @@ mod tests {
         }
     }
 
-    /// A release that carries nothing for this kind of Mac offers it nothing, rather than another
-    /// kind's archive or a failure.
+    /// A release that carries nothing for this processor offers it nothing, rather than another
+    /// processor's archive or a failure.
     #[test]
-    fn a_mac_the_release_carries_nothing_for_is_offered_nothing() {
+    fn a_processor_the_release_carries_nothing_for_is_offered_nothing() {
         let offered = what_it_offers(&manifest("1.1.0", 1000, "a.tar.gz"), running(), "x86_64")
             .expect("the manifest reads");
 
         assert!(offered.is_none());
     }
 
-    /// A kind of Mac this build has never heard of is somebody else's archive, not a reason to
+    /// A processor this build has never heard of is somebody else's archive, not a reason to
     /// refuse the manifest — or a field added later would stop every earlier copy updating.
     #[test]
     fn an_archive_for_a_kind_of_machine_this_build_does_not_know_is_left_alone() {

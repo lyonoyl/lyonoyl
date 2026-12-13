@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::infrastructure::http::testing::{host_answering, nobody_there};
+use crate::infrastructure::updates::providers::Installation;
 
 /// A manifest as the site would hold it. What is in it is the updater's business: this service
 /// carries it, and a test of the carrying needs bytes that come back exactly as they went.
@@ -97,14 +98,24 @@ fn the_site_is_the_products_own() {
         wire::the_folder_of(&site.root, Version::parse("1.2.3").expect("a version")),
         "https://lyonoyl.com/releases/1.2.3/"
     );
-    #[cfg(target_os = "macos")]
     assert_eq!(
-        wire::the_manifest_at(&site.root),
-        "https://lyonoyl.com/updates/v1/macos/latest.json"
+        [
+            Installation::Mac,
+            Installation::Windows,
+            Installation::AppImage,
+            Installation::Deb,
+        ]
+        .map(|installation| wire::the_manifest_at(&site.root, installation)),
+        [
+            "https://lyonoyl.com/updates/v1/macos/latest.json",
+            "https://lyonoyl.com/updates/v1/windows/latest.json",
+            "https://lyonoyl.com/updates/v1/appimage/latest.json",
+            "https://lyonoyl.com/updates/v1/deb/latest.json",
+        ]
     );
 }
 
-/// The manifest of the shape this build reads and the system it runs on, then the seal beside it,
+/// The manifest of the shape this build reads and the kind of copy asking, then the seal beside it,
 /// each asked for naming the product alone.
 #[test]
 fn the_manifest_and_its_seal_are_asked_for_naming_the_product_alone() {
@@ -112,22 +123,21 @@ fn the_manifest_and_its_seal_are_asked_for_naming_the_product_alone() {
     let (root, asked) = a_site_with_a_manifest();
 
     let sealed = a_site_at(&root, &runtime)
-        .the_manifest()
+        .the_manifest(Installation::Windows)
         .expect("the site answered");
 
     assert_eq!(sealed.manifest.as_bytes(), SEALED_FILE);
     assert_eq!(sealed.seal, SEALED);
 
     let requests: Vec<String> = asked.try_iter().collect();
-    let shape_and_system = format!("/updates/v1/{}/latest.json", std::env::consts::OS);
     assert_eq!(
         requests
             .iter()
             .map(|request| the_path_in(request))
             .collect::<Vec<_>>(),
         [
-            shape_and_system.clone(),
-            format!("{shape_and_system}.minisig")
+            "/updates/v1/windows/latest.json",
+            "/updates/v1/windows/latest.json.minisig"
         ],
         "not the manifest and then the seal beside it"
     );
@@ -151,7 +161,7 @@ fn a_site_that_sends_the_copy_on_is_followed_to_the_manifest() {
     ]);
 
     let sealed = a_site_at(&root, &runtime)
-        .the_manifest()
+        .the_manifest(Installation::Mac)
         .expect("the place the site sent the copy on to answered");
 
     assert_eq!(sealed.manifest.as_bytes(), SEALED_FILE);
@@ -169,7 +179,7 @@ fn a_site_that_does_not_answer_hands_over_no_manifest() {
     let runtime = a_runtime();
 
     assert_eq!(
-        a_site_at(&nobody_there(), &runtime).the_manifest(),
+        a_site_at(&nobody_there(), &runtime).the_manifest(Installation::Mac),
         Err(UpdateError::CouldNotAsk)
     );
 }
@@ -181,7 +191,7 @@ fn a_manifest_without_its_seal_is_not_handed_over() {
     let (root, _) = host_answering(vec![answering(manifest), not_found()]);
 
     assert_eq!(
-        a_site_at(&root, &runtime).the_manifest(),
+        a_site_at(&root, &runtime).the_manifest(Installation::Mac),
         Err(UpdateError::CouldNotAsk)
     );
 }
@@ -196,14 +206,14 @@ fn a_manifest_with_notes_in_every_language_is_read_and_one_past_the_ceiling_is_n
     let (root, _) = host_answering(vec![answering(&long), answering(SEALED)]);
 
     let sealed = a_site_at(&root, &runtime)
-        .the_manifest()
+        .the_manifest(Installation::Mac)
         .expect("a manifest of two hundred kilobytes is read");
     assert_eq!(sealed.manifest.len(), long.len());
 
     let past = "x".repeat(LONGEST_MANIFEST + 1);
     let (root, _) = host_answering(vec![answering(&past), answering(SEALED)]);
     assert_eq!(
-        a_site_at(&root, &runtime).the_manifest(),
+        a_site_at(&root, &runtime).the_manifest(Installation::Mac),
         Err(UpdateError::CouldNotAsk),
         "a manifest past the ceiling was read"
     );

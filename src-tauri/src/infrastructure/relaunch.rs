@@ -8,7 +8,9 @@
 //! put there went dark. So a small shell is left behind that waits for this process to end and only
 //! then asks macOS to open the application, which starts once, in front, under its own icon.
 //!
-//! Elsewhere Tauri's restart is the restart: a new process from the same binary.
+//! Elsewhere Tauri's restart is the restart: a new process from the file this one started from,
+//! which is where an update puts the new version — Windows's program, the AppImage `APPIMAGE`
+//! names, or the program a Debian package installed.
 
 #[cfg(target_os = "macos")]
 use std::path::Path;
