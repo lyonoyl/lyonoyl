@@ -9,7 +9,7 @@ How to run it, build it, and develop against a mail server. What the product is 
 | [Rust](https://rustup.rs) | the one `rust-toolchain.toml` names | through `rustup`, with the `rustup toolchain install` line `npm run check:machine` names |
 | [Node.js](https://nodejs.org) | 20.19+, 22.12+ or 24+, what Vite and Vitest accept | ships with npm |
 | macOS | 13 Ventura or newer | Xcode Command Line Tools |
-| Windows | 11 | Visual Studio Build Tools with C++, Perl, and LLVM on Arm |
+| Windows | 11 | Visual Studio Build Tools with C++, Perl, and LLVM on Arm, which `scripts/dev/windows-toolchain.ps1` installs with Rust and Node.js |
 | Linux | WebKitGTK 2.44 or newer | `build-essential`, `pkg-config`, `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libsoup-3.0-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, and `libssl-dev` on Ubuntu |
 
 The preflight needs more than a build:
@@ -21,7 +21,9 @@ The preflight needs more than a build:
 | `cargo-about` | 0.9.2, the one the license list is collected with | `cargo install cargo-about --locked --version 0.9.2` |
 | Python 3 and git | any current | the Xcode Command Line Tools on macOS, the system's packages on Linux |
 
-`npm run check:machine` asks whether this machine has all of it, the Windows row aside, and names what is missing with how to get it; the preflight asks the same as its first step. `npm run app:build` and `npm run app:dev-build` ask the first table, and refuse what sends SQLCipher to another library, before they build, as `node scripts/checks/machine.mjs --build` does.
+`npm run check:machine` asks whether this machine has all of it and names what is missing with how to get it; the preflight asks the same as its first step. `npm run app:build`, `npm run app:dev-build`, and `npm run app:release` ask the first table, and refuse what sends SQLCipher to another library, before they build, as `node scripts/checks/machine.mjs --build` does.
+
+**On Windows, one script installs what a build needs.** In a terminal run as administrator, from the root of the tree, `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\dev\windows-toolchain.ps1` asks for each tool and installs only what is missing—Visual Studio's C++ build tools for this processor, Strawberry Perl, LLVM on arm64, Rust with the toolchain `rust-toolchain.toml` pins, and Node.js—then asks again, so it ends ready or names what did not hold, and running it again changes nothing. A terminal opened before it ran keeps the PATH it had. Windows starts with PowerShell refusing to run scripts, npm's own launcher among them, so there npm is called as `npm.cmd`, which runs in either shell.
 
 ## Running it
 
@@ -31,6 +33,7 @@ The preflight needs more than a build:
 | `npm run app` | Work on the code: a debug build with hot reload. Editing the interface updates the open window; editing Rust rebuilds and restarts it. On macOS it signs what it launches—see below for why that is not about distributing anything. |
 | `npm run app:build` | An application to keep and use, unsigned, on any of the three systems: the build the preflight makes as its last step, without the checks before it. It says where it put it and what to do with it, because a path inside `target/` does not look like somewhere to keep things. |
 | `npm run app:dev-build` | macOS. A debug build of the same bundle, signed, at `target/debug/bundle/macos/Lyonoyl Mail.app`, for working against rather than for sending anybody. |
+| `npm run app:release` | The installers for this system and this machine's processor, made here: the `-setup.exe` installer on Windows, the `.AppImage` and the `.deb` on Linux, and on macOS the disk image `app:release:mac` makes. It asks the machine first; after, it asks each file for its version and the processor it holds code for, read from the file itself, and the program for the home directory it was built under, which it must not carry; then it lays them out in `target/installers/<version>/` beside `SHA256SUMS`. `npm run app:release:tests` runs the Rust tests here first, since the code behind a `cfg` for a system is compiled only there. |
 | `npm run app:release:mac` | macOS. The one thing here another machine opens: signed, notarized, stapled, and then asked what Gatekeeper makes of it. The other processors, and the release itself, are in [Every release](#every-release). |
 | `npm run app:screenshots` | macOS. The application over a made-up scene, for taking screenshots: [A build for screenshots](#a-build-for-screenshots). |
 | `npm run app:clean` | macOS. The application at its first start, beside the real one, and gone once it is quit: [The application at its first start](#the-application-at-its-first-start). |
@@ -43,11 +46,11 @@ Finished builds:
 
 | Platform | Application | Installer |
 | --- | --- | --- |
-| macOS | `target/release/bundle/macos/Lyonoyl Mail.app` | `target/release/bundle/dmg/lyonoyl-mail-<version>-macos-arm64.dmg`, from `app:release:mac`; for Intel, `lyonoyl-mail-<version>-macos-x64.dmg` under `target/x86_64-apple-darwin/` |
-| Windows | `target/release/lyonoyl.exe` | none: a release carries the source, built there |
-| Linux | `target/release/lyonoyl` | none: a release carries the source, built there |
+| macOS | `target/release/bundle/macos/Lyonoyl Mail.app` | `target/release/bundle/dmg/lyonoyl-mail-<version>-macos-arm64.dmg`, from `app:release:mac`; for Intel, `lyonoyl-mail-<version>-macos-x64.dmg` under `target/x86_64-apple-darwin/`; `app:release` lays out the one for this Mac in `target/installers/<version>/` |
+| Windows | `target/release/lyonoyl.exe` | `target/installers/<version>/lyonoyl-mail-<version>-windows-<processor>-setup.exe`, from `app:release` |
+| Linux | `target/release/lyonoyl` | `target/installers/<version>/lyonoyl-mail-<version>-linux-<processor>.AppImage` and `.deb`, from `app:release` |
 
-`app:build` makes the application and stops there. An installer is a thing to send somebody, and the only one this repository produces is the signed macOS disk image.
+`app:build` makes the application and stops there. An installer is a thing to send somebody, and `app:release` makes them on the system they are for: the macOS disk image signed and notarized, the Windows and Linux installers unsigned.
 
 ### macOS: the keychain and development builds
 

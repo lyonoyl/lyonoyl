@@ -1,13 +1,14 @@
 // Whether this machine has what building and checking Lyonoyl Mail needs, and how to get what it
 // lacks. `scripts/checks/preflight.sh` runs it first; `npm run check:machine` runs it alone. With `--build`
-// it asks only what a build needs, which is what `npm run app:dev-build` runs first.
+// it asks only what a build needs, which is what `npm run app:build`, `npm run app:dev-build` and
+// `npm run app:release` run first.
 //
 // Every check runs, so one run names everything that is missing. It installs nothing.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, isAbsolute, join, resolve, win32 } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -85,6 +86,21 @@ const DOCKER = {
   linux: "Docker Engine with its Compose plugin: https://docs.docker.com/engine/install/",
   win32: "Docker Desktop: https://docs.docker.com/desktop/setup/install/windows-install/",
 };
+
+/** What installs everything a Windows build needs, run from the root of the tree. */
+export const WINDOWS_TOOLCHAIN = "powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\dev\\windows-toolchain.ps1";
+
+/** The Visual Studio component holding the C++ compiler and linker for each processor. */
+const MSVC = {
+  arm64: "Microsoft.VisualStudio.Component.VC.Tools.ARM64",
+  x64: "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+};
+
+/** Where Strawberry Perl puts the Perl a Windows build drives OpenSSL's build with. */
+const STRAWBERRY = "C:\\Strawberry\\perl\\bin";
+
+/** Where LLVM may be installed, whose clang a build on Windows on arm64 needs. */
+const LLVM = ["C:\\LLVM\\bin", "C:\\Program Files\\LLVM\\bin"];
 
 /** How a command that comes with the system's developer tools is installed on each system. */
 const SYSTEM_TOOL = {
@@ -274,6 +290,46 @@ function linux(machine) {
   return results;
 }
 
+/** The processor Windows runs on: a program emulated on another is told that one in a second variable. */
+function windowsProcessor(machine) {
+  const named = machine.env.PROCESSOR_ARCHITEW6432 ?? machine.env.PROCESSOR_ARCHITECTURE ?? "";
+  return { ARM64: "arm64", AMD64: "x64" }[named.toUpperCase()] ?? null;
+}
+
+/** Visual Studio's C++ tools for this processor, which compile and link everything a build makes. */
+function visualStudio(machine) {
+  const processor = windowsProcessor(machine);
+  if (!processor) {
+    return missing(`Windows on ${machine.env.PROCESSOR_ARCHITECTURE || "a processor it does not name"}, where arm64 or x64 is needed`, "Windows on arm64 or x64");
+  }
+  const installer = win32.join(machine.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)", "Microsoft Visual Studio", "Installer", "vswhere.exe");
+  const asked = ["-latest", "-products", "*", "-requires", MSVC[processor], "-property", "catalog_productDisplayVersion"];
+  const version = machine.exists(installer) ? versionIn(machine.run(installer, asked).out) : null;
+  return version
+    ? found(`Visual Studio ${version}, with its C++ tools for ${processor}`)
+    : missing(`Visual Studio's C++ tools for ${processor} are not installed`, WINDOWS_TOOLCHAIN);
+}
+
+/** Perl, which drives the build of the OpenSSL the databases are encrypted with. */
+function perl(machine) {
+  const version = versionIn(machine.run("perl", ["-v"]).out);
+  if (version) return found(`Perl ${version}`);
+  if (machine.exists(win32.join(STRAWBERRY, "perl.exe"))) {
+    return missing("Perl is installed and is not on PATH", `add ${STRAWBERRY} to PATH, then open a new terminal`);
+  }
+  return missing("Perl is not installed, and the OpenSSL the databases are encrypted with is built with it", WINDOWS_TOOLCHAIN);
+}
+
+/** LLVM's clang, which compiles the code that encrypts connections on Windows on arm64. */
+function llvm(machine) {
+  if (windowsProcessor(machine) !== "arm64") return null;
+  const version = versionIn(machine.run("clang", ["--version"]).out);
+  if (version) return found(`LLVM ${version}`);
+  const there = LLVM.find((directory) => machine.exists(win32.join(directory, "clang.exe")));
+  if (there) return missing("LLVM is installed and is not on PATH", `add ${there} to PATH, then open a new terminal`);
+  return missing("LLVM is not installed, and on arm64 the code that encrypts connections is compiled with its clang", WINDOWS_TOOLCHAIN);
+}
+
 /**
  * Whether the databases will be encrypted by the library `src-tauri/Cargo.toml` names for this
  * system. On macOS the OPENSSL variables send SQLCipher to another library, on Windows and Linux
@@ -351,6 +407,9 @@ export const NEEDS = [
   { on: ["darwin"], build: true, check: commandLineTools },
   { on: ["darwin"], build: true, check: macos },
   { on: ["linux"], build: true, check: linux },
+  { on: ["win32"], build: true, check: visualStudio },
+  { on: ["win32"], build: true, check: perl },
+  { on: ["win32"], build: true, check: llvm },
   { build: true, check: node },
   { build: true, check: packages },
   { build: true, check: rust },
@@ -398,10 +457,12 @@ function here(root) {
     exists: existsSync,
     read: (path) => readFileSync(join(root, path), "utf8"),
     run: (command, args) => {
+      // Through the shell on Windows, which finds `npm.cmd` and its kind; never for a program named
+      // by its whole path, which needs none and which the shell would split at a space.
       const ran = spawnSync(command, args, {
         cwd: root,
         encoding: "utf8",
-        shell: process.platform === "win32",
+        shell: process.platform === "win32" && !isAbsolute(command),
         env: { ...process.env, RUSTUP_AUTO_INSTALL: "0" },
       });
       return { ok: ran.status === 0, out: `${ran.stdout ?? ""}${ran.stderr ?? ""}`.trim() };

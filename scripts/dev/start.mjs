@@ -4,8 +4,9 @@
 // what you want in plain words and runs it. Everything it offers has its own name as well, for
 // anybody who already knows which one they want — this is a door, not a layer.
 //
-// It offers only what this machine can actually do: releasing is macOS with a certificate set up,
-// and saying so is more use than offering a choice that fails three minutes later.
+// It offers only what this machine can actually do: the installers are made on every system, on
+// macOS only with a certificate set up, and saying so is more use than offering a choice that fails
+// three minutes later.
 
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline/promises";
@@ -46,16 +47,19 @@ if (canRunAShellScript) {
 if (canSign) {
   doors.push({
     say: "Release it",
-    then: "macOS only. Signs, notarizes, staples, and then asks Gatekeeper what it made. For whoever publishes this.",
-    run: "app:release:mac",
+    then: "The disk image another Mac opens: signed, notarized, stapled, asked what Gatekeeper makes of it, and laid out with its sum. For whoever publishes this.",
+    run: "app:release",
+  });
+} else if (!mac) {
+  doors.push({
+    say: "Make the installers",
+    then: `${process.platform === "win32" ? "The -setup.exe installer" : "The .AppImage and the .deb"} for this system, each asked what it is and laid out with its sum.`,
+    run: "app:release",
   });
 }
 
-const note = mac
-  ? canSign
-    ? null
-    : `Releasing is not offered: no signing identity at ${identity}. docs/development/guide.md says how.`
-  : "Releasing is not offered: it is macOS only, and this is not macOS.";
+const note =
+  mac && !canSign ? `Releasing is not offered: no signing identity at ${identity}. docs/development/guide.md says how.` : null;
 
 console.log("\nLyonoyl Mail\n");
 doors.forEach((door, at) => {

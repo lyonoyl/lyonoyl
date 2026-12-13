@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ABOUT, WRAPS_AFTER, checkMachine, closedConnections, pinnedToolchain, satisfies, versionIn } from "./machine.mjs";
+import { ABOUT, WINDOWS_TOOLCHAIN, WRAPS_AFTER, checkMachine, closedConnections, pinnedToolchain, satisfies, versionIn } from "./machine.mjs";
 
 const NOW = 2_000_000_000;
 const ROOT = "/work/lyonoyl";
@@ -275,9 +275,10 @@ describe("Docker and the system", () => {
   it("names where Windows gets Python and git", async () => {
     const box = machine({
       platform: "win32",
-      answers: { "python3 --version": null, "git --version": null },
-      files: [`${HOME}/.cargo/bin/cargo-audit.exe`, `${HOME}/.cargo/bin/cargo-about.exe`],
+      answers: { ...WINDOWS, "python3 --version": null, "git --version": null },
+      files: [`${HOME}/.cargo/bin/cargo-audit.exe`, `${HOME}/.cargo/bin/cargo-about.exe`, VSWHERE],
     });
+    box.env = { PATH: "C:\\Windows", PROCESSOR_ARCHITECTURE: "ARM64" };
 
     const answers = lacking(await checkMachine(box));
 
@@ -291,6 +292,96 @@ describe("Docker and the system", () => {
     const answer = lacking(await checkMachine(machine({ answers: { "sw_vers -productVersion": "12.7.6" } })))[0];
 
     expect([answer.name, answer.fix]).toEqual(["macOS 12.7.6, where 13 Ventura or newer is needed", "update macOS"]);
+  });
+});
+
+/** Where Visual Studio keeps the tool that says what it has installed, and what a complete Windows answers. */
+const VSWHERE = "C:\\Program Files (x86)\\Microsoft Visual Studio\\Installer\\vswhere.exe";
+const ASKED_ARM64 = `${VSWHERE} -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property catalog_productDisplayVersion`;
+const ASKED_X64 = `${VSWHERE} -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property catalog_productDisplayVersion`;
+const WINDOWS = {
+  [ASKED_ARM64]: "17.14.9",
+  "perl -v": "\nThis is perl 5, version 40, subversion 0 (v5.40.0) built for MSWin32-x64-multi-thread",
+  "clang --version": "clang version 20.1.8\nTarget: aarch64-pc-windows-msvc",
+};
+
+describe("Windows", () => {
+  /** A Windows machine on `processor`, as it names itself, answering from `answers`, holding `files`. */
+  const windows = ({ processor = "ARM64", answers = WINDOWS, files = [VSWHERE], emulated } = {}) => {
+    const box = machine({ platform: "win32", answers, files });
+    box.env = { PATH: "C:\\Windows", PROCESSOR_ARCHITECTURE: processor, ...(emulated ? { PROCESSOR_ARCHITEW6432: emulated } : {}) };
+    return box;
+  };
+
+  it("finds what a build needs on arm64, and asks nothing a Mac is asked", async () => {
+    const box = windows();
+
+    const answers = await checkMachine(box, { build: true });
+
+    expect(lacking(answers)).toEqual([]);
+    expect(named(answers).slice(0, 3)).toEqual([
+      [true, "Visual Studio 17.14.9, with its C++ tools for arm64"],
+      [true, "Perl 5.40.0"],
+      [true, "LLVM 20.1.8"],
+    ]);
+    expect(box.ran.some((command) => command.startsWith("xcode-select") || command.startsWith("sw_vers"))).toBe(false);
+  });
+
+  it("asks Visual Studio for the tools of the processor Windows runs on, not of the one a program is emulated as", async () => {
+    const box = windows({ processor: "AMD64", emulated: "ARM64" });
+
+    await checkMachine(box, { build: true });
+
+    expect(box.ran).toContain(ASKED_ARM64);
+    expect(box.ran).not.toContain(ASKED_X64);
+  });
+
+  it("asks for the x64 tools and no clang on x64", async () => {
+    const box = windows({ processor: "AMD64", answers: { ...WINDOWS, [ASKED_ARM64]: null, [ASKED_X64]: "17.14.9", "clang --version": null } });
+
+    const answers = await checkMachine(box, { build: true });
+
+    expect(lacking(answers)).toEqual([]);
+    expect(answers[0].name).toBe("Visual Studio 17.14.9, with its C++ tools for x64");
+    expect(box.ran.some((command) => command.startsWith("clang"))).toBe(false);
+  });
+
+  it("sends everything missing to the script that installs it", async () => {
+    const box = windows({ answers: {}, files: [] });
+
+    const answers = lacking(await checkMachine(box, { build: true }));
+
+    expect(answers.slice(0, 3).map((answer) => [answer.name, answer.fix])).toEqual([
+      ["Visual Studio's C++ tools for arm64 are not installed", WINDOWS_TOOLCHAIN],
+      ["Perl is not installed, and the OpenSSL the databases are encrypted with is built with it", WINDOWS_TOOLCHAIN],
+      ["LLVM is not installed, and on arm64 the code that encrypts connections is compiled with its clang", WINDOWS_TOOLCHAIN],
+    ]);
+  });
+
+  it("takes Visual Studio without the tools for this processor as missing them", async () => {
+    const box = windows({ answers: { ...WINDOWS, [ASKED_ARM64]: "" } });
+
+    expect(lacking(await checkMachine(box, { build: true }))[0].name).toBe("Visual Studio's C++ tools for arm64 are not installed");
+  });
+
+  it("says where Perl and clang are when they are installed and not on PATH", async () => {
+    const box = windows({
+      answers: { [ASKED_ARM64]: "17.14.9" },
+      files: [VSWHERE, "C:\\Strawberry\\perl\\bin\\perl.exe", "C:\\LLVM\\bin\\clang.exe"],
+    });
+
+    const answers = lacking(await checkMachine(box, { build: true }));
+
+    expect(answers.slice(0, 2).map((answer) => answer.fix)).toEqual([
+      "add C:\\Strawberry\\perl\\bin to PATH, then open a new terminal",
+      "add C:\\LLVM\\bin to PATH, then open a new terminal",
+    ]);
+  });
+
+  it("refuses a processor a build is not made for", async () => {
+    const answer = lacking(await checkMachine(windows({ processor: "x86" }), { build: true }))[0];
+
+    expect([answer.name, answer.fix]).toEqual(["Windows on x86, where arm64 or x64 is needed", "Windows on arm64 or x64"]);
   });
 });
 
@@ -410,7 +501,10 @@ describe("whether this Mac still clears closed connections", () => {
 });
 
 describe("what encrypts the databases", () => {
-  const cipher = (answers) => answers.find((answer) => answer.name.includes("encrypt"));
+  // The answer of the check about the library, by the two names it gives: other checks speak of
+  // encryption too, Perl's and LLVM's on Windows among them.
+  const cipher = (answers) =>
+    answers.find((answer) => answer.name.startsWith("the databases are encrypted by") || answer.name.includes("which sends the databases' encryption"));
 
   const CLEAN = "then run cargo clean -p libsqlite3-sys, and cargo clean -p libsqlite3-sys --release";
   const SSL = "/opt/homebrew/opt/openssl@3";

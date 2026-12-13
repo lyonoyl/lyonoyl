@@ -34,7 +34,7 @@ On a host that is not a Mac, the two guest scripts are unaffected; only the disc
 | Ubuntu 24.04 LTS | The Linux guest | Free |
 | Windows 11 ARM64 | The Windows guest | A Windows license, or the terms Microsoft publishes with an evaluation image |
 | OpenSSH, rustup, NodeSource | Everything the guest scripts install | Free |
-| Visual Studio Build Tools 2022, LLVM, Strawberry Perl, Node | The Windows toolchain, installed by hand | Free to download, under each one's own terms |
+| Visual Studio Build Tools 2022, LLVM, Strawberry Perl, Node | The Windows toolchain, which `scripts/dev/windows-toolchain.ps1` installs | Free to download, under each one's own terms |
 
 No paid runner, no subscription, and no signing certificate is involved in measuring anything.
 
@@ -143,16 +143,6 @@ Not Shared Network. In that mode the guest can reach the host and the host canno
 
 A forwarded port also does not depend on a bridge, on the network you happen to be on, or on DHCP.
 
-### 4a. Windows needs Perl
-
-`libsqlite3-sys` is built with `bundled-sqlcipher-vendored-openssl`—every page of every database is encrypted, and that feature builds OpenSSL from source. On Windows that build is driven by Perl, and without one `cargo build` stops at `openssl-sys` with *Command 'perl' not found*. It is not a guest quirk: anybody building this on Windows meets it.
-
-```powershell
-winget install --id StrawberryPerl.StrawberryPerl -e --silent
-```
-
-Then `C:\Strawberry\perl\bin` has to be on `PATH` for the build. A shell opened before the install does not have it.
-
 ### 5. Start it, log in, and leave it
 
 Log in graphically and leave the session open. The probe opens a real window, and a window needs a session to open into. **Nobody has to look at it**—the report is a file and an exit code—but there has to be one.
@@ -220,14 +210,21 @@ Checking a PowerShell script with `pwsh` on macOS does not catch this: that pars
 
 ## The Windows toolchain
 
-It is installed by hand over SSH, and this is what a build needs:
+`scripts/dev/windows-toolchain.ps1` installs what a build needs, run from the root of the tree once it is in the guest, over the connection, which arrives elevated:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\dev\windows-toolchain.ps1
+```
+
+It asks for each tool first, installs only what is missing, and asks again after, so a run that ends in *Ready* has been checked; running it again changes nothing.
 
 | | What | Note |
 | --- | --- | --- |
-| Visual Studio Build Tools 2022 | `Microsoft.VisualStudio.Workload.VCTools` and `Microsoft.VisualStudio.Component.VC.Tools.ARM64` | The bootstrapper from `aka.ms/vs/17/release/vs_BuildTools.exe`, run with `--quiet --wait --norestart` |
-| **LLVM** | `clang.exe` on the path | `ring` does not build on `aarch64-pc-windows-msvc` without it, and the failure names `cc-rs`, not `ring`. The Visual Studio installer's `modify` refuses to add it; the standalone `LLVM-*-woa64.exe` from the LLVM releases installs natively and silently with `/S /D=C:\LLVM` |
-| Rust | `rustup-init.exe` for `aarch64-pc-windows-msvc`, minimal profile | |
-| Node 22 | the `arm64.msi`, `msiexec /quiet` | |
+| Visual Studio Build Tools 2022 | `Microsoft.VisualStudio.Workload.VCTools` and the C++ tools for the processor, `Microsoft.VisualStudio.Component.VC.Tools.ARM64` on arm64 | The bootstrapper from `aka.ms/vs/17/release/vs_BuildTools.exe`, refused unless Microsoft signed it; where Visual Studio is there without the tools for the processor, its own installer adds that component alone |
+| Strawberry Perl | `perl` on the path | `libsqlite3-sys` is built with `bundled-sqlcipher-vendored-openssl`—every page of every database is encrypted, and that feature builds OpenSSL from source. On Windows that build is driven by Perl, and without one `cargo build` stops at `openssl-sys` with *Command 'perl' not found* |
+| **LLVM**, on arm64 | `clang.exe` on the path | `ring` does not build on `aarch64-pc-windows-msvc` without it, and the failure names `cc-rs`, not `ring`. The Visual Studio installer's `modify` refuses to add it; winget installs the native one |
+| Rust | `rustup`, and the toolchain `rust-toolchain.toml` pins with the components it names | `rustup-init.exe` from `static.rust-lang.org`, refused unless it matches the digest published beside it; a component the toolchain lacks is added |
+| Node.js | The current LTS | Through winget; one already there older than 20.19, 22.12, or 24 is refused, as `package.json` says |
 
 A debug build of the whole application then takes about five minutes on four cores, and leaves roughly 19 GB free on a 40 GB disk.
 

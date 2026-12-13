@@ -2,7 +2,9 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { about, progress, span, timesIn, totalOf } from "./progress.mjs";
 
 // The bash macOS ships, which is the oldest these scripts run under, wherever there is one.
 const BASH = process.platform === "darwin" ? "/bin/bash" : "bash";
@@ -271,3 +273,143 @@ describe.skipIf(process.platform === "win32")("the progress of a run", () => {
     expect(Date.now() - began).toBeLessThan(10_000);
   });
 });
+
+describe("the progress of a run written in JavaScript", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Where a run's lines go: a terminal or not, and what reaches its log. */
+  function screen({ terminal = false } = {}) {
+    const shown = [];
+    const logged = [];
+    return {
+      out: { write: (text) => shown.push(text), isTTY: terminal, columns: 80 },
+      copy: (text) => logged.push(text),
+      shown: () => shown.join(""),
+      logged: () => logged.join(""),
+    };
+  }
+
+  it("says which step it is of how many, and that there is no estimate before a run has passed here", () => {
+    const seen = screen();
+    const run = progress("demo", "Step", ["One", "Two"], { root: place(), out: seen.out });
+
+    run.step("One");
+
+    expect(seen.shown()).toContain("Step 1 of 2 · One");
+    expect(seen.shown()).toContain("0 s in · no estimate yet: every step left has to pass here once first");
+    run.end();
+  });
+
+  it("estimates from the times the bash half keeps, read from the same file", () => {
+    const seen = screen();
+    const run = progress("demo", "Step", ["One", "Two"], { root: place("One\t60\t\nTwo\t120\t5\n"), out: seen.out });
+
+    run.step("One");
+
+    expect(seen.shown()).toContain("0 s in · about 3 min to go · 0 %");
+    run.end();
+  });
+
+  it("keeps the time of a step that passed, and the last time of one that failed", () => {
+    vi.useFakeTimers();
+    const root = place("One\t60\t\nTwo\t120\t5\n");
+    const run = progress("demo", "Step", ["One", "Two"], { root, out: screen().out });
+
+    run.step("One");
+    vi.advanceTimersByTime(30_000);
+    run.step("Two");
+    vi.advanceTimersByTime(10_000);
+    run.end(1);
+
+    expect(kept(root)).toBe("One\t30\t\nTwo\t120\t5\n");
+    expect([run.timeOf("One"), run.timeOf("Two"), run.elapsed()]).toEqual(["30 s", "10 s", 40]);
+  });
+
+  it("counts what is left of the step going now, not the whole of it", () => {
+    vi.useFakeTimers();
+    const seen = screen();
+    const run = progress("demo", "Step", ["One", "Two"], { root: place("One\t60\t\nTwo\t120\t5\n"), out: seen.out });
+    run.step("One");
+
+    vi.advanceTimersByTime(60_000);
+    run.end();
+
+    expect(seen.shown()).toContain("  … still going, 1 min · about 2 min to go · 33 %");
+  });
+
+  it("keeps nothing for a step that has never passed here", () => {
+    const root = place();
+    const run = progress("demo", "Step", ["One"], { root, out: screen().out });
+
+    run.step("One");
+    run.failed();
+    run.end();
+
+    expect(kept(root)).toBe("");
+  });
+
+  it("passes another program's lines through whole, holding a line not yet ended until it ends or is flushed", () => {
+    const seen = screen();
+    const run = progress("demo", "Step", ["One"], { root: place(), out: seen.out, copy: seen.copy });
+    run.step("One");
+
+    run.relay("first\nsec");
+    const before = seen.shown();
+    run.relay("ond\nthi");
+    run.flush();
+    run.end();
+
+    expect(before.endsWith("first\n")).toBe(true);
+    expect(seen.shown().endsWith("first\nsecond\nthi\n")).toBe(true);
+    expect(seen.logged()).toContain("first\nsecond\nthi\n");
+  });
+
+  it("says a quiet step is still going after a minute where there is no terminal, and keeps that line", () => {
+    vi.useFakeTimers();
+    const seen = screen();
+    const run = progress("demo", "Step", ["One"], { root: place(), out: seen.out, copy: seen.copy });
+    run.step("One");
+
+    vi.advanceTimersByTime(55_000);
+    const early = seen.shown();
+    vi.advanceTimersByTime(10_000);
+    run.end();
+
+    expect(early).not.toContain("still going");
+    expect(seen.shown()).toContain("\u001b[2m  … still going, 1 min\u001b[0m\n");
+    expect(seen.logged()).toContain("still going");
+  });
+
+  it("redraws the line at the bottom of a terminal without keeping it, and clears it for what a program says", () => {
+    vi.useFakeTimers();
+    const seen = screen({ terminal: true });
+    const run = progress("demo", "Step", ["One"], { root: place(), out: seen.out, copy: seen.copy });
+    run.step("One");
+
+    vi.advanceTimersByTime(5_000);
+    run.relay("a line\n");
+    run.end();
+
+    expect(seen.shown()).toContain("\r\u001b[2m  … still going, 5 s");
+    expect(seen.shown()).toContain("\r\u001b[Ka line\n");
+    expect(seen.logged()).not.toContain("still going");
+    expect(seen.logged()).not.toContain("\r");
+    expect(seen.logged()).toContain("a line\n");
+  });
+
+  it("says a time in words, and a time to come rounded up to the minute", () => {
+    expect([span(45), span(180), span(185), span(3720), span(-1)]).toEqual(["45 s", "3 min", "3 min 5 s", "1 h 2 min", "0 s"]);
+    expect([about(59), about(61), about(3900)]).toEqual(["under a minute", "about 2 min", "about 1 h 5 min"]);
+  });
+
+  it("reads the kept times as the bash half writes them, and adds them up", () => {
+    expect([...timesIn("One\t60\t\nnot a step\nTwo\t120\t5\nThree\tsoon\t\n").entries()]).toEqual([
+      ["One", { seconds: 60, count: null }],
+      ["Two", { seconds: 120, count: 5 }],
+    ]);
+    expect([totalOf(place("One\t60\t\nTwo\t120\t5\n"), "demo"), totalOf(place(), "demo")]).toEqual([180, null]);
+  });
+});
+

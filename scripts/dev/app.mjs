@@ -8,11 +8,11 @@
 // So the choice is made here rather than in `package.json`, which has no way to make it.
 //
 // The core is compiled with what the identity file holds for a build — the client it signs people in
-// to Google as — when the file holds it: see `scripts/dev/build-inputs.mjs`.
+// to Google as — when the file holds it: see `scripts/lib/build-inputs.mjs`.
 
 import { spawn } from "node:child_process";
 
-import { buildEnvironment, signsInToGoogle } from "./build-inputs.mjs";
+import { buildEnvironment, signsInToGoogle } from "../lib/build-inputs.mjs";
 
 const signing =
   process.platform === "darwin"

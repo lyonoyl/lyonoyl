@@ -16,6 +16,8 @@
     "app:build": "node scripts/dev/build-to-keep.mjs",
     "app:clean": "node scripts/dev/clean.mjs",
     "app:dev-build": "scripts/dev/build-macos.sh",
+    "app:release": "node scripts/release/installers.mjs",
+    "app:release:tests": "node scripts/release/installers.mjs --tests",
     "app:release:mac": "scripts/release/macos.sh --arm64",
     "app:release:mac:arm64": "scripts/release/macos.sh --arm64",
     "app:release:mac:x64": "scripts/release/macos.sh --x64",
