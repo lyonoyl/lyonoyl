@@ -12,7 +12,7 @@ What the probe is and how to read what it says is in [the development guide](../
 
 The guests run on a Mac with Apple Silicon. That is why they are ARM64—a guest matches the host it is virtualized on—and why `prepare-host.sh` builds its disc with `hdiutil`, which exists nowhere else.
 
-A release is the macOS build and the source; Windows and Linux are built from source by whoever runs them ([the working contract](../../AGENTS.md), section 6). These guests are for whoever wants to look at either of them before a person who runs it does—and macOS is the one engine answered both ways: by the probe, as the other two are, and by a person looking at a real message.
+A release carries installers for all three systems ([the working contract](../../AGENTS.md), section 6), and from a Mac the Windows guest is where Windows's are built. These guests are for whoever wants to look at either system before a person who runs it does—and macOS is the one engine answered both ways: by the probe, as the other two are, and by a person looking at a real message.
 
 So there is one script per **role**:
 

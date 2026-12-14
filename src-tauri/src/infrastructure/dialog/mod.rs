@@ -209,7 +209,7 @@ fn stream_of(path: &Path) -> PathBuf {
     PathBuf::from(named)
 }
 
-/// Linux, built from source, has no such mark.
+/// Linux has no such mark.
 #[cfg(not(any(target_os = "macos", windows)))]
 fn marked_as_from_outside(_path: &Path, _file: &File) -> bool {
     true
@@ -560,7 +560,7 @@ mod tests {
     }
 }
 
-/// Windows is built from source, and these run only there: nothing on this Mac compiles them.
+/// These run only on Windows: nothing on this Mac compiles them.
 #[cfg(all(test, windows))]
 mod windows_tests {
     use super::*;
