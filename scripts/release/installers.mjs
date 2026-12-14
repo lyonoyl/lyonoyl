@@ -5,7 +5,9 @@
 //   npm run app:release:windows:x64      on Windows, for the processor it names: :windows:arm64 too
 //
 // On macOS it is the disk image `scripts/release/macos.sh` signs and notarizes; on Windows the
-// `-setup.exe` installer; on Linux the `.AppImage` and the `.deb`. Whoever has the source makes them
+// `-setup.exe` installer, and beside it the program it installs, gzipped, which is what a copy on
+// Windows takes to update itself; on Linux the `.AppImage` and the `.deb`, which a copy of each kind
+// takes whole. Whoever has the source makes them
 // on the system they are for, with nothing but this tree and the tools the machine check names: a
 // Windows machine makes Windows's, a Linux machine Linux's. A Mac builds for either processor, and
 // Windows on arm64 builds for x64 as well, with the compiler Visual Studio has for it. Linux builds
@@ -23,9 +25,11 @@
 // printed and `<system>-<processor>.json`: each file it laid out, its size, its digest, and whether
 // it is signed, which is what `npm run app:release:all` gathers.
 //
-// The Google client is what the identity file holds, as for every build. With --client-on-stdin it
-// is read from the standard input instead, two lines written as in that file, which is how a build on
-// another machine is handed it without it being written down there.
+// The Google client is what the identity file holds, as for every build, and so is the update key's
+// public half, which only a release compiles in: a copy installed from a build with it looks for
+// updates, and one from a build without it never does. With --client-on-stdin both are read from the
+// standard input instead, written as in that file, the key's line where there is one, which is how a
+// build on another machine is handed them without them being written down there.
 //
 // The Rust tests are asked for because code behind a `cfg` for Windows or for Linux is compiled
 // nowhere else: the preflight runs on macOS, where that code does not exist. On macOS the release
@@ -38,16 +42,21 @@ import { connect } from "node:net";
 import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 
-import { buildEnvironment, COMPILED_IN, signsInToGoogle, valuesIn } from "../lib/build-inputs.mjs";
+import { buildEnvironment, COMPILED_IN, RELEASED_IN, signsInToGoogle, UPDATE_KEY, updatesItself, valuesIn } from "../lib/build-inputs.mjs";
 import { processorOf, tripleFor } from "../lib/processors.mjs";
 import { progress as track, span } from "../lib/progress.mjs";
 
-/** The systems this makes installers on, as Node names them, and what each makes. */
+/**
+ * The systems this makes installers on, as Node names them, and what each makes. `update` names what
+ * a copy takes to update itself where that is not an installer: on Windows the program, gzipped. A
+ * Mac's archive is made from its disk image by `scripts/release/update.sh`, and a copy on Linux
+ * takes its AppImage or its package whole.
+ */
 export const SYSTEMS = {
   darwin: { name: "macos", kinds: ["dmg"] },
-  win32: { name: "windows", kinds: ["nsis"], program: "lyonoyl.exe" },
+  win32: { name: "windows", kinds: ["nsis"], program: "lyonoyl.exe", update: (processor) => `lyonoyl-mail-windows-${processor}.exe.gz` },
   linux: { name: "linux", kinds: ["appimage", "deb"], program: "lyonoyl" },
 };
 
@@ -308,15 +317,15 @@ const OPENSSL_PLACES = {
 
 /**
  * The environment the release is built in: the build's own, with what the identity file holds for
- * it, and the compiler told to write the places it read the source from under names of their own
- * rather than the home directory they are in, as `scripts/release/macos.sh` tells it. The flags go
- * through `CARGO_ENCODED_RUSTFLAGS`, which keeps a path with a space in it whole. OpenSSL's directories
- * go through `CPPFLAGS`, which its makefiles put after their own definitions, so the compiler keeps
- * these. `file` is the identity file, where another than the developer's own is read, and `system`
- * the one the build is for.
+ * a release, the update key's public half among it, and the compiler told to write the places it
+ * read the source from under names of their own rather than the home directory they are in, as
+ * `scripts/release/macos.sh` tells it. The flags go through `CARGO_ENCODED_RUSTFLAGS`, which keeps a
+ * path with a space in it whole. OpenSSL's directories go through `CPPFLAGS`, which its makefiles
+ * put after their own definitions, so the compiler keeps these. `file` is the identity file, where
+ * another than the developer's own is read, and `system` the one the build is for.
  */
 export function releaseEnvironment(environment, { root, home, file, system = process.platform }) {
-  const built = buildEnvironment(environment, file);
+  const built = buildEnvironment(environment, file, RELEASED_IN);
   const before = environment.CARGO_ENCODED_RUSTFLAGS
     ? environment.CARGO_ENCODED_RUSTFLAGS.split("\u001f")
     : (environment.RUSTFLAGS ?? "").split(/\s+/).filter(Boolean);
@@ -479,11 +488,18 @@ async function onMacos({ version, processor, host, files, logs, tests }) {
   // The application the image was made from, asked for the version it says it is: the release has
   // asked the image itself everything else, from its signature to the processor it holds code for.
   const plist = join(release, "bundle", "macos", "Lyonoyl Mail.app", "Contents", "Info.plist");
-  const said = existsSync(plist) ? /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/.exec(readFileSync(plist, "utf8"))?.[1] : null;
+  const information = existsSync(plist) ? readFileSync(plist, "utf8") : "";
+  const said = /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/.exec(information)?.[1] ?? null;
   if (said !== version) {
     console.log(red(`The application in the image says it is version ${said ?? "nothing"}, and this tree is ${version}.`));
     return 1;
   }
+  // Whether the application carries the update key's public half, which `scripts/release/macos.sh`
+  // compiles in wherever the identity file names it.
+  const key = buildEnvironment(process.env, undefined, RELEASED_IN)[UPDATE_KEY];
+  const executable = /<key>CFBundleExecutable<\/key>\s*<string>([^<]+)<\/string>/.exec(information)?.[1];
+  const binary = executable ? join(release, "bundle", "macos", "Lyonoyl Mail.app", "Contents", "MacOS", executable) : null;
+  const updates = Boolean(key && binary && existsSync(binary) && readFileSync(binary).includes(Buffer.from(key)));
   // What Gatekeeper says of the image, for the table `npm run app:release:all` ends with. What it
   // prints beside that names the certificate, so none of it is shown.
   const gatekeeper = gatekeeperSaid(spawnSync("spctl", ["-a", "-t", "open", "--context", "context:primary-signature", "-v", image], { encoding: "utf8" }).stderr ?? "");
@@ -492,7 +508,7 @@ async function onMacos({ version, processor, host, files, logs, tests }) {
   const { digests, unsealed } = summed(files);
   const bytes = statSync(join(files, named)).size;
   const google = signsInToGoogle(buildEnvironment(process.env));
-  keep(logs, { system: "macos", processor, version, seconds: Math.round((Date.now() - since) / 1000), google, files: [{ name: named, bytes, sha256: digests.get(named), ...gatekeeper }] });
+  keep(logs, { system: "macos", processor, version, seconds: Math.round((Date.now() - since) / 1000), google, updates, files: [{ name: named, bytes, sha256: digests.get(named), ...gatekeeper }] });
   console.log(`\n${bold("Laid out")}\n`);
   console.log(`  ${named}  ${megabytes(bytes)}  version ${said}, code for ${processor}, ${gatekeeper.notarized ? "signed and notarized" : gatekeeper.signed ? "signed" : "not signed"}`);
   console.log(`\n  ${relative(ROOT, files)}/, with ${SUMS} for ${covering(digests.size)} there${unsealed ? `\n  ${UNSEALED}` : ""}\n`);
@@ -607,6 +623,10 @@ async function elsewhere({ system, version, processor, host, files, logs, tests,
       if (!program.includes(Buffer.from(environment[half]))) problems.push(`${system.program} does not carry ${half}, so it signs nobody in to Google`);
     }
   }
+  const updates = updatesItself(environment);
+  if (updates && !program.includes(Buffer.from(environment[UPDATE_KEY]))) {
+    problems.push(`${system.program} does not carry the update key the identity file names, so a copy installed from it would never update itself`);
+  }
   say(`${relative(ROOT, programPath)}: code for ${held}, ${megabytes(program.length)}\n`);
 
   const laid = [];
@@ -628,12 +648,23 @@ async function elsewhere({ system, version, processor, host, files, logs, tests,
   results.push({
     step: STEP_ASKED,
     ok: true,
-    lines: signsInToGoogle(environment) ? ["the Google client compiled in"] : ["no Google client: the identity file gave this build none, so it adds every account with a password"],
+    lines: [
+      signsInToGoogle(environment) ? "the Google client compiled in" : "no Google client: the identity file gave this build none, so it adds every account with a password",
+      updates ? "the update key compiled in, so a copy installed from this updates itself" : "no update key: the identity file gave this build none, so a copy installed from this never looks for updates",
+    ],
   });
 
   steps.step(STEP_LAID);
   mkdirSync(files, { recursive: true });
   for (const file of laid) copyFileSync(file.from, join(files, file.named));
+  // What a copy on Windows takes to update itself: the program the installer installs, the one asked
+  // above, gzipped. The header carries no time, so the same program makes the same file byte for byte.
+  if (system.update) {
+    const named = system.update(processor);
+    const signed = signedOf("nsis", program);
+    writeFileSync(join(files, named), gzipSync(program, { level: 9 }));
+    laid.push({ named, facts: [`the program, version ${productVersion(program)}`, `code for ${held}`, signed ? "signed" : "not signed"], signed });
+  }
   const { digests, unsealed } = summed(files);
   const lines = laid.map((file) => `${file.named}  ${megabytes(statSync(join(files, file.named)).size)}  ${file.facts.join(", ")}`);
   keep(logs, {
@@ -642,6 +673,7 @@ async function elsewhere({ system, version, processor, host, files, logs, tests,
     version,
     seconds: steps.elapsed(),
     google: signsInToGoogle(environment),
+    updates,
     files: laid.map((file) => ({ name: file.named, bytes: statSync(join(files, file.named)).size, sha256: digests.get(file.named), signed: file.signed })),
   });
   lines.push(`${relative(ROOT, files)}${process.platform === "win32" ? "\\" : "/"}, with ${SUMS} for ${covering(digests.size)} there`);
@@ -690,7 +722,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (wanted.clientOnStdin) {
     const chunks = [];
     for await (const chunk of process.stdin) chunks.push(chunk);
-    client = valuesIn(Buffer.concat(chunks).toString("utf8"));
+    client = valuesIn(Buffer.concat(chunks).toString("utf8"), RELEASED_IN);
     if (!signsInToGoogle(client)) {
       console.error(red(`The standard input did not hold ${COMPILED_IN.join(" and ")}, which --client-on-stdin reads from it.`));
       process.exit(2);

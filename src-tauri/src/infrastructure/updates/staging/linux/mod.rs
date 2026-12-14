@@ -194,7 +194,10 @@ fn an_appimage(header: &[u8]) -> bool {
 
 /// Whether what came down is an AppImage this copy runs: an AppImage, and one for the kind of
 /// processor it runs as, which is the kind the manifest was asked for.
-fn an_appimage_for(arrived: &Path, machine: &str) -> Result<(), UpdateError> {
+pub(in crate::infrastructure::updates) fn an_appimage_for(
+    arrived: &Path,
+    machine: &str,
+) -> Result<(), UpdateError> {
     let header = the_start_of(arrived)?;
 
     if !an_appimage(&header) {

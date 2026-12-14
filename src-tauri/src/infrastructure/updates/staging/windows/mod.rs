@@ -102,7 +102,11 @@ pub(super) fn clear_what_an_update_left() {
 }
 
 /// Writes out the program a gzip holds, refusing one that holds more than `at_most` bytes.
-fn ungzipped(download: &Path, into: &Path, at_most: u64) -> Result<(), UpdateError> {
+pub(in crate::infrastructure::updates) fn ungzipped(
+    download: &Path,
+    into: &Path,
+    at_most: u64,
+) -> Result<(), UpdateError> {
     let compressed = std::fs::File::open(download).map_err(|_| UpdateError::Unavailable)?;
     let mut stream = flate2::read::GzDecoder::new(std::io::BufReader::new(compressed));
     let mut program = std::fs::File::create_new(into).map_err(one_file::written_beside)?;
@@ -115,7 +119,11 @@ fn ungzipped(download: &Path, into: &Path, at_most: u64) -> Result<(), UpdateErr
 /// Whether what came down is a program this copy runs, at the version it was offered as: a
 /// Windows program, for the kind of processor this copy runs as, which is the kind the manifest
 /// was asked for.
-fn a_program_for(arrived: &Path, machine: &str, offered: Version) -> Result<(), UpdateError> {
+pub(in crate::infrastructure::updates) fn a_program_for(
+    arrived: &Path,
+    machine: &str,
+    offered: Version,
+) -> Result<(), UpdateError> {
     let program = std::fs::read(arrived).map_err(|_| UpdateError::Unavailable)?;
 
     match a_programs_processor(&program) {

@@ -61,6 +61,12 @@ pub(super) use macos::{
     one_bundle_inside, the_identity_must_match, the_system_it_needs,
     the_version_must_be_the_one_offered, unpack,
 };
+/// What the release check asks of Windows's program and of an AppImage, as a copy there asks it.
+#[cfg(all(test, target_os = "macos"))]
+pub(super) use {
+    linux::an_appimage_for,
+    windows::{a_program_for, ungzipped},
+};
 
 /// Writes what came down where it can wait, and answers a handle to it.
 ///
