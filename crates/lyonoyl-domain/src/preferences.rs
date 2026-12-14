@@ -50,9 +50,10 @@ pub enum LightScheme {
 /// The picture the application shows itself as while it runs: the kitten on one of nine
 /// backgrounds, each a shade deeper when the window is dark.
 ///
-/// Worn where a running application can change its own picture, the Dock on macOS and the window and
-/// its taskbar button on Windows. What the system shows of the application itself — in Finder, in the
-/// Start menu, on a notification — is the picture it was built with, which is [`AppIcon::Ember`].
+/// Worn where a running application can change its own picture, which is the Dock on macOS: Windows
+/// and Linux show the program's own picture on the taskbar and the desktop. What the system shows of
+/// the application itself — in Finder, on a notification — is the picture it was built with, which
+/// is [`AppIcon::Ember`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AppIcon {
     Ink,

@@ -102,9 +102,9 @@ A copy a release installed asks for the manifest of its own kind—`macos`, `win
 | Platform | What is replaced, and how | Status |
 | --- | --- | --- |
 | macOS | The application bundle it runs from, by two renames, once the bundle that came down meets the running copy's designated requirement; the restart waits for this copy to end and opens the new one under its Dock icon | **verified**—an installed copy offered, downloaded, and put in place the next release by itself, and restarted into it |
-| Windows | The program the installer laid out—one with the installer's `uninstall.exe` beside it—by two renames. Windows lets a running program's file be renamed and not removed, so the old one waits beside the new until the next start clears it away; the version in Windows's list of installed programs follows the program | reasoned—the tests, run on a Mac, hold everything but the calls to the system |
-| Linux, `.AppImage` | The `.AppImage` it runs from, which `APPIMAGE` names, by two renames; the old one is removed at once, and the restart starts the new one by the same name | reasoned—the same |
-| Linux, `.deb` | The package, by the system's `apt-get` as root, run through `pkexec`, which asks for the password; a person who dismisses the question has stopped the update, and the version stays on offer | reasoned—the same |
+| Windows | The program the installer laid out—one with the installer's `uninstall.exe` beside it—by two renames. Windows lets a running program's file be renamed and not removed, so the old one waits beside the new until the next start clears it away; the version in Windows's list of installed programs follows the program | **verified**—an installed copy for arm64, and one for x64 under Windows's emulation, offered the next release, put it in place, and restarted into it; the restart cleared the old program away, and the list of installed programs gave the new version |
+| Linux, `.AppImage` | The `.AppImage` it runs from, which `APPIMAGE` names, by two renames; the old one is removed at once, and the restart starts the new one by the same name | **verified**—an installed copy for arm64 offered the next release, put it in place under its own name, and restarted into it; the copy for x64 runs the same code and was not tried |
+| Linux, `.deb` | The package, by the system's `apt-get` as root, run through `pkexec`, which asks for the password; a person who dismisses the question has stopped the update, and the version stays on offer | **verified**—an installed package for arm64 offered the next release, asked for the password through the system's own prompt, installed it, and restarted into it; a dismissed question is held by the tests alone, and the copy for x64 runs the same code and was not tried |
 
 ## Window position and size
 
@@ -169,12 +169,12 @@ The number is read from the same query the sidebar's per-account counts come fro
 
 ## The picture the application shows while it runs
 
-The kitten on one of nine backgrounds, chosen on the last step of the onboarding or under Appearance in the settings—Ember, the one it is built with, until somebody picks another—and the same picture whether the window is light or dark. What the system draws from the application's own files—Finder, the Start menu, a pinned icon while the application is closed, a notification—stays the picture it was built with, whichever is chosen.
+The kitten on one of nine backgrounds, chosen on the last step of the onboarding or under Appearance in the settings—Ember, the one it is built with, until somebody picks another—and the same picture whether the window is light or dark. What the system draws from the application's own files—Finder, a notification—stays the picture it was built with, whichever is chosen.
 
 | Platform | How | Status |
 | --- | --- | --- |
 | macOS | `setApplicationIconImage` on the shared `NSApplication`, on the main thread—the one `unsafe` call in the code | **verified** |
-| Windows | `set_icon` on the main window, which its taskbar button shows as well | reasoned |
+| Windows | **not offered**: the taskbar button keeps the program's own picture whatever the window wears, since `set_icon` changes only the small one in the window's corner | **verified** |
 | Linux | **not offered**: a desktop shows the picture of the application's desktop entry wherever it finds one, rather than its window's | reasoned |
 
 It is put on when the application starts and after every change to a setting.
