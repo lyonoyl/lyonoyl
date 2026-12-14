@@ -7,6 +7,8 @@
 
 use lyonoyl_domain::version::Version;
 
+use crate::infrastructure::updates::providers::Installation;
+
 /// The project's own site.
 ///
 /// The product's own address, which names the product and nobody else. A literal rather than
@@ -20,11 +22,11 @@ pub(super) const A_DOCUMENT: &str = "application/json, text/plain";
 /// What a file of a release is asked for as.
 pub(super) const A_FILE: &str = "application/octet-stream";
 
-/// Where the manifest for this build is, under `root`: the shape of manifest it reads, then the
-/// system it runs on. A manifest of another shape, or for another system, is a file beside this
+/// Where the manifest for a kind of copy is, under `root`: the shape of manifest it reads, then
+/// the folder of that kind. A manifest of another shape, or for another kind, is a file beside this
 /// one rather than a change to it.
-pub(super) fn the_manifest_at(root: &str) -> String {
-    format!("{root}updates/v1/{}/latest.json", std::env::consts::OS)
+pub(super) fn the_manifest_at(root: &str, installation: Installation) -> String {
+    format!("{root}updates/v1/{}/latest.json", installation.folder())
 }
 
 /// Where a release keeps its files, under `root`: under its version.

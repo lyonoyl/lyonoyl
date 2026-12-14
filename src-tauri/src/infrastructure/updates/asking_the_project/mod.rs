@@ -10,9 +10,14 @@
 //! **No place is trusted with more than being there.** A copy asks the places in order and takes the
 //! first manifest the seal holds over, so on an ordinary day one place sees a copy look; the archive
 //! comes from the first place that hands over the file the manifest names, held to its size and
-//! digest. What installs is decided by the seal, the digest and the Developer ID, so a place lost to
-//! somebody else can hold copies back from a newer version and see who asks, and can install
-//! nothing.
+//! digest. What installs is decided by the seal and the digest, and on a Mac by the Developer ID as
+//! well, so a place lost to somebody else can hold copies back from a newer version and see who
+//! asks, and can install nothing.
+//!
+//! **A copy asks for the manifest of its own kind**: a Mac's bundle, Windows's program, an AppImage
+//! and a Debian package are each replaced their own way from a file of their own, and a copy that
+//! is none of them — a build run out of `target`, a copy put somewhere by hand — is not one an
+//! update replaces, and asks nothing.
 //!
 //! **Where the key comes from decides what this can install.** The public half is compiled in at
 //! build time. A build made without it cannot verify anything and therefore does not look: saying
@@ -24,7 +29,7 @@ use std::path::PathBuf;
 use lyonoyl_domain::version::Version;
 
 use crate::infrastructure::journal::journal;
-use crate::infrastructure::updates::providers::UpdateProvider;
+use crate::infrastructure::updates::providers::{Installation, UpdateProvider};
 use crate::infrastructure::updates::the_manifest::{self, a_plain_name, LARGEST};
 use crate::infrastructure::updates::the_seal::{what_the_seal_says, TheKey};
 use crate::infrastructure::updates::{staging, what_it_keeps};
@@ -63,13 +68,49 @@ impl AskingTheProject {
         }
     }
 
-    /// The manifest from the first place that hands over one the seal holds over.
+    /// What is out for a copy of `installation`'s kind, verified with `key`: nothing for a build
+    /// with no key, and nothing for a copy no update could replace, which is told of none.
+    fn what_is_offered(
+        &self,
+        key: Option<&str>,
+        installation: Option<Installation>,
+    ) -> Result<Option<Offered>, UpdateError> {
+        let (Some(key), Some(installation)) = (key, installation) else {
+            return Ok(None);
+        };
+        let key = TheKey::written_as(key)?;
+
+        let manifest = self.a_sealed_manifest(&key, installation)?;
+
+        let offered =
+            the_manifest::what_it_offers(&manifest, self.running, std::env::consts::ARCH)?;
+
+        if let Some(offered) = &offered {
+            let journal = journal();
+            if journal.keeps(Note::Worth) {
+                journal.write_down(
+                    Note::Worth,
+                    "update.offered",
+                    &[("bytes", Value::Bytes(offered.bytes))],
+                );
+            }
+        }
+
+        Ok(offered)
+    }
+
+    /// The manifest for copies of `installation`'s kind from the first place that hands over one the
+    /// seal holds over.
     ///
     /// A place that does not answer, or answers with a manifest the seal does not hold over, is
     /// passed over for the next. A manifest the seal holds over is the answer whatever it offers:
     /// every place holds the same files, and asking the next would tell a second host who runs this
     /// for the same answer.
-    fn a_sealed_manifest(&self, key: &TheKey) -> Result<String, UpdateError> {
+    fn a_sealed_manifest(
+        &self,
+        key: &TheKey,
+        installation: Installation,
+    ) -> Result<String, UpdateError> {
         for (at, provider) in self.providers.iter().enumerate() {
             // Verified before it is read. A manifest is a small document and the temptation is to
             // parse it first and check it after, which is a parser fed by a stranger.
@@ -77,7 +118,7 @@ impl AskingTheProject {
             // A seal that does not hold over it is a question that could not be asked here rather
             // than an alarm. The two files can be cached apart for minutes after a release, so a
             // copy asking then can be handed the new manifest and the old seal.
-            let sealed = provider.the_manifest().ok().filter(|sealed| {
+            let sealed = provider.the_manifest(installation).ok().filter(|sealed| {
                 what_the_seal_says(key, sealed.manifest.as_bytes(), &sealed.seal).is_ok()
             });
 
@@ -170,28 +211,7 @@ fn passed_over(event: &'static str, at: usize, not_ours: Option<bool>) {
 
 impl Updates for AskingTheProject {
     fn look(&self) -> Result<Option<Offered>, UpdateError> {
-        let Some(key) = KEY else {
-            return Ok(None);
-        };
-        let key = TheKey::written_as(key)?;
-
-        let manifest = self.a_sealed_manifest(&key)?;
-
-        let offered =
-            the_manifest::what_it_offers(&manifest, self.running, std::env::consts::ARCH)?;
-
-        if let Some(offered) = &offered {
-            let journal = journal();
-            if journal.keeps(Note::Worth) {
-                journal.write_down(
-                    Note::Worth,
-                    "update.offered",
-                    &[("bytes", Value::Bytes(offered.bytes))],
-                );
-            }
-        }
-
-        Ok(offered)
+        self.what_is_offered(KEY, staging::this_copy())
     }
 
     fn bring_it_down(
@@ -237,10 +257,10 @@ impl Updates for AskingTheProject {
 /// What a caller has to hold to be told about an update at all.
 ///
 /// Its own function so the one place that decides is one place: a build with no key does not look,
-/// and a screen that asked anyway would be a screen showing *no update* for a reason it cannot
-/// explain.
+/// nor does a copy no update could replace, and a screen that asked anyway would be a screen
+/// showing *no update* for a reason it cannot explain.
 pub fn this_build_can_be_updated() -> bool {
-    KEY.is_some()
+    KEY.is_some() && staging::this_copy().is_some()
 }
 
 #[cfg(test)]

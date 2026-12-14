@@ -109,11 +109,11 @@ A field nothing reads, an address that is not one, an answer to nothing, and a f
 - **Windows is the guest [the virtual machines guide](../platforms/virtual-machines.md) builds.** SSH reaches it as `lyonoyl-windows` and UTM knows it as *Windows 11 ARM64*, and `LYONOYL_WINDOWS_SSH` and `LYONOYL_WINDOWS_VM` name others; one that is off is started, and shut down once its builds are done, and a build cut short by Windows restarting on its own to finish its updates is made again, once, when the guest answers again.
 - **What a Windows build needs is installed first.** Before each build, `scripts/dev/windows-toolchain.ps1 -For <processor>` installs what the guest lacks, and the build for x64 is compiled on the arm64 guest with Visual Studio's compiler for x64.
 - **Linux is `docker/linux-build/Dockerfile`.** An image for each processor, x64 under Rosetta, with the tree, the toolchain, and the build in a volume for each, `lyonoyl-linux-arm64` and `lyonoyl-linux-x64`, which `docker volume rm` takes away whole.
-- **The Google client goes to each build on its standard input.** It is read from the identity file here, and no guest and no container has it written down.
+- **The Google client and the update key's public half go to each build on its standard input.** Both are read from the identity file here, and no guest and no container has them written down.
 - **A build that fails leaves the others to finish**, and the run ends failed, naming the build and its log.
-- **A second run makes only what is missing.** A build made before from the same files, whose installers are here as it made them, is not made again.
+- **A second run makes only what is missing.** A build made before from the same files, whose installers are here as it made them, with the update key compiled in where the identity file names one, is not made again.
 
-`files/` there holds every installer, named by the system and the processor and never by the version, which is the folder's, with `SHA256SUMS` over every file in it; `logs/` holds each build's whole output and its record: each file it made, its size, its digest, and whether it is signed. Sums that change take away the seal a release with `:notes` made over them, and the run says so. The run ends with a table of every file, its size, the processor it is for, whether it is signed, and how long its build took.
+`files/` there holds every installer, named by the system and the processor and never by the version, which is the folder's, and beside each Windows installer the program it installs, gzipped, which is what a copy on Windows takes to update itself, with `SHA256SUMS` over every file in it; `logs/` holds each build's whole output and its record: each file it made, its size, its digest, whether it is signed, and whether the update key is compiled in. Sums that change take away the seal a release with `:notes` made over them, and the run says so. The run ends with a table of every file, its size, the processor it is for, whether it is signed, and how long its build took, and fails where a build does not carry the update key the identity file names, since a copy installed from it never updates itself.
 
 **How long each takes**, measured on an Apple silicon Mac:
 
@@ -337,9 +337,16 @@ A *Developer ID Installer* certificate is for `.pkg` files and is needed for nei
 
 **A copy updates itself only from what this project sealed, and only after its user said yes.** The first start asks, on the last step of the onboarding, whether to look for a newer version once a day, with the box clear; the answer is written when the onboarding is finished, and the settings change it later. The look names the product and not its version. Nothing is fetched before that answer is written. A build made without the update key never looks, whatever the answer.
 
-**A copy asks one address, the project's site, `lyonoyl.com`**, for the files a release lays out below. The site answers with each file or redirects the copy to wherever it keeps it, over HTTPS and in a chain of at most ten addresses, and how it does that is its own business. The site is trusted with nothing but being there: what installs is decided by the seal, the digest, and the Developer ID.
+**A copy asks one address, the project's site, `lyonoyl.com`**, for the files a release lays out below. The site answers with each file or redirects the copy to wherever it keeps it, over HTTPS and in a chain of at most ten addresses, and how it does that is its own business. The site is trusted with nothing but being there: what installs is decided by the seal and the digest, and on a Mac by the Developer ID as well.
 
-What a copy fetches is two small files—`updates/v1/macos/latest.json` and its seal, `latest.json.minisig`—and, once a person presses *Install*, the archive the manifest names for their kind of Mac, from the release's folder on the site; a name that would leave that folder is refused before anything is fetched. Before it is unpacked, the archive is held to the size and SHA-256 the signed manifest names. It is unpacked in the application's own data folder, or in a hidden folder beside the running copy when that copy is on another volume, to at most a gigabyte, and must hold one application that meets the running copy's own designated requirement—the same identifier, the same team, Apple's certificate authority—which `codesign` checks over every file the bundle's signature seals. That application must also run on this Mac: code for the kind of Mac the copy runs as, and a system no newer than this one, read from its property list and its executable's header. A copy whose own requirement names no team is not one an update replaces.
+What a copy fetches is two small files—`updates/v1/<copy>/latest.json` and its seal, `latest.json.minisig`, where `<copy>` is its kind: `macos`, `windows`, `appimage`, or `deb`—and, once a person presses *Install*, the file the manifest names for its processor, from the release's folder on the site; a name that would leave that folder is refused before anything is fetched. The file is held to the size and SHA-256 the signed manifest names before anything is done with it, and then each kind holds it to its own:
+
+- **A Mac's archive** is unpacked in the application's own data folder, or in a hidden folder beside the running copy when that copy is on another volume, to at most a gigabyte, and must hold one application that meets the running copy's own designated requirement—the same identifier, the same team, Apple's certificate authority—which `codesign` checks over every file the bundle's signature seals. That application must also run on this Mac: code for the kind of Mac the copy runs as, and a system no newer than this one, read from its property list and its executable's header. The bundle is swapped in by two renames, and a copy whose own requirement names no team is not one an update replaces.
+- **Windows's program**, gzipped, is unpacked beside the running one, to at most a gigabyte, held to being a Windows program for this copy's processor at the version offered, and swapped in by two renames; the new version is written into the program's entry in Windows's list of installed programs. Windows will not let a running program's file go, so the next start clears the old one away. Only a program with the installer's `uninstall.exe` beside it is one an update replaces.
+- **An AppImage** is put beside the running one, held to being an AppImage for this copy's processor, and swapped in by two renames, and the restart starts it by the same name. The file `APPIMAGE` names is this copy only while the program runs from inside the folder `APPDIR` names.
+- **A Debian package** is read by `dpkg-deb` and held to being the package the running program belongs to, for the same architecture, at the version offered, then installed by the system's `apt-get` as root, run through `pkexec`, which asks for the password, and told to remove nothing; dismissed, the version stays on offer.
+
+A Mac holds an update to two locks, the seal and its own signature. Windows's and Linux's builds are not signed, so the seal is the one lock there.
 
 ### The key, once
 
@@ -349,7 +356,7 @@ scripts/release/make-update-key.sh
 
 It makes the key outside this tree—`~/.config/lyonoyl/update.key`, locked with a password the tool asks for at the terminal—and adds `LYONOYL_UPDATE_PUBKEY` and `LYONOYL_UPDATE_KEY_PATH` to the identity file. Every build made from then on compiles the public half in, and **a copy takes an update sealed by that key and by no other, for as long as it exists**: a second key is a release every installed copy refuses, and so is a lost one. Keep the key and its password somewhere that outlives this machine. The script refuses to run over a key that is there, or one the identity file already names, and refuses a key that opens with no password.
 
-**The team is fixed the same way.** A copy holds an update to the identifier and the team its own signature names, so a release signed by another team, or under another bundle identifier, is one every copy installed before it refuses.
+**The team is fixed the same way.** A copy on a Mac holds an update to the identifier and the team its own signature names, so a release signed by another team, or under another bundle identifier, is one every Mac's copy installed before it refuses.
 
 ### Every release
 
@@ -372,19 +379,23 @@ The version is the tree's own: `[workspace.package] version` in `Cargo.toml`, re
    | --- | --- |
    | `files/lyonoyl-mail-macos-<processor>.dmg` | What a person downloads |
    | `files/lyonoyl-mail-macos-<processor>.app.tar.gz` | What a copy takes, with nothing of this machine in it |
-   | `files/lyonoyl-mail-windows-<processor>-setup.exe`, `files/lyonoyl-mail-linux-<processor>.AppImage` and `.deb` | Windows's and Linux's installers, where `npm run app:release:all` laid them out |
+   | `files/lyonoyl-mail-windows-<processor>-setup.exe` | What a person on Windows downloads, where `npm run app:release:all` laid it out |
+   | `files/lyonoyl-mail-windows-<processor>.exe.gz` | What a copy on Windows takes: the program that installer installs, gzipped |
+   | `files/lyonoyl-mail-linux-<processor>.AppImage` and `.deb` | What a person on Linux downloads, and what a copy of each kind takes whole |
    | `files/SHA256SUMS`, `files/SHA256SUMS.minisig` | Every file's digest, sealed with the update key |
    | `notes.json` | What changed, in every catalog language, written before the release |
    | `release.md` | The text of the GitHub release, written before the release |
-   | `manifest/latest.json`, `manifest/latest.json.minisig` | The manifest, sealed, with what changed in every catalog language |
+   | `manifest/<copy>/latest.json`, `manifest/<copy>/latest.json.minisig` | A manifest for each kind of copy the release has files for—`macos`, `windows`, `appimage`, and `deb`—sealed, each with the version and what changed in every catalog language |
 
-   Once it is laid out, the code every copy runs reads all of it back: the seals, the manifest, the sums and every file they name, and the application inside each archive, its signature, its version and the processors it holds code for.
+   Windows's and Linux's files are there where `npm run app:release:all`, or the command for one system, laid them out before the release: a kind of copy is offered a file only where the record of the build that made it says the update key is compiled in, and Windows's program only beside the installer from the same build. Anything else stops the run, with the command that makes the file again.
+
+   Once it is laid out, the code every copy runs reads all of it back: the seals, each manifest, the sums and every file they name, the application inside each Mac's archive, its signature, its version and the processors it holds code for, Windows's program, its version, its processor and the update key it carries, and each AppImage's processor. A file that is neither one a manifest offers nor the installer beside one is refused, since it would be published with the release.
 3. **The GitHub release**, by hand: tagged `v<version>` at the commit it was built from and titled `Lyonoyl Mail <version>`, with `release.md` as its text and every file in `files/`. GitHub archives the tag's source itself.
 4. **`scripts/release/check-published.sh <version>`**, which brings every file back through the site, the way a copy asks, and holds each to the sums sealed here.
-5. **The manifest, last**: the site answering for `updates/v1/macos/` with what is in `manifest/`, and `scripts/release/check-published.sh <version>` once more, which says it is out. A manifest out before its files sends every copy after a file that is not there.
+5. **The manifests, last**: the site answering for `updates/v1/<copy>/` with what is in `manifest/<copy>/`, for each kind of copy the release has a manifest for, and `scripts/release/check-published.sh <version>` once more, which says each is out. A manifest out before its files sends every copy after a file that is not there.
 
 **What the site must do** is answer for each of those paths over HTTPS, with the file itself or by redirecting the copy, in a chain of at most ten addresses, the first included, and with no bot check or challenge in front of it: a copy is not a browser.
 
 **A version is published once.** No file of a release is replaced or deleted afterwards; a mistake is fixed by the next patch version.
 
-**What the read-back cannot ask is the copies already out there.** It holds the application to the requirement of the one it was packed from, so a release signed under another identifier or team passes it, and is refused by every copy installed before it—the paragraph about the team above is the whole of the defense.
+**What the read-back cannot ask is the copies already out there.** It holds the application to the requirement of the one it was packed from, so a release signed under another identifier or team passes it, and is refused by every Mac's copy installed before it—the paragraph about the team above is the whole of the defense.

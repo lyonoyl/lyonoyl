@@ -17,7 +17,9 @@ use tokio::runtime::Handle;
 use lyonoyl_domain::version::Version;
 
 use crate::infrastructure::http::HttpClient;
-use crate::infrastructure::updates::providers::{Sealed, UpdateProvider, LONGEST_MANIFEST};
+use crate::infrastructure::updates::providers::{
+    Installation, Sealed, UpdateProvider, LONGEST_MANIFEST,
+};
 use crate::ports::updates::{UpdateError, Watching};
 use wire::{Document, SITE};
 
@@ -69,8 +71,8 @@ impl UpdateProvider for SiteProvider {
         "lyonoyl.com"
     }
 
-    fn the_manifest(&self) -> Result<Sealed, UpdateError> {
-        let at = wire::the_manifest_at(&self.root);
+    fn the_manifest(&self, installation: Installation) -> Result<Sealed, UpdateError> {
+        let at = wire::the_manifest_at(&self.root, installation);
 
         Ok(Sealed {
             manifest: self.small(&at)?,

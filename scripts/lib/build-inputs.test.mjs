@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { buildEnvironment, signsInToGoogle, valuesIn } from "./build-inputs.mjs";
+import { buildEnvironment, RELEASED_IN, signsInToGoogle, updatesItself, valuesIn } from "./build-inputs.mjs";
 
 /** Made-up values, shaped like nothing anybody was issued. */
 const ID = "client-id-for-a-test";
 const SECRET = "client-secret-for-a-test";
+const KEY = "update-key-for-a-test";
 
 let folder = null;
 
@@ -106,5 +107,48 @@ describe("what a build compiles in", () => {
 
   it("reads nothing from a line that is a comment", () => {
     expect(valuesIn(`# LYONOYL_GOOGLE_CLIENT_ID='${ID}'`)).toEqual({});
+  });
+});
+
+describe("what a release compiles in besides", () => {
+  const everything = () =>
+    identityFile(
+      [
+        `LYONOYL_GOOGLE_CLIENT_ID='${ID}'`,
+        `LYONOYL_GOOGLE_CLIENT_SECRET='${SECRET}'`,
+        "LYONOYL_UPDATE_KEY_PATH='/somewhere/update.key'",
+        `LYONOYL_UPDATE_PUBKEY='${KEY}'`,
+      ].join("\n"),
+    );
+
+  it("takes the update key's public half, and not where its secret half is", () => {
+    const built = buildEnvironment({}, everything(), RELEASED_IN);
+
+    expect(built).toEqual({ LYONOYL_GOOGLE_CLIENT_ID: ID, LYONOYL_GOOGLE_CLIENT_SECRET: SECRET, LYONOYL_UPDATE_PUBKEY: KEY });
+    expect(updatesItself(built)).toBe(true);
+  });
+
+  it("is never what a build to try or to keep is given, so that build never looks for updates", () => {
+    const built = buildEnvironment({}, everything());
+
+    expect(Object.keys(built).sort()).toEqual(["LYONOYL_GOOGLE_CLIENT_ID", "LYONOYL_GOOGLE_CLIENT_SECRET"]);
+    expect(updatesItself(built)).toBe(false);
+  });
+
+  it("takes no key where the file names none or names it empty", () => {
+    const none = buildEnvironment({}, identityFile(`LYONOYL_GOOGLE_CLIENT_ID='${ID}'`), RELEASED_IN);
+    expect(updatesItself(none)).toBe(false);
+
+    const empty = buildEnvironment({}, identityFile("LYONOYL_UPDATE_PUBKEY=''"), RELEASED_IN);
+    expect(empty).toEqual({});
+    expect(updatesItself(empty)).toBe(false);
+  });
+
+  it("reads the key from the lines a build is handed on its standard input", () => {
+    expect(valuesIn(`LYONOYL_GOOGLE_CLIENT_ID=${ID}\nLYONOYL_UPDATE_PUBKEY=${KEY}\n`, RELEASED_IN)).toEqual({
+      LYONOYL_GOOGLE_CLIENT_ID: ID,
+      LYONOYL_UPDATE_PUBKEY: KEY,
+    });
+    expect(valuesIn(`LYONOYL_UPDATE_PUBKEY=${KEY}`)).toEqual({});
   });
 });

@@ -501,7 +501,7 @@ if [ -n "$with_notes" ]; then
   # what goes where, in which order.
   LYONOYL_UPDATE_KEY_PASSWORD="$password" scripts/release/update.sh --notes "publish/$version/notes.json" "$image"
   echo "  Everything of $version: publish/$version/ -- files/ and release.md for GitHub,"
-  echo "  manifest/ for the site."
+  echo "  manifest/ for the site, a folder for each kind of copy."
 fi
 
 progress_end

@@ -382,23 +382,19 @@ describe("what a made file is asked", () => {
     ]);
   });
 
-  it("names Windows's and Linux's installers as the release's own check takes them beside the Mac's", () => {
-    const check = readFileSync(join(root, "src-tauri", "src", "infrastructure", "updates", "before_publishing.rs"), "utf8");
-    const listed = /const OTHER_SYSTEMS: \[&str; \d+\] = \[([\s\S]*?)\];/.exec(check)?.[1] ?? "";
-    const taken = [...listed.matchAll(/"([^"]+)"/g)].map((match) => match[1]).sort();
-    const laid = ["win32", "linux"].flatMap((system) => SYSTEMS[system].kinds.flatMap((kind) => ["arm64", "x64"].map((processor) => KINDS[kind].named(processor)))).sort();
-
-    expect(laid).toHaveLength(6);
-    expect(taken).toEqual(laid);
+  it("names what a copy on Windows takes to update itself beside its installer, and nothing beside a Mac's or Linux's", () => {
+    expect(["arm64", "x64"].map((processor) => SYSTEMS.win32.update(processor))).toEqual(["lyonoyl-mail-windows-arm64.exe.gz", "lyonoyl-mail-windows-x64.exe.gz"]);
+    expect(SYSTEMS.darwin.update).toBeUndefined();
+    expect(SYSTEMS.linux.update).toBeUndefined();
   });
 
   it("names the Mac's image as the Mac's build writes it, and the release's archive as the release's own check reads it", () => {
     const build = readFileSync(join(root, "scripts", "release", "macos.sh"), "utf8");
     const release = readFileSync(join(root, "scripts", "release", "update.sh"), "utf8");
-    const check = readFileSync(join(root, "src-tauri", "src", "infrastructure", "updates", "before_publishing.rs"), "utf8");
+    const check = readFileSync(join(root, "src-tauri", "src", "infrastructure", "updates", "before_publishing", "mod.rs"), "utf8");
     const image = /named="\$\(dirname "\$image"\)\/([^"]+)"/.exec(build)?.[1] ?? "";
     const stem = /^stem="([^"]+)"$/m.exec(release)?.[1] ?? "";
-    const [, prefix = "", suffix = ""] = /fn the_kind_in\(name: &str\) -> Option<&str> \{\s*name\.strip_prefix\("([^"]+)"\)\?\s*\.strip_suffix\("([^"]+)"\)/.exec(check) ?? [];
+    const [, prefix = "", suffix = ""] = /installation: Installation::Mac,\s*start: "([^"]+)",\s*end: "([^"]+)"/.exec(check) ?? [];
 
     expect(release).toContain('cp "$image" "$out/$stem.dmg"');
     expect(release).toContain('name="$stem.app.tar.gz"');
@@ -484,6 +480,22 @@ describe("the sums and the build's environment", () => {
     releaseEnvironment(given, { root: "/work/tree", home: "/work/account", file: nowhere });
 
     expect(given).toEqual({ RUSTFLAGS: "-Dwarnings", PATH: "/usr/bin" });
+  });
+
+  it("compiles in the update key's public half the identity file names, and never where its secret half is", () => {
+    const folder = mkdtempSync(join(tmpdir(), "installers-identity-"));
+    try {
+      const file = join(folder, "signing.env");
+      writeFileSync(file, "LYONOYL_UPDATE_KEY_PATH='/somewhere/update.key'\nLYONOYL_UPDATE_PUBKEY='update-key-for-a-test'\n");
+
+      const built = releaseEnvironment({}, { root: "/work/tree", home: "/work/account", file });
+
+      expect(built.LYONOYL_UPDATE_PUBKEY).toBe("update-key-for-a-test");
+      expect(built.LYONOYL_UPDATE_KEY_PATH).toBeUndefined();
+      expect(releaseEnvironment({}, { root: "/work/tree", home: "/work/account", file: nowhere }).LYONOYL_UPDATE_PUBKEY).toBeUndefined();
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });
 

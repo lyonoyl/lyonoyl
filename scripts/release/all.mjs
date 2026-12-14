@@ -35,9 +35,10 @@
 // toolchain and the build live in a volume for each, `lyonoyl-linux-arm64` and `lyonoyl-linux-x64`,
 // which `docker volume rm` takes away whole.
 //
-// The Google client is read from the identity file here and handed to each build on its standard
-// input, so no guest and no container has it written down, and nothing here prints it. The Mac is
-// held awake while this runs.
+// The Google client and the update key's public half are read from the identity file here and
+// handed to each build on its standard input, so no guest and no container has them written down,
+// and nothing here prints them. A build made without the key is made again once the identity file
+// names one. The Mac is held awake while this runs.
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -47,7 +48,7 @@ import { join, relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { buildEnvironment, COMPILED_IN, signsInToGoogle } from "../lib/build-inputs.mjs";
+import { buildEnvironment, COMPILED_IN, RELEASED_IN, signsInToGoogle, updatesItself } from "../lib/build-inputs.mjs";
 import { progress as track, span } from "../lib/progress.mjs";
 import { KINDS, recordName, summed, SYSTEMS, UNSEALED, versionFolders, versionIn } from "./installers.mjs";
 
@@ -64,7 +65,7 @@ export const BUILDS = [
 /** Each system by the name a person reads, the kinds of installer its build makes, and where they are made. */
 const SYSTEM = {
   macos: { name: "macOS", kinds: SYSTEMS.darwin.kinds, made: "on a Mac" },
-  windows: { name: "Windows", kinds: SYSTEMS.win32.kinds, made: "on Windows, or from a Mac in its Windows guest" },
+  windows: { name: "Windows", kinds: SYSTEMS.win32.kinds, update: SYSTEMS.win32.update, made: "on Windows, or from a Mac in its Windows guest" },
   linux: { name: "Linux", kinds: SYSTEMS.linux.kinds, made: "on Linux, or from a Mac in a container" },
 };
 
@@ -194,9 +195,10 @@ export function fromWords(commit, changes) {
   return changes ? `${short}, with ${changes} change${changes === 1 ? "" : "s"} not committed` : short;
 }
 
-/** The files a build lays out, by name. */
+/** The files a build lays out, by name: its installers, and what a copy takes to update itself where that is not one of them. */
 export function filesOf({ system, processor }) {
-  return SYSTEM[system].kinds.map((kind) => KINDS[kind].named(processor));
+  const { kinds, update } = SYSTEM[system];
+  return [...kinds.map((kind) => KINDS[kind].named(processor)), ...(update ? [update(processor)] : [])];
 }
 
 /** A build by the name a person reads. */
@@ -204,10 +206,12 @@ export const titleOf = ({ system, processor }) => `${SYSTEM[system].name} ${proc
 
 /**
  * Whether a build was made before from the same tree, with every file it lays out still here as it
- * made it: `digestOf` answers with a file's digest here, or null where there is none.
+ * made it, and with the update key compiled in or not as `updates` asks: `digestOf` answers with a
+ * file's digest here, or null where there is none.
  */
-export function madeBefore(record, { source, expected, digestOf }) {
+export function madeBefore(record, { source, expected, digestOf, updates }) {
   if (!record || record.source !== source || !Array.isArray(record.files)) return false;
+  if (Boolean(record.updates) !== Boolean(updates)) return false;
   const made = new Map(record.files.map((file) => [file.name, file.sha256]));
   return expected.every((name) => made.has(name) && digestOf(name) === made.get(name));
 }
@@ -452,13 +456,15 @@ async function main() {
     return 1;
   }
   // Every installer of a release signs people in to Google, so a run without the client is refused
-  // before anything is built. The two lines go to each build's standard input, and nowhere else.
-  const environment = buildEnvironment(process.env);
+  // before anything is built. Its two lines, and the update key's where the identity file names it,
+  // go to each build's standard input, and nowhere else.
+  const environment = buildEnvironment(process.env, undefined, RELEASED_IN);
   if (!signsInToGoogle(environment)) {
     console.error(red(`The identity file holds no ${COMPILED_IN.join(" or ")}, and every installer of a release signs people in to Google: scripts/release/macos.sh says where the file is.`));
     return 1;
   }
-  const client = COMPILED_IN.map((name) => `${name}=${environment[name]}\n`).join("");
+  const updates = updatesItself(environment);
+  const client = RELEASED_IN.filter((name) => environment[name]).map((name) => `${name}=${environment[name]}\n`).join("");
 
   const scratch = mkdtempSync(join(tmpdir(), "lyonoyl-installers-"));
   try {
@@ -479,7 +485,7 @@ async function main() {
     for (const build of wanted.builds) {
       const record = recordIn(logs, build);
       const digestOf = (name) => (existsSync(join(files, name)) ? sha256(join(files, name)) : null);
-      if (madeBefore(record, { source: tree.source, expected: filesOf(build), digestOf })) before.push({ build, record });
+      if (madeBefore(record, { source: tree.source, expected: filesOf(build), digestOf, updates })) before.push({ build, record });
       else todo.push(build);
     }
 
@@ -564,10 +570,12 @@ async function main() {
 
     const rows = [];
     const missing = [];
+    const keyless = [];
     for (const build of wanted.builds) {
       const result = results.get(build);
       if (result.problem) continue;
       if (!result.record.google) missing.push(titleOf(build));
+      if (updates && !result.record.updates) keyless.push(titleOf(build));
       for (const file of result.record.files) {
         rows.push({ name: file.name, size: megabytes(file.bytes), processor: build.processor, signed: signedWords(file), took: result.took });
       }
@@ -579,10 +587,12 @@ async function main() {
       if (result.problem) terminal.write(`${red(`✗ ${titleOf(build)} failed after ${result.took}: ${result.problem}.`)} Its log: ${result.log}\n`);
     }
     for (const title of missing) terminal.write(`${red(`✗ ${title} does not carry the Google client, so it signs nobody in to Google.`)}\n`);
+    for (const title of keyless) terminal.write(`${red(`✗ ${title} does not carry the update key, so a copy installed from it never updates itself.`)}\n`);
+    if (!updates) terminal.write("No update key: the identity file names none, so no copy installed from these looks for updates.\n");
     const covered = summed(files).digests.size;
     terminal.write(`\n${relative(ROOT, files)}/, with SHA256SUMS for ${covered} file${covered === 1 ? "" : "s"}, and each build's log in ${relative(ROOT, logs)}/\n`);
     if (sealed && !existsSync(join(files, "SHA256SUMS.minisig"))) terminal.write(`${UNSEALED}\n`);
-    return failed || missing.length ? 1 : 0;
+    return failed || missing.length || keyless.length ? 1 : 0;
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

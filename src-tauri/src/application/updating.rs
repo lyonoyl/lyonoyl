@@ -132,10 +132,10 @@ fn into_use_case(why: UpdateError) -> UseCaseError {
         UpdateError::CouldNotAsk => UseCaseError::Offline,
         UpdateError::Unavailable => UseCaseError::StorageUnavailable,
         UpdateError::Stopped => UseCaseError::Cancelled,
-        // The one a copy on Windows or Linux meets every time, and it is not about the download.
-        // Swept in with the rest it reached the window as "that download carries a different
-        // signature" — a sentence about somebody serving a file that is not this application's,
-        // shown to somebody whose only fault is the system they are on.
+        // About the copy rather than the download: a folder this cannot write, or a system that
+        // would not install it. Swept in with the two below, it would reach the window as "that
+        // download carries a different signature" — a sentence about somebody serving a file that
+        // is not this application's, shown to somebody whose only fault is where the copy is.
         UpdateError::NotOursToReplace => UseCaseError::NotOursToReplace,
         // What is left is about the download itself: signed by the wrong key, or not the version
         // it was offered as.

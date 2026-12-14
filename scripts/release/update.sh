@@ -31,16 +31,19 @@
 #     lyonoyl-mail-macos-<kind>.app.tar.gz   what a copy takes
 #     SHA256SUMS, SHA256SUMS.minisig         every file's digest, sealed
 #
-# and `manifest/` is what the site answers for at `updates/v1/macos/`: `latest.json` and
-# `latest.json.minisig`, the manifest, sealed, which carries the notes in every language. The
-# source is the commit the release's tag names, which GitHub archives itself.
+# and `manifest/<copy>/` is what the site answers for at `updates/v1/<copy>/`: `latest.json` and
+# `latest.json.minisig`, a manifest, sealed, which carries the notes in every language, for each
+# kind of copy the release carries files for — `macos`, `windows`, `appimage` and `deb`, which
+# `scripts/release/manifests.mjs` writes. The source is the commit the release's tag names, which
+# GitHub archives itself.
 #
 # `<kind>` is `arm64`, `x64`, or `universal` for an image carrying both, and no name holds the
-# version, which is the folder's. `files/` holds the installers `npm run app:release:all` lays out
-# there for Windows and Linux as well, and the sums cover every file in it. The code every copy
-# runs reads all of it back before the run ends. It publishes nothing and commits nothing: what goes
-# where, and in which order, it says at the end, and `scripts/release/check-published.sh` asks the
-# site afterwards.
+# version, which is the folder's. `files/` holds what `npm run app:release:all` lays out there for
+# Windows and Linux as well — their installers, and beside Windows's the program a copy there takes
+# to update itself, gzipped — and the sums cover every file in it, so that run goes first. The code
+# every copy runs reads all of it back before the run ends. It publishes nothing and commits
+# nothing: what goes where, and in which order, it says at the end, and
+# `scripts/release/check-published.sh` asks the site afterwards.
 
 set -euo pipefail
 
@@ -232,93 +235,13 @@ sha256=$(shasum -a 256 "$archive" | cut -d' ' -f1)
 echo "$out/$stem.dmg"
 echo "$archive, $bytes bytes"
 
-say "The manifest and the notes"
-# The manifest an earlier run of this version left is what this one adds to: the first image of a
-# release with an image for each kind of Mac.
+say "The manifests and the notes"
+# One for each kind of copy the release carries files for. What an earlier run of this version wrote
+# is what this one adds to: the first image of a release with an image for each kind of Mac.
 LYONOYL_VERSION="$version" LYONOYL_MACHINES="$machines" LYONOYL_FILE="$name" \
   LYONOYL_BYTES="$bytes" LYONOYL_SHA256="$sha256" LYONOYL_NOTES="$notes" \
-  LYONOYL_INTO="$manifests/latest.json" \
-  node --input-type=module - <<'JS'
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-
-const env = process.env;
-const refuse = (line) => {
-  console.error(`\u001b[31m${line}\u001b[0m`);
-  process.exit(1);
-};
-
-const numbers = (version) => version.split(".").map(Number);
-const newer = (one, other) => {
-  const [a, b] = [numbers(one), numbers(other)];
-  for (let at = 0; at < 3; at += 1) if (a[at] !== b[at]) return a[at] > b[at];
-  return false;
-};
-
-const was = existsSync(env.LYONOYL_INTO) ? JSON.parse(readFileSync(env.LYONOYL_INTO, "utf8")) : null;
-if (was !== null && newer(was.version, env.LYONOYL_VERSION))
-  refuse(`The manifest already names ${was.version}, which is newer than ${env.LYONOYL_VERSION}.`);
-const same = was !== null && was.version === env.LYONOYL_VERSION;
-
-// One note for every catalogue the window has, read from the tree that made this version.
-const languages = readdirSync("src/shared/i18n/locales")
-  .filter((file) => file.endsWith(".json"))
-  .map((file) => file.slice(0, -".json".length))
-  .sort();
-
-let notes;
-if (env.LYONOYL_NOTES) {
-  let written;
-  try {
-    written = JSON.parse(readFileSync(env.LYONOYL_NOTES, "utf8"));
-  } catch {
-    refuse(`The notes are not JSON: ${env.LYONOYL_NOTES}`);
-  }
-  if (written === null || typeof written !== "object" || Array.isArray(written))
-    refuse("The notes are one object holding a text under each catalogue's name.");
-  const strangers = Object.keys(written).filter((language) => !languages.includes(language));
-  if (strangers.length > 0)
-    refuse(`Notes in ${strangers.join(", ")}, which the window has no catalogue for.`);
-
-  notes = {};
-  for (const language of languages) {
-    if (!(language in written)) refuse(`There is no note in ${language}.`);
-    if (typeof written[language] !== "string") refuse(`The note in ${language} is not a text.`);
-    const text = written[language].trim();
-    if (text === "") refuse(`The note in ${language} is empty.`);
-    notes[language] = text;
-  }
-} else if (same) {
-  notes = was.notes;
-} else {
-  refuse(
-    `The manifest does not name ${env.LYONOYL_VERSION} yet, so it needs the notes: ` +
-      `--notes <notes.json> holding a text under each of ${languages.join(", ")}.`,
-  );
-}
-
-// The kinds this run made replace what the manifest said about them; the others it named for this
-// version stay, which is how a second image adds its kind to the first.
-const archives = same ? { ...was.archives } : {};
-for (const machine of env.LYONOYL_MACHINES.split(" "))
-  archives[machine] = {
-    file: env.LYONOYL_FILE,
-    bytes: Number(env.LYONOYL_BYTES),
-    sha256: env.LYONOYL_SHA256,
-  };
-
-const manifest = {
-  version: env.LYONOYL_VERSION,
-  archives: Object.fromEntries(Object.keys(archives).sort().map((kind) => [kind, archives[kind]])),
-  notes,
-};
-// Every letter past ASCII written as an escape, which JSON reads back as the letter.
-const written = JSON.stringify(manifest, null, 2).replace(
-  /[\u0080-\uffff]/g,
-  (letter) => `\\u${letter.charCodeAt(0).toString(16).padStart(4, "0")}`,
-);
-writeFileSync(env.LYONOYL_INTO, `${written}\n`);
-console.log(`for ${Object.keys(manifest.archives).join(" and ")}`);
-JS
+  LYONOYL_FILES="$out" LYONOYL_LOGS="publish/$version/logs" LYONOYL_INTO="$manifests" \
+  node scripts/release/manifests.mjs
 
 say "The sums"
 # Every file of the release by what it hashes to, written the way `shasum` writes them so anybody can
@@ -365,19 +288,22 @@ seal() {
 }
 
 seal "$out/SHA256SUMS"
-seal "$manifests/latest.json"
+for written in "$manifests"/*/latest.json; do
+  seal "$written"
+done
 unset password
-echo "the sums and the manifest are sealed"
+echo "the sums and every manifest are sealed"
 
 say "What every copy makes of it"
-# Read back by the code every copy runs — the seals, the manifest's shape, the sums and every file
-# they name, what the folder holds besides, the archive's size and digest, the application inside
-# and its signature, its version and the kinds of Mac it holds code for — through a test that runs
-# only when asked to. One that is not found passes nothing, so the count is checked as well as the
-# result.
+# Read back by the code every copy runs — the seals, each manifest's shape, the sums and every file
+# they name, what the folder holds besides, each archive's size and digest, the Mac's application
+# inside and its signature, its version and the kinds of Mac it holds code for, Windows's program,
+# its version, its processor and the update key it carries, and the AppImage's processor — through a
+# test that runs only when asked to. One that is not found passes nothing, so the count is checked
+# as well as the result.
 asked=$(
   LYONOYL_RELEASE_PUBKEY="$LYONOYL_UPDATE_PUBKEY" \
-    LYONOYL_RELEASE_MANIFEST="$PWD/$manifests/latest.json" \
+    LYONOYL_RELEASE_MANIFESTS="$PWD/$manifests" \
     LYONOYL_RELEASE_FILES="$PWD/$out" \
     LYONOYL_RELEASE_APP="$app" \
     cargo test -p lyonoyl --lib -- --ignored --exact \
@@ -396,6 +322,13 @@ case "$asked" in
     ;;
 esac
 
+# The kinds of copy the release has a manifest for, by the folder each is in.
+kinds=""
+for folder in "$manifests"/*/; do
+  folder="${folder%/}"
+  kinds="$kinds ${folder##*/}"
+done
+
 say "Ready, and nothing is published"
 echo "  Every image of $version first: a release for both kinds of Mac is a second run, with the"
 echo "  second image, before anything below. In this order, then:"
@@ -404,8 +337,9 @@ echo "  1. The files of the release: a GitHub release of v$version holding every
 echo "       $out/"
 echo "  2. scripts/release/check-published.sh $version, which brings every file back from the site and holds"
 echo "     it to the sums made here."
-echo "  3. Then the manifest, so that lyonoyl.com answers for updates/v1/macos/ with what is in"
-echo "       $manifests/"
-echo "     It goes last: a manifest out before its files sends every copy after a file that is not"
+echo "  3. Then the manifests, so that lyonoyl.com answers for updates/v1/<copy>/ with what is in"
+echo "       $manifests/<copy>/"
+echo "     for each of:$kinds."
+echo "     They go last: a manifest out before its files sends every copy after a file that is not"
 echo "     there."
 echo "  4. scripts/release/check-published.sh $version once more, which says the manifest is out."

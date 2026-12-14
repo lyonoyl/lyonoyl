@@ -1,6 +1,6 @@
 # Platform differences
 
-Lyonoyl Mail ships on macOS; Windows and Linux are built from source. This page records where the three differ, what the code does about it, and which differences are unverified.
+Lyonoyl Mail ships on macOS, Windows, and Linux. This page records where the three differ, what the code does about it, and which differences are unverified.
 
 Verified means someone ran the application and watched the behavior, the engine probe ran and reported a number, or a test asked the library itself on that system. Reasoned means the platform API was read and the call is the right one, but nobody has run it there.
 
@@ -9,10 +9,10 @@ Verified means someone ran the application and watched the behavior, the engine 
 | | Supported | Built and measured on | What a release carries |
 | --- | --- | --- | --- |
 | macOS | 13 Ventura and later | a Mac with Apple Silicon | a signed, notarized `.dmg` |
-| Windows | 11 | Windows 11 on arm64, a virtual machine | the source, built there |
-| Linux | Ubuntu 24.04 LTS | Ubuntu 24.04 on arm64, a virtual machine | the source, built there |
+| Windows | 11 | Windows 11 on arm64, a virtual machine | an installer, `-setup.exe`, not signed |
+| Linux | Ubuntu 24.04 LTS | Ubuntu 24.04 on arm64, a virtual machine | an `.AppImage` and a `.deb`, neither signed |
 
-What this page marks verified was run on these three. A release is the macOS build and the source; Windows and Linux are built by whoever runs them, and only what this page records has been checked there. The installers for x64 are made on a Mac, Windows's in the arm64 guest with Visual Studio's compiler for x64 and Linux's in a container under Rosetta, and no x64 machine here runs them: what this page verifies, it verified on arm64.
+What this page marks verified was run on these three. A release carries each system's installers, for arm64 and x64, and on Windows and Linux only what this page records has been checked. The installers for x64 are made on a Mac, Windows's in the arm64 guest with Visual Studio's compiler for x64 and Linux's in a container under Rosetta, and no x64 machine here runs them: what this page verifies, it verified on arm64.
 
 **Windows 11 rather than 10**, because WebView2 ships with the system there. On Windows 10 it is a runtime a person has to have, and the frame a message is shown in is the whole of how a message is rendered.
 
@@ -24,6 +24,7 @@ What this page marks verified was run on these three. A release is the macOS bui
 | A Secret Service provider, or the master password | Where account passwords and the key the mail is written under live. The master-password path is reasoned |
 | An XDG portal backend, or Zenity | The file dialog is a portal over D-Bus, and the dialog library falls back to Zenity where there is none; without either there is no dialog |
 | glibc 2.39 or newer, for the `.deb` | What 24.04 builds against. Below it the package does not install; the `.AppImage` carries more of its own |
+| FUSE's `fusermount` program, for the `.AppImage`—`fuse3` carries it | The `.AppImage` mounts itself through FUSE, and without the program does not start, saying none was found |
 
 **What the packages are told, and where.** `npm run app:build` makes a bare binary on Windows and Linux, and `npm run app:release` makes the packages there—the `-setup.exe` installer, the `.AppImage`, and the `.deb`—and asks each what it is; these are the fields `tauri build` reads when it bundles them. There is no "minimum Windows version" or "minimum Linux version" to set—those floors are the engine and the libraries, not a field. What `tauri.conf.json` does carry:
 
@@ -94,6 +95,17 @@ When the sign-in ends, the window is brought forward the way a second start brin
 
 A build signs in to Google only when it was compiled with the project's client, which `npm run app` and `npm run app:build` read the same way on all three—[the development guide](../development/guide.md#signing-in-to-google) says how. **Reasoned** on all three.
 
+## Updates
+
+A copy a release installed asks for the manifest of its own kind—`macos`, `windows`, `appimage`, or `deb`—and puts the version it offers where it runs from, each system its own way. A build made without the update key never looks, and neither does a program moved out of the place its installer put it. What comes down is held to the seal and the digest on every system, and on a Mac to the running copy's own signature as well: Windows's and Linux's builds are not signed, so the seal is the one lock there, as [the threat model](../security/threat-model.md) says.
+
+| Platform | What is replaced, and how | Status |
+| --- | --- | --- |
+| macOS | The application bundle it runs from, by two renames, once the bundle that came down meets the running copy's designated requirement; the restart waits for this copy to end and opens the new one under its Dock icon | **verified**—an installed copy offered, downloaded, and put in place the next release by itself, and restarted into it |
+| Windows | The program the installer laid out—one with the installer's `uninstall.exe` beside it—by two renames. Windows lets a running program's file be renamed and not removed, so the old one waits beside the new until the next start clears it away; the version in Windows's list of installed programs follows the program | **verified**—an installed copy for arm64, and one for x64 under Windows's emulation, offered the next release, put it in place, and restarted into it; the restart cleared the old program away, and the list of installed programs gave the new version |
+| Linux, `.AppImage` | The `.AppImage` it runs from, which `APPIMAGE` names, by two renames; the old one is removed at once, and the restart starts the new one by the same name | **verified**—an installed copy for arm64 offered the next release, put it in place under its own name, and restarted into it; the copy for x64 runs the same code and was not tried |
+| Linux, `.deb` | The package, by the system's `apt-get` as root, run through `pkexec`, which asks for the password; a person who dismisses the question has stopped the update, and the version stays on offer | **verified**—an installed package for arm64 offered the next release, asked for the password through the system's own prompt, installed it, and restarted into it; a dismissed question is held by the tests alone, and the copy for x64 runs the same code and was not tried |
+
 ## Window position and size
 
 The window stores its position, its size, and its mode (normal, maximized, full screen), and is **made** at that place and that size rather than made and then moved. A window created at one size and moved to another afterwards is a window a person watches change, and on macOS both the move and the maximize are animated. On Windows and Linux the mode is asked for as the window is built as well.
@@ -157,12 +169,12 @@ The number is read from the same query the sidebar's per-account counts come fro
 
 ## The picture the application shows while it runs
 
-The kitten on one of nine backgrounds, chosen on the last step of the onboarding or under Appearance in the settings—Ember, the one it is built with, until somebody picks another—and the same picture whether the window is light or dark. What the system draws from the application's own files—Finder, the Start menu, a pinned icon while the application is closed, a notification—stays the picture it was built with, whichever is chosen.
+The kitten on one of nine backgrounds, chosen on the last step of the onboarding or under Appearance in the settings—Ember, the one it is built with, until somebody picks another—and the same picture whether the window is light or dark. What the system draws from the application's own files—Finder, a notification—stays the picture it was built with, whichever is chosen.
 
 | Platform | How | Status |
 | --- | --- | --- |
 | macOS | `setApplicationIconImage` on the shared `NSApplication`, on the main thread—the one `unsafe` call in the code | **verified** |
-| Windows | `set_icon` on the main window, which its taskbar button shows as well | reasoned |
+| Windows | **not offered**: the taskbar button keeps the program's own picture whatever the window wears, since `set_icon` changes only the small one in the window's corner | **verified** |
 | Linux | **not offered**: a desktop shows the picture of the application's desktop entry wherever it finds one, rather than its window's | reasoned |
 
 It is put on when the application starts and after every change to a setting.
@@ -285,14 +297,14 @@ The message it renders carries three pictures—one that came with it, a drawing
 
 **Four of the five reaches are exercised and one is not.** Weakened, all three engines fetch the `@import`, the `@font-face`, the background, and the picture; in place, none of them fetches any. The cursor cannot be made to fetch without a pointer over the element, so it is carried and not counted. The font is *applied* rather than only declared—declared and unused it is never fetched, and a fixture that does not create the condition it checks comes back quiet whatever the policy says.
 
-**Nothing here clicks the link, and nothing can.** A document under `sandbox` has the sandboxed automatic features flag set, so it cannot even refresh itself to one—measured rather than assumed. The link is carried for the other half of that question: whether an engine ever leaves a message frame *without* being asked to. None does. Whether a link a person clicks is refused before it navigates is answered by a person. **Linux has not been asked that question**, and it stays unasked: Linux is built from source and not shipped ([the working contract](../../AGENTS.md), section 6). On Windows the answer is no, since the frame's navigation is not handed to the handler at all. All three engines answered the rest: the document loaded, the picture that came with the message was fetched, nothing reached the socket.
+**Nothing here clicks the link, and nothing can.** A document under `sandbox` has the sandboxed automatic features flag set, so it cannot even refresh itself to one—measured rather than assumed. The link is carried for the other half of that question: whether an engine ever leaves a message frame *without* being asked to. None does. Whether a link a person clicks is refused before it navigates is answered by a person. **Linux has not been asked that question.** On Windows the answer is no, since the frame's navigation is not handed to the handler at all. All three engines answered the rest: the document loaded, the picture that came with the message was fetched, nothing reached the socket.
 
 | What | macOS (WKWebView) | Windows (WebView2) | Linux (WebKitGTK) |
 | --- | --- | --- | --- |
 | A frame on a custom scheme loads at all | **verified** | **verified** | **verified** |
 | The response-header policy applies to it | **verified**—the message's own styles apply and nothing else loads | **verified**—weakened, the picture left; in place, nothing did | **verified**—weakened, the picture left; in place, nothing did |
 | A picture served from the same scheme is shown | **verified**—in the frame the reader sees, `<iframe sandbox="">`, whose origin is opaque | **verified**—the same, with the policy naming the scheme in both of its spellings | **verified**—same frame, same opaque origin |
-| A link inside the frame is refused before it navigates | **verified by a person**—the message stays on screen and the window is asked; no probe can click | **no**—the frame's navigation is not handed to the handler at all, and that is a property of the dependency rather than an untested question | **not asked**—nobody has clicked one here, and Linux is not shipped |
+| A link inside the frame is refused before it navigates | **verified by a person**—the message stays on screen and the window is asked; no probe can click | **no**—the frame's navigation is not handed to the handler at all, and that is a property of the dependency rather than an untested question | **not asked**—nobody has clicked one here |
 | Nothing leaves the frame unasked | **verified**—the message carries a link and the engine never went to it | **verified**—the same | **verified**—the same |
 | A stylesheet the message wrote cannot reach the network | **verified**—`@import`, `@font-face`, and a background at a live socket, all three refused; the cursor is carried and not counted | **verified**—the same three, the same way | **verified**—the same three, the same way |
 | A costly message does not take the window's thread | **verified**—a message on the bound leaves the main thread's longest wait at 115 ms, and one at 46,000 elements with an expensive stylesheet at 113 ms | **verified**—36 ms on the bound | **verified**—21 ms on the bound |
@@ -353,7 +365,6 @@ Where nothing answers, the tests that ask a real server skip themselves, and the
 
 - **Keyboard**: every shortcut answers to Command or Control on all three, read in one function in `src/shared/ui/keys.ts`, so no screen chooses for itself; `src/shared/platform.ts` writes each shortcut the way its system does.
 - **Selecting several messages**: a row is added to the selection by a click with Command on macOS and with Control on Windows and Linux, since on macOS Control with a click opens the row's menu; the place in the list moves without reading by Option and an arrow on macOS and by Alt and an arrow elsewhere, read in `src/shared/ui/keys.ts` and `src/features/message-list/usePicked.ts`. Only macOS has a menu bar, so its Message menu, and Select All in its Edit menu selecting every message, are macOS's alone; on Windows and Linux the window's own keys and the row's menu do what those items do.
-- **Updates**: on macOS a newer release is swapped in for the running one; on Windows and Linux the application never replaces itself.
 - **About Lyonoyl Mail**: in the application menu on macOS, as every application there has it, and under Updates in the settings on all three, which is the one way to it on Windows and Linux, where there is no menu bar.
 - **Native dialogs**: the file picker is the system's own, asked for in Rust, and a path never comes from the window. Seen on macOS; on the two guests the portal is a dependency of the package rather than something this application arranges.
 - **Notifications**: a built `.app` on macOS hands its notices to the system's notification center itself, and asks it for permission the first time it has something to say, which the system then asks the person; a notice raised while that question is open waits for the answer, and only the newest is shown. A notice that shows something of the message carries up to two buttons, Move to trash and Move to junk, each doing nothing until the Mac is unlocked, and a notice with buttons is taken away when the application quits, since nothing else can answer them. A build `npm run app` runs, a copy the center will not take, and Windows and Linux show their notices through the notification plugin instead, as text with no buttons; there nothing in the application asks for permission, and each system decides whether to ask. None of the asking has been watched here, and the buttons are reasoned from the code and the library's own, not pressed. A built `.app` carries `CFBundleIdentifier` and `icon.icns`, and macOS attributes its notices to it; a build `npm run app` runs is posted as Terminal, which the notification plugin names for every development build. The application at its first start, which `npm run app:clean` runs, shows none: its first notice would leave it a line in the system's notification settings that outlasts it.

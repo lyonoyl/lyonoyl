@@ -300,6 +300,21 @@ describe("the update strip", () => {
     );
   });
 
+  /// Dismissing the system's question for a password is somebody stopping the install themselves,
+  /// not a failure: nothing was replaced, and the version is offered again.
+  it("offers the version again when somebody dismissed the question for their password", async () => {
+    looking.mockResolvedValue(OFFERED);
+    installing.mockRejectedValue({ code: "cancelled", message: "", path: null });
+    show();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+
+    expect(await screen.findByRole("button", { name: "Install" })).toBeTruthy();
+    expect(installing).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("status").textContent).toContain("1.1.0");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
   /// An offer arriving mid-download does not replace what somebody is watching.
   ///
   /// The strip asks again while the window stays open, and a window left up for a fortnight is
@@ -435,10 +450,9 @@ describe("the update strip", () => {
   });
 
   it("names the reason an install did not happen, and names each one only once", async () => {
-    // These were crossed: the only failure a copy on Windows or Linux can reach — the system does
-    // not replace an application from inside itself — arrived as "that download carries a different
-    // signature", which accuses whoever served the file. The sentence written for it was wired to a
-    // disk error instead.
+    // Each reason has a sentence of its own, and a crossed wire is invisible otherwise: a copy that
+    // cannot be replaced, told "that download carries a different signature", hears an accusation
+    // against whoever served the file.
     const said = async (code: string) => {
       looking.mockResolvedValue(OFFERED);
       installing.mockRejectedValue({ code, message: "", path: null });

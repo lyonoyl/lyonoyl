@@ -11,6 +11,10 @@
 //
 // A build without them is a build that signs in to no provider in the browser and adds accounts with
 // a password alone, which is what a checkout anybody clones has to be able to make.
+//
+// A release compiles in one more, the update key's public half, and a build to try or to keep never
+// does: a build with it looks for updates and installs one the key's other half sealed, and a build
+// without it never looks.
 
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -19,15 +23,24 @@ import { join } from "node:path";
 /** The client this build signs people in to Google as, in the two halves Google issues it in. */
 export const COMPILED_IN = ["LYONOYL_GOOGLE_CLIENT_ID", "LYONOYL_GOOGLE_CLIENT_SECRET"];
 
+/** The update key's public half, which `scripts/release/make-update-key.sh` writes into the identity file. */
+export const UPDATE_KEY = "LYONOYL_UPDATE_PUBKEY";
+
+/** What a release compiles in: the client, and the update key's public half. */
+export const RELEASED_IN = [...COMPILED_IN, UPDATE_KEY];
+
 /** Where the identity file is, on every system: the same place under the home directory. */
 export const IDENTITY_FILE =
   process.env.LYONOYL_SIGNING_ENV ?? join(homedir(), ".config", "lyonoyl", "signing.env");
 
-/** The environment to build in: `environment`, with what the identity file holds for the build. */
-export function buildEnvironment(environment = process.env, file = IDENTITY_FILE) {
-  const held = existsSync(file) ? valuesIn(readFileSync(file, "utf8")) : {};
+/**
+ * The environment to build in: `environment`, with what the identity file holds for the build under
+ * `names`, which a release gives as `RELEASED_IN`.
+ */
+export function buildEnvironment(environment = process.env, file = IDENTITY_FILE, names = COMPILED_IN) {
+  const held = existsSync(file) ? valuesIn(readFileSync(file, "utf8"), names) : {};
   const added = {};
-  for (const name of COMPILED_IN) {
+  for (const name of names) {
     if (!environment[name] && held[name]) added[name] = held[name];
   }
   return { ...environment, ...added };
@@ -38,16 +51,21 @@ export function signsInToGoogle(environment) {
   return COMPILED_IN.every((name) => Boolean(environment[name]));
 }
 
+/** Whether a build in `environment` updates itself: the update key's public half there, and not empty. */
+export function updatesItself(environment) {
+  return Boolean(environment[UPDATE_KEY]);
+}
+
 /**
- * The values the file sets for the names above, read the way a shell reads the file: `NAME='value'`,
- * as the file is written, or in double quotes, or bare, with `export` in front or not. A line that
- * is a comment sets nothing.
+ * The values the file sets for `names`, read the way a shell reads the file: `NAME='value'`, as the
+ * file is written, or in double quotes, or bare, with `export` in front or not. A line that is a
+ * comment sets nothing.
  */
-export function valuesIn(text) {
+export function valuesIn(text, names = COMPILED_IN) {
   const values = {};
   for (const line of text.split(/\r?\n/)) {
     const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
-    if (!match || !COMPILED_IN.includes(match[1])) continue;
+    if (!match || !names.includes(match[1])) continue;
     values[match[1]] = unquoted(match[2].trim());
   }
   return values;

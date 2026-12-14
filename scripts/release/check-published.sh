@@ -6,11 +6,12 @@
 #     scripts/release/check-published.sh <version>
 #
 # Run once the places hold the files `scripts/release/update.sh` made under
-# `publish/<version>/files/` — lyonoyl.com answering for `releases/<version>/` — and again once
-# they hold the manifest. It brings every file of the release back from each place, holds each to
-# the sums sealed here, and says whether each place hands over the manifest made here yet. A place
-# that answers a browser and refuses a copy — a redirect chain it cannot follow, a challenge in
-# front of the files, a certificate it does not take — is found here rather than by every copy.
+# `publish/<version>/files/` — lyonoyl.com answering for `releases/<version>/` — and again once they
+# hold the manifests. It brings every file of the release back from each place, holds each to the
+# sums sealed here, and says whether each place hands over each manifest made here yet, the one for
+# every kind of copy under `publish/<version>/manifest/`. A place that answers a browser and refuses
+# a copy — a redirect chain it cannot follow, a challenge in front of the files, a certificate it
+# does not take — is found here rather than by every copy.
 #
 # It needs the update key's public half from the identity file, and nothing secret. It changes
 # nothing, here or anywhere it asks.
@@ -29,14 +30,14 @@ fi
 cd "$(dirname "$0")/../.."
 
 files="publish/$version/files"
-manifest="publish/$version/manifest/latest.json"
+manifests="publish/$version/manifest"
 if [ ! -f "$files/SHA256SUMS" ]; then
   no "There is no release of $version made here: $files holds no SHA256SUMS."
   no "scripts/release/update.sh makes one."
   exit 1
 fi
-if [ ! -f "$manifest" ] || [ ! -f "$manifest.minisig" ]; then
-  no "There is no sealed manifest in $(dirname "$manifest")/ to compare the places' with."
+if ! compgen -G "$manifests/*/latest.json.minisig" >/dev/null; then
+  no "There is no sealed manifest in $manifests/ to compare the places' with."
   exit 1
 fi
 
@@ -52,7 +53,7 @@ asked=$(
   LYONOYL_RELEASE_PUBKEY="$LYONOYL_UPDATE_PUBKEY" \
     LYONOYL_RELEASE_VERSION="$version" \
     LYONOYL_RELEASE_FILES="$PWD/$files" \
-    LYONOYL_RELEASE_MANIFEST="$PWD/$manifest" \
+    LYONOYL_RELEASE_MANIFESTS="$PWD/$manifests" \
     LYONOYL_RELEASE_REPORT="$report" \
     cargo test -p lyonoyl --lib -- --ignored --exact \
     infrastructure::updates::before_publishing::every_place_holds_the_release 2>&1
@@ -69,10 +70,10 @@ sed 's/^/  /' "$report"
 case "$held:$asked" in
   yes:*"test result: ok. 1 passed"*)
     say "Every place holds every file of $version"
-    echo "  Once the manifest is out, this says so above: then the release is out."
+    echo "  Once the manifests are out, this says so above: then the release is out."
     ;;
   *)
-    no "Not every place holds the release made here, so the manifest does not go out yet."
+    no "Not every place holds the release made here, so the manifests do not go out yet."
     exit 1
     ;;
 esac

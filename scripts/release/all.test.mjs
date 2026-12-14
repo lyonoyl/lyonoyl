@@ -97,7 +97,7 @@ describe("what a build lays out, and whether it is there already", () => {
 
   it("names each system's files by the system and the processor, and not the version", () => {
     expect(filesOf({ system: "macos", processor: "arm64" })).toEqual(["lyonoyl-mail-macos-arm64.dmg"]);
-    expect(filesOf({ system: "windows", processor: "x64" })).toEqual(["lyonoyl-mail-windows-x64-setup.exe"]);
+    expect(filesOf({ system: "windows", processor: "x64" })).toEqual(["lyonoyl-mail-windows-x64-setup.exe", "lyonoyl-mail-windows-x64.exe.gz"]);
     expect(expected).toEqual(["lyonoyl-mail-linux-x64.AppImage", "lyonoyl-mail-linux-x64.deb"]);
   });
 
@@ -121,6 +121,19 @@ describe("what a build lays out, and whether it is there already", () => {
     expect(madeBefore(made, { source: "0123", expected, digestOf: here({ [expected[0]]: "a" }) })).toBe(false);
     expect(madeBefore(made, { source: "0123", expected, digestOf: here({ [expected[0]]: "a", [expected[1]]: "c" }) })).toBe(false);
     expect(madeBefore(record([[expected[0], "a"]]), { source: "0123", expected, digestOf: both })).toBe(false);
+  });
+
+  it("is made again where the update key is named now and the build was made without it, and the other way round", () => {
+    const files = [
+      [expected[0], "a"],
+      [expected[1], "b"],
+    ];
+    const both = here({ [expected[0]]: "a", [expected[1]]: "b" });
+
+    expect(madeBefore({ ...record(files), updates: true }, { source: "0123", expected, digestOf: both, updates: true })).toBe(true);
+    expect(madeBefore({ ...record(files), updates: false }, { source: "0123", expected, digestOf: both, updates: true })).toBe(false);
+    expect(madeBefore(record(files), { source: "0123", expected, digestOf: both, updates: true })).toBe(false);
+    expect(madeBefore({ ...record(files), updates: true }, { source: "0123", expected, digestOf: both, updates: false })).toBe(false);
   });
 
   it("is made where there is no record, or one that lists no files", () => {
@@ -235,7 +248,7 @@ describe("what runs in the guest and in a container", () => {
   it("asks the release for the processor named, with the Google client on its standard input rather than on its command line", () => {
     expect(GUEST_RUNS.build("x64")).toContain("node scripts\\release\\installers.mjs --x64 --client-on-stdin");
     expect(GUEST_RUNS.toolchain("x64")).toContain("windows-toolchain.ps1 -For x64");
-    expect(Object.values(GUEST_RUNS).map((run) => (typeof run === "function" ? run("x64") : run)).join(" ")).not.toMatch(/LYONOYL_GOOGLE/);
+    expect(Object.values(GUEST_RUNS).map((run) => (typeof run === "function" ? run("x64") : run)).join(" ")).not.toMatch(/LYONOYL_GOOGLE|LYONOYL_UPDATE/);
   });
 
   it("names the guest account's folder through its profile, never by a path", () => {

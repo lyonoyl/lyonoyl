@@ -352,6 +352,10 @@ pub fn run() {
                 infrastructure::opening::clear_what_an_earlier_run_opened(&opened);
             }
 
+            // What an update left beside the program it replaced, which Windows would not let go
+            // while the copy that put it there ran. Off this thread: the window does not wait.
+            infrastructure::updates::clear_what_an_update_left();
+
             // The menu's own items, once the window has named them: the settings item, which the
             // window opens the way its own keys do, and Undo, which the window answers as it
             // answers the key — while it is the window in front. With a file dialog in front, or the

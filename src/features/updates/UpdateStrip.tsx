@@ -197,7 +197,13 @@ export function UpdateStrip({
       })
       .catch((reason: unknown) => {
         going.current = false;
-        setDoing({ at: "failed", offered, why: whyOf(reason) });
+        // Somebody who dismissed the system's question for their password stopped the install
+        // themselves: nothing was replaced, and the version is still on offer.
+        setDoing(
+          codeOf(reason) === "cancelled"
+            ? { at: "offered", offered }
+            : { at: "failed", offered, why: whyOf(reason) },
+        );
       });
   }, []);
 
@@ -365,17 +371,21 @@ function offerOf(doing: Doing): StripOffer {
  * of those happened rather than *something went wrong* over both.
  */
 function whyOf(reason: unknown): TranslationKey {
-  const code =
-    typeof reason === "object" && reason !== null && "code" in reason
-      ? String((reason as { code: unknown }).code)
-      : "";
+  const code = codeOf(reason);
 
   // The download was somebody else's, or was not the version offered.
   if (code === "providerProtocol") return "update.notOurs";
-  // The system this is running on does not replace an application from inside itself, which is
-  // every copy on Windows and Linux. Read as a disk failure until it had a kind of its own.
+  // The copy is one this cannot replace: somewhere it may not write, or a system that would not
+  // install it. About the copy rather than the download, so neither sentence about a download fits.
   if (code === "notOursToReplace") return "update.notOursToReplace";
   if (code === "storageUnavailable") return "update.nowhereToPutIt";
 
   return "update.failed";
+}
+
+/** The code a failure came with, or nothing where it came with none. */
+function codeOf(reason: unknown): string {
+  return typeof reason === "object" && reason !== null && "code" in reason
+    ? String((reason as { code: unknown }).code)
+    : "";
 }

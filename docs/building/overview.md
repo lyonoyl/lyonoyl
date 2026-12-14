@@ -15,6 +15,8 @@ After cloning, run `npm install` once. Every build asks this machine for what it
 
 **A build signs in to Google only with the project's client compiled in**, and without it adds every account with a password. [Signing in to Google](../development/guide.md#signing-in-to-google) says where a build reads it.
 
+**A copy updates itself only when its build compiled in the update key's public half**, which a release command reads from the identity file as [The key, once](../development/guide.md#the-key-once) says. A copy installed from a build without it never looks for updates, and `npm run app:build` never compiles it in.
+
 ## macOS
 
 | Command | What it makes |
@@ -59,4 +61,4 @@ Windows needs the guest [the virtual machines guide](../platforms/virtual-machin
 
 ## Where the installers go
 
-`npm run app:release`, `npm run app:release:all`, and the commands for Windows and Linux lay the installers out in `publish/<version>/files/` at the root of the tree, which git leaves out: each named `lyonoyl-mail-<system>-<processor>`, beside `SHA256SUMS` over every file there, with each build's log in `publish/<version>/logs/`. Before a file is laid out, the build asks the file itself for its version and its processor, and the program inside for the directory it was built in, which it must not carry.
+`npm run app:release`, `npm run app:release:all`, and the commands for Windows and Linux lay the installers out in `publish/<version>/files/` at the root of the tree, which git leaves out: each named `lyonoyl-mail-<system>-<processor>`, and beside Windows's the program it installs, gzipped, which a copy on Windows takes to update itself, beside `SHA256SUMS` over every file there, with each build's log in `publish/<version>/logs/`. Before a file is laid out, the build asks the file itself for its version and its processor, and the program inside for the directory it was built in, which it must not carry.

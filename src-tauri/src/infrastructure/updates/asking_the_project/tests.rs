@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use super::*;
-use crate::infrastructure::updates::providers::Sealed;
+use crate::infrastructure::updates::providers::{Installation, Sealed};
 use crate::infrastructure::updates::the_seal::made_elsewhere::{PUBLIC, SEALED, SEALED_FILE};
 use crate::ports::updates::Token;
 
@@ -13,13 +13,48 @@ use crate::ports::updates::Token;
 /// reporting a fault about a key they were never going to have.
 #[test]
 fn a_build_with_no_key_never_offers_anything() {
-    // Read rather than asserted outright: a release build has the key, and a test that demanded
-    // its absence would fail exactly where it matters least and pass where it matters most.
-    if KEY.is_none() {
-        assert!(!this_build_can_be_updated());
-    } else {
-        assert!(this_build_can_be_updated());
-    }
+    let place = Place::with_a_sealed_manifest();
+    let asked = place.asked();
+
+    assert_eq!(
+        asking(vec![place]).what_is_offered(None, Some(Installation::AppImage)),
+        Ok(None)
+    );
+    assert!(asked_of(&asked).is_empty(), "a build with no key asked");
+}
+
+/// A copy no update could replace — a build run out of `target`, a copy put somewhere by hand — is
+/// told of none, and asks nobody.
+#[test]
+fn a_copy_no_update_could_replace_never_looks() {
+    let place = Place::with_a_sealed_manifest();
+    let asked = place.asked();
+
+    assert_eq!(
+        asking(vec![place]).what_is_offered(Some(PUBLIC), None),
+        Ok(None)
+    );
+    assert!(asked_of(&asked).is_empty(), "a copy that is no copy asked");
+}
+
+#[test]
+fn a_copy_asks_for_the_manifest_of_its_own_kind() {
+    let place = Place::with_a_sealed_manifest();
+    let asked = place.asked();
+
+    // What comes of it is the fixture's to say, which seals a file and not a manifest; what is
+    // asked here is which manifest was asked for.
+    let _ = asking(vec![place]).what_is_offered(Some(PUBLIC), Some(Installation::Windows));
+
+    assert_eq!(asked_of(&asked), ["the manifest for windows"]);
+}
+
+/// The tests run as a program out of `target`, which no update replaces: this build says it cannot
+/// be updated, key or no key, so its window never offers one.
+#[test]
+fn the_tests_are_no_copy_an_update_replaces() {
+    assert_eq!(staging::this_copy(), None);
+    assert!(!this_build_can_be_updated());
 }
 
 /// A place that answers from memory, and writes down what it was asked.
@@ -74,11 +109,11 @@ impl UpdateProvider for Place {
         "a place"
     }
 
-    fn the_manifest(&self) -> Result<Sealed, UpdateError> {
+    fn the_manifest(&self, installation: Installation) -> Result<Sealed, UpdateError> {
         self.asked
             .lock()
             .expect("test lock")
-            .push("the manifest".to_owned());
+            .push(format!("the manifest for {}", installation.folder()));
 
         self.manifest.clone().ok_or(UpdateError::CouldNotAsk)
     }
@@ -133,14 +168,20 @@ fn asked_of(asked: &Arc<Mutex<Vec<String>>>) -> Vec<String> {
 #[test]
 fn the_first_place_handing_over_a_sealed_manifest_is_the_answer() {
     let first = Place::with_a_sealed_manifest();
+    let first_asked = first.asked();
     let second = Place::with_a_sealed_manifest();
     let second_asked = second.asked();
 
     let manifest = asking(vec![first, second])
-        .a_sealed_manifest(&the_key())
+        .a_sealed_manifest(&the_key(), Installation::AppImage)
         .expect("the first place answered");
 
     assert_eq!(manifest.as_bytes(), SEALED_FILE);
+    assert_eq!(
+        asked_of(&first_asked),
+        ["the manifest for appimage"],
+        "not asked for the manifest of the kind of copy asking"
+    );
     assert!(
         asked_of(&second_asked).is_empty(),
         "the second place was asked although the first answered, and learned who runs this"
@@ -150,7 +191,7 @@ fn the_first_place_handing_over_a_sealed_manifest_is_the_answer() {
 #[test]
 fn a_place_that_does_not_answer_is_passed_over_for_the_next() {
     let manifest = asking(vec![Place::default(), Place::with_a_sealed_manifest()])
-        .a_sealed_manifest(&the_key())
+        .a_sealed_manifest(&the_key(), Installation::AppImage)
         .expect("the second place answered");
 
     assert_eq!(manifest.as_bytes(), SEALED_FILE);
@@ -164,7 +205,7 @@ fn a_place_whose_seal_does_not_hold_is_passed_over_for_the_next() {
         Place::with_another_manifest(),
         Place::with_a_sealed_manifest(),
     ])
-    .a_sealed_manifest(&the_key())
+    .a_sealed_manifest(&the_key(), Installation::AppImage)
     .expect("the second place answered");
 
     assert_eq!(manifest.as_bytes(), SEALED_FILE);
@@ -174,11 +215,11 @@ fn a_place_whose_seal_does_not_hold_is_passed_over_for_the_next() {
 fn no_place_handing_over_a_sealed_manifest_is_a_question_that_could_not_be_asked() {
     assert_eq!(
         asking(vec![Place::default(), Place::with_another_manifest()])
-            .a_sealed_manifest(&the_key()),
+            .a_sealed_manifest(&the_key(), Installation::AppImage),
         Err(UpdateError::CouldNotAsk)
     );
     assert_eq!(
-        asking(vec![]).a_sealed_manifest(&the_key()),
+        asking(vec![]).a_sealed_manifest(&the_key(), Installation::AppImage),
         Err(UpdateError::CouldNotAsk),
         "no place at all was taken for an answer"
     );

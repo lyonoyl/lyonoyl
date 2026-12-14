@@ -29,7 +29,7 @@ body:
     id: installed
     attributes:
       label: How it was installed
-      description: The release's disk image, or built from source, and from which commit.
+      description: The release's disk image, Windows installer, AppImage, or .deb, or built from source, and from which commit.
     validations:
       required: true
   - type: textarea
