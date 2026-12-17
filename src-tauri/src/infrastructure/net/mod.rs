@@ -1,14 +1,15 @@
 //! Connection policy shared by the adapters that reach it.
 //!
-//! Timeouts, TLS configuration and the rule about unencrypted connections live here rather than in
-//! each adapter, so the ones that use it cannot drift apart on the settings that decide whether a
-//! password crosses the network in the clear. **SMTP shares the rule and nothing else**: it asks
-//! `is_this_machine` before it signs in without encryption, its TLS is the submission library's
-//! own, and so are its timeouts but two, both on the plain-text path: the bound its adapter puts
-//! around looking the server's name up, which it does itself to see where the name leads, and the
-//! one around opening the connection, greeting included, which the library leaves unbounded. What
-//! would put the rest behind this is the submission adapter reaching for `TransportPolicy` the way
-//! the others do — a sentence here claiming it already does is how nobody notices that it does not.
+//! Timeouts, TLS configuration, the upgrade of a plain connection and the rule about unencrypted
+//! connections live here rather than in each adapter, so the ones that use it cannot drift apart on
+//! the settings that decide whether a password crosses the network in the clear. **SMTP shares the
+//! rule and nothing else**: it asks `is_this_machine` before it signs in without encryption, its
+//! TLS is the submission library's own, and so are its timeouts but two, both on the plain-text
+//! path: the bound its adapter puts around looking the server's name up, which it does itself to
+//! see where the name leads, and the one around opening the connection, greeting included, which
+//! the library leaves unbounded. What would put the rest behind this is the submission adapter
+//! reaching for `TransportPolicy` the way the others do — a sentence here claiming it already does
+//! is how nobody notices that it does not.
 
 // The encrypted path and the read timeout get their callers with the synchronising adapter.
 #![allow(dead_code)]
@@ -29,6 +30,11 @@ pub mod connection_limiter;
 
 #[cfg(test)]
 mod connection_limiter_tests;
+
+mod starttls;
+
+#[cfg(test)]
+mod starttls_tests;
 
 pub use connection_limiter::Waiting;
 use connection_limiter::{ConnectionLimiter, Server};
@@ -111,22 +117,32 @@ pub enum TransportError {
     Tls,
     #[error("an unencrypted connection is only allowed to this machine")]
     PlaintextRefused,
-    #[error("the encryption mode is not supported yet")]
-    UnsupportedEncryption,
+    /// The server said goodbye, IMAP's `BYE`, before the connection was secured: too many
+    /// connections, a maintenance window.
+    #[error("the server said goodbye before the connection was secured")]
+    SaidGoodbye,
+    /// The connection was not upgraded to TLS: the server would not, or said what a server about
+    /// to upgrade does not say. Nothing else crossed it.
+    #[error("the connection was not upgraded to encryption")]
+    NotUpgraded,
 }
 
 impl TransportError {
     /// Whether trying again in a moment could plausibly work.
     ///
     /// A network that is down comes back; a certificate that does not verify does not become valid
-    /// by asking twice, and an unencrypted connection off this machine is a refusal, not a failure.
-    /// Retrying either of those quietly is how a downgrade ends up looking normal.
+    /// by asking twice, and an unencrypted connection off this machine, or one its server will not
+    /// upgrade, is a refusal, not a failure. Retrying any of those quietly is how a downgrade ends
+    /// up looking normal. A server that said goodbye is not asked again at once either: the next
+    /// round asks.
     pub fn is_temporary(&self) -> bool {
         match self {
             Self::Unreachable | Self::NoRoute | Self::Timeout => true,
-            Self::CutOff | Self::Tls | Self::PlaintextRefused | Self::UnsupportedEncryption => {
-                false
-            }
+            Self::CutOff
+            | Self::Tls
+            | Self::PlaintextRefused
+            | Self::SaidGoodbye
+            | Self::NotUpgraded => false,
         }
     }
 }
@@ -194,7 +210,8 @@ where
 pub enum Encryption {
     /// TLS from the first byte, the usual choice for IMAP on port 993.
     Tls,
-    /// A plain connection upgraded by a protocol command. Not implemented yet.
+    /// A plain connection that IMAP's `STARTTLS` upgrades before anything else is said on it, the
+    /// usual choice on port 143. A server that will not upgrade is refused.
     StartTls,
     /// No encryption. Accepted only when the address is on this machine.
     None,
@@ -666,9 +683,6 @@ impl TransportPolicy {
         if mail && endpoint.encryption == Encryption::None && !is_this_machine(&addresses) {
             return Err(TransportError::PlaintextRefused);
         }
-        if endpoint.encryption == Encryption::StartTls {
-            return Err(TransportError::UnsupportedEncryption);
-        }
 
         match limiter_for(mail, &addresses) {
             Some(limiter) => {
@@ -702,24 +716,39 @@ impl TransportPolicy {
 
         match endpoint.encryption {
             Encryption::None => Ok(Stream::Plain(stream)),
-            Encryption::Tls => {
-                let name = rustls::pki_types::ServerName::try_from(endpoint.host.clone())
-                    .map_err(|_| TransportError::Tls)?;
-                // Chosen by what the connection is for rather than by whether its address is
-                // judged. The two agree on every connection this application makes, and a test
-                // reaching this machine for a host a message names is then checked as that host
-                // would be.
-                let connector = TlsConnector::from(self.trust(mail));
-                let encrypted =
-                    tokio::time::timeout(CONNECT_TIMEOUT, connector.connect(name, stream))
-                        .await
-                        .map_err(|_| TransportError::Timeout)?
-                        .map_err(|failed| handshake_failed(&failed))?;
-                Ok(Stream::Tls(Box::new(encrypted)))
+            Encryption::Tls => self.secured(name_of(endpoint)?, stream, mail).await,
+            // The name is settled before the server is asked anything, and the handshake follows
+            // its yes on the same connection, under the same trust as from the first byte.
+            Encryption::StartTls => {
+                let name = name_of(endpoint)?;
+                let stream = starttls::ready_for_tls(stream).await?;
+                self.secured(name, stream, mail).await
             }
-            Encryption::StartTls => Err(TransportError::UnsupportedEncryption),
         }
     }
+
+    /// The handshake, on a connection that is open, for `name`.
+    async fn secured(
+        &self,
+        name: rustls::pki_types::ServerName<'static>,
+        stream: TcpStream,
+        mail: bool,
+    ) -> Result<Stream, TransportError> {
+        // Chosen by what the connection is for rather than by whether its address is judged. The
+        // two agree on every connection this application makes, and a test reaching this machine
+        // for a host a message names is then checked as that host would be.
+        let connector = TlsConnector::from(self.trust(mail));
+        let encrypted = tokio::time::timeout(CONNECT_TIMEOUT, connector.connect(name, stream))
+            .await
+            .map_err(|_| TransportError::Timeout)?
+            .map_err(|failed| handshake_failed(&failed))?;
+        Ok(Stream::Tls(Box::new(encrypted)))
+    }
+}
+
+/// The name a certificate is checked against: the host the endpoint names.
+fn name_of(endpoint: &Endpoint) -> Result<rustls::pki_types::ServerName<'static>, TransportError> {
+    rustls::pki_types::ServerName::try_from(endpoint.host.clone()).map_err(|_| TransportError::Tls)
 }
 
 /// How a TLS handshake that did not finish failed: refused here over what the server sent — a
@@ -1194,12 +1223,14 @@ mod tests {
         assert!(TransportError::Timeout.is_temporary());
 
         // A certificate does not verify on the second ask, and an unencrypted connection off this
-        // machine is a refusal. Retrying either would make a downgrade look like a hiccup. A
-        // handshake cut off is not tried again at once either: the next round asks.
+        // machine, or one its server will not upgrade, is a refusal. Retrying any of them would
+        // make a downgrade look like a hiccup. A handshake cut off, and a server that said
+        // goodbye, are not tried again at once either: the next round asks.
         assert!(!TransportError::CutOff.is_temporary());
         assert!(!TransportError::Tls.is_temporary());
         assert!(!TransportError::PlaintextRefused.is_temporary());
-        assert!(!TransportError::UnsupportedEncryption.is_temporary());
+        assert!(!TransportError::SaidGoodbye.is_temporary());
+        assert!(!TransportError::NotUpgraded.is_temporary());
     }
 
     #[test]
@@ -1295,7 +1326,8 @@ mod tests {
         for refusal in [
             TransportError::Tls,
             TransportError::PlaintextRefused,
-            TransportError::UnsupportedEncryption,
+            TransportError::SaidGoodbye,
+            TransportError::NotUpgraded,
         ] {
             let attempts = std::cell::Cell::new(0);
 

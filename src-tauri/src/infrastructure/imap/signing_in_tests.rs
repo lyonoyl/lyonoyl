@@ -119,6 +119,49 @@ async fn a_server_that_says_goodbye_first_is_offline_rather_than_a_refusal() {
     ));
 }
 
+/// After `STARTTLS` the sign-in is the first thing said, by either command.
+///
+/// The server greeted before the upgrade, and the transport read that greeting; after the
+/// handshake it says nothing until asked. A session that waited for a greeting there would sign in
+/// only once the deadline ran out, and then not at all.
+#[tokio::test]
+async fn after_starttls_the_sign_in_is_the_first_thing_said() {
+    let upgraded = |credential| ImapAccount {
+        endpoint: Endpoint {
+            host: "imap.example.com".to_owned(),
+            port: 143,
+            encryption: Encryption::StartTls,
+        },
+        ..account(credential)
+    };
+
+    let mut password = Builder::new();
+    password
+        .write(b"A0001 LOGIN \"someuser@example.com\" \"secret\"\r\n")
+        .read(b"A0001 OK LOGIN completed\r\n");
+    let opened = open_session(
+        client_over(password),
+        &upgraded(Credential::Password(SecretString::from("secret"))),
+    )
+    .await;
+    assert!(opened.is_ok(), "the password went after a greeting");
+
+    let mut token = Builder::new();
+    token
+        .write(b"A0001 AUTHENTICATE XOAUTH2\r\n")
+        .read(b"+ \r\n")
+        .write(b"dXNlcj1zb21ldXNlckBleGFtcGxlLmNvbQFhdXRoPUJlYXJlciB5YTI5Lm1hZGUtdXAtZm9yLXRoaXMtdGVzdAEB\r\n")
+        .read(b"A0001 OK Success\r\n");
+    let opened = open_session(
+        client_over(token),
+        &upgraded(Credential::AccessToken(SecretString::from(
+            "ya29.made-up-for-this-test",
+        ))),
+    )
+    .await;
+    assert!(opened.is_ok(), "the token went after a greeting");
+}
+
 /// A client built the way the production one is: wrapped so every command has a deadline.
 ///
 /// Not a bare mock. The wrapper is what stops a session waiting for ever, and a test that skipped

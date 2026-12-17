@@ -91,8 +91,9 @@ pub enum Decision {
 /// How a connection attempt ended, as far as its server is concerned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
-    /// The server took the connection: it is open, or its certificate was refused here, which is
-    /// a server that answered.
+    /// The server took the connection: it is open, or its certificate was refused here, or the
+    /// server said it would not serve the connection or upgrade it, which is a server that
+    /// answered.
     Answered,
     /// The server did not answer, turned the connection away, or cut the handshake off.
     FailedThere,
@@ -104,13 +105,15 @@ pub enum Outcome {
 /// The outcome of an attempt that ended in `opened`.
 pub fn outcome_of<T>(opened: &Result<T, TransportError>) -> Outcome {
     match opened {
-        Ok(_) | Err(TransportError::Tls) => Outcome::Answered,
+        Ok(_)
+        | Err(TransportError::Tls | TransportError::SaidGoodbye | TransportError::NotUpgraded) => {
+            Outcome::Answered
+        }
         Err(TransportError::Timeout | TransportError::CutOff) => Outcome::FailedThere,
         Err(
             TransportError::NoRoute
             | TransportError::Unreachable
-            | TransportError::PlaintextRefused
-            | TransportError::UnsupportedEncryption,
+            | TransportError::PlaintextRefused,
         ) => Outcome::FailedHere,
     }
 }

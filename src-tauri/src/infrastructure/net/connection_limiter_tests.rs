@@ -414,6 +414,15 @@ fn the_outcome_is_read_off_how_the_connection_ended() {
         outcome_of::<()>(&Err(TransportError::Tls)),
         Outcome::Answered
     );
+    // So is a server that said goodbye, or would not upgrade the connection: it answered, and a
+    // server that answers is not paused.
+    for answered in [TransportError::SaidGoodbye, TransportError::NotUpgraded] {
+        assert_eq!(
+            outcome_of::<()>(&Err(answered)),
+            Outcome::Answered,
+            "{answered:?}"
+        );
+    }
     assert_eq!(
         outcome_of::<()>(&Err(TransportError::Timeout)),
         Outcome::FailedThere
@@ -426,7 +435,6 @@ fn the_outcome_is_read_off_how_the_connection_ended() {
         TransportError::NoRoute,
         TransportError::Unreachable,
         TransportError::PlaintextRefused,
-        TransportError::UnsupportedEncryption,
     ] {
         assert_eq!(
             outcome_of::<()>(&Err(here)),
