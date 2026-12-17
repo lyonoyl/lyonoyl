@@ -2466,10 +2466,8 @@ fn every_transport_failure_reaches_a_pass_as_offline_or_as_a_protocol_failure() 
             TransportError::PlaintextRefused,
             MailProviderError::Protocol,
         ),
-        (
-            TransportError::UnsupportedEncryption,
-            MailProviderError::Protocol,
-        ),
+        (TransportError::SaidGoodbye, MailProviderError::Offline),
+        (TransportError::NotUpgraded, MailProviderError::Protocol),
     ] {
         assert_eq!(transport_failed(failed), reached, "{failed:?}");
     }

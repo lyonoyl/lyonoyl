@@ -1013,13 +1013,14 @@ fn selectable(attributes: &[NameAttribute<'_>]) -> bool {
 
 fn transport_failed(error: TransportError) -> MailProviderError {
     match error {
-        TransportError::Unreachable | TransportError::NoRoute | TransportError::Timeout => {
-            MailProviderError::Offline
-        }
+        TransportError::Unreachable
+        | TransportError::NoRoute
+        | TransportError::Timeout
+        | TransportError::SaidGoodbye => MailProviderError::Offline,
         TransportError::CutOff
         | TransportError::Tls
         | TransportError::PlaintextRefused
-        | TransportError::UnsupportedEncryption => MailProviderError::Protocol,
+        | TransportError::NotUpgraded => MailProviderError::Protocol,
     }
 }
 
@@ -1151,17 +1152,24 @@ where
     //
     // Read rather than discarded, because the greeting is the one place a server says it will not
     // serve this connection at all.
-    let greeting = client
-        .read_response()
-        .await
-        .map_err(|_| MailProviderError::Offline)?
-        .ok_or(MailProviderError::Offline)?;
+    //
+    // Except on a connection upgraded with `STARTTLS`. Its greeting came before the upgrade, and
+    // the transport read it, `BYE` included; after the handshake the server waits for a command,
+    // and waiting for a greeting there would wait out the deadline.
+    if account.endpoint.encryption != net::Encryption::StartTls {
+        let greeting = client
+            .read_response()
+            .await
+            .map_err(|_| MailProviderError::Offline)?
+            .ok_or(MailProviderError::Offline)?;
 
-    if let Response::Data { status, .. } = greeting.parsed() {
-        // `* BYE` before anything is asked is a server turning the connection away — too many of
-        // them, a maintenance window, an address that is not serving today. Not a wrong password.
-        if matches!(status, Status::Bye) {
-            return Err(MailProviderError::Offline);
+        if let Response::Data { status, .. } = greeting.parsed() {
+            // `* BYE` before anything is asked is a server turning the connection away — too many
+            // of them, a maintenance window, an address that is not serving today. Not a wrong
+            // password.
+            if matches!(status, Status::Bye) {
+                return Err(MailProviderError::Offline);
+            }
         }
     }
 

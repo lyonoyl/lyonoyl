@@ -70,6 +70,7 @@ Every defense Lyonoyl Mail has, each beside what holds it: a test that fails wit
 | No library in the binary can log what it sends: logging is compiled out | `nothing_in_this_binary_can_be_made_to_write_down_what_it_sends` |
 | The log holds numbers and words this build chose, never a word of a message | `nothing_a_message_wrote_reaches_the_journal` |
 | A password crosses a connection in the clear only to this machine | `a_server_off_this_machine_set_to_plain_text_is_refused_before_anything_is_opened`, `plain_text_may_go_to_this_machine_and_nowhere_else` |
+| A connection set to STARTTLS carries nothing but the command until its handshake, and a server that will not upgrade it, takes it as signed in already, or says more after agreeing is left there, as is one that says too much or takes too long before the handshake | `a_handshake_for_the_host_follows_the_yes_and_nothing_else_crosses_in_the_clear`, `a_server_that_will_not_upgrade_hears_nothing_after_the_command`, `a_connection_the_server_takes_as_signed_in_already_is_asked_nothing`, `anything_that_arrives_with_the_yes_is_refused_rather_than_read_after_the_handshake`, `a_server_that_goes_on_past_the_bound_is_refused_with_no_more_read`, `a_server_that_says_a_little_at_a_time_is_given_up_on_all_the_same` |
 
 ## A sign-in through the browser
 
