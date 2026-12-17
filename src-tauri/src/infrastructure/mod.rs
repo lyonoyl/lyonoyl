@@ -1,6 +1,7 @@
 pub mod app_icon;
 pub mod attaching;
 pub mod attention;
+pub mod awake;
 pub mod badge;
 pub mod bell;
 pub mod dialog;

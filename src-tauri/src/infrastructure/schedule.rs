@@ -47,7 +47,7 @@ pub const AT_ONCE: usize = 16;
 const A_PASS_AT_MOST: Duration = Duration::from_secs(600);
 
 /// How long between rounds.
-const BETWEEN_ROUNDS: Duration = Duration::from_secs(120);
+pub(crate) const BETWEEN_ROUNDS: Duration = Duration::from_secs(120);
 
 /// How many accounts may hold a watching connection at once.
 ///
@@ -94,7 +94,7 @@ fn after_failed_watches(failed: u32) -> Duration {
 }
 
 /// How often the wait between rounds looks at the wall clock.
-const GLANCE: Duration = Duration::from_secs(5);
+pub(crate) const GLANCE: Duration = Duration::from_secs(5);
 
 /// How much longer by the wall clock than it was meant to a glance may take before it is a glance
 /// the machine slept through.
@@ -650,6 +650,8 @@ pub fn start<S: AccountSync>(
     announce: impl Fn(&str, AccountChanged) + Send + 'static,
 ) {
     let spawner = runtime.clone();
+    // From here, an account none of whose passes finishes for three rounds is late.
+    crate::infrastructure::awake::awake().rounds_begin(&runtime);
     spawner.spawn(async move {
         // Before the wait: every account is read as the application starts, and the foot of the
         // window shows that round as it shows a press of refresh; the rounds after it are quiet.
@@ -707,7 +709,7 @@ async fn until_the_next_round(wait: Duration) {
 }
 
 /// Whether a glance meant to last `glance` that took `by_the_wall` was slept through.
-fn slept_through(glance: Duration, by_the_wall: Duration) -> bool {
+pub(crate) fn slept_through(glance: Duration, by_the_wall: Duration) -> bool {
     by_the_wall > glance + ASLEEP
 }
 
@@ -2832,6 +2834,8 @@ mod tests {
             1,
             "the accounts were not read as the application started"
         );
+        // And how late an account is counts from now: until the rounds begin, nothing can be.
+        assert!(crate::infrastructure::awake::awake().has_begun());
 
         after_a_round().await;
         assert_eq!(

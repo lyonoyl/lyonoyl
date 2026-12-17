@@ -17,9 +17,11 @@ pub struct HowThingsAre {
     /// anything, and an account that has never worked is said separately below.
     pub last_success_at: Option<i64>,
     /// Why passes are not finishing, when none of the accounts is finishing them. `None` while at
-    /// least one is: one account signed out does not mean the mail on screen is stale.
+    /// least one is: one account signed out does not mean the mail on screen is stale. `None` too
+    /// when none of them failed and they are only late, which says nothing about why.
     pub stopped_by: Option<WhyItStopped>,
-    /// How many accounts are failing right now.
+    /// How many accounts are not updating: their last pass failed, or none has finished since the
+    /// moment they are late from.
     pub accounts_failing: u32,
     /// Instructions a server has not taken yet, and is late taking: tried at least once, or asked
     /// for longer ago than a push and a round take.
@@ -57,11 +59,27 @@ const NEWS_AFTER: std::time::Duration = std::time::Duration::from_secs(150);
 
 pub struct ActivityReadModel {
     profile: SqlitePool,
+    /// Unix seconds: an account with no pass finished since, and added before it, is late.
+    late_before: Option<i64>,
 }
 
 impl ActivityReadModel {
     pub fn new(profile: SqlitePool) -> Self {
-        Self { profile }
+        Self {
+            profile,
+            late_before: None,
+        }
+    }
+
+    /// Counts as not updating, beside the accounts whose last pass failed, every account with no
+    /// pass finished since `at` and added before it: a pass that never ends writes nothing down,
+    /// so how long ago the last one finished is the only sign of it. `None`, as until this is
+    /// asked, counts the failures alone.
+    pub fn late_before(self, at: Option<i64>) -> Self {
+        Self {
+            late_before: at,
+            ..self
+        }
     }
 
     pub fn how_things_are(&self) -> Result<HowThingsAre, ReadModelError> {
@@ -70,22 +88,24 @@ impl ActivityReadModel {
             .get()
             .map_err(|_| ReadModelError::Unavailable)?;
 
-        let accounts: i64 = connection
-            .query_row("SELECT count(*) FROM mail_accounts", [], |row| row.get(0))
-            .map_err(|_| ReadModelError::Unavailable)?;
-
-        let (last_success_at, failing, reason): (Option<i64>, i64, Option<String>) = connection
-            .query_row(
-                // The newest success anywhere, how many accounts are failing, and one of their
-                // reasons — one, because a line that lists four reasons is a line nobody reads.
-                "SELECT max(last_success_at),
-                        count(last_error),
-                        min(last_error)
-                 FROM account_activity",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .map_err(|_| ReadModelError::Unavailable)?;
+        let (accounts, last_success_at, failing, reason): (i64, Option<i64>, i64, Option<String>) =
+            connection
+                .query_row(
+                    // Every account, the newest success anywhere, how many accounts are not
+                    // updating — failed, or late — and one reason of those that failed: one,
+                    // because a line that lists four reasons is a line nobody reads.
+                    "SELECT count(*),
+                            max(a.last_success_at),
+                            count(*) FILTER (WHERE a.last_error IS NOT NULL
+                                                OR (coalesce(a.last_success_at, 0) < ?1
+                                                    AND unixepoch(m.created_at) < ?1)),
+                            min(a.last_error)
+                     FROM mail_accounts m
+                     LEFT JOIN account_activity a ON a.account_id = m.id",
+                    [self.late_before],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                )
+                .map_err(|_| ReadModelError::Unavailable)?;
 
         // A change and a message on their way are news only once they are late: tried and not
         // taken, or older than a push and the round after it take together. Until then they are
@@ -123,8 +143,9 @@ impl ActivityReadModel {
 
         Ok(HowThingsAre {
             last_success_at,
-            // Only when every account is failing. One signed-out account among four does not make
-            // the mail on screen stale, and a line that says it does teaches people to ignore it.
+            // Only when every account is not updating. One signed-out account among four does not
+            // make the mail on screen stale, and a line that says it does teaches people to ignore
+            // it.
             stopped_by: match failing > 0 && failing >= accounts {
                 true => reason.as_deref().map(WhyItStopped::parse),
                 false => None,
@@ -525,6 +546,112 @@ mod tests {
             .expect("readable");
 
         assert_eq!(how.waiting, 0);
+    }
+
+    /// A moment a day after the last account these tests add was added: each is added on the day
+    /// of January its number names.
+    const A_DAY_AFTER: i64 = 1_767_484_800;
+
+    #[test]
+    fn an_account_with_no_pass_finished_since_it_became_late_is_not_updating() {
+        // A pass that never ends — a server sending a byte every half minute is never silent —
+        // writes nothing down, failure included. How long ago the last one finished is the only
+        // sign of it, and the line had been quiet about such an account for as long as it lasted.
+        let profile = workspace("activity-late", &[("acc-1", 1), ("acc-2", 2)]);
+        let activity = SqliteAccountActivity::new(profile.pool.clone());
+        activity
+            .finished("acc-1", A_DAY_AFTER - 600)
+            .expect("written");
+        activity
+            .finished("acc-2", A_DAY_AFTER + 60)
+            .expect("written");
+
+        let how = ActivityReadModel::new(profile.pool.clone())
+            .late_before(Some(A_DAY_AFTER))
+            .how_things_are()
+            .expect("readable");
+        assert_eq!(how.accounts_failing, 1);
+        // One of two, and late rather than failed: the line counts it and gives no reason.
+        assert_eq!(how.stopped_by, None);
+        assert_eq!(how.last_success_at, Some(A_DAY_AFTER + 60));
+
+        // Until the rounds have had their chances, nothing is late, however old its last pass.
+        let how = ActivityReadModel::new(profile.pool.clone())
+            .late_before(None)
+            .how_things_are()
+            .expect("readable");
+        assert_eq!(how.accounts_failing, 0);
+    }
+
+    #[test]
+    fn an_account_no_pass_has_finished_for_is_late_only_once_it_was_added_before_the_moment() {
+        // Added before the moment, and never read since: as late as an account can be. Added after
+        // it, its first pass may still be reading what the server holds, and nothing has had
+        // three rounds to fail it.
+        let profile = workspace("activity-never-read", &[("acc-1", 1), ("acc-3", 3)]);
+        let the_second_of_january_at_noon = 1_767_355_200;
+
+        let how = ActivityReadModel::new(profile.pool.clone())
+            .late_before(Some(the_second_of_january_at_noon))
+            .how_things_are()
+            .expect("readable");
+
+        assert_eq!(how.accounts_failing, 1);
+        assert_eq!(how.last_success_at, None);
+    }
+
+    #[test]
+    fn an_account_that_failed_and_is_late_is_counted_once() {
+        let profile = workspace("activity-failed-late", &[("acc-1", 1), ("acc-2", 2)]);
+        let activity = SqliteAccountActivity::new(profile.pool.clone());
+        activity
+            .finished("acc-1", A_DAY_AFTER - 600)
+            .expect("written");
+        activity
+            .stopped("acc-1", WhyItStopped::Offline)
+            .expect("written");
+        activity
+            .finished("acc-2", A_DAY_AFTER + 60)
+            .expect("written");
+
+        let how = ActivityReadModel::new(profile.pool.clone())
+            .late_before(Some(A_DAY_AFTER))
+            .how_things_are()
+            .expect("readable");
+
+        assert_eq!(how.accounts_failing, 1);
+        assert_eq!(how.stopped_by, None);
+    }
+
+    #[test]
+    fn accounts_that_are_only_late_give_no_reason_and_one_that_failed_among_them_gives_its_own() {
+        // None of the accounts is updating, and none failed: being late says nothing about why,
+        // so the line counts them rather than guessing a reason.
+        let profile = workspace("activity-all-late", &[("acc-1", 1), ("acc-2", 2)]);
+        let activity = SqliteAccountActivity::new(profile.pool.clone());
+        for account in ["acc-1", "acc-2"] {
+            activity
+                .finished(account, A_DAY_AFTER - 600)
+                .expect("written");
+        }
+        let read = || {
+            ActivityReadModel::new(profile.pool.clone())
+                .late_before(Some(A_DAY_AFTER))
+                .how_things_are()
+                .expect("readable")
+        };
+
+        assert_eq!((read().accounts_failing, read().stopped_by), (2, None));
+
+        // One of them failed, and none is updating: its reason is the one the line gives, as it
+        // is when every account failed.
+        activity
+            .stopped("acc-2", WhyItStopped::SignIn)
+            .expect("written");
+        assert_eq!(
+            (read().accounts_failing, read().stopped_by),
+            (2, Some(WhyItStopped::SignIn))
+        );
     }
 
     #[test]

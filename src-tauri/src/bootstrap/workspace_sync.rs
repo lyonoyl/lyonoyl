@@ -787,6 +787,128 @@ mod tests {
         }
     }
 
+    /// A server that takes the connection and never says a word. The pass waits for its greeting
+    /// and writes nothing down, failure included, so the account's last finished pass is all the
+    /// foot of the window has to go on: three rounds old, it is enough to count the account.
+    #[test]
+    fn an_account_whose_server_never_answers_is_not_updating_once_its_last_pass_is_three_rounds_old(
+    ) {
+        use std::sync::mpsc;
+        use std::time::{Duration, Instant};
+
+        let folder = Folder::new("never-answers");
+        let path = folder.0.join("profile.sqlite3");
+        let profile = open_profile(&path, &DatabaseKey::for_a_test()).expect("the profile opens");
+        let mut connection = profile.get().expect("a connection");
+        migrate_profile(&mut connection, &path.display().to_string()).expect("migrations run");
+        drop(connection);
+
+        let server = std::net::TcpListener::bind("127.0.0.1:0").expect("a port of its own");
+        server.set_nonblocking(true).expect("asked without waiting");
+        let port = server.local_addr().expect("bound").port();
+
+        let account = MailAccount::new(
+            MailAccountSummary::new("acc-1", "zeta@example.com", "", "imap")
+                .expect("valid summary"),
+            ServerSettings::new("127.0.0.1", port, Encryption::None).expect("valid server"),
+            "zeta@example.com",
+        )
+        .expect("valid account");
+        SqliteAccountRepository::new(profile.clone())
+            .save(&account)
+            .expect("the account is kept");
+
+        let secrets = MasterPasswordStore::quick(folder.0.join("secrets"));
+        secrets
+            .choose(&SecretString::from("a master password".to_owned()))
+            .expect("the file is made");
+        let credentials = CachedCredentials::new(SecretStore::Master(Arc::new(secrets)));
+        credentials
+            .save(
+                &CredentialRef::new("acc-1", CredentialPurpose::ImapPassword),
+                &SecretString::from("lyonoyl".to_owned()),
+            )
+            .expect("the password is kept");
+
+        // Added an hour ago and last read ten minutes ago, with the rounds running all that hour
+        // and the machine awake: three rounds back is behind both.
+        let now = seconds_now();
+        profile
+            .get()
+            .expect("a connection")
+            .execute(
+                "UPDATE mail_accounts SET created_at = datetime(?1, 'unixepoch') WHERE id = 'acc-1'",
+                [now - 3_600],
+            )
+            .expect("dated");
+        SqliteAccountActivity::new(profile.clone())
+            .finished("acc-1", now - 600)
+            .expect("written");
+        let late_before = crate::infrastructure::awake::late_before(Some(now - 3_600), now);
+        let as_the_foot_reads_it = || {
+            crate::read_model::activity::ActivityReadModel::new(profile.clone())
+                .late_before(late_before)
+                .how_things_are()
+                .expect("readable")
+        };
+
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        let sync = WorkspaceSync::new(
+            profile.clone(),
+            Indexes::under(&folder.0, profile.clone(), DatabaseKey::for_a_test()),
+            runtime.handle().clone(),
+            credentials,
+        );
+        let (ended, pass) = mpsc::channel();
+        let reading = Arc::clone(&sync);
+        std::thread::spawn(move || {
+            let _ = ended.send(AccountSync::sync(&*reading, "acc-1").map(|_| ()));
+        });
+
+        // The pass connects, and is told nothing at all.
+        let asked_at = Instant::now();
+        let connection = loop {
+            match server.accept() {
+                Ok((connection, _)) => break connection,
+                Err(why) if why.kind() == std::io::ErrorKind::WouldBlock => {
+                    if let Ok(ended) = pass.try_recv() {
+                        panic!("the pass ended before it reached the server: {ended:?}");
+                    }
+                    assert!(
+                        asked_at.elapsed() < Duration::from_secs(10),
+                        "the pass never reached the server"
+                    );
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(why) => panic!("the server could not take the connection: {why}"),
+            }
+        };
+
+        // While it waits, the account is counted, and with no reason: it is late, not failed.
+        let how = as_the_foot_reads_it();
+        assert_eq!(how.accounts_failing, 1);
+        assert_eq!(how.stopped_by, None);
+        assert!(
+            pass.try_recv().is_err(),
+            "the pass ended while its server said nothing"
+        );
+
+        // The server goes away, and the pass ends as one whose server went away does.
+        drop(connection);
+        drop(server);
+        let ended = pass
+            .recv_timeout(Duration::from_secs(30))
+            .expect("the pass ended once the server went away");
+        assert!(ended.is_err());
+        assert_eq!(
+            as_the_foot_reads_it().stopped_by,
+            Some(WhyItStopped::Offline)
+        );
+    }
+
     /// An account that reads and has nowhere to send from, holding a message a round took to hand
     /// over and never said what became of, and one still waiting to go.
     ///
