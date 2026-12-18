@@ -5,7 +5,7 @@ import { devNull, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { BUILDS, CONTAINER_RUNS, GUEST_RUNS, SSH_LOST, chosen, filesOf, fromWords, guestProblem, madeBefore, madeInTheGuest, signedWords, sourceOf, table, titleOf, whereMade } from "./all.mjs";
+import { BUILDS, CONTAINER_RUNS, GUEST_RUNS, SSH_LOST, chosen, filesOf, fromWords, guestProblem, imagesOf, madeBefore, madeInTheGuest, releaseRefusal, signedWords, sourceOf, table, titleOf, whereMade } from "./all.mjs";
 
 const names = (builds) => builds.map(titleOf);
 const build = (system, processor) => BUILDS.find((one) => one.system === system && one.processor === processor);
@@ -27,6 +27,70 @@ describe("which builds a command asks for", () => {
     expect(chosen(["linux-x64"]).problem).toBe(
       "Not something this takes: linux-x64. A build is asked for by its own command, the system, then the processor, as npm run app:release:linux:x64, and npm run app:release:all makes every one.",
     );
+  });
+});
+
+describe("the release, asked for with --notes", () => {
+  it("is every build, for every system and both processors", () => {
+    const asked = chosen(["--notes"]);
+    expect(names(asked.builds)).toEqual(["macOS arm64", "macOS x64", "Windows arm64", "Windows x64", "Linux arm64", "Linux x64"]);
+    expect(asked.release).toBe(true);
+  });
+
+  it("is not what every build without the notes asks for, which lays nothing out", () => {
+    expect(chosen([]).release).toBeUndefined();
+    expect(chosen(["linux", "x64"]).release).toBeUndefined();
+  });
+
+  it("refuses the notes beside a build named, before or after it, and the notes twice", () => {
+    for (const words of [["--notes", "linux", "x64"], ["linux", "x64", "--notes"], ["--notes", "--notes"]]) {
+      expect([words, chosen(words).builds]).toEqual([words, undefined]);
+    }
+    expect(chosen(["linux", "x64", "--notes"]).problem).toBe(
+      "Not something this takes: linux x64 --notes. The release is every build at once, and npm run app:release:all:notes makes it.",
+    );
+  });
+});
+
+describe("what the release needs before anything is built", () => {
+  const ready = { version: "1.2.0", changes: 0, missing: [], updates: true };
+
+  it("is nothing more where the tree is its commit, the notes are written and the update key is named", () => {
+    expect(releaseRefusal(ready)).toBeNull();
+  });
+
+  it("refuses changes not committed, one or several, since the release's tag names a commit", () => {
+    expect(releaseRefusal({ ...ready, changes: 1 })).toBe(
+      "The tree holds 1 change not committed. Commit it first: the release is made from the commit its tag names.",
+    );
+    expect(releaseRefusal({ ...ready, changes: 3 })).toBe(
+      "The tree holds 3 changes not committed. Commit them first: the release is made from the commit its tag names.",
+    );
+  });
+
+  it("refuses a text of the version that is not written, naming each and where it goes", () => {
+    expect(releaseRefusal({ ...ready, missing: ["release.md"] })).toBe("There is no release.md for 1.2.0, in publish/1.2.0/ at the root of the tree.");
+    expect(releaseRefusal({ ...ready, missing: ["notes.json", "release.md"] })).toBe(
+      "There is no notes.json and no release.md for 1.2.0, in publish/1.2.0/ at the root of the tree.",
+    );
+  });
+
+  it("refuses a release without the update key, which no copy installed from it could ever leave", () => {
+    expect(releaseRefusal({ ...ready, updates: false })).toMatch(/^The identity file names no update key/);
+  });
+
+  it("names the changes first, since nothing else can be judged in a tree that is not its commit", () => {
+    expect(releaseRefusal({ version: "1.2.0", changes: 2, missing: ["notes.json"], updates: false })).toMatch(/^The tree holds 2 changes not committed/);
+  });
+});
+
+describe("the images the release is laid out from", () => {
+  it("is each Mac's image, as its build laid it out, in the order the builds run", () => {
+    expect(imagesOf(BUILDS)).toEqual(["lyonoyl-mail-macos-arm64.dmg", "lyonoyl-mail-macos-x64.dmg"]);
+  });
+
+  it("is none where no Mac is built", () => {
+    expect(imagesOf([build("windows", "arm64"), build("linux", "x64")])).toEqual([]);
   });
 });
 

@@ -79,10 +79,10 @@ npm run app:release:mac           # macOS: signed, notarized, stapled — the on
 npm run app:release:mac:arm64     # the same, for arm64, Apple silicon
 npm run app:release:mac:x64       # the same, for x64, Intel
 npm run app:release:mac:both      # the same for arm64, then for x64
-npm run app:release:mac:arm64:notes  # the release itself, laid out with the version's notes; :x64:notes and :both:notes too
 npm run app:release:windows:arm64 # Windows: made here on Windows, or from a Mac in its Windows guest; :windows:x64 for x64
 npm run app:release:linux:arm64   # Linux: made here on Linux on arm64, or from a Mac in a container; :linux:x64 for x64
 npm run app:release:all           # from a Mac, every system for both processors, gathered in publish/<version>/ with a table
+npm run app:release:all:notes     # the release itself: every installer, made once, laid out with the version's notes and sealed
 npm run app:screenshots           # macOS: the application over a made-up scene, for screenshots
 npm run app:clean                 # macOS: the application at its first start, beside the real one, gone once quit
 npm run typecheck                 # tsc --noEmit

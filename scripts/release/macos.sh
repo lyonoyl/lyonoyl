@@ -35,26 +35,22 @@
 #     npm run app:release:mac:x64        x64, Intel, with --x64
 #     npm run app:release:mac:both       both, with --both: a full release for each, one after the other
 #
-# Each stops at the notarized image, a build to try or to keep. `:notes` after the processor, as in
-# `npm run app:release:mac:both:notes`, which adds --notes, makes it the release itself. Before
-# anything is built it asks for a tree that is its commit, the version's notes and the update key's
-# password; then it lays the release out through `scripts/release/update.sh`. Everything of a
-# version is in `publish/<version>/`, at the root of the tree and out of git: the texts written
-# before the release, `notes.json` for the update window and `release.md` for the GitHub release,
-# and what the release makes beside them. Publishing is done by hand from there.
+# Each stops at the notarized image, a build to try or to keep. The release itself is
+# `npm run app:release:all:notes`, which makes every system's installers, these images among them,
+# once, and lays them out with the version's notes through `scripts/release/update.sh`. Everything of
+# a version is in `publish/<version>/`, at the root of the tree and out of git, and publishing is done
+# by hand from there.
 
 set -euo pipefail
 
-# The update key's password, taken out of the environment before anything else runs, as
-# scripts/release/update.sh takes it: left there, every program below would inherit it.
-password="${LYONOYL_UPDATE_KEY_PASSWORD:-}"
+# The update key's password, should the environment hold one, taken out of it before anything else
+# runs: left there, every program below would inherit it.
 unset LYONOYL_UPDATE_KEY_PASSWORD
 
 no() { printf '\033[31m%s\033[0m\n' "$1" >&2; }
 say() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 
 kind=""
-with_notes=""
 for word in "$@"; do
   case "$word" in
     --arm64 | --x64 | --both)
@@ -65,9 +61,8 @@ for word in "$@"; do
       fi
       kind="${word#--}"
       ;;
-    --notes) with_notes=yes ;;
     *)
-      no "Not something this takes: $word. It takes --arm64, --x64 or --both, and --notes."
+      no "Not something this takes: $word. It takes --arm64, --x64 or --both."
       exit 1
       ;;
   esac
@@ -112,53 +107,11 @@ if [ -z "$version" ]; then
   exit 1
 fi
 
-# What the release itself needs is asked before anything is built, never found missing after the
-# build: a tree that is its commit, since the release's tag names that commit; the notes of the
-# version; and the update key's password, asked once and tried on a throwaway file.
-if [ -n "$with_notes" ]; then
-  if [ -n "$(git status --porcelain 2>/dev/null || echo unknown)" ]; then
-    no "The tree holds changes that are not committed. Commit them first: the release is made from the commit its tag names."
-    exit 1
-  fi
-  for file in notes.json release.md; do
-    if [ ! -f "publish/$version/$file" ]; then
-      no "There are no notes for $version: publish/$version/$file, at the root of the tree."
-      exit 1
-    fi
-  done
-  # shellcheck disable=SC1091
-  (. scripts/lib/signing-identity.sh sealing) >/dev/null
-  if [ -z "$password" ]; then
-    # `IFS=` so a passphrase that starts or ends with a space is read as it was typed.
-    if ! IFS= read -rsp "The update key's password: " password </dev/tty; then
-      no "There is no terminal to ask for the update key's password at."
-      exit 1
-    fi
-    echo >&2
-  fi
-  probe=$(mktemp)
-  if ! (
-    # shellcheck disable=SC1091
-    . scripts/lib/signing-identity.sh sealing >/dev/null
-    env -u TAURI_SIGNING_PRIVATE_KEY -u TAURI_SIGNING_PRIVATE_KEY_PATH \
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$password" \
-      npx tauri signer sign -f "$LYONOYL_UPDATE_KEY_PATH" "$probe" >/dev/null 2>&1
-  ); then
-    rm -f "$probe" "$probe.sig"
-    no "The update key does not open with that password, so nothing was built."
-    exit 1
-  fi
-  rm -f "$probe" "$probe.sig"
-fi
-
-# Both is the release for each kind, one after the other: each its own build, its own checks and its
-# own notarized image, and with the notes each lays its own image out, the second adding its kind
-# to what the first wrote. Nothing of one is mixed into the other, and the password is asked once.
+# Both is a build for each kind, one after the other: each its own build, its own checks and its own
+# notarized image. Nothing of one is mixed into the other.
 if [ "$kind" = both ]; then
-  LYONOYL_UPDATE_KEY_PASSWORD="$password" LYONOYL_RELEASE_PART="1 of 2" \
-    scripts/release/macos.sh --arm64 ${with_notes:+--notes}
-  LYONOYL_UPDATE_KEY_PASSWORD="$password" LYONOYL_RELEASE_PART="2 of 2" \
-    scripts/release/macos.sh --x64 ${with_notes:+--notes}
+  LYONOYL_RELEASE_PART="1 of 2" scripts/release/macos.sh --arm64
+  LYONOYL_RELEASE_PART="2 of 2" scripts/release/macos.sh --x64
   exit 0
 fi
 
@@ -193,17 +146,12 @@ STAGE_CHECK="Everything that must be true before a release leaves this machine"
 STAGE_BUILD="Building, signing and notarizing"
 STAGE_GATEKEEPER="What Gatekeeper makes of it"
 STAGE_IMAGE="Notarizing the disk image"
-STAGE_LAYOUT="The release laid out for publishing"
 stages="$STAGE_IDENTITY
 $STAGE_FINDER
 $STAGE_CHECK
 $STAGE_BUILD
 $STAGE_GATEKEEPER
 $STAGE_IMAGE"
-if [ -n "$with_notes" ]; then
-  stages="$stages
-$STAGE_LAYOUT"
-fi
 # Each kind keeps its own times.
 run=release
 if [ "$kind" != arm64 ]; then run="release-$kind"; fi
@@ -484,24 +432,13 @@ if [ -n "${LYONOYL_UPDATE_PUBKEY:-}" ]; then
   say "Updates: on"
   echo "  This build takes an update sealed by the key that was set when it was built, and asks its"
   echo "  person before it looks for one."
-  if [ -z "$with_notes" ]; then
-    echo "  The release itself, laid out with its notes, is the same with :notes after the kind:"
-    echo "  npm run app:release:mac:arm64:notes, :mac:x64:notes or :mac:both:notes."
-  fi
+  echo "  The release itself, every system's installers laid out with the version's notes, is"
+  echo "  npm run app:release:all:notes."
 else
   say "Updates: off"
   echo "  LYONOYL_UPDATE_PUBKEY was not set, so this build never checks for an update and never"
   echo "  asks the network about one. Nothing in it can be updated in place; a new version is a"
   echo "  new download. scripts/release/make-update-key.sh makes the key and sets it, once."
-fi
-
-if [ -n "$with_notes" ]; then
-  progress_step "$STAGE_LAYOUT"
-  # With its own questions of the image, its own prompt for the password, and its own account of
-  # what goes where, in which order.
-  LYONOYL_UPDATE_KEY_PASSWORD="$password" scripts/release/update.sh --notes "publish/$version/notes.json" "$image"
-  echo "  Everything of $version: publish/$version/ -- files/ and release.md for GitHub,"
-  echo "  manifest/ for the site, a folder for each kind of copy."
 fi
 
 progress_end

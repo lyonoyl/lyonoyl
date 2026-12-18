@@ -46,14 +46,19 @@ if (canRunAShellScript) {
 
 if (canSign) {
   doors.push({
-    say: "Release it",
-    then: "The disk image another Mac opens: signed, notarized, stapled, asked what Gatekeeper makes of it, and laid out with its sum. For whoever publishes this.",
+    say: "Make the disk image",
+    then: "The disk image another Mac opens: signed, notarized, stapled, asked what Gatekeeper makes of it, and laid out with its sum.",
     run: "app:release",
   });
   doors.push({
     say: "Make every installer",
     then: "macOS here, Windows in its guest and Linux in a container, each for arm64 and x64, gathered in one folder with their sums and a table. Needs the Windows guest and Docker.",
     run: "app:release:all",
+  });
+  doors.push({
+    say: "Release it",
+    then: "Every installer, made once, then laid out with the version's notes: the sums sealed and a manifest for each kind of copy. Needs notes.json and release.md in publish/<version>/, and the update key's password. For whoever publishes this.",
+    run: "app:release:all:notes",
   });
 } else if (!mac) {
   doors.push({
