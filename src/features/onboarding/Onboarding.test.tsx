@@ -1,10 +1,17 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { I18nProvider } from "@/shared/i18n";
+import { LANGUAGES, SOURCE_LANGUAGE } from "@/shared/i18n/catalog";
 import type { AppIconDto } from "@/shared/ipc/generated/AppIconDto";
+import type { DarkSchemeDto } from "@/shared/ipc/generated/DarkSchemeDto";
+import type { LightSchemeDto } from "@/shared/ipc/generated/LightSchemeDto";
 import type { LookForUpdatesDto } from "@/shared/ipc/generated/LookForUpdatesDto";
 import type { PreferencesDto } from "@/shared/ipc/generated/PreferencesDto";
+import type { ThemeDto } from "@/shared/ipc/generated/ThemeDto";
 import { Onboarding, widestLine } from "./Onboarding";
 
 vi.mock("@/shared/ipc/client", async () => {
@@ -18,6 +25,9 @@ vi.mock("@/shared/ipc/client", async () => {
     setWelcomed: vi.fn(),
     appIconsWearable: vi.fn(),
     setAppIcon: vi.fn(),
+    setTheme: vi.fn(),
+    setDarkScheme: vi.fn(),
+    setLightScheme: vi.fn(),
   };
 });
 
@@ -27,6 +37,9 @@ const looking = vi.mocked(client.setLookForUpdates);
 const welcoming = vi.mocked(client.setWelcomed);
 const wearable = vi.mocked(client.appIconsWearable);
 const wearing = vi.mocked(client.setAppIcon);
+const theming = vi.mocked(client.setTheme);
+const darkening = vi.mocked(client.setDarkScheme);
+const lightening = vi.mocked(client.setLightScheme);
 
 /** A profile nobody has answered anything in: nothing shared, nobody asked about updates. */
 const FRESH: PreferencesDto = {
@@ -76,6 +89,21 @@ beforeEach(() => {
     held = { ...held, appIcon };
     return held;
   });
+  theming.mockReset();
+  theming.mockImplementation(async (theme: ThemeDto) => {
+    held = { ...held, theme };
+    return held;
+  });
+  darkening.mockReset();
+  darkening.mockImplementation(async (darkScheme: DarkSchemeDto) => {
+    held = { ...held, darkScheme };
+    return held;
+  });
+  lightening.mockReset();
+  lightening.mockImplementation(async (lightScheme: LightSchemeDto) => {
+    held = { ...held, lightScheme };
+    return held;
+  });
 });
 
 afterEach(() => {
@@ -105,9 +133,24 @@ const cover = () => document.querySelector("[data-onboarding]");
 const press = (name: string) =>
   fireEvent.click(screen.getByRole("button", { name }));
 
+/** To the colours: the second step. */
+const toTheColours = () => press("Next");
+
+/** To what Lyonoyl Mail protects a person from: the third step. */
+const toThePromises = () => {
+  toTheColours();
+  press("Next");
+};
+
+/** To the question about reports: the fourth step. */
+const toTheReports = () => {
+  toThePromises();
+  press("Next");
+};
+
+/** To the question about updates: the fifth step, and the last where the picture cannot change. */
 const toTheLastStep = () => {
-  press("Next");
-  press("Next");
+  toTheReports();
   press("Next");
 };
 
@@ -115,7 +158,7 @@ const toTheLastStep = () => {
 async function renderWearable(stored: PreferencesDto = { ...FRESH, theme: "light" }) {
   wearable.mockResolvedValue(true);
   const drawn = renderOnboarding(stored);
-  await screen.findByText("Step 1 of 5");
+  await screen.findByText("Step 1 of 6");
   return drawn;
 }
 
@@ -138,6 +181,16 @@ const pressed = () =>
   tiles()
     .filter((one) => one.getAttribute("aria-pressed") === "true")
     .map((one) => one.getAttribute("data-app-icon"));
+
+/** The choices of a group, by the group's name, and which of them are pressed, by their words. */
+const choicesIn = (group: string) =>
+  within(screen.getByRole("group", { name: group })).getAllByRole("button");
+const chosenIn = (group: string) =>
+  choicesIn(group)
+    .filter((one) => one.getAttribute("aria-pressed") === "true")
+    .map((one) => one.textContent);
+const choice = (group: string, name: string) =>
+  within(screen.getByRole("group", { name: group })).getByRole("button", { name });
 
 /** The picture over the heading of the step shown. */
 const overTheHeading = () =>
@@ -190,19 +243,22 @@ describe("Onboarding", () => {
       screen.getByRole("dialog", { name: "Welcome to Lyonoyl\u00a0Mail" }),
     ).toBeTruthy();
     expect(document.activeElement).toBe(document.body);
-    expect(screen.getByText("Step 1 of 4")).toBeTruthy();
+    expect(screen.getByText("Step 1 of 5")).toBeTruthy();
     // Nothing to go back to from the first step.
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
   });
 
-  it("walks through the four steps one at a time, and back", () => {
+  it("walks through the five steps one at a time, and back", () => {
     renderOnboarding();
+
+    press("Next");
+    expect(screen.getByRole("dialog", { name: "Appearance" })).toBeTruthy();
+    expect(screen.getByText("Step 2 of 5")).toBeTruthy();
 
     press("Next");
     expect(
       screen.getByRole("dialog", { name: "How Lyonoyl\u00a0Mail protects you" }),
     ).toBeTruthy();
-    expect(screen.getByText("Step 2 of 4")).toBeTruthy();
 
     press("Next");
     expect(
@@ -211,7 +267,7 @@ describe("Onboarding", () => {
 
     press("Next");
     expect(screen.getByRole("dialog", { name: "Stay up to date" })).toBeTruthy();
-    expect(screen.getByText("Step 4 of 4")).toBeTruthy();
+    expect(screen.getByText("Step 5 of 5")).toBeTruthy();
     // The last step finishes rather than going on.
     expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
     expect(screen.getByRole("button", { name: "Finish" })).toBeTruthy();
@@ -246,7 +302,7 @@ describe("Onboarding", () => {
 
   it("says eight things Lyonoyl Mail does for a person, in order", () => {
     renderOnboarding();
-    press("Next");
+    toThePromises();
 
     const step = screen.getByRole("region", {
       name: "How Lyonoyl\u00a0Mail protects you",
@@ -271,7 +327,7 @@ describe("Onboarding", () => {
     // A list as wide as the card leaves its lines against the card's left side, with the room on
     // the right empty.
     renderOnboarding();
-    press("Next");
+    toThePromises();
 
     const promises = within(
       screen.getByRole("region", { name: "How Lyonoyl\u00a0Mail protects you" }),
@@ -311,8 +367,7 @@ describe("Onboarding", () => {
   it("starts a fresh profile sharing nothing and not looking for updates", () => {
     renderOnboarding();
 
-    press("Next");
-    press("Next");
+    toTheReports();
     expect(box(KEEP_TO_MYSELF).checked).toBe(true);
 
     press("Next");
@@ -356,8 +411,7 @@ describe("Onboarding", () => {
   it("writes both answers when both boxes were changed", async () => {
     const { changed, done } = renderOnboarding();
 
-    press("Next");
-    press("Next");
+    toTheReports();
     fireEvent.click(box(KEEP_TO_MYSELF));
     press("Next");
     fireEvent.click(box(LOOK_FOR_UPDATES));
@@ -383,8 +437,7 @@ describe("Onboarding", () => {
     };
     const { changed, done } = renderOnboarding(stored);
 
-    press("Next");
-    press("Next");
+    toTheReports();
     expect(box(KEEP_TO_MYSELF).checked).toBe(false);
     press("Next");
     expect(box(LOOK_FOR_UPDATES).checked).toBe(false);
@@ -406,9 +459,7 @@ describe("Onboarding", () => {
 
     expect(done).not.toHaveBeenCalled();
     expect(changed).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole("dialog", { name: "How Lyonoyl\u00a0Mail protects you" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Appearance" })).toBeTruthy();
   });
 
   it("covers the window alone until the settings arrive, then greets", () => {
@@ -423,8 +474,7 @@ describe("Onboarding", () => {
       screen.getByRole("dialog", { name: "Welcome to Lyonoyl\u00a0Mail" }),
     ).toBeTruthy();
     // Each box starts from the settings that arrived, not from the empty start.
-    press("Next");
-    press("Next");
+    toTheReports();
     expect(box(KEEP_TO_MYSELF).checked).toBe(false);
   });
 
@@ -520,8 +570,7 @@ describe("Onboarding", () => {
     looking.mockRejectedValue(new Error("refused"));
     const { changed, done } = renderOnboarding();
 
-    press("Next");
-    press("Next");
+    toTheReports();
     fireEvent.click(box(KEEP_TO_MYSELF));
     press("Next");
     press("Finish");
@@ -562,13 +611,13 @@ describe("Onboarding", () => {
     renderOnboarding();
 
     const steps = [...document.querySelectorAll("section[data-step]")];
-    expect(steps).toHaveLength(4);
+    expect(steps).toHaveLength(5);
     expect(new Set(steps.map((step) => step.parentElement)).size).toBe(1);
 
     const waiting = steps.filter(
       (step) => step.getAttribute("data-step") === "waiting",
     );
-    expect(waiting).toHaveLength(3);
+    expect(waiting).toHaveLength(4);
     for (const step of waiting) {
       expect(step.hasAttribute("inert")).toBe(true);
       expect(step.getAttribute("aria-hidden")).toBe("true");
@@ -595,13 +644,173 @@ describe("Onboarding", () => {
     );
   });
 
+  it("offers light or dark and the side worn's palettes, with their hints, as stored", () => {
+    renderOnboarding();
+    toTheColours();
+
+    expect(screen.getByRole("dialog", { name: "Appearance" })).toBeTruthy();
+    expect(choicesIn("Light or dark").map((one) => one.textContent)).toEqual([
+      "System",
+      "Light",
+      "Dark",
+    ]);
+    expect(chosenIn("Light or dark")).toEqual(["System"]);
+    // The system is light here, so the light palettes are offered, and the dark ones are not.
+    expect(choicesIn("Light colors").map((one) => one.textContent)).toEqual([
+      "Paper",
+      "Solarized",
+      "Gruvbox",
+      "Catppuccin Latte",
+      "Rosé Pine Dawn",
+    ]);
+    expect(chosenIn("Light colors")).toEqual(["Paper"]);
+    expect(screen.queryByRole("group", { name: "Dark colors" })).toBeNull();
+    expect(
+      within(screen.getByRole("group", { name: "Light or dark" })).getByText(
+        "\u201cSystem\u201d switches with it, at sunset or on a schedule you set there",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByRole("group", { name: "Light colors" })).getByText(
+        "Which set of colors is worn whenever the window is light",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("starts the colours as they are stored", () => {
+    renderOnboarding({ ...FRESH, theme: "dark", darkScheme: "nord" });
+    toTheColours();
+
+    expect(chosenIn("Light or dark")).toEqual(["Dark"]);
+    expect(chosenIn("Dark colors")).toEqual(["Nord"]);
+    expect(screen.queryByRole("group", { name: "Light colors" })).toBeNull();
+  });
+
+  it("puts the colours on the moment they are chosen, without finishing anything", async () => {
+    const { changed, arrive } = renderOnboarding();
+    toTheColours();
+
+    fireEvent.click(choice("Light or dark", "Dark"));
+
+    expect(theming).toHaveBeenCalledTimes(1);
+    expect(theming).toHaveBeenCalledWith("dark");
+    // The core's answer goes to the window at once, which wears it as the settings make it wear
+    // one.
+    await vi.waitFor(() =>
+      expect(changed).toHaveBeenCalledWith({ ...FRESH, theme: "dark" }),
+    );
+    arrive(held);
+    expect(chosenIn("Light or dark")).toEqual(["Dark"]);
+    expect(chosenIn("Dark colors")).toEqual(["Graphite"]);
+
+    fireEvent.click(choice("Dark colors", "Nord"));
+    await vi.waitFor(() =>
+      expect(changed).toHaveBeenLastCalledWith({
+        ...FRESH,
+        theme: "dark",
+        darkScheme: "nord",
+      }),
+    );
+    expect(darkening).toHaveBeenCalledWith("nord");
+    // A palette is chosen for the side worn, and the theme is left as it was.
+    expect(theming).toHaveBeenCalledTimes(1);
+    expect(lightening).not.toHaveBeenCalled();
+    // Choosing colours is not finishing: nothing else was written, and the card stays.
+    expect(sharing).not.toHaveBeenCalled();
+    expect(looking).not.toHaveBeenCalled();
+    expect(welcoming).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Appearance" })).toBeTruthy();
+  });
+
+  it("keeps a light palette chosen while the window is light", async () => {
+    const { changed } = renderOnboarding({ ...FRESH, theme: "light" });
+    toTheColours();
+
+    fireEvent.click(choice("Light colors", "Solarized"));
+
+    await vi.waitFor(() =>
+      expect(changed).toHaveBeenCalledWith({
+        ...FRESH,
+        theme: "light",
+        lightScheme: "solarizedLight",
+      }),
+    );
+    expect(lightening).toHaveBeenCalledWith("solarizedLight");
+    expect(darkening).not.toHaveBeenCalled();
+    expect(theming).not.toHaveBeenCalled();
+  });
+
+  it("leaves the colours as they were when the core cannot keep the choice", async () => {
+    theming.mockRejectedValue(new Error("refused"));
+    const { changed } = renderOnboarding();
+    toTheColours();
+
+    fireEvent.click(choice("Light or dark", "Dark"));
+    await settle();
+
+    expect(changed).not.toHaveBeenCalled();
+    expect(chosenIn("Light or dark")).toEqual(["System"]);
+    expect(screen.getByRole("group", { name: "Light colors" })).toBeTruthy();
+  });
+
+  it("finishes with the colours the core stored among the settings it hands over", async () => {
+    const { changed, arrive, done } = renderOnboarding();
+    toTheColours();
+
+    fireEvent.click(choice("Light or dark", "Dark"));
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+    arrive(held);
+    for (const _ of [1, 2, 3]) press("Next");
+    press("Finish");
+
+    await vi.waitFor(() => expect(done).toHaveBeenCalledTimes(1));
+    expect(changed).toHaveBeenLastCalledWith({
+      ...FRESH,
+      theme: "dark",
+      lookForUpdates: "never",
+      welcomed: true,
+    });
+  });
+
+  it("greys the colours out with every other step while the answers are on their way", async () => {
+    looking.mockImplementation(() => new Promise<PreferencesDto>(() => {}));
+    renderOnboarding();
+    toTheColours();
+    const colours = within(
+      screen.getByRole("region", { name: "Appearance" }),
+    ).getAllByRole("button");
+    expect(colours).toHaveLength(8);
+    expect(colours.some((one) => (one as HTMLButtonElement).disabled)).toBe(false);
+
+    // From the colours on to the last step, and finished there.
+    for (const _ of [1, 2, 3]) press("Next");
+    press("Finish");
+    await vi.waitFor(() => expect(looking).toHaveBeenCalled());
+
+    for (const one of colours) expect((one as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("offers the colours second where the system can change the picture as well", async () => {
+    await renderWearable();
+    toTheColours();
+
+    expect(screen.getByRole("dialog", { name: "Appearance" })).toBeTruthy();
+    expect(screen.getByText("Step 2 of 6")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Finish" })).toBeNull();
+
+    press("Next");
+    expect(
+      screen.getByRole("dialog", { name: "How Lyonoyl\u00a0Mail protects you" }),
+    ).toBeTruthy();
+  });
+
   it("offers the picture last where the system can change it, with the stored one chosen", async () => {
     await renderWearable();
 
     toThePicture();
 
     expect(screen.getByRole("dialog", { name: "Pick an icon" })).toBeTruthy();
-    expect(screen.getByText("Step 5 of 5")).toBeTruthy();
+    expect(screen.getByText("Step 6 of 6")).toBeTruthy();
     expect(tiles().map((one) => one.getAttribute("data-app-icon"))).toEqual([
       "ink",
       "indigo",
@@ -719,17 +928,17 @@ describe("Onboarding", () => {
   it.each([
     ["cannot change the picture", () => wearable.mockResolvedValue(false)],
     ["cannot say whether it can", () => wearable.mockRejectedValue(new Error("no answer"))],
-  ])("keeps to four steps on a system that %s", async (_, answer) => {
+  ])("keeps to five steps on a system that %s", async (_, answer) => {
     answer();
     renderOnboarding();
     await vi.waitFor(() => expect(wearable).toHaveBeenCalled());
     await settle();
 
-    expect(screen.getByText("Step 1 of 4")).toBeTruthy();
+    expect(screen.getByText("Step 1 of 5")).toBeTruthy();
     toTheLastStep();
     expect(screen.getByRole("dialog", { name: "Stay up to date" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Finish" })).toBeTruthy();
-    expect(document.querySelectorAll("section[data-step]")).toHaveLength(4);
+    expect(document.querySelectorAll("section[data-step]")).toHaveLength(5);
     expect(document.querySelector("[data-app-icon]")).toBeNull();
   });
 
@@ -754,14 +963,30 @@ describe("Onboarding", () => {
     await renderWearable();
 
     const steps = [...document.querySelectorAll("section[data-step]")];
-    expect(steps).toHaveLength(5);
+    expect(steps).toHaveLength(6);
     expect(new Set(steps.map((step) => step.parentElement)).size).toBe(1);
-    const [picture, heading, rest] = [...steps[4].children];
+    const [picture, heading, rest] = [...steps[5].children];
     expect(picture.tagName).toBe("IMG");
     expect(picture.getAttribute("src")).toMatch(/\/ember\.png$/);
     expect(heading.tagName).toBe("H2");
     expect(heading.textContent).toBe("Pick an icon");
     expect(rest.hasAttribute("data-under-the-heading")).toBe(true);
+  });
+
+  it("shows words of its own and none of the settings', even where they read the same", () => {
+    // A string shown in two places is two keys with the text copied: changing the settings' words
+    // must leave the onboarding's as they are, and the other way round.
+    const catalog = new Set(Object.keys(LANGUAGES[SOURCE_LANGUAGE].catalog));
+    const named = [
+      ...readFileSync(join(__dirname, "Onboarding.tsx"), "utf8").matchAll(
+        /"([a-z]+\.[A-Za-z0-9]+)"/g,
+      ),
+    ]
+      .map((found) => found[1])
+      .filter((key) => catalog.has(key));
+
+    expect(named.length).toBeGreaterThan(40);
+    expect(named.filter((key) => !key.startsWith("onboarding."))).toEqual([]);
   });
 
   it("measures how far a list's lines reach from its start edge, wrapped as they stand", () => {
@@ -814,7 +1039,7 @@ describe("Onboarding", () => {
       text.startsWith("Pictures from the web") ? [box_(26, 496.2)] : [box_(26, 426)],
     );
     renderOnboarding();
-    press("Next");
+    toThePromises();
 
     const promises = within(
       screen.getByRole("region", { name: "How Lyonoyl\u00a0Mail protects you" }),
@@ -824,7 +1049,7 @@ describe("Onboarding", () => {
 
   it("leaves the promises as the stylesheet makes them where nothing was laid out", () => {
     renderOnboarding();
-    press("Next");
+    toThePromises();
 
     const promises = within(
       screen.getByRole("region", { name: "How Lyonoyl\u00a0Mail protects you" }),

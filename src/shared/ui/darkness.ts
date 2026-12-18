@@ -2,8 +2,8 @@
  * Whether the window is dark, decided in one place.
  *
  * In a file of its own because two things have to give the same answer: the shell, which puts the
- * window into the dark, and the settings screen, which offers the dark colours only while they
- * are what the window wears. Two copies would be a screen offering colours nobody can see, or
+ * window into the dark, and the choice of colours, which offers the dark ones only while they are
+ * what the window wears. Two copies would be a screen offering colours nobody can see, or
  * hiding the ones somebody is looking at.
  */
 import { useSyncExternalStore } from "react";

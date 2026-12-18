@@ -12,7 +12,16 @@
 // application.
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { setTimeout as after } from "node:timers/promises";
@@ -50,6 +59,33 @@ export function leftovers(home, { cache, temp } = {}) {
     join(library, "Saved Application State", `${IDENTIFIER}.savedState`),
     ...theSystems.map((folder) => join(folder, IDENTIFIER)),
   ];
+}
+
+/**
+ * Every place a run of this build left something, as `leftovers` names them, taken away with
+ * everything in it.
+ */
+export function takeAwayTheLeftovers(home, theSystems) {
+  for (const path of leftovers(home, theSystems)) takeAway(path);
+}
+
+/**
+ * One place, taken away whole. The core leaves the folder of every file the application opened
+ * read-only, and the copy in it too, so that nothing writes into a copy about to go; a read-only
+ * folder cannot lose what it holds, so every folder is made its owner's to change first, as the
+ * core's own sweep does. A link is taken away as a link, and nothing here follows one.
+ */
+function takeAway(path) {
+  openedUp(path);
+  rmSync(path, { recursive: true, force: true });
+}
+
+/** A folder, and every folder in it, made its owner's to read, enter, and change. */
+function openedUp(path) {
+  const entry = lstatSync(path, { throwIfNoEntry: false });
+  if (!entry?.isDirectory()) return;
+  if ((entry.mode & 0o700) !== 0o700) chmodSync(path, (entry.mode & 0o7777) | 0o700);
+  for (const name of readdirSync(path)) openedUp(join(path, name));
 }
 
 /** A folder macOS gives the person, as `getconf` names it, or nothing when it names none. */
@@ -98,7 +134,7 @@ function forgetTheSecrets() {
 /** What a run of this build kept, taken away: its profile, its keychain entries, and its traces. */
 function takeAwayWhatItKept() {
   const theSystems = { cache: theFolder("DARWIN_USER_CACHE_DIR"), temp: theFolder("DARWIN_USER_TEMP_DIR") };
-  for (const path of leftovers(homedir(), theSystems)) rmSync(path, { recursive: true, force: true });
+  takeAwayTheLeftovers(homedir(), theSystems);
   spawnSync("defaults", ["delete", IDENTIFIER], { stdio: "ignore" });
   forgetTheSecrets();
 }

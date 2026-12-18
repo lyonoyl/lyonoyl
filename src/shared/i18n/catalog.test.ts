@@ -93,12 +93,19 @@ const SAME_IN_EVERY_LANGUAGE = new Set([
   "account.hostExample",
   "settings.mailLinksHere",
   "settings.schemeCatppuccinLatte",
+  "onboarding.schemeCatppuccinLatte",
   "settings.schemeDracula",
+  "onboarding.schemeDracula",
   "settings.schemeGruvbox",
+  "onboarding.schemeGruvbox",
   "settings.schemeNord",
+  "onboarding.schemeNord",
   "settings.schemeOneDark",
+  "onboarding.schemeOneDark",
   "settings.schemeRosePineDawn",
+  "onboarding.schemeRosePineDawn",
   "settings.schemeSolarized",
+  "onboarding.schemeSolarized",
 ]);
 
 /**
@@ -162,6 +169,7 @@ const SAME_AS_ENGLISH: Readonly<Record<string, readonly string[]>> = {
     "settings.licences",
     "settings.notifications",
     "settings.schemeGraphite",
+    "onboarding.schemeGraphite",
     "keys.nameControl",
     "keys.nameAlt",
     "menu.message",

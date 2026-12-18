@@ -13,8 +13,11 @@ import { useI18n, type TranslationKey } from "@/shared/i18n";
 import {
   appIconsWearable,
   setAppIcon,
+  setDarkScheme,
+  setLightScheme,
   setLookForUpdates,
   setShareAnonymousData,
+  setTheme,
   setWelcomed,
 } from "@/shared/ipc/client";
 import type { AppIconDto } from "@/shared/ipc/generated/AppIconDto";
@@ -22,9 +25,10 @@ import type { LookForUpdatesDto } from "@/shared/ipc/generated/LookForUpdatesDto
 import type { PreferencesDto } from "@/shared/ipc/generated/PreferencesDto";
 import { AppIcons, appIconPicture } from "@/shared/ui/AppIcons";
 import { Checkbox } from "@/shared/ui/Checkbox";
+import { Colours, type ColoursWords } from "@/shared/ui/Colours";
 import { Button } from "@/shared/ui/primitives/button";
 
-/** What the second step says Lyonoyl Mail does for a person, in the order it is read. */
+/** What the onboarding says Lyonoyl Mail does for a person, in the order it is read. */
 const PROMISES: ReadonlyArray<TranslationKey> = [
   "onboarding.promiseLocal",
   "onboarding.promiseNoCode",
@@ -62,13 +66,42 @@ export function widestLine(list: HTMLElement): number {
 }
 
 /** How long it takes to go once it is finished, as long as the stylesheet's `duration-300`. */
+/** The onboarding's own words for the colours: like all its words, apart from the settings'. */
+const COLOURS_WORDS: ColoursWords = {
+  theme: "onboarding.theme",
+  themeHint: "onboarding.themeHint",
+  themes: {
+    system: "onboarding.themeSystem",
+    light: "onboarding.themeLight",
+    dark: "onboarding.themeDark",
+  },
+  darkColours: "onboarding.darkColours",
+  darkColoursHint: "onboarding.darkColoursHint",
+  lightColours: "onboarding.lightColours",
+  lightColoursHint: "onboarding.lightColoursHint",
+  schemes: {
+    graphite: "onboarding.schemeGraphite",
+    dracula: "onboarding.schemeDracula",
+    nord: "onboarding.schemeNord",
+    solarizedDark: "onboarding.schemeSolarized",
+    gruvboxDark: "onboarding.schemeGruvbox",
+    oneDark: "onboarding.schemeOneDark",
+    paper: "onboarding.schemePaper",
+    solarizedLight: "onboarding.schemeSolarized",
+    gruvboxLight: "onboarding.schemeGruvbox",
+    catppuccinLatte: "onboarding.schemeCatppuccinLatte",
+    rosePineDawn: "onboarding.schemeRosePineDawn",
+  },
+};
+
 const LEAVING_MS = 300;
 
 /**
- * What a person goes through before the window is theirs: a welcome, what Lyonoyl Mail protects
- * them from, the two questions it asks before anything leaves this device — whether anonymous
- * reports about failures may be shared, and whether a newer version may be looked for — and,
- * where the system lets a running application change its picture, which picture it wears.
+ * What a person goes through before the window is theirs: a welcome, the colours the window
+ * wears, what Lyonoyl Mail protects them from, the two questions it asks before anything leaves
+ * this device — whether anonymous reports about failures may be shared, and whether a newer version
+ * may be looked for — and, where the system lets a running application change its picture, which
+ * picture it wears.
  *
  * It covers the whole window, and the window is not seen until it is finished: there is no way to
  * leave it before the last step, by a cross or by Escape. Finished, it writes the answers and that it
@@ -140,10 +173,16 @@ export function Onboarding({
 }
 
 /**
- * The card and its steps: four, and a fifth for the picture where the system lets it be changed.
+ * The card and its steps: five, and a sixth for the picture where the system lets it be changed.
  *
- * The answers are written when it is finished and not before. Each box starts as the setting
- * stands, so going through it again changes nothing a person changed elsewhere.
+ * The answers to the two questions are written when it is finished and not before; the colours and
+ * the picture are put on the moment they are chosen, since the window and the Dock are where they
+ * are seen. Each box starts as the setting stands, so going through it again changes nothing a
+ * person changed elsewhere.
+ *
+ * The colours come second, so the steps after them are seen in the colours chosen. They are never
+ * last: the word that saving failed stands on the last step, and the colours, the tallest step,
+ * leave it no room in a window 640 pixels tall.
  *
  * Every step stands in the same place, and the card is as tall as the tallest of them: moving
  * between them changes what is in the card, never its size or where its buttons are. The picture
@@ -211,7 +250,7 @@ function Steps({
         if (current) setWearable(answer);
       })
       .catch(() => {
-        /* Not offered: the four steps stand as they are. */
+        /* Not offered: the steps every system has stand as they are. */
       });
     return () => {
       current = false;
@@ -228,6 +267,15 @@ function Steps({
       // Only the latest choice is let go of: an earlier answer arriving after it does not take
       // it off the screen.
       .finally(() => setChoosing((now) => (now === chosen ? null : now)));
+  }
+
+  // The colours are put on as the settings put them on: written the moment they are chosen, and the
+  // window wears what the core stored. A choice it could not keep changes nothing, and the control
+  // stays where it was.
+  function wearColours(change: Promise<PreferencesDto>) {
+    change.then(onChanged).catch(() => {
+      /* Not kept, so not worn: the core's word stands. */
+    });
   }
 
   function back() {
@@ -299,6 +347,23 @@ function Steps({
       ),
     },
     {
+      picture: "colours",
+      title: "onboarding.appearanceTitle",
+      content: (
+        // The settings' own controls, in words of its own: what is chosen here is found there.
+        <div className="flex w-full flex-col gap-6 text-start">
+          <Colours
+            preferences={preferences}
+            words={COLOURS_WORDS}
+            disabled={saving || leaving}
+            onTheme={(theme) => wearColours(setTheme(theme))}
+            onDarkScheme={(scheme) => wearColours(setDarkScheme(scheme))}
+            onLightScheme={(scheme) => wearColours(setLightScheme(scheme))}
+          />
+        </div>
+      ),
+    },
+    {
       picture: "private",
       title: "onboarding.privateTitle",
       content: (
@@ -326,7 +391,7 @@ function Steps({
       content: (
         <>
           <p className="max-w-md text-sm text-balance text-muted-foreground">
-            {t("settings.shareAnonymousDataHint")}
+            {t("onboarding.shareBody")}
           </p>
           <div className="text-start">
             <Checkbox
@@ -345,11 +410,11 @@ function Steps({
       content: (
         <>
           <p className="max-w-md text-sm text-balance text-muted-foreground">
-            {t("settings.checkForUpdatesHint")}
+            {t("onboarding.updatesBody")}
           </p>
           <div className="text-start">
             <Checkbox
-              label={t("settings.checkForUpdates")}
+              label={t("onboarding.checkForUpdates")}
               checked={lookForUpdates}
               disabled={saving}
               onChange={setLook}
@@ -372,7 +437,7 @@ function Steps({
                 </p>
                 <AppIcons
                   chosen={icon}
-                  labelledBy={titleOf(4)}
+                  labelledBy={titleOf(5)}
                   disabled={saving || leaving}
                   onChoose={wear}
                 />
@@ -497,7 +562,7 @@ function Steps({
   );
 }
 
-type PictureOf = "welcome" | "private" | "reports" | "updates";
+type PictureOf = "welcome" | "private" | "reports" | "updates" | "colours";
 
 /**
  * A picture for each step: a soft disc, a shape in the quiet colour, and its point in the palette's
@@ -578,6 +643,13 @@ function Picture({ of }: { of: PictureOf }) {
           />
           <path d="M8 16H3v5" className="stroke-primary" strokeWidth={1.25} />
         </g>
+      )}
+      {of === "colours" && (
+        // A disc half light and half dark, the way every system draws its appearance.
+        <>
+          <circle cx="48" cy="48" r="21" className="stroke-muted-foreground" />
+          <path d="M48 27a21 21 0 0 1 0 42Z" className="fill-primary stroke-primary" />
+        </>
       )}
     </svg>
   );
