@@ -25,6 +25,12 @@ struct Counting {
     letting_go: AtomicUsize,
     /// Whether each push sent a message, whose copy is then filed.
     sends: AtomicBool,
+    /// What each push brings to an end that a list shows: a message handed over, an instruction
+    /// refused for good.
+    settles: AtomicUsize,
+    /// How many copies each filing lets go of unfiled, its server taking none; with none, it files
+    /// a copy to be read back.
+    unfiled: AtomicUsize,
     filings: AtomicUsize,
     /// How many read-backs there had been when the copies were filed.
     read_backs_at_filing: AtomicUsize,
@@ -55,6 +61,7 @@ impl AccountPush for Counting {
             moved: self.moved.load(Ordering::SeqCst),
             more: done < self.more_until.load(Ordering::SeqCst),
             sent: self.sends.load(Ordering::SeqCst),
+            settled: self.settles.load(Ordering::SeqCst) as u32,
         })
     }
 
@@ -64,14 +71,20 @@ impl AccountPush for Counting {
             moved: false,
             more: false,
             sent: self.sends.load(Ordering::SeqCst),
+            settled: self.settles.load(Ordering::SeqCst) as u32,
         })
     }
 
-    fn file_copies(&self, _account_id: &str) -> Result<bool, AccountSyncError> {
+    fn file_copies(&self, _account_id: &str) -> Result<Pushed, AccountSyncError> {
         self.read_backs_at_filing
             .store(self.read_backs.load(Ordering::SeqCst), Ordering::SeqCst);
         self.filings.fetch_add(1, Ordering::SeqCst);
-        Ok(true)
+        let unfiled = self.unfiled.load(Ordering::SeqCst) as u32;
+        Ok(Pushed {
+            moved: unfiled == 0,
+            settled: unfiled,
+            ..Pushed::default()
+        })
     }
 
     fn read_back(&self, _account_id: &str) -> Result<ReadBack, AccountSyncError> {
@@ -358,12 +371,17 @@ async fn a_push_is_not_kept_waiting_by_a_round_over_other_accounts() {
     );
 
     let passes = Arc::new(HeldOpen::default());
-    let round = tokio::spawn(crate::infrastructure::schedule::one_round(
-        Arc::clone(&passes),
-        in_flight.clone(),
-        tokio::runtime::Handle::current(),
-        Arc::clone(&at_once),
-    ));
+    let round = tokio::spawn({
+        let round = crate::infrastructure::schedule::one_round(
+            Arc::clone(&passes),
+            in_flight.clone(),
+            tokio::runtime::Handle::current(),
+            crate::infrastructure::schedule::Places::new(Arc::clone(&at_once)),
+            Arc::new(|_: &str, _: AccountChanged| {}),
+        );
+        // To the end of its last pass, which is what "still running" asks about.
+        async move { round.await.ended().await }
+    });
     until(|| passes.begun.load(Ordering::SeqCst) == 4).await;
 
     pushes.please_push("acc-9");
@@ -446,6 +464,55 @@ async fn a_push_that_moved_nothing_reads_nothing_and_announces_nothing() {
     assert_eq!(
         *announced.lock().expect("test lock"),
         vec!["acc-1".to_owned()]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_push_brought_to_an_end_is_told_at_once_with_nothing_read_back() {
+    // A change of flags the server refused for good shows again as the server holds it, and a
+    // message handed over is no longer waiting. Neither moves mail, so nothing is read back that
+    // would tell the window, which goes on showing what was asked.
+    let push = Arc::new(Counting::default());
+    push.settles.store(1, Ordering::SeqCst);
+    let (pushes, announced) = pushing(&push, InFlight::default());
+
+    pushes.please_push("acc-1");
+    tokio::time::sleep(SETTLED).await;
+
+    assert_eq!(
+        push.read_backs(),
+        0,
+        "the account was read back for nothing"
+    );
+    assert_eq!(
+        *announced.lock().expect("test lock"),
+        vec!["acc-1".to_owned()],
+        "what the push settled was not told"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_let_go_with_no_copy_is_told() {
+    // Its server takes no copy, so the message leaves the folder for sent mail with nothing to
+    // stand in its place, and nothing is read back that would say so.
+    let push = Arc::new(Counting::default());
+    push.sends.store(true, Ordering::SeqCst);
+    push.unfiled.store(1, Ordering::SeqCst);
+    let (pushes, announced) = pushing(&push, InFlight::default());
+
+    pushes.please_push("acc-1");
+    until(|| push.filings.load(Ordering::SeqCst) == 1).await;
+    tokio::time::sleep(SETTLED).await;
+
+    assert_eq!(
+        push.read_backs(),
+        0,
+        "a copy that was never filed was read back"
+    );
+    assert_eq!(
+        *announced.lock().expect("test lock"),
+        vec!["acc-1".to_owned()],
+        "the message let go was not told"
     );
 }
 

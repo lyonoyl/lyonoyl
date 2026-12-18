@@ -13,11 +13,13 @@ pub mod fake_provider;
 pub mod html;
 pub mod http;
 pub mod imap;
+pub mod inbox_first;
 pub mod journal;
 pub mod mail_links;
 pub mod menu_bar;
 pub mod net;
 pub mod notification;
+pub mod one_behind;
 /// Unix only: Windows sets a process no limit of this kind.
 #[cfg(unix)]
 pub mod open_files;

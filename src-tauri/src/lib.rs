@@ -60,9 +60,9 @@ pub struct AppState {
     pub bell: crate::infrastructure::bell::Bell,
     /// Whether the window has the focus of the system, as its events last reported.
     ///
-    /// Read at the end of a round, on a background thread, which is why it is a flag here rather
-    /// than a question asked of the window: the window can only be asked from the thread that owns
-    /// it, and by then that thread is elsewhere.
+    /// Read when the bell has something to say, on a thread of its own, which is why it is a flag
+    /// here rather than a question asked of the window: the window can only be asked from the
+    /// thread that owns it, and by then that thread is elsewhere.
     pub attention: crate::infrastructure::attention::Focus,
     /// Passwords already read from this device's secret store this run. Shared with the background
     /// rounds, so the store is asked once per account rather than once per pass.

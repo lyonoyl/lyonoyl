@@ -1564,7 +1564,7 @@ pub fn start_background_sync(
         in_flight.clone(),
         runtime.clone(),
         Arc::clone(&at_once),
-        announcing(app, bell.clone()),
+        Arc::new(announcing(app, bell.clone())),
     );
 
     let pushes = crate::infrastructure::pushes::Pushes::start(
@@ -1681,7 +1681,7 @@ pub fn redraw_the_badge(app: &tauri::AppHandle) {
 /// Redraws the number on the icon off the thread that asked: one drawing at a time and one behind
 /// it, however fast the changes come, because the count is a walk over every inbox.
 pub fn redraw_the_badge_soon(app: &tauri::AppHandle) {
-    use crate::infrastructure::schedule::OneBehind;
+    use crate::infrastructure::one_behind::OneBehind;
 
     static DRAWING: OneBehind = OneBehind::new();
     if DRAWING.asked() {

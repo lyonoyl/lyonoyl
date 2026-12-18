@@ -9,7 +9,7 @@ use crate::application::error::UseCaseError;
 use crate::application::sync::SyncAccount;
 use crate::bootstrap::adapters;
 use crate::commands::error::{CommandError, ErrorCode};
-use crate::infrastructure::schedule::InboxFirst;
+use crate::infrastructure::inbox_first::InboxFirst;
 use crate::ports::account_sync::AccountChanged;
 use crate::read_model::mailboxes::MailboxReadModel;
 use crate::AppState;
@@ -200,14 +200,11 @@ pub async fn sync_account(
     // Through the function a round says it with, so the window reads again and the number on the
     // icon is redrawn with it: told only to the window, the list showed the new mail and the icon
     // kept the old count. What the inbox brought was said when it was written down, so this is the
-    // rest of it.
-    let rest = told.rest_of(AccountChanged {
-        arrived: pass.arrived,
-        updated: pass.updated,
-        removed: pass.removed,
-        ..AccountChanged::default()
-    });
-    if rest.arrived > 0 || rest.updated > 0 || rest.removed > 0 {
+    // rest of it, counted as a round counts it: a folder made or taken away, or a message read
+    // whole or forgotten, changes the window as much as mail does, and nothing after this pass
+    // would say so.
+    let rest = told.rest_of(pass.changed());
+    if rest.is_anything() {
         crate::bootstrap::mail_changed(&app, &told_about, rest.arrived, rest.updated, rest.removed);
     }
 

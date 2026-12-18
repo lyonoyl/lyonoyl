@@ -2471,6 +2471,56 @@ fn spend_numbers(address: &str, mailbox: &str, next: u32) {
     );
 }
 
+/// A pass over an account where nothing happened since the last one changes nothing the window is
+/// told of: not its mail, and not its folders, which it lists again on every pass.
+#[test]
+fn a_pass_after_one_that_read_everything_changes_nothing() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    let address = crate::infrastructure::imap::corpus_mailbox::holding_nothing("quiet-second-pass");
+    on_the_server(&["mailbox", "create", "-u", &address, "Kept"]);
+    save_into(&address, "Kept", &a_message("quiet-second-pass-only"));
+
+    let (passes, _) = passes_from_nothing(
+        "quiet-second-pass",
+        development_account("acc-1", &address),
+        factory(),
+        2,
+    );
+    let (first, second) = (passes[0].0, passes[1].0);
+
+    assert!(
+        first.folders > 1,
+        "the first pass missed a folder: {first:?}"
+    );
+    // The index this starts from holds the inbox already, as it was.
+    assert_eq!(
+        first.folders_changed,
+        first.folders - 1,
+        "a folder was not new to the first pass, or the inbox it had was"
+    );
+    assert_eq!(first.arrived, 1);
+    assert_eq!(
+        second.folders, first.folders,
+        "the second pass did not list the folders again"
+    );
+    assert_eq!(
+        (
+            second.folders_changed,
+            second.arrived,
+            second.updated,
+            second.removed,
+            second.forgotten,
+            second.bodies_read,
+        ),
+        (0, 0, 0, 0, 0, 0),
+        "the second pass changed something: {second:?}"
+    );
+}
+
 /// Numbers a folder has spent on mail that has since left it cost a first pass nothing: it reads all
 /// of a folder of a few messages and finishes one holding none, rather than leaving either to the
 /// reading further back, five hundred numbers a pass.

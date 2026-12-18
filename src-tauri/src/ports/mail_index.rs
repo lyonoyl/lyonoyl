@@ -92,6 +92,17 @@ pub struct FolderRecord {
     pub role: FolderRole,
 }
 
+/// What recording a listing did to an account's mailboxes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordedFolders {
+    /// Every mailbox the listing held, in the order the server listed them, with the identifier it
+    /// is stored under.
+    pub folders: Vec<(String, FolderId)>,
+    /// How many mailboxes it made, took away, or gave another role: what the sidebar has to be told
+    /// of, and none when the account's mailboxes are as they were.
+    pub changed: u32,
+}
+
 /// A folder as this device has it recorded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KnownFolder {
@@ -143,7 +154,7 @@ pub trait KnownFolders: Send + Sync {
 /// The write side of the mail index.
 pub trait MailIndex: Send + Sync {
     /// Records the mailboxes an account has, as the server listed them, and answers with the
-    /// identifier of each.
+    /// identifier of each and how many of them changed.
     ///
     /// The listing is whole: one cut short is no listing at all, refused before it reaches here. So
     /// a mailbox this device has and the listing does not hold is one the server no longer has —
@@ -157,7 +168,7 @@ pub trait MailIndex: Send + Sync {
         &self,
         account: i64,
         folders: &[FolderRecord],
-    ) -> Result<Vec<(String, FolderId)>, MailIndexError>;
+    ) -> Result<RecordedFolders, MailIndexError>;
 
     fn folder_state(&self, folder_id: FolderId) -> Result<FolderSyncState, MailIndexError>;
 
@@ -278,5 +289,11 @@ pub trait MailIndex: Send + Sync {
     /// move whose destination has not been read, finds it again under the same name only while
     /// the index still has that name. So is a message a row it names handed its copies to, which
     /// is the message the queue means by that row.
-    fn forget_the_unplaced(&self, account: i64, named: &[MessageId]) -> Result<(), MailIndexError>;
+    ///
+    /// Answers with how many it forgot.
+    fn forget_the_unplaced(
+        &self,
+        account: i64,
+        named: &[MessageId],
+    ) -> Result<usize, MailIndexError>;
 }

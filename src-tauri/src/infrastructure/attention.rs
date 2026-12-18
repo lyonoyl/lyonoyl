@@ -5,8 +5,9 @@ use crate::ports::attention::Attention;
 
 /// What the windowing system last said about the focus.
 ///
-/// A flag rather than a question asked on demand, because the answer is needed on a background
-/// thread at the end of a round and the window can only be asked from the thread that owns it.
+/// A flag rather than a question asked on demand, because the answer is needed on the bell's own
+/// thread, when it has something to say, and the window can only be asked from the thread that
+/// owns it.
 /// The events write it; everything else reads it.
 #[derive(Clone, Default)]
 pub struct Focus {

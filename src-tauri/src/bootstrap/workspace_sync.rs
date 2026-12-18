@@ -424,22 +424,17 @@ impl WorkspaceSync {
         }
 
         Ok(ReadBack {
-            changed: changed_by(&pass),
+            changed: pass.changed(),
             let_go: pass.operations_found,
         })
     }
 }
 
-/// What a pass changed, as the window is told it.
-fn changed_by(pass: &crate::application::sync::AccountPass) -> AccountChanged {
-    AccountChanged {
-        arrived: pass.arrived,
-        updated: pass.updated,
-        removed: pass.removed,
-        folders: pass.folders,
-        bodies_read: pass.bodies_read,
-        unseen_in_inbox: pass.unseen_in_inbox,
-    }
+/// What a push brought to an end that a list shows, with nothing read for it: a message handed
+/// over, given back to the drafts or let go without its copy, and an instruction refused for good,
+/// a change of flags let go or a filing stopped.
+fn settled_by(carried: &Applied, delivered: &Delivered) -> u32 {
+    carried.let_go + carried.conflicted + delivered.sent + delivered.given_back + delivered.unfiled
 }
 
 impl AccountPush for WorkspaceSync {
@@ -451,6 +446,7 @@ impl AccountPush for WorkspaceSync {
             moved: carried.relocated > 0,
             more: carried.more(),
             sent: handed_over.sent > 0,
+            settled: settled_by(&carried, &handed_over),
         })
     }
 
@@ -461,13 +457,18 @@ impl AccountPush for WorkspaceSync {
             moved: false,
             more: false,
             sent: handed_over.sent > 0,
+            settled: settled_by(&Applied::default(), &handed_over),
         })
     }
 
-    fn file_copies(&self, account_id: &str) -> Result<bool, AccountSyncError> {
+    fn file_copies(&self, account_id: &str) -> Result<Pushed, AccountSyncError> {
         let filed = self.file_what_went_out(account_id)?;
         wrote_down_a_round(&*crate::infrastructure::journal::journal(), filed);
-        Ok(filed.filed + filed.found > 0)
+        Ok(Pushed {
+            moved: filed.filed + filed.found > 0,
+            settled: settled_by(&Applied::default(), &filed),
+            ..Pushed::default()
+        })
     }
 
     fn read_back(&self, account_id: &str) -> Result<ReadBack, AccountSyncError> {
@@ -549,6 +550,7 @@ impl WorkspaceSync {
         // On a conversation of its own, signed out of when it is done: no round follows it to take
         // up a kept one, and what the pushes keep is theirs.
         let (carried, handed_over) = self.push_now(account_id, number, None);
+        let mut settled = settled_by(&carried, &handed_over);
 
         // What that moved, read back at once rather than a round later — and so are copies just
         // filed in the folder for sent mail; and what was waiting for that read, carried out behind
@@ -559,21 +561,23 @@ impl WorkspaceSync {
             if let Ok(read) = self.read_back_now(account_id, number) {
                 again = read;
                 if read.let_go > 0 {
-                    self.push_now(account_id, number, None);
+                    let (carried, handed_over) = self.push_now(account_id, number, None);
+                    settled += settled_by(&carried, &handed_over);
                 }
             }
         }
 
         a_pass_ended(&self.profile, account_id, Ok(()));
 
-        let read = changed_by(&pass);
+        let read = pass.changed();
         Ok(AccountChanged {
             arrived: read.arrived + again.changed.arrived,
             updated: read.updated + again.changed.updated,
             removed: read.removed + again.changed.removed,
-            folders: read.folders,
+            folders: read.folders + again.changed.folders,
             bodies_read: read.bodies_read + again.changed.bodies_read,
             unseen_in_inbox: read.unseen_in_inbox + again.changed.unseen_in_inbox,
+            settled,
         })
     }
 }
@@ -1205,6 +1209,65 @@ mod tests {
         );
     }
 
+    /// A message a round gives back to the drafts is told, though nothing is read for it: the folder
+    /// for sent mail loses its row and the drafts gain one, and a window never told goes on showing
+    /// the message on its way.
+    #[test]
+    fn a_round_tells_of_a_message_it_gave_back_to_the_drafts() {
+        if !crate::testing::dev_mail_server::answering() {
+            eprintln!("the development mail server is not running; skipping");
+            return;
+        }
+        let sent = SentHere::on_the_development_server("round-gives-back");
+        // Taken and never answered for: a message a round left unfinished, which none tries again.
+        sent.profile
+            .get()
+            .expect("a connection")
+            .execute(
+                "UPDATE outbox SET state = 'sending', accepted_at = NULL WHERE id = ?1",
+                [sent.id],
+            )
+            .expect("left unfinished");
+
+        let changed = AccountSync::sync(&*sent.sync, "acc-1").expect("the round runs");
+
+        assert_eq!(sent.left(), 0, "the message stayed in the outbox");
+        assert_eq!(changed.settled, 1, "the message given back was not told");
+    }
+
+    /// A push and a handing over alone tell of a message they gave back to the drafts, as a round
+    /// does.
+    #[test]
+    fn a_push_and_a_handing_over_tell_of_a_message_they_gave_back() {
+        if !crate::testing::dev_mail_server::answering() {
+            eprintln!("the development mail server is not running; skipping");
+            return;
+        }
+        for (name, by_a_push) in [("push-gives-back", true), ("hand-over-gives-back", false)] {
+            let sent = SentHere::on_the_development_server(name);
+            sent.profile
+                .get()
+                .expect("a connection")
+                .execute(
+                    "UPDATE outbox SET state = 'sending', accepted_at = NULL WHERE id = ?1",
+                    [sent.id],
+                )
+                .expect("left unfinished");
+
+            let pushed = match by_a_push {
+                true => AccountPush::push(&*sent.sync, "acc-1"),
+                false => AccountPush::hand_over(&*sent.sync, "acc-1"),
+            }
+            .expect("the outbox is handed over");
+
+            assert_eq!(sent.left(), 0, "{name}: the message stayed in the outbox");
+            assert_eq!(
+                pushed.settled, 1,
+                "{name}: the message given back was not told"
+            );
+        }
+    }
+
     /// A round files the copy of a message its server took, and reads the account back before it
     /// ends, so the message goes from this device in the same round rather than the next.
     #[test]
@@ -1330,6 +1393,34 @@ mod tests {
     }
 
     /// Every stop reaches the log as a word, and none of them arrives as the catch-all by accident.
+    #[test]
+    fn what_a_push_settled_is_what_a_list_shows_and_nothing_else() {
+        // Each count its own power of two, so a sum that takes one too many or one too few is
+        // another number.
+        let carried = Applied {
+            carried_out: 1 << 0,
+            deferred: 1 << 1,
+            conflicted: 1 << 2,
+            let_go: 1 << 3,
+            relocated: 1 << 4,
+            handed: 1 << 5,
+            ..Applied::default()
+        };
+        let delivered = Delivered {
+            given_back: 1 << 6,
+            sent: 1 << 7,
+            filed: 1 << 8,
+            found: 1 << 9,
+            unfiled: 1 << 10,
+            waiting: 1 << 11,
+        };
+
+        assert_eq!(
+            settled_by(&carried, &delivered),
+            (1 << 2) + (1 << 3) + (1 << 6) + (1 << 7) + (1 << 10)
+        );
+    }
+
     #[test]
     fn each_reason_a_person_is_given_has_its_own_word() {
         for (why, said, written) in [
