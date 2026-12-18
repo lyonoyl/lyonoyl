@@ -91,6 +91,26 @@ pub fn may_be_changed(role: FolderRole) -> bool {
     role == FolderRole::Custom
 }
 
+/// What the folder archiving files mail in may be for, for a caller that asks an account for its
+/// folders by what they are for. `archive_among` chooses between them.
+pub const ARCHIVE_ROLES: [FolderRole; 2] = [FolderRole::Archive, FolderRole::AllMail];
+
+/// Where archiving files an account's mail, among its folders and what each is for: the folder it
+/// marks `\Archive`, or where it marks none, the one it marks `\All`. Gmail marks no archive, and
+/// its own archiving is a message leaving the inbox and staying in All Mail, which a move into All
+/// Mail is. Nothing for an account that marks neither.
+pub fn archive_among<F>(folders: impl IntoIterator<Item = (F, FolderRole)>) -> Option<F> {
+    let mut all_mail = None;
+    for (folder, role) in folders {
+        match role {
+            FolderRole::Archive => return Some(folder),
+            FolderRole::AllMail if all_mail.is_none() => all_mail = Some(folder),
+            _ => {}
+        }
+    }
+    all_mail
+}
+
 /// The longest name a person may give a folder here.
 ///
 /// Counted in characters, as a group's name is. Far past what a sidebar shows, and short enough that
@@ -242,6 +262,26 @@ mod tests {
             role_of_mailbox("Отправленные", FolderRole::Custom),
             FolderRole::Custom
         );
+    }
+
+    #[test]
+    fn mail_is_archived_in_the_archive_or_where_an_account_marks_none_in_all_mail() {
+        use FolderRole::{AllMail, Archive, Custom, Inbox, Trash};
+
+        assert_eq!(
+            archive_among([(1, Inbox), (2, AllMail), (3, Archive)]),
+            Some(3)
+        );
+        assert_eq!(archive_among([(1, Archive), (2, AllMail)]), Some(1));
+        assert_eq!(
+            archive_among([(1, Inbox), (2, AllMail), (3, Trash)]),
+            Some(2)
+        );
+        assert_eq!(archive_among([(1, Inbox), (2, Trash), (3, Custom)]), None);
+        assert_eq!(archive_among::<u8>([]), None);
+        for role in ARCHIVE_ROLES {
+            assert_eq!(archive_among([(7, Inbox), (8, role)]), Some(8), "{role:?}");
+        }
     }
 
     #[test]

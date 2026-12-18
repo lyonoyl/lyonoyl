@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   LONGEST_FOLDER_NAME,
+  archiveFor,
   folderBadge,
   unreadBadge,
   whereItCanGo,
@@ -91,6 +92,7 @@ describe("what a folder shows beside its name", () => {
 describe("counts with what a person marked laid over them", () => {
   const counted = (): AccountNodeDto[] => [
     {
+      archive: null,
       place: 0,
       accountId: "acc-1",
       email: "zeta@example.com",
@@ -188,6 +190,27 @@ describe("counts with what a person marked laid over them", () => {
     expect(withReadChanges(accounts, [change("1", -1, 50)], 100)).toBe(
       accounts,
     );
+  });
+});
+
+describe("where archiving files a message", () => {
+  // As the core tells it for each account: here the first archives into its folder 2, as Gmail's
+  // All Mail is, and the second marks nowhere.
+  const tree = {
+    accounts: [
+      { folders: [{ folderId: "1" }, { folderId: "2" }], archive: "2" },
+      { folders: [{ folderId: "11" }], archive: null },
+    ],
+  } as unknown as Parameters<typeof archiveFor>[0];
+
+  it("answers with what the core told of the account the folder is in", () => {
+    expect(archiveFor(tree, "1")).toBe("2");
+    expect(archiveFor(tree, "2")).toBe("2");
+    expect(archiveFor(tree, "11")).toBeNull();
+  });
+
+  it("answers nothing for a folder no account here holds", () => {
+    expect(archiveFor(tree, "99")).toBeNull();
   });
 });
 

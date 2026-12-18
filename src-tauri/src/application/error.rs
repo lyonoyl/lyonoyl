@@ -99,9 +99,10 @@ pub enum UseCaseError {
     /// kept, or what has already been sent.
     #[error("messages cannot be filed in that folder")]
     FolderCannotReceive,
-    /// The account's server marks no folder as the one it keeps archived mail in, so there is
-    /// nowhere to archive to; a folder merely called Archive is not one this build guesses at.
-    #[error("the account marks no folder as its archive")]
+    /// The account's server marks neither a folder it keeps archived mail in nor one holding all
+    /// its mail, so there is nowhere to archive to; a folder merely called Archive is not one this
+    /// build guesses at.
+    #[error("the account marks neither an archive nor All Mail")]
     NoArchive,
     /// Throwing away for good asked of a message that is not in its account's trash, which is the
     /// one place a way back is given up on purpose.

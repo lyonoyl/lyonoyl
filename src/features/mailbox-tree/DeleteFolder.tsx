@@ -116,7 +116,7 @@ export function DeleteFolder({
         <FolderRefusal refusal={refusal} onReconnect={onReconnect} />
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <SendButton variant="destructive" ready={named} waiting={busy}>
+        <SendButton variant="danger" ready={named} waiting={busy}>
           {t("folder.delete")}
         </SendButton>
         <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>

@@ -737,7 +737,7 @@ export function Composer({
           </Button>
           <Button
             type="button"
-            variant="destructive"
+            variant="danger"
             onClick={() => leave(false)}
           >
             {t("compose.discardIt")}
@@ -772,7 +772,7 @@ export function Composer({
 
   return (
     <form
-      className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-4 p-6"
+      className="pane-column flex min-h-0 w-full flex-1 flex-col gap-4 py-6 [--column:48rem] [--gutter:1.5rem]"
       onSubmit={(event) => {
         event.preventDefault();
         send();

@@ -1,7 +1,9 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
+
+import { buttonVariants } from "@/shared/ui/primitives/button";
 
 /**
  * The schemes the interface offers and the palettes the stylesheet defines have to be the same set.
@@ -198,28 +200,110 @@ describe("the palettes keep text readable", () => {
     }
   });
 
-  // The chosen light palettes keep the rest as well: text on a button, quieter text on a lit row,
-  // and an error said in red. Paper and the dark ones are kept as they have always been worn, and
-  // as their projects publish them.
-  const AND_ON_LIGHT = [
+  // And the rest: text on a button, quieter text on a lit row, and red wherever it is drawn — the
+  // page, a card, a menu, the column of mailboxes, a lit row, a menu's lit item, and a button that
+  // does damage at rest and pointed at. Every palette, its project's or this application's own.
+  const AND_ON = [
     ["primary-foreground", "primary"],
     ["sidebar-primary-foreground", "sidebar-primary"],
     ["muted-foreground", "muted"],
+    ["muted-foreground", "accent"],
+    ["muted-foreground", "sidebar-accent"],
+    ["muted-foreground", "secondary"],
     ["destructive", "background"],
+    ["destructive", "card"],
+    ["destructive", "popover"],
+    ["destructive", "sidebar"],
+    ["destructive", "secondary"],
+    ["destructive", "muted"],
+    ["destructive", "accent"],
+    ["destructive", "sidebar-accent"],
   ] as const;
 
-  it.each(
-    palettes().filter(
-      ([name]) =>
-        name !== SIDES[1].plain && SIDES[1].known.includes(name as never),
-    ),
-  )("%s, every pair", (_name, palette) => {
-    for (const [text, ground] of AND_ON_LIGHT) {
+  it.each(palettes())("%s, every pair", (_name, palette) => {
+    for (const [text, ground] of AND_ON) {
       const measured = contrast(palette.get(text)!, palette.get(ground)!);
       expect(
         measured,
         `${text} on ${ground} is ${measured.toFixed(2)}`,
       ).toBeGreaterThanOrEqual(READABLE);
     }
+    // A button that does damage, pointed at: the stylesheet lights it as the secondary one is lit.
+    const lit = mixed(palette.get("secondary")!, palette.get("foreground")!, 0.05);
+    const measured = contrast(palette.get("destructive")!, lit);
+    expect(
+      measured,
+      `destructive on a lit button is ${measured.toFixed(2)}`,
+    ).toBeGreaterThanOrEqual(READABLE);
+  });
+
+  it("draws a button that does damage on the grounds measured above", () => {
+    const classes = buttonVariants({ variant: "danger" }).split(" ");
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        "bg-secondary",
+        "text-destructive",
+        "hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)]",
+      ]),
+    );
+    expect(classes.filter((one) => one.includes("bg-destructive"))).toEqual([]);
+  });
+
+  it("draws no red words on a wash of their own red, where no red of any palette reads", () => {
+    // shadcn's `destructive` button and menu item wash their own red under red words. What does
+    // damage is drawn by the `danger` button and the item `DangerMenuItem` makes of the menu's,
+    // and nothing else in the window washes red under its words.
+    const washed = sources(join(root, "src")).filter((file) => {
+      if (file.includes(join("shared", "ui", "primitives"))) return false;
+      const code = readFileSync(file, "utf8");
+      const asShipped =
+        /variant(=|: )"destructive"/.test(code) &&
+        !file.endsWith(join("shared", "ui", "DangerMenuItem.tsx"));
+      return asShipped || /bg-destructive/.test(code);
+    });
+    expect(washed).toEqual([]);
   });
 });
+
+/** Every source file of the window under `directory`, its tests left out. */
+function sources(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) return sources(path);
+    return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
+  });
+}
+
+/** Two colours mixed as `color-mix(in oklch, …)` mixes them, written as `luminance` reads one. */
+function mixed(one: string, other: string, share: number): string {
+  const [l1, c1, h1] = oklchOf(one);
+  const [l2, c2, h2] = oklchOf(other);
+  // A grey has no hue, and the mix takes the other colour's.
+  const from = c1 < 1e-4 ? h2 : h1;
+  const to = c2 < 1e-4 ? h1 : h2;
+  const turn = ((((to - from) % 360) + 540) % 360) - 180;
+  const hue = (from + turn * share + 360) % 360;
+  return `oklch(${l1 + (l2 - l1) * share} ${c1 + (c2 - c1) * share} ${hue})`;
+}
+
+/** A colour as `oklch()` numbers, from either way the stylesheet writes one. */
+function oklchOf(colour: string): [number, number, number] {
+  const written = /^oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)$/.exec(colour);
+  if (written) return [Number(written[1]), Number(written[2]), Number(written[3])];
+  const hex = /^#([0-9a-f]{6})$/i.exec(colour);
+  if (!hex) throw new Error(`not a colour this test reads: ${colour}`);
+  const [r, g, b] = [0, 2, 4].map((at) => {
+    const channel = parseInt(hex[1].slice(at, at + 2), 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const bb = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    Math.hypot(a, bb),
+    ((Math.atan2(bb, a) * 180) / Math.PI + 360) % 360,
+  ];
+}

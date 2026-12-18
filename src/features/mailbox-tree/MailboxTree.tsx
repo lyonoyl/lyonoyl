@@ -440,6 +440,13 @@ export function MailboxTree({
     const added = accounts.find((one) => one.accountId === openInboxOf);
     if (added === undefined) return;
 
+    // Connected again through its own screen, where the line asking to sign it in again or to type
+    // its password sent the person. What the last press of refresh said about the account was said
+    // of it as it stood before; left standing, it would go on asking after it was done.
+    setSyncFailure((failure) =>
+      failure?.accountId === added.accountId ? null : failure,
+    );
+
     const inbox = inboxOf(added);
     onSelect(
       inbox
@@ -748,6 +755,17 @@ export function MailboxTree({
     void sync(accounts);
   };
 
+  // Said only about an account the sidebar still holds. One removed since leaves nobody to sign in
+  // again and nothing to name it by but its number, which nobody has ever been shown.
+  const failedAccount =
+    syncFailure === null
+      ? undefined
+      : accounts.find((one) => one.accountId === syncFailure.accountId);
+  const failure: Failure | null =
+    syncFailure !== null && failedAccount !== undefined
+      ? { account: failedAccount, error: syncFailure.error }
+      : null;
+
   return (
     <FocusFallback value={focusSelected}>
       <div
@@ -807,16 +825,14 @@ export function MailboxTree({
           {syncing ? t("shell.refreshing") : ""}
         </span>
 
-        {syncFailure &&
+        {failure &&
           (folded ? (
             <div role="alert">
               <RailButton
-                label={failureSentence(syncFailure, accounts, t)}
+                label={failureSentence(failure, t)}
                 // The sentences about signing in again name the account themselves.
                 hints={
-                  asksToSignInAgain(syncFailure.error)
-                    ? []
-                    : [emailOf(syncFailure.accountId, accounts)]
+                  asksToSignInAgain(failure.error) ? [] : [failure.account.email]
                 }
                 tone="alert"
                 onClick={() => onUnfold?.()}
@@ -825,12 +841,7 @@ export function MailboxTree({
               </RailButton>
             </div>
           ) : (
-            <SyncFailure
-              failure={syncFailure}
-              accounts={accounts}
-              onReconnect={onReconnect}
-              t={t}
-            />
+            <SyncFailure failure={failure} onReconnect={onReconnect} t={t} />
           ))}
 
         {/* The one part of the column that scrolls, and it scrolls because a handful of mailboxes
@@ -938,30 +949,26 @@ export function MailboxTree({
 /// thing to do, and nothing else will do it. Everything else is a sentence.
 function SyncFailure({
   failure,
-  accounts,
   onReconnect,
   t,
 }: {
-  failure: { accountId: string; error: CommandError };
-  accounts: AccountNodeDto[];
+  failure: Failure;
   onReconnect: (accountId: string, toSignInAgain?: boolean) => void;
   t: Translator;
 }) {
-  const email = emailOf(failure.accountId, accounts);
-
   if (asksToSignInAgain(failure.error)) {
     return (
       <div role="alert" className="flex flex-col items-start gap-1 px-2">
         <span className="text-xs text-muted-foreground">
-          {failureSentence(failure, accounts, t)}
+          {failureSentence(failure, t)}
         </span>
         <Button
           type="button"
           variant="outline"
           size="xs"
-          onClick={() => onReconnect(failure.accountId, true)}
+          onClick={() => onReconnect(failure.account.accountId, true)}
         >
-          {signsInThroughTheBrowser(failure.accountId, accounts)
+          {throughTheBrowser(failure.account.signsIn)
             ? t("account.reconnectSignIn")
             : t("account.reconnect")}
         </Button>
@@ -971,26 +978,13 @@ function SyncFailure({
 
   return (
     <p role="alert" className="px-2 text-xs text-destructive">
-      {email}: {failureSentence(failure, accounts, t)}
+      {failure.account.email}: {failureSentence(failure, t)}
     </p>
   );
 }
 
-/** Whether the account a failure is about signs in through the browser rather than with a password. */
-function signsInThroughTheBrowser(
-  accountId: string,
-  accounts: AccountNodeDto[],
-): boolean {
-  const account = accounts.find((one) => one.accountId === accountId);
-  return account !== undefined && throughTheBrowser(account.signsIn);
-}
-
-/** The address of the account a failure is about, or what it is known by where it is gone. */
-function emailOf(accountId: string, accounts: AccountNodeDto[]): string {
-  return (
-    accounts.find((one) => one.accountId === accountId)?.email ?? accountId
-  );
-}
+/** A failure the sidebar says, with the account it is about as the sidebar holds it now. */
+type Failure = { account: AccountNodeDto; error: CommandError };
 
 /**
  * The two failures a person can do something about, and they are one thing to do. A password
@@ -1004,19 +998,12 @@ function asksToSignInAgain(error: CommandError): boolean {
 }
 
 /** What a failure is said as, the same in the open sidebar and in the hint of the folded one. */
-function failureSentence(
-  failure: { accountId: string; error: CommandError },
-  accounts: AccountNodeDto[],
-  t: Translator,
-): string {
-  const email = emailOf(failure.accountId, accounts);
+function failureSentence(failure: Failure, t: Translator): string {
+  const { email, signsIn } = failure.account;
 
   // No password to speak of: what it signed in with is gone or no longer let in, and which of the
   // two changes nothing about what to do.
-  if (
-    asksToSignInAgain(failure.error) &&
-    signsInThroughTheBrowser(failure.accountId, accounts)
-  )
+  if (asksToSignInAgain(failure.error) && throughTheBrowser(signsIn))
     return t("account.signInLapsed", { email });
   if (failure.error.code === "credentialsMissing")
     return t("account.noPassword", { email });

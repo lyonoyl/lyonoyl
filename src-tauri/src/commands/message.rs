@@ -113,6 +113,10 @@ pub struct MessageDetailsDto {
     pub addressed_to_more: bool,
     /// Every folder the message appears in.
     pub placements: Vec<MessagePlacementDto>,
+    /// Where archiving would file it: its account's archive, or All Mail where the account marks
+    /// none, as on Gmail, and nothing where it marks neither. Told rather than worked out from the
+    /// folders, as `can_receive` is: the press files into the folder named here.
+    pub archive: Option<FolderIdDto>,
 }
 
 impl From<BodyState> for BodyStateDto {
@@ -162,6 +166,9 @@ impl MessageDetailsDto {
                 .into_iter()
                 .map(MessagePlacementDto::from)
                 .collect(),
+            archive: details
+                .archive
+                .map(|folder| FolderIdDto(folder.get().to_string())),
         })
     }
 }
@@ -500,6 +507,7 @@ mod tests {
             named: None,
             chain: Vec::new(),
             placements: Vec::new(),
+            archive: None,
         }
     }
 

@@ -3,7 +3,7 @@ use rusqlite::OptionalExtension;
 use crate::infrastructure::sqlite::connection::SqlitePool;
 use crate::infrastructure::sqlite::message_bodies::going_by;
 use crate::read_model::list::ReadModelError;
-use lyonoyl_domain::folder::FolderRole;
+use lyonoyl_domain::folder::{archive_among, FolderRole, ARCHIVE_ROLES};
 use lyonoyl_domain::message::{BodyState, Flags, FolderId, MessageId, Uid, UidValidity};
 
 /// Where a message sits, as the reading pane shows it.
@@ -39,6 +39,9 @@ pub struct MessageDetails {
     pub chain: Vec<String>,
     /// Every folder the message appears in. One message, many folders.
     pub placements: Vec<Placement>,
+    /// Where archiving would file it: its account's archive, or All Mail where the account marks
+    /// none, and nothing where it marks neither.
+    pub archive: Option<FolderId>,
 }
 
 /// A column holding a list back into the list it holds.
@@ -269,6 +272,24 @@ impl MessageReadModel {
             });
         }
 
+        let mut statement = connection
+            .prepare("SELECT id, role FROM folders WHERE role IN (?1, ?2)")
+            .map_err(|_| ReadModelError::Unavailable)?;
+        let marked = statement
+            .query_map(ARCHIVE_ROLES.map(FolderRole::stored), |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+            })
+            .map_err(|_| ReadModelError::Unavailable)?
+            .map(|row| {
+                let (folder_id, role) = row.map_err(|_| ReadModelError::Unavailable)?;
+                let folder_id = u64::try_from(folder_id)
+                    .ok()
+                    .and_then(|value| FolderId::new(value).ok())
+                    .ok_or(ReadModelError::Corrupted)?;
+                Ok((folder_id, FolderRole::from_stored(role)))
+            })
+            .collect::<Result<Vec<_>, ReadModelError>>()?;
+
         Ok(Some(MessageDetails {
             named,
             chain: split(chain),
@@ -283,6 +304,7 @@ impl MessageReadModel {
             unread: Flags::from_bits(u32::try_from(flags).unwrap_or(0)).is_unread(),
             body_state: BodyState::from_stored(body_state),
             placements,
+            archive: archive_among(marked),
         }))
     }
 }
@@ -319,6 +341,26 @@ mod tests {
         assert_eq!(details.size, Some(2049));
         assert_eq!(details.placements.len(), 1);
         assert_eq!(details.placements[0].folder_role, FolderRole::Inbox);
+    }
+
+    #[test]
+    fn says_where_archiving_would_file_the_message() {
+        // Nowhere for an account that marks neither; All Mail for one that marks no archive, as
+        // Gmail's own archiving files there; the archive for one that marks both.
+        let db = SeededIndex::with("message-archive", folder(1), 1);
+        let archive = || {
+            MessageReadModel::new(db.pool.clone())
+                .get_message(message(1))
+                .expect("readable")
+                .expect("the message is in the index")
+                .archive
+        };
+
+        assert_eq!(archive(), None);
+        db.add_folder(2, "[Gmail]/All Mail", FolderRole::AllMail);
+        assert_eq!(archive(), Some(folder(2)));
+        db.add_folder(3, "Archive", FolderRole::Archive);
+        assert_eq!(archive(), Some(folder(3)));
     }
 
     /// Puts one message in the index the way a pass does, with what it said about its conversation.

@@ -1,5 +1,5 @@
 import { ArrowLeft, X } from "lucide-react";
-import type { ReactNode, RefObject } from "react";
+import type { CSSProperties, ReactNode, RefObject } from "react";
 
 import { leaveScreen } from "@/app/leave-screen";
 import { systemHere, type System } from "@/shared/platform";
@@ -74,6 +74,12 @@ export function ScreenPane({
   inFront?: boolean;
   children: ReactNode;
 }) {
+  // How far in from each side the corner controls reach, for the screen's column to keep clear of
+  // them: in the order they stand from that side's edge.
+  const corners =
+    system === "mac"
+      ? { start: reach([onClose, onBack]), end: reach([]) }
+      : { start: reach([onBack]), end: reach([onClose]) };
   const back = (
     <div className="p-3">
       {onBack && (
@@ -116,6 +122,12 @@ export function ScreenPane({
       ref={paneRef}
       tabIndex={-1}
       hidden={!inFront}
+      style={
+        {
+          "--corner-start": corners.start,
+          "--corner-end": corners.end,
+        } as CSSProperties
+      }
       className={
         inFront
           ? "flex min-h-0 flex-1 flex-col overflow-y-auto outline-none"
@@ -152,3 +164,21 @@ export function ScreenPane({
     </section>
   );
 }
+
+/**
+ * How far in from its side a row of corner places reaches, past the last that holds a control and
+ * the gap after it. A place is `p-3` around a `size-7` button, and keeps its padding when it holds
+ * nothing.
+ */
+function reach(places: unknown[]): string {
+  let at = 0;
+  let past = 0;
+  for (const holds of places) {
+    at += holds ? PLACE_WITH_A_CONTROL : EMPTY_PLACE;
+    if (holds) past = at;
+  }
+  return `${past}rem`;
+}
+
+const EMPTY_PLACE = 1.5;
+const PLACE_WITH_A_CONTROL = 3.25;

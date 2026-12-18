@@ -44,6 +44,7 @@ const FOLDERS = {
       signsIn: "password" as const,
       answered: true,
       unread: 0,
+      archive: null,
       folders: [
         {
           folderId: "1",

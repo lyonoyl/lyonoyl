@@ -165,20 +165,18 @@ export function roleIn(
 }
 
 /**
- * Whether the account a folder is in keeps finished mail in a folder of its own, which is where
- * archiving files a message. An account that marks none, as every Gmail account, has nowhere to
- * archive to.
+ * Where archiving files the mail of the account a folder is in, as the core tells it: the account's
+ * archive, or where it marks none, the folder holding all its mail, as Gmail's own archiving files
+ * there. Nothing for an account that marks neither, and for a folder no account here holds.
  */
-export function keepsArchive(
-  tree: { accounts: Pick<AccountNodeDto, "folders">[] },
+export function archiveFor(
+  tree: { accounts: Pick<AccountNodeDto, "folders" | "archive">[] },
   folderId: FolderIdDto,
-): boolean {
+): FolderIdDto | null {
   return (
-    tree.accounts
-      .find((account) =>
-        account.folders.some((folder) => folder.folderId === folderId),
-      )
-      ?.folders.some((folder) => folder.role === "archive") ?? false
+    tree.accounts.find((account) =>
+      account.folders.some((folder) => folder.folderId === folderId),
+    )?.archive ?? null
   );
 }
 

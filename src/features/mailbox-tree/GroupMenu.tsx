@@ -7,6 +7,7 @@ import {
   sortAccountGroup,
 } from "@/shared/ipc/client";
 import type { SortingDto } from "@/shared/ipc/generated/SortingDto";
+import { DangerMenuItem } from "@/shared/ui/DangerMenuItem";
 import { RemoveGroup } from "@/shared/ui/RemoveGroup";
 import { RenameGroup } from "@/shared/ui/RenameGroup";
 import {
@@ -124,14 +125,13 @@ export function GroupMenu({
           </ContextMenuItem>
 
           <ContextMenuSeparator />
-          <ContextMenuItem
-            variant="destructive"
+          <DangerMenuItem
             onSelect={() => {
               chosen.current = "remove";
             }}
           >
             {t("group.menuRemove")}
-          </ContextMenuItem>
+          </DangerMenuItem>
         </ContextMenuContent>
       </ContextMenu>
 
