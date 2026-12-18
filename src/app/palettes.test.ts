@@ -16,10 +16,8 @@ import { buttonVariants } from "@/shared/ui/primitives/button";
 
 const root = join(__dirname, "..", "..");
 const CSS = readFileSync(join(root, "src", "index.css"), "utf8");
-const SCREEN = readFileSync(
-  join(root, "src", "features", "settings", "SettingsScreen.tsx"),
-  "utf8",
-);
+/** The choice of colours, which the settings screen and the onboarding both offer. */
+const CHOICE = readFileSync(join(root, "src", "shared", "ui", "Colours.tsx"), "utf8");
 const generated = (name: string) =>
   readFileSync(join(root, "src", "shared", "ipc", "generated", name), "utf8");
 
@@ -100,9 +98,9 @@ describe.each(SIDES)("the $side palettes", (side) => {
     }
   });
 
-  it("are every one of them offered on the settings screen", () => {
+  it("are every one of them offered where the colours are chosen", () => {
     for (const scheme of side.known) {
-      expect(SCREEN.includes(`"${scheme}"`), `${scheme} is not offered`).toBe(
+      expect(CHOICE.includes(`"${scheme}"`), `${scheme} is not offered`).toBe(
         true,
       );
     }

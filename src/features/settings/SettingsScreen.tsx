@@ -4,12 +4,12 @@ import { MailboxRow } from "./MailboxRow";
 import { MailLinksRow } from "./MailLinksRow";
 import { inRoundNumbers } from "@/shared/ui/bytes";
 import { AppIcons } from "@/shared/ui/AppIcons";
-import { isDark, useSystemIsDark } from "@/shared/ui/darkness";
 import { Checkbox } from "@/shared/ui/Checkbox";
+import { Choice } from "@/shared/ui/Choice";
+import { Colours, type ColoursWords } from "@/shared/ui/Colours";
 import { Chooser } from "@/shared/ui/Chooser";
 import { askForAbout } from "@/shared/ui/aboutAsked";
 import { Button } from "@/shared/ui/primitives/button";
-import { Check } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 
 import {
@@ -46,13 +46,10 @@ import {
 import type { AccountGroupDto } from "@/shared/ipc/generated/AccountGroupDto";
 import type { HeldDto } from "@/shared/ipc/generated/HeldDto";
 import type { NoticeDto } from "@/shared/ipc/generated/NoticeDto";
-import type { DarkSchemeDto } from "@/shared/ipc/generated/DarkSchemeDto";
-import type { LightSchemeDto } from "@/shared/ipc/generated/LightSchemeDto";
 import type { NewMailNoticeDto } from "@/shared/ipc/generated/NewMailNoticeDto";
 import type { DensityDto } from "@/shared/ipc/generated/DensityDto";
 import type { PreferencesDto } from "@/shared/ipc/generated/PreferencesDto";
 import type { ShowPicturesDto } from "@/shared/ipc/generated/ShowPicturesDto";
-import type { ThemeDto } from "@/shared/ipc/generated/ThemeDto";
 import { typedDirection } from "@/shared/ui/direction";
 import { RemoveGroup } from "@/shared/ui/RemoveGroup";
 
@@ -69,11 +66,33 @@ import { RemoveGroup } from "@/shared/ui/RemoveGroup";
  * from what actually reached the disk.
  */
 
-const THEMES: ReadonlyArray<{ value: ThemeDto; key: TranslationKey }> = [
-  { value: "system", key: "settings.themeSystem" },
-  { value: "light", key: "settings.themeLight" },
-  { value: "dark", key: "settings.themeDark" },
-];
+/** The settings' words for the colours. */
+const COLOURS_WORDS: ColoursWords = {
+  theme: "settings.theme",
+  themeHint: "settings.themeHint",
+  themes: {
+    system: "settings.themeSystem",
+    light: "settings.themeLight",
+    dark: "settings.themeDark",
+  },
+  darkColours: "settings.darkColours",
+  darkColoursHint: "settings.darkColoursHint",
+  lightColours: "settings.lightColours",
+  lightColoursHint: "settings.lightColoursHint",
+  schemes: {
+    graphite: "settings.schemeGraphite",
+    dracula: "settings.schemeDracula",
+    nord: "settings.schemeNord",
+    solarizedDark: "settings.schemeSolarized",
+    gruvboxDark: "settings.schemeGruvbox",
+    oneDark: "settings.schemeOneDark",
+    paper: "settings.schemePaper",
+    solarizedLight: "settings.schemeSolarized",
+    gruvboxLight: "settings.schemeGruvbox",
+    catppuccinLatte: "settings.schemeCatppuccinLatte",
+    rosePineDawn: "settings.schemeRosePineDawn",
+  },
+};
 
 const DENSITIES: ReadonlyArray<{ value: DensityDto; key: TranslationKey }> = [
   { value: "comfortable", key: "settings.densityComfortable" },
@@ -85,83 +104,6 @@ const PICTURES: ReadonlyArray<{ value: ShowPicturesDto; key: TranslationKey }> =
     { value: "whenAsked", key: "settings.picturesWhenAsked" },
     { value: "always", key: "settings.picturesAlways" },
   ];
-
-/**
- * One palette as the settings screen offers it: shown by three of its own colours — its ground, its
- * accent and its text — rather than by its name alone.
- *
- * The swatches are written here as well as in the stylesheet on purpose: a person choosing colours
- * is choosing what they can see, and a preview that had to wait for the theme to change would make
- * them try each one to find out. The names are the ones these schemes are known by elsewhere.
- */
-type Palette<T extends string> = {
-  value: T;
-  key: TranslationKey;
-  swatch: [string, string, string];
-};
-
-/** The dark palettes. */
-const DARK_SCHEMES: ReadonlyArray<Palette<DarkSchemeDto>> = [
-  {
-    value: "graphite",
-    key: "settings.schemeGraphite",
-    swatch: ["#252525", "#3f3f3f", "#e8e8e8"],
-  },
-  {
-    value: "dracula",
-    key: "settings.schemeDracula",
-    swatch: ["#282a36", "#bd93f9", "#f8f8f2"],
-  },
-  {
-    value: "nord",
-    key: "settings.schemeNord",
-    swatch: ["#2e3440", "#88c0d0", "#eceff4"],
-  },
-  {
-    value: "solarizedDark",
-    key: "settings.schemeSolarized",
-    swatch: ["#002b36", "#268bd2", "#eee8d5"],
-  },
-  {
-    value: "gruvboxDark",
-    key: "settings.schemeGruvbox",
-    swatch: ["#282828", "#fabd2f", "#ebdbb2"],
-  },
-  {
-    value: "oneDark",
-    key: "settings.schemeOneDark",
-    swatch: ["#282c34", "#61afef", "#abb2bf"],
-  },
-];
-
-/** The light palettes. */
-const LIGHT_SCHEMES: ReadonlyArray<Palette<LightSchemeDto>> = [
-  {
-    value: "paper",
-    key: "settings.schemePaper",
-    swatch: ["#ffffff", "#e5e5e5", "#171717"],
-  },
-  {
-    value: "solarizedLight",
-    key: "settings.schemeSolarized",
-    swatch: ["#fdf6e3", "#2074af", "#073642"],
-  },
-  {
-    value: "gruvboxLight",
-    key: "settings.schemeGruvbox",
-    swatch: ["#fbf1c7", "#af3a03", "#3c3836"],
-  },
-  {
-    value: "catppuccinLatte",
-    key: "settings.schemeCatppuccinLatte",
-    swatch: ["#eff1f5", "#8839ef", "#4c4f69"],
-  },
-  {
-    value: "rosePineDawn",
-    key: "settings.schemeRosePineDawn",
-    swatch: ["#faf4ed", "#286983", "#464261"],
-  },
-];
 
 export function SettingsScreen({
   preferences,
@@ -187,12 +129,6 @@ export function SettingsScreen({
   arrangedElsewhere?: number;
 }) {
   const { t, language } = useI18n();
-  /**
-   * Whether the window wears its dark colours now: the dark palettes are offered only then, and the
-   * light ones only otherwise. A palette offered on the side not worn would move a swatch when chosen
-   * and nothing else on the screen, which reads as a control that does not work.
-   */
-  const darkNow = isDark(preferences.theme, useSystemIsDark());
   const [groups, setGroups] = useState<AccountGroupDto[]>([]);
   /**
    * What is held, or why not.
@@ -577,36 +513,13 @@ export function SettingsScreen({
       </Section>
 
       <Section id="appearance" title={t("settings.appearance")}>
-        <Choice
-          label={t("settings.theme")}
-          hint={t("settings.themeHint")}
-          options={THEMES.map((theme) => ({
-            value: theme.value,
-            label: t(theme.key),
-            chosen: preferences.theme === theme.value,
-          }))}
-          onChoose={(value) => apply(setTheme(value as ThemeDto))}
+        <Colours
+          preferences={preferences}
+          words={COLOURS_WORDS}
+          onTheme={(theme) => apply(setTheme(theme))}
+          onDarkScheme={(scheme) => apply(setDarkScheme(scheme))}
+          onLightScheme={(scheme) => apply(setLightScheme(scheme))}
         />
-
-        {/* One block for both sides: turning from light to dark changes the palettes it offers,
-            in the same place and the same height, so nothing on the screen moves. */}
-        {darkNow ? (
-          <Palettes
-            label={t("settings.darkColours")}
-            hint={t("settings.darkColoursHint")}
-            schemes={DARK_SCHEMES}
-            chosen={preferences.darkScheme}
-            onChoose={(value) => apply(setDarkScheme(value))}
-          />
-        ) : (
-          <Palettes
-            label={t("settings.lightColours")}
-            hint={t("settings.lightColoursHint")}
-            schemes={LIGHT_SCHEMES}
-            chosen={preferences.lightScheme}
-            onChoose={(value) => apply(setLightScheme(value))}
-          />
-        )}
 
         {/* The picture the application wears: a choice made here is seen in the Dock at once.
             Offered only where the system lets it change. */}
@@ -963,121 +876,6 @@ function Switches({
             }`}
           >
             {part.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/**
- * The palettes of the side the window wears.
- *
- * One element for both sides, whichever palettes it holds: turning from light to dark changes its
- * heading and its palettes and leaves it where it stands. Both sides fill the same number of rows,
- * two to a row or three, so its height does not change either. A scheme chosen is then a scheme
- * seen, and the theme is left as it was: following the system stays following it.
- */
-function Palettes<T extends string>({
-  label,
-  hint,
-  schemes,
-  chosen,
-  onChoose,
-}: {
-  label: string;
-  hint: string;
-  schemes: ReadonlyArray<Palette<T>>;
-  chosen: T;
-  onChoose: (value: T) => void;
-}) {
-  const { t } = useI18n();
-  const heading = useId();
-
-  return (
-    <div role="group" aria-labelledby={heading}>
-      <p id={heading} className="text-sm font-medium">
-        {label}
-      </p>
-      <p className="text-xs text-muted-foreground">{hint}</p>
-
-      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
-        {schemes.map((scheme) => (
-          <button
-            key={scheme.value}
-            type="button"
-            aria-pressed={chosen === scheme.value}
-            onClick={() => onChoose(scheme.value)}
-            className={`flex items-center gap-3 rounded-md border p-2 text-start text-sm transition-colors ${
-              chosen === scheme.value
-                ? "border-ring bg-muted"
-                : "border-border hover:bg-muted/60"
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className="flex size-8 shrink-0 overflow-hidden rounded-md border border-border/60"
-            >
-              {scheme.swatch.map((colour) => (
-                <span
-                  key={colour}
-                  className="flex-1"
-                  style={{ backgroundColor: colour }}
-                />
-              ))}
-            </span>
-            <span className="min-w-0 flex-1 truncate">{t(scheme.key)}</span>
-            {chosen === scheme.value && (
-              <Check
-                aria-hidden="true"
-                className="size-4 shrink-0 text-muted-foreground"
-              />
-            )}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/** One setting, offered as the whole of its choices at once rather than hidden behind a menu. */
-function Choice({
-  label,
-  hint,
-  options,
-  onChoose,
-}: {
-  label: string;
-  hint: string;
-  options: ReadonlyArray<{ value: string; label: string; chosen: boolean }>;
-  onChoose: (value: string) => void;
-}) {
-  const heading = useId();
-
-  // A group by its role rather than a fieldset, here and in every group on this screen: WebKit
-  // counts a legend's height twice in its fieldset when the screen is first drawn and drops it at
-  // the next change inside, so the group shrinks under the eyes and everything below it moves.
-  return (
-    <div role="group" aria-labelledby={heading}>
-      <p id={heading} className="text-sm font-medium">
-        {label}
-      </p>
-      <p className="text-xs text-muted-foreground">{hint}</p>
-
-      <div className="mt-3 flex flex-wrap gap-2">
-        {options.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            aria-pressed={option.chosen}
-            onClick={() => onChoose(option.value)}
-            className={`rounded-md border px-3 py-1.5 text-sm transition-colors ${
-              option.chosen
-                ? "border-ring bg-muted font-medium"
-                : "border-border text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-            }`}
-          >
-            {option.label}
           </button>
         ))}
       </div>

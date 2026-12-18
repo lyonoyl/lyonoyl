@@ -1,9 +1,22 @@
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
-import { IDENTIFIER, NAME, leftovers } from "./clean.mjs";
+import { IDENTIFIER, NAME, leftovers, takeAwayTheLeftovers } from "./clean.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const FOLDERS = "src-tauri/src/bootstrap/mod.rs";
@@ -88,5 +101,94 @@ describe("the application at its first start", () => {
     for (const system of [{}, { cache: "", temp: undefined }, { cache: "C", temp: "relative/T" }]) {
       expect(leftovers(home, system).filter((path) => !path.startsWith(library))).toEqual([]);
     }
+  });
+});
+
+// Windows has no folder its owner cannot change, and root is refused nothing: neither can show what
+// a read-only folder keeps from a plain removal.
+describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)("what a run left, taken away", () => {
+  const made = [];
+
+  /** A home for one test, taken away after it with whatever it holds, read-only or not. */
+  const aHome = () => {
+    const home = mkdtempSync(join(tmpdir(), "clean-home-"));
+    made.push(home);
+    return home;
+  };
+
+  afterEach(() => {
+    for (const home of made.splice(0)) {
+      execFileSync("chmod", ["-R", "u+rwx", home]);
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  /**
+   * A file the application opened, under `cache`, as the core leaves it: a copy only its owner
+   * reads, in a folder of its own that only its owner reads and enters.
+   */
+  const anOpenedFile = (cache) => {
+    const place = join(cache, "Opened", "0123456789abcdef0123456789abcdef");
+    mkdirSync(place, { recursive: true });
+    writeFileSync(join(place, "brief.pdf"), "a copy");
+    chmodSync(join(place, "brief.pdf"), 0o400);
+    chmodSync(place, 0o500);
+    return place;
+  };
+
+  /** A read-only folder that is not this build's, with a file in it. */
+  const somebodyElses = (home) => {
+    const folder = join(home, "elsewhere");
+    mkdirSync(folder);
+    writeFileSync(join(folder, "kept"), "kept");
+    chmodSync(folder, 0o500);
+    return folder;
+  };
+
+  const untouched = (folder) => {
+    expect(statSync(folder).mode & 0o777).toBe(0o500);
+    expect(readFileSync(join(folder, "kept"), "utf8")).toBe("kept");
+  };
+
+  const there = (path) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+
+  it("takes away the copies of the files it opened, read-only as the core leaves them", () => {
+    const home = aHome();
+    const system = { cache: join(home, "C"), temp: join(home, "T") };
+    const place = anOpenedFile(join(home, "Library", "Caches", NAME));
+    mkdirSync(join(home, "Library", "Application Support", NAME), { recursive: true });
+    writeFileSync(join(home, "Library", "Application Support", NAME, "profile.sqlite3"), "");
+    mkdirSync(join(system.cache, IDENTIFIER), { recursive: true });
+    const theRealOnes = anOpenedFile(join(home, "Library", "Caches", real.folder));
+
+    // What stopped a run at its start: a plain removal is refused the copy.
+    expect(() => rmSync(place, { recursive: true, force: true })).toThrow(/EACCES/);
+
+    takeAwayTheLeftovers(home, system);
+
+    expect(leftovers(home, system).filter(there)).toEqual([]);
+    expect(statSync(theRealOnes).mode & 0o777).toBe(0o500);
+    expect(existsSync(join(theRealOnes, "brief.pdf"))).toBe(true);
+  });
+
+  it("follows no link, inside a place or as the place itself", () => {
+    const home = aHome();
+    const elsewhere = somebodyElses(home);
+    const cache = join(home, "Library", "Caches", NAME);
+    const profile = join(home, "Library", "Application Support", NAME);
+    mkdirSync(cache, { recursive: true });
+    mkdirSync(dirname(profile), { recursive: true });
+    symlinkSync(elsewhere, join(cache, "a link"));
+    symlinkSync(elsewhere, profile);
+
+    takeAwayTheLeftovers(home, {});
+
+    expect(there(cache)).toBe(false);
+    expect(there(profile)).toBe(false);
+    untouched(elsewhere);
+  });
+
+  it("asks nothing of a home where a run left nothing", () => {
+    expect(() => takeAwayTheLeftovers(aHome(), {})).not.toThrow();
   });
 });

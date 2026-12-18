@@ -335,7 +335,7 @@ A *Developer ID Installer* certificate is for `.pkg` files and is needed for nei
 
 ## An update
 
-**A copy updates itself only from what this project sealed, and only after its user said yes.** The first start asks, on the last step of the onboarding, whether to look for a newer version once a day, with the box clear; the answer is written when the onboarding is finished, and the settings change it later. The look names the product and not its version. Nothing is fetched before that answer is written. A build made without the update key never looks, whatever the answer.
+**A copy updates itself only from what this project sealed, and only after its user said yes.** The first start asks, in the onboarding, whether to look for a newer version once a day, with the box clear; the answer is written when the onboarding is finished, and the settings change it later. The look names the product and not its version. Nothing is fetched before that answer is written. A build made without the update key never looks, whatever the answer.
 
 **A copy asks one address, the project's site, `lyonoyl.com`**, for the files a release lays out below. The site answers with each file or redirects the copy to wherever it keeps it, over HTTPS and in a chain of at most ten addresses, and how it does that is its own business. The site is trusted with nothing but being there: what installs is decided by the seal and the digest, and on a Mac by the Developer ID as well.
 

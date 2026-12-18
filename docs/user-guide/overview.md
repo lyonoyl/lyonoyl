@@ -14,7 +14,7 @@ This guide takes you from installing Lyonoyl Mail to reading and writing mail, a
 
 On a Linux desktop with no keyring, Lyonoyl Mail asks you to choose a master password. It locks the file that holds your mailbox passwords and the key your mail is encrypted under, so no mailbox can be added or read until you choose one. It takes at least 12 characters, and nothing can recover it: without it, nothing Lyonoyl Mail keeps on this device opens again. Every later start asks for it once to unlock your mail. On macOS, on Windows, and on a Linux desktop with a keyring, the system's own store holds these instead—Keychain, Credential Manager, or the keyring—and no master password is needed.
 
-A short welcome then shows how Lyonoyl Mail protects you and asks for a few choices, among them whether to check for updates and, where your system lets it change, which icon Lyonoyl Mail shows. The update check stays off unless you tick it. Every choice can be changed later in the settings.
+A short welcome then shows how Lyonoyl Mail protects you and asks for a few choices, among them whether to check for updates, light or dark and the colors for it, and, where your system lets it change, which icon Lyonoyl Mail shows. The colors and the icon change the moment you choose them. The update check stays off unless you tick it. Every choice can be changed later in the settings.
 
 ## Connect a mailbox
 

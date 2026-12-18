@@ -2249,7 +2249,7 @@ describe("App, the onboarding", () => {
     }));
     renderApp();
     await screen.findByRole("dialog", { name: "Welcome to Lyonoyl\u00a0Mail" });
-    for (const _ of [1, 2, 3]) {
+    for (const _ of [1, 2, 3, 4]) {
       fireEvent.click(screen.getByRole("button", { name: "Next" }));
     }
     fireEvent.click(screen.getByRole("button", { name: "Finish" }));
@@ -2265,6 +2265,28 @@ describe("App, the onboarding", () => {
       fireEvent.keyDown(window, { code: "Comma", metaKey: true });
       expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy();
     });
+  });
+
+  it("puts the colours chosen on it on the window at once, while it is still up", async () => {
+    await firstStart();
+    const stored = await preferences();
+    vi.mocked(client.setTheme).mockImplementation(async (theme) => ({
+      ...stored,
+      theme,
+    }));
+    renderApp();
+    await screen.findByRole("dialog", { name: "Welcome to Lyonoyl\u00a0Mail" });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Dark" }));
+
+    await waitFor(() =>
+      expect(document.documentElement.classList.contains("dark")).toBe(true),
+    );
+    expect(client.setTheme).toHaveBeenCalledWith("dark");
+    // Worn and kept, and nothing finished: the greeting is still up, on the same step.
+    expect(screen.getByRole("dialog", { name: "Appearance" })).toBeTruthy();
   });
 
   it("does not greet a window that could not open its mail", async () => {
