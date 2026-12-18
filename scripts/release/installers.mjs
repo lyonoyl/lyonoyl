@@ -78,12 +78,12 @@ const DEBIAN = { arm64: "arm64", x64: "amd64" };
 /** The name a `.deb` of this application installs under, the product's name as the bundler writes it. */
 const PACKAGE = "lyonoyl-mail";
 
-/** The file a folder of installers holds besides them, and the seal a release with `:notes` makes over it. */
+/** The file a folder of installers holds besides them, and the seal the release makes over it. */
 const SUMS = "SHA256SUMS";
 const SEAL = `${SUMS}.minisig`;
 
 /** What a run says when sums that changed took away the seal over them. */
-export const UNSEALED = "The sums changed, so the seal over them no longer held and was taken away: the release with :notes seals them again.";
+export const UNSEALED = "The sums changed, so the seal over them no longer held and was taken away: npm run app:release:all:notes seals them again.";
 
 /** Where everything of `version` is laid out: `publish/<version>/` at the root of the tree, which git leaves out, its files in `files/` and its logs in `logs/`. */
 export function versionFolders(root, version) {
@@ -440,7 +440,7 @@ function keep(logs, record) {
 
 /**
  * Writes `SHA256SUMS` over every file in the folder but the sums and their seal, and answers with
- * the digests, and whether a seal was taken away. The seal a release with `:notes` makes vouches for
+ * the digests, and whether a seal was taken away. The seal the release makes vouches for
  * the sums it was made over, so sums that changed take it away rather than leave it vouching for
  * files that are not those.
  */

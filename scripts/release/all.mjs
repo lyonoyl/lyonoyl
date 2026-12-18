@@ -1,6 +1,7 @@
 // The installers of Lyonoyl Mail for every system, made from a Mac, and each system's made on it.
 //
 //   npm run app:release:all              from a Mac: macOS here, Windows in its guest, and Linux in a container, each for arm64 and x64
+//   npm run app:release:all:notes        the release itself: every one of them, laid out with the version's notes and sealed
 //   npm run app:release:windows:arm64    Windows's installer for arm64, and :windows:x64 for x64
 //   npm run app:release:linux:arm64      Linux's installers for arm64, and :linux:x64 for x64
 //
@@ -35,6 +36,16 @@
 // toolchain and the build live in a volume for each, `lyonoyl-linux-arm64` and `lyonoyl-linux-x64`,
 // which `docker volume rm` takes away whole.
 //
+// With --notes, which `app:release:all:notes` adds, the run is the release itself, and the one command
+// that makes it. What the release needs is asked before anything is built: a tree that is its commit,
+// since the release's tag names that commit; `notes.json`, a note for every catalogue, and
+// `release.md` in `publish/<version>/`; and the update key, whose password is asked once and tried
+// on a throwaway file. Once every build is made, each carrying the Google client and the update key,
+// `scripts/release/update.sh` lays the release out in one run from the images the Macs' builds laid
+// out, as they are: each Mac's archive, every kind of copy's manifest, and the sums over every file,
+// sealed and read back as every copy reads them. Nothing is made twice: a run of `app:release:all`
+// from the same commit before it leaves this one nothing to build.
+//
 // The Google client and the update key's public half are read from the identity file here and
 // handed to each build on its standard input, so no guest and no container has them written down,
 // and nothing here prints them. A build made without the key is made again once the identity file
@@ -51,6 +62,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildEnvironment, COMPILED_IN, RELEASED_IN, signsInToGoogle, updatesItself } from "../lib/build-inputs.mjs";
 import { progress as track, span } from "../lib/progress.mjs";
 import { KINDS, recordName, summed, SYSTEMS, UNSEALED, versionFolders, versionIn } from "./installers.mjs";
+import { COPIES, notesFrom } from "./manifests.mjs";
 
 /** Every build this makes, in the order it makes them. */
 export const BUILDS = [
@@ -160,8 +172,15 @@ export const CONTAINER_RUNS = {
 /** The platform Docker names each processor's Linux by. */
 const PLATFORM = { arm64: "linux/arm64", x64: "linux/amd64" };
 
-/** What the words a command passes ask for: every build where there are none, or the one a system and a processor name; or what is wrong with them. */
+/**
+ * What the words a command passes ask for: every build where there are none, the one a system and a
+ * processor name, or with --notes alone, the release, which is every build; or what is wrong with them.
+ */
 export function chosen(words) {
+  if (words.includes("--notes")) {
+    if (words.length === 1) return { builds: BUILDS, release: true };
+    return { problem: `Not something this takes: ${words.join(" ")}. The release is every build at once, and npm run app:release:all:notes makes it.` };
+  }
   if (words.length === 0) return { builds: BUILDS };
   const [system, processor, ...more] = words;
   const build = BUILDS.find((one) => one.system === system && one.processor === processor);
@@ -182,6 +201,23 @@ export function whereMade(builds, here) {
   if (builds.length === 1) return { problem: `${SYSTEM[builds[0].system].name}'s installers are made ${SYSTEM[builds[0].system].made}.` };
   return { problem: "Every system's installers are made from a Mac. On this one, npm run app:release makes its own." };
 }
+
+/**
+ * Why the release of `version` cannot be made here, asked before anything is built, or null: changes
+ * not committed, since the release's tag names a commit; a text of the version that is not written;
+ * or no update key, without which no copy installed from the release ever takes another.
+ */
+export function releaseRefusal({ version, changes, missing, updates }) {
+  if (changes > 0) {
+    return `The tree holds ${changes} change${changes === 1 ? "" : "s"} not committed. Commit ${changes === 1 ? "it" : "them"} first: the release is made from the commit its tag names.`;
+  }
+  if (missing.length > 0) return `There is no ${missing.join(" and no ")} for ${version}, in publish/${version}/ at the root of the tree.`;
+  if (!updates) return "The identity file names no update key, and no copy installed from a release without one ever takes another: scripts/release/make-update-key.sh makes it, once.";
+  return null;
+}
+
+/** The images the release is laid out from: each Mac's, as its build laid it out, in the order the builds run. */
+export const imagesOf = (builds) => builds.filter((build) => build.system === "macos").map((build) => KINDS.dmg.named(build.processor));
 
 /** What names a tree: one digest over every file's name, whether it runs, and its digest, whatever order they come in. */
 export function sourceOf(files) {
@@ -238,11 +274,12 @@ const sha256 = (path) => createHash("sha256").update(readFileSync(path)).digest(
 
 /**
  * Runs a program, passing what it prints to `each` as it comes, with `input` on its standard input
- * where given, a string or a stream, and answers with its exit code.
+ * where given, a string or a stream, and `env` for its environment where given, and answers with its
+ * exit code.
  */
-function run(command, args, { each = () => {}, input = null } = {}) {
+function run(command, args, { each = () => {}, input = null, env = process.env } = {}) {
   return new Promise((done) => {
-    const child = spawn(command, args, { cwd: ROOT, stdio: [input === null ? "ignore" : "pipe", "pipe", "pipe"] });
+    const child = spawn(command, args, { cwd: ROOT, env, stdio: [input === null ? "ignore" : "pipe", "pipe", "pipe"] });
     child.stdout.on("data", (chunk) => each(chunk.toString()));
     child.stderr.on("data", (chunk) => each(chunk.toString()));
     child.on("error", (error) => {
@@ -283,6 +320,33 @@ function treeOf(scratch) {
   const commit = ask("git", ["rev-parse", "HEAD"]);
   const changes = ask("git", ["status", "--porcelain", "--untracked-files=all"]).out.split("\n").filter(Boolean).length;
   return { source: sourceOf(files), commit: commit.ok ? commit.out : null, changes, archive };
+}
+
+/** The update key's password, asked at the terminal without showing it, or null where there is no terminal. */
+function passwordAsked() {
+  const asked = spawnSync("bash", ["-c", `IFS= read -rsp "The update key's password: " typed </dev/tty && printf '%s' "$typed"`], {
+    cwd: ROOT,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  process.stderr.write("\n");
+  return asked.status === 0 ? asked.stdout : null;
+}
+
+/**
+ * Whether the identity file's update key opens with `password`: a throwaway file in `scratch` sealed
+ * with it, as the release seals. The password reaches the tool through its environment, never a
+ * command line, which any process here can read.
+ */
+function opensTheKey(password, scratch) {
+  const probe = join(scratch, "probe");
+  writeFileSync(probe, "");
+  const sealing = [
+    ". scripts/lib/signing-identity.sh sealing >/dev/null",
+    'env -u TAURI_SIGNING_PRIVATE_KEY -u TAURI_SIGNING_PRIVATE_KEY_PATH -u LYONOYL_TRIED TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$LYONOYL_TRIED" npx tauri signer sign -f "$LYONOYL_UPDATE_KEY_PATH" "$1" >/dev/null 2>&1',
+  ].join(" && ");
+  const tried = spawnSync("bash", ["-c", sealing, "probe", probe], { cwd: ROOT, env: { ...process.env, LYONOYL_TRIED: password }, stdio: "ignore" });
+  return tried.status === 0;
 }
 
 /** A build's record among the logs, or null. */
@@ -433,6 +497,10 @@ async function inAContainer({ processor }, { version, archive, client, scratch, 
 }
 
 async function main() {
+  // The update key's password, taken out of the environment before anything else runs, as
+  // scripts/release/update.sh takes it: left there, every build below would inherit it.
+  const handed = process.env.LYONOYL_UPDATE_KEY_PASSWORD ?? "";
+  delete process.env.LYONOYL_UPDATE_KEY_PASSWORD;
   ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
   const terminal = process.stdout;
   const wanted = chosen(process.argv.slice(2));
@@ -466,8 +534,55 @@ async function main() {
   const updates = updatesItself(environment);
   const client = RELEASED_IN.filter((name) => environment[name]).map((name) => `${name}=${environment[name]}\n`).join("");
 
+  // What the release needs, asked before anything is built rather than found missing after an hour of
+  // builds: the tree its tag names, the notes, the update key and its password.
+  const notes = join("publish", version, "notes.json");
+  if (wanted.release) {
+    const refusal = releaseRefusal({
+      version,
+      changes: ask("git", ["status", "--porcelain"]).out.split("\n").filter(Boolean).length,
+      missing: ["notes.json", "release.md"].filter((name) => !existsSync(join(ROOT, "publish", version, name))),
+      updates,
+    });
+    if (refusal) {
+      console.error(red(refusal));
+      return 1;
+    }
+    // Read as the release reads them, a note under the name of every catalogue the window has.
+    const languages = readdirSync(join(ROOT, "src", "shared", "i18n", "locales"))
+      .filter((file) => file.endsWith(".json"))
+      .map((file) => file.slice(0, -".json".length))
+      .sort();
+    let written;
+    try {
+      written = JSON.parse(readFileSync(join(ROOT, notes), "utf8"));
+    } catch {
+      console.error(red(`The notes are not JSON: ${notes}`));
+      return 1;
+    }
+    const read = notesFrom(written, languages);
+    if (read.problem) {
+      console.error(red(`${read.problem} ${notes}`));
+      return 1;
+    }
+    // What the identity file names for sealing, which says itself what is missing.
+    if (spawnSync("bash", ["-c", ". scripts/lib/signing-identity.sh sealing"], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"] }).status !== 0) return 1;
+  }
+
   const scratch = mkdtempSync(join(tmpdir(), "lyonoyl-installers-"));
   try {
+    let password = null;
+    if (wanted.release) {
+      password = handed || passwordAsked();
+      if (password === null) {
+        console.error(red("There is no terminal to ask for the update key's password at, and LYONOYL_UPDATE_KEY_PASSWORD is not set."));
+        return 1;
+      }
+      if (!opensTheKey(password, scratch)) {
+        console.error(red("The update key does not open with that password, so nothing was built."));
+        return 1;
+      }
+    }
     const tree = treeOf(scratch);
     if (tree.problem) {
       console.error(red(tree.problem));
@@ -495,7 +610,8 @@ async function main() {
     let log = null;
     const copy = (text) => log?.write(text.replace(COLOUR, "").replaceAll("\r", ""));
     const shown = { write: (text) => terminal.write(text), isTTY: terminal.isTTY, columns: terminal.columns };
-    const steps = track("installers-all", "Build", todo.map(titleOf), { root: ROOT, out: shown, copy });
+    const LAID_OUT = "The release, laid out with its notes";
+    const steps = track("installers-all", "Build", [...todo.map(titleOf), ...(wanted.release ? [LAID_OUT] : [])], { root: ROOT, out: shown, copy });
     const relay = (text) => steps.relay(text);
     const say = (text) => steps.relay(`${bold(text.replace(/\n$/, ""))}\n`);
 
@@ -506,8 +622,10 @@ async function main() {
       steps.step(titleOf(build));
       const logPath = join(logs, `${build.system}-${build.processor}.log`);
       log = createWriteStream(logPath);
-      // What an earlier build of this one left goes first, so a build that fails leaves none of it.
+      // What an earlier build of this one left goes first, so a build that fails leaves none of it: on a
+      // Mac, the archive a release made from the image this build replaces as well.
       for (const name of filesOf(build)) rmSync(join(files, name), { force: true });
+      if (build.system === "macos") rmSync(join(files, COPIES.macos.named(build.processor)), { force: true });
       rmSync(join(logs, recordName(build.system, build.processor)), { force: true });
       let began = Date.now();
       let made;
@@ -565,8 +683,30 @@ async function main() {
       await new Promise((closed) => log.end(closed));
       log = null;
     }
+    // The release, laid out once every build is made, each carrying the Google client and the update
+    // key: from the images the Macs' builds laid out, as they are, in one run with one seal.
+    let laidOut = null;
+    const unready = wanted.builds.filter((build) => {
+      const result = results.get(build);
+      return result.problem || !result.record?.google || !result.record?.updates;
+    });
+    if (wanted.release && unready.length === 0) {
+      steps.step(LAID_OUT);
+      log = createWriteStream(join(logs, "release.log"));
+      const images = imagesOf(wanted.builds).map((name) => join(files, name));
+      const status = await run("bash", ["scripts/release/update.sh", "--notes", notes, ...images], {
+        each: relay,
+        env: { ...process.env, LYONOYL_UPDATE_KEY_PASSWORD: password },
+      });
+      laidOut = status === 0;
+      if (!laidOut) steps.failed();
+      await new Promise((closed) => log.end(closed));
+      log = null;
+    } else if (wanted.release) {
+      laidOut = false;
+    }
     const failed = [...results.values()].filter((result) => result.problem).length;
-    steps.end(failed ? 1 : 0);
+    steps.end(failed || laidOut === false ? 1 : 0);
 
     const rows = [];
     const missing = [];
@@ -592,7 +732,14 @@ async function main() {
     const covered = summed(files).digests.size;
     terminal.write(`\n${relative(ROOT, files)}/, with SHA256SUMS for ${covered} file${covered === 1 ? "" : "s"}, and each build's log in ${relative(ROOT, logs)}/\n`);
     if (sealed && !existsSync(join(files, "SHA256SUMS.minisig"))) terminal.write(`${UNSEALED}\n`);
-    return failed || missing.length || keyless.length ? 1 : 0;
+    if (laidOut) {
+      terminal.write(`\n${bold(`The release of ${version} is laid out`)}: files/ and release.md for GitHub, manifest/ for the site, in ${relative(ROOT, join(ROOT, "publish", version))}/, and above it what goes where, in which order.\n`);
+    } else if (wanted.release && unready.length) {
+      terminal.write(`${red("✗ Nothing was laid out: the release needs every build, each carrying the Google client and the update key.")}\n`);
+    } else if (wanted.release) {
+      terminal.write(`${red("✗ The release could not be laid out: its last lines are above.")} Its log: ${relative(ROOT, join(logs, "release.log"))}\n`);
+    }
+    return failed || missing.length || keyless.length || laidOut === false ? 1 : 0;
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

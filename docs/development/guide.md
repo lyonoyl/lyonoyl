@@ -112,8 +112,9 @@ A field nothing reads, an address that is not one, an answer to nothing, and a f
 - **The Google client and the update key's public half go to each build on its standard input.** Both are read from the identity file here, and no guest and no container has them written down.
 - **A build that fails leaves the others to finish**, and the run ends failed, naming the build and its log.
 - **A second run makes only what is missing.** A build made before from the same files, whose installers are here as it made them, with the update key compiled in where the identity file names one, is not made again.
+- **The release is the same run, with its notes.** `npm run app:release:all:notes` makes the builds this makes, then lays the release out from them, as [Every release](#every-release) says.
 
-`files/` there holds every installer, named by the system and the processor and never by the version, which is the folder's, and beside each Windows installer the program it installs, gzipped, which is what a copy on Windows takes to update itself, with `SHA256SUMS` over every file in it; `logs/` holds each build's whole output and its record: each file it made, its size, its digest, whether it is signed, and whether the update key is compiled in. Sums that change take away the seal a release with `:notes` made over them, and the run says so. The run ends with a table of every file, its size, the processor it is for, whether it is signed, and how long its build took, and fails where a build does not carry the update key the identity file names, since a copy installed from it never updates itself.
+`files/` there holds every installer, named by the system and the processor and never by the version, which is the folder's, and beside each Windows installer the program it installs, gzipped, which is what a copy on Windows takes to update itself, with `SHA256SUMS` over every file in it; `logs/` holds each build's whole output and its record: each file it made, its size, its digest, whether it is signed, and whether the update key is compiled in. Sums that change take away the seal the release made over them, and the run says so. The run ends with a table of every file, its size, the processor it is for, whether it is signed, and how long its build took, and fails where a build does not carry the update key the identity file names, since a copy installed from it never updates itself.
 
 **How long each takes**, measured on an Apple silicon Mac:
 
@@ -360,7 +361,7 @@ It makes the key outside this tree—`~/.config/lyonoyl/update.key`, locked with
 
 ### Every release
 
-A release command names the system, then the processor as Apple, Microsoft and Node name it; `:notes` after the processor makes it the release itself rather than a build to try or to keep:
+A release command names the system, then the processor as Apple, Microsoft and Node name it. The Mac's make a notarized image, a build to try or to keep, and `npm run app:release:all:notes` makes the release itself:
 
 | Command | What it makes |
 | --- | --- |
@@ -368,18 +369,18 @@ A release command names the system, then the processor as Apple, Microsoft and N
 | `npm run app:release:mac:arm64` | A notarized image for arm64, Apple silicon |
 | `npm run app:release:mac:x64` | A notarized image for x64, Intel |
 | `npm run app:release:mac:both` | Both, one full build after the other, each with an image of its own |
-| `npm run app:release:mac:arm64:notes`, `:mac:x64:notes`, `:mac:both:notes` | The release: the same, laid out for publishing with the version's notes |
+| `npm run app:release:all:notes` | The release: every installer for every system and processor, made once, then laid out for publishing with the version's notes and sealed |
 
 The version is the tree's own: `[workspace.package] version` in `Cargo.toml`, repeated in `package.json` and `tauri.conf.json`, which `tests/repository/release.test.ts` holds equal. A release says the version and the processor first. A processor other than this Mac's own needs Rust's library for it, and the release names the one to add before it starts.
 
 1. **The notes**, in `publish/<version>/` at the root of the tree, which git leaves out: `notes.json`, a non-empty text under the name of every catalog in `src/shared/i18n/locales/`, which a copy shows in the language its user chose, and `release.md`, the text of the GitHub release, in English. Notes that leave a catalog out or name a language without one are refused.
-2. **The release**, from the commit to publish, with `:notes`. Before anything is built it refuses a tree with changes not committed and a missing note, and asks for the update key's password once, trying it on a throwaway file. It ends with *Updates: on*; one made without the key ends with *Updates: off*, and nothing made from it is ever updated in place. Everything of the version is then in `publish/<version>/`:
+2. **The release**, from the commit to publish, with `npm run app:release:all:notes`. Before anything is built it refuses a tree with changes not committed, a missing `notes.json` or `release.md`, notes that leave a catalog out, and an identity file that names no update key, and asks for the update key's password once, trying it on a throwaway file. It makes every installer as `npm run app:release:all` does, and a build made before from the same tree is not made again, so a run of that command first leaves this one only the layout. Once every build is made, each carrying the Google client and the update key, it lays the release out in one run of `scripts/release/update.sh` from the images the Macs' builds laid out, as they are. Everything of the version is then in `publish/<version>/`:
 
    | Path | What it is |
    | --- | --- |
    | `files/lyonoyl-mail-macos-<processor>.dmg` | What a person downloads |
    | `files/lyonoyl-mail-macos-<processor>.app.tar.gz` | What a copy takes, with nothing of this machine in it |
-   | `files/lyonoyl-mail-windows-<processor>-setup.exe` | What a person on Windows downloads, where `npm run app:release:all` laid it out |
+   | `files/lyonoyl-mail-windows-<processor>-setup.exe` | What a person on Windows downloads |
    | `files/lyonoyl-mail-windows-<processor>.exe.gz` | What a copy on Windows takes: the program that installer installs, gzipped |
    | `files/lyonoyl-mail-linux-<processor>.AppImage` and `.deb` | What a person on Linux downloads, and what a copy of each kind takes whole |
    | `files/SHA256SUMS`, `files/SHA256SUMS.minisig` | Every file's digest, sealed with the update key |
@@ -387,7 +388,7 @@ The version is the tree's own: `[workspace.package] version` in `Cargo.toml`, re
    | `release.md` | The text of the GitHub release, written before the release |
    | `manifest/<copy>/latest.json`, `manifest/<copy>/latest.json.minisig` | A manifest for each kind of copy the release has files for—`macos`, `windows`, `appimage`, and `deb`—sealed, each with the version and what changed in every catalog language |
 
-   Windows's and Linux's files are there where `npm run app:release:all`, or the command for one system, laid them out before the release: a kind of copy is offered a file only where the record of the build that made it says the update key is compiled in, and Windows's program only beside the installer from the same build. Anything else stops the run, with the command that makes the file again.
+   A kind of copy is offered a file only where the record of the build that made it says the update key is compiled in, and Windows's program only beside the installer from the same build. Anything else stops the run, with the command that makes the file again.
 
    Once it is laid out, the code every copy runs reads all of it back: the seals, each manifest, the sums and every file they name, the application inside each Mac's archive, its signature, its version and the processors it holds code for, Windows's program, its version, its processor and the update key it carries, and each AppImage's processor. A file that is neither one a manifest offers nor the installer beside one is refused, since it would be published with the release.
 3. **The GitHub release**, by hand: tagged `v<version>` at the commit it was built from and titled `Lyonoyl Mail <version>`, with `release.md` as its text and every file in `files/`. GitHub archives the tag's source itself.

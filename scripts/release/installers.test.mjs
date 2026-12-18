@@ -393,7 +393,8 @@ describe("what a made file is asked", () => {
     const release = readFileSync(join(root, "scripts", "release", "update.sh"), "utf8");
     const check = readFileSync(join(root, "src-tauri", "src", "infrastructure", "updates", "before_publishing", "mod.rs"), "utf8");
     const image = /named="\$\(dirname "\$image"\)\/([^"]+)"/.exec(build)?.[1] ?? "";
-    const stem = /^stem="([^"]+)"$/m.exec(release)?.[1] ?? "";
+    // Set inside the loop over the images, so indented.
+    const stem = /^\s*stem="([^"]+)"$/m.exec(release)?.[1] ?? "";
     const [, prefix = "", suffix = ""] = /installation: Installation::Mac,\s*start: "([^"]+)",\s*end: "([^"]+)"/.exec(check) ?? [];
 
     expect(release).toContain('cp "$image" "$out/$stem.dmg"');

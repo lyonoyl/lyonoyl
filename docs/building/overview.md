@@ -27,7 +27,7 @@ After cloning, run `npm install` once. Every build asks this machine for what it
 | `npm run app:release:mac:x64` | The disk image for x64, Intel, under `target/x86_64-apple-darwin/` |
 | `npm run app:release:mac:both` | Both, one full build after the other |
 
-A disk image is signed with a Developer ID certificate and notarized by Apple, with the identity [the development guide](../development/guide.md#the-order) sets up. The release itself, laid out with the version's notes, is in [Every release](../development/guide.md#every-release).
+A disk image is signed with a Developer ID certificate and notarized by Apple, with the identity [the development guide](../development/guide.md#the-order) sets up. The release itself, every system's installers laid out with the version's notes, is in [Every release](../development/guide.md#every-release).
 
 ## Windows
 
@@ -55,6 +55,7 @@ Linux builds for its own processor alone, since a build links against the system
 | Command | What it makes |
 | --- | --- |
 | `npm run app:release:all` | Every installer, for arm64 and x64: macOS on the Mac, Windows in its guest, and Linux in a container |
+| `npm run app:release:all:notes` | The release: every installer, made once, then laid out with the version's notes and sealed, as [Every release](../development/guide.md#every-release) says |
 | `npm run app:release:windows:arm64`, `:windows:x64`, `:linux:arm64`, `:linux:x64` | One system's installers for one processor, made the same way |
 
 Windows needs the guest [the virtual machines guide](../platforms/virtual-machines.md) builds, Linux needs Docker, every build needs the Google client in the identity file, and macOS the signing identity as well. [Every system's installers, from a Mac](../development/guide.md#every-systems-installers-from-a-mac) says how it works and how long each build takes.
