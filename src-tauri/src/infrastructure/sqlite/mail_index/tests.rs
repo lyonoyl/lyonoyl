@@ -559,11 +559,20 @@ fn a_message_whose_last_copy_went_is_kept_until_the_pass_forgets_it() {
         "forgotten before the pass had read every folder"
     );
 
-    db.index
+    let forgotten = db
+        .index
         .forget_the_unplaced(1, &[])
         .expect("the sweep applies");
 
     assert_eq!(db.count("SELECT count(*) FROM messages"), 0);
+    assert_eq!(forgotten, 1, "the sweep did not answer with what it forgot");
+    assert_eq!(
+        db.index
+            .forget_the_unplaced(1, &[])
+            .expect("the sweep applies again"),
+        0,
+        "a second sweep counted what the first had forgotten"
+    );
 }
 
 /// What no folder holds is what the sweep would forget, asked without forgetting it.
@@ -656,13 +665,18 @@ fn a_message_the_queue_still_names_is_kept_when_no_folder_holds_it() {
             FlagScope::Message,
         )
         .expect("applies");
-    db.index
+    let forgotten = db
+        .index
         .forget_the_unplaced(
             1,
             &[lyonoyl_domain::message::MessageId::new(named as u64).expect("non-zero")],
         )
         .expect("the sweep applies");
 
+    assert_eq!(
+        forgotten, 1,
+        "the message the queue names was counted as forgotten"
+    );
     assert_eq!(db.count("SELECT count(*) FROM messages"), 1);
     assert_eq!(db.count("SELECT min(id) FROM messages"), named);
 }
@@ -1118,8 +1132,12 @@ fn a_mailbox_the_account_did_not_have_is_added() {
         .record_folders(1, &[record("Drafts", FolderRole::Drafts)])
         .expect("the listing is recorded");
 
-    assert_eq!(recorded.len(), 1);
-    assert_eq!(recorded[0].0, "Drafts");
+    assert_eq!(recorded.folders.len(), 1);
+    assert_eq!(recorded.folders[0].0, "Drafts");
+    assert_eq!(
+        recorded.changed, 1,
+        "a mailbox new to the account is a change"
+    );
     assert_eq!(
         db.count("SELECT count(*) FROM folders WHERE account_id = 1"),
         3
@@ -1144,15 +1162,53 @@ fn a_mailbox_that_is_already_there_keeps_its_identifier() {
         .expect("the listing is recorded");
 
     assert_eq!(
-        recorded,
+        recorded.folders,
         vec![
             ("INBOX".to_owned(), folder(1)),
             ("Archive".to_owned(), folder(2))
         ]
     );
     assert_eq!(
+        recorded.changed, 0,
+        "a listing of what the account had already was told as a change"
+    );
+    assert_eq!(
         db.count("SELECT count(*) FROM folders WHERE account_id = 1"),
         2
+    );
+}
+
+#[test]
+fn the_same_listing_recorded_again_changes_nothing() {
+    // A round lists every account's mailboxes on every pass. The second listing of the same
+    // mailboxes is what nearly every pass records, and a change counted there is a window told on
+    // every round that every account changed.
+    use lyonoyl_domain::folder::FolderRole;
+
+    let db = TempIndex::new("record-again");
+    let listing = [
+        record("INBOX", FolderRole::Inbox),
+        record("Archive", FolderRole::Archive),
+        record("Drafts", FolderRole::Drafts),
+    ];
+
+    let first = db
+        .index
+        .record_folders(1, &listing)
+        .expect("the listing is recorded");
+    let second = db
+        .index
+        .record_folders(1, &listing)
+        .expect("the listing is recorded again");
+
+    assert_eq!(first.changed, 1, "the drafts were new to the account");
+    assert_eq!(
+        second.changed, 0,
+        "the same mailboxes were told as a change"
+    );
+    assert_eq!(
+        second.folders, first.folders,
+        "a mailbox listed again came back under another identifier"
     );
 }
 
@@ -1189,9 +1245,14 @@ fn a_role_the_server_started_declaring_is_taken_up() {
     use lyonoyl_domain::folder::FolderRole;
 
     let db = TempIndex::new("record-role");
-    db.index
+    let recorded = db
+        .index
         .record_folders(1, &[record("Archive", FolderRole::Junk)])
         .expect("the listing is recorded");
+    assert_eq!(
+        recorded.changed, 1,
+        "a mailbox given another role is a change"
+    );
 
     let role: i64 = db
         .pool
@@ -1215,7 +1276,7 @@ fn two_accounts_may_both_have_a_mailbox_of_the_same_name() {
         .expect("the listing is recorded");
 
     assert_ne!(
-        recorded[0].1,
+        recorded.folders[0].1,
         folder(1),
         "the second account's inbox is not the first account's inbox"
     );
@@ -1246,7 +1307,8 @@ fn a_mailbox_missing_from_a_whole_listing_goes_with_its_copies_and_its_messages_
         "the fixture did not file anything where this test is about"
     );
 
-    db.index
+    let recorded = db
+        .index
         .record_folders(1, &[record("INBOX", FolderRole::Inbox)])
         .expect("the listing is recorded");
 
@@ -1254,6 +1316,10 @@ fn a_mailbox_missing_from_a_whole_listing_goes_with_its_copies_and_its_messages_
         db.count("SELECT count(*) FROM folders WHERE account_id = 1"),
         1,
         "the archive the server no longer lists is still here"
+    );
+    assert_eq!(
+        recorded.changed, 1,
+        "a mailbox taken away is a change, and its copies are not counted with it"
     );
     assert_eq!(db.count("SELECT count(*) FROM message_placements"), 0);
     assert_eq!(db.count("SELECT count(*) FROM messages"), 1);
@@ -1280,13 +1346,14 @@ fn a_mailbox_renamed_elsewhere_is_a_new_folder_under_its_new_name() {
         )
         .expect("the listing is recorded");
 
-    assert_eq!(recorded[0], ("INBOX".to_owned(), folder(1)));
-    assert_eq!(recorded[1].0, "Archive 2026");
+    assert_eq!(recorded.folders[0], ("INBOX".to_owned(), folder(1)));
+    assert_eq!(recorded.folders[1].0, "Archive 2026");
     assert_ne!(
-        recorded[1].1,
+        recorded.folders[1].1,
         folder(2),
         "a name the server never listed is not this folder"
     );
+    assert_eq!(recorded.changed, 2, "one mailbox gone and one made");
     assert_eq!(
         db.count("SELECT count(*) FROM folders WHERE account_id = 1 AND name = 'Archive'"),
         0
@@ -1300,9 +1367,11 @@ fn a_listing_without_the_inbox_removes_nothing() {
     use lyonoyl_domain::folder::FolderRole;
 
     let db = TempIndex::new("record-no-inbox");
-    db.index
+    let recorded = db
+        .index
         .record_folders(1, &[record("Projects", FolderRole::Custom)])
         .expect("the listing is recorded");
+    assert_eq!(recorded.changed, 1, "only the mailbox it made");
 
     assert_eq!(
         db.count("SELECT count(*) FROM folders WHERE account_id = 1"),
@@ -1316,9 +1385,14 @@ fn a_listing_of_one_account_takes_nothing_from_another() {
     use lyonoyl_domain::folder::FolderRole;
 
     let db = TempIndex::new("record-other-account");
-    db.index
+    let recorded = db
+        .index
         .record_folders(2, &[record("INBOX", FolderRole::Inbox)])
         .expect("the listing is recorded");
+    assert_eq!(
+        recorded.changed, 1,
+        "the other account's mailboxes were counted with this one's"
+    );
 
     assert_eq!(
         db.count("SELECT count(*) FROM folders WHERE account_id = 1"),

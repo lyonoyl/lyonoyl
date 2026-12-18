@@ -13,6 +13,9 @@ pub struct RecordedMailboxes {
     pub inbox: Option<FolderId>,
     /// Where the account keeps deleted mail, where it has somewhere.
     pub trash: Option<FolderId>,
+    /// How many mailboxes the listing made, took away, or gave another role: none when the
+    /// account's mailboxes are as they were.
+    pub changed: u32,
 }
 
 /// Asks an account's server which mailboxes it has and records them.
@@ -44,7 +47,8 @@ impl<D: MailboxDiscovery, I: MailIndex> SyncMailboxes<D, I> {
             })
             .collect();
 
-        let folders = self.index.record_folders(account, &records)?;
+        let recorded = self.index.record_folders(account, &records)?;
+        let folders = recorded.folders;
 
         let inbox = folders
             .iter()
@@ -61,6 +65,7 @@ impl<D: MailboxDiscovery, I: MailIndex> SyncMailboxes<D, I> {
             folders,
             inbox,
             trash,
+            changed: recorded.changed,
         })
     }
 }
@@ -116,26 +121,36 @@ mod tests {
             &self,
             account: i64,
             folders: &[FolderRecord],
-        ) -> Result<Vec<(String, FolderId)>, MailIndexError> {
+        ) -> Result<crate::ports::mail_index::RecordedFolders, MailIndexError> {
             if self.unavailable {
                 return Err(MailIndexError::Unavailable);
             }
 
-            self.recorded
-                .lock()
-                .expect("test lock")
-                .push((account, folders.to_vec()));
-
-            Ok(folders
+            let mut recorded = self.recorded.lock().expect("test lock");
+            // New to the account when no earlier listing of it named the mailbox.
+            let changed = folders
                 .iter()
-                .enumerate()
-                .map(|(position, folder)| {
-                    (
-                        folder.name.clone(),
-                        FolderId::new(position as u64 + 1).expect("non-zero"),
-                    )
+                .filter(|folder| {
+                    !recorded.iter().any(|(earlier, listing)| {
+                        *earlier == account && listing.iter().any(|known| known.name == folder.name)
+                    })
                 })
-                .collect())
+                .count() as u32;
+            recorded.push((account, folders.to_vec()));
+
+            Ok(crate::ports::mail_index::RecordedFolders {
+                folders: folders
+                    .iter()
+                    .enumerate()
+                    .map(|(position, folder)| {
+                        (
+                            folder.name.clone(),
+                            FolderId::new(position as u64 + 1).expect("non-zero"),
+                        )
+                    })
+                    .collect(),
+                changed,
+            })
         }
 
         fn record_window_floor(
@@ -217,7 +232,7 @@ mod tests {
             &self,
             _account: i64,
             _named: &[lyonoyl_domain::message::MessageId],
-        ) -> Result<(), MailIndexError> {
+        ) -> Result<usize, MailIndexError> {
             unreachable!("recording mailboxes forgets nothing")
         }
     }
@@ -248,7 +263,7 @@ mod tests {
             &self,
             account: i64,
             folders: &[FolderRecord],
-        ) -> Result<Vec<(String, FolderId)>, MailIndexError> {
+        ) -> Result<crate::ports::mail_index::RecordedFolders, MailIndexError> {
             (*self).record_folders(account, folders)
         }
 
@@ -331,7 +346,7 @@ mod tests {
             &self,
             account: i64,
             named: &[lyonoyl_domain::message::MessageId],
-        ) -> Result<(), MailIndexError> {
+        ) -> Result<usize, MailIndexError> {
             (*self).forget_the_unplaced(account, named)
         }
     }
@@ -350,6 +365,31 @@ mod tests {
         let calls = index.recorded.lock().expect("test lock");
         assert_eq!(calls.len(), 1, "one listing is one write");
         assert_eq!(calls[0].0, 4, "recorded against the account that was asked");
+    }
+
+    #[test]
+    fn what_the_index_changed_is_what_the_pass_is_told() {
+        // A pass records the same listing on nearly every pass, and only the index can say that it
+        // changed nothing.
+        let index = FakeIndex::default();
+        let sync = SyncMailboxes::new(
+            FakeDiscovery {
+                answer: Ok(vec![
+                    mailbox("INBOX", FolderRole::Custom),
+                    mailbox("Sent", FolderRole::Sent),
+                ]),
+            },
+            &index,
+        );
+
+        let first = sync.execute(4).expect("the mailboxes are recorded");
+        let second = sync.execute(4).expect("the mailboxes are recorded again");
+
+        assert_eq!(first.changed, 2, "the account's mailboxes were new to it");
+        assert_eq!(
+            second.changed, 0,
+            "the same mailboxes were told as a change"
+        );
     }
 
     #[test]

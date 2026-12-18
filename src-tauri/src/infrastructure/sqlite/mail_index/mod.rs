@@ -8,7 +8,8 @@ use super::threads;
 use crate::infrastructure::sqlite::connection::SqlitePool;
 use crate::infrastructure::sqlite::message_bodies::going_by;
 use crate::ports::mail_index::{
-    AppliedSummary, FolderRecord, FolderSyncState, MailIndex, MailIndexError, Reading, UidScope,
+    AppliedSummary, FolderRecord, FolderSyncState, MailIndex, MailIndexError, Reading,
+    RecordedFolders, UidScope,
 };
 use lyonoyl_domain::folder::{lists_every_mailbox, FolderRole};
 use lyonoyl_domain::message::{FlagScope, Flags, FolderId, MessageId, ModSeq, Uid, UidValidity};
@@ -82,11 +83,15 @@ impl MailIndex for SqliteMailIndex {
         &self,
         account: i64,
         folders: &[FolderRecord],
-    ) -> Result<Vec<(String, FolderId)>, MailIndexError> {
+    ) -> Result<RecordedFolders, MailIndexError> {
         let mut connection = self.pool.get().map_err(|_| MailIndexError::Unavailable)?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| MailIndexError::Unavailable)?;
+
+        // Every mailbox this listing made, took away, or gave another role, and nothing else: a
+        // listing that holds what the account had already changes nothing the sidebar shows.
+        let mut changed = 0;
 
         // What the account has and the server no longer lists: removed or renamed somewhere else.
         // The listing is whole, so a name missing from it is the server's word. Except when the
@@ -107,9 +112,10 @@ impl MailIndex for SqliteMailIndex {
             // every folder, and one it finds in another keeps its name there.
             for (id, name) in held {
                 if !listed.contains(name.as_str()) {
-                    transaction
+                    changed += transaction
                         .execute("DELETE FROM folders WHERE id = ?1", [id])
-                        .map_err(|_| MailIndexError::Unavailable)?;
+                        .map_err(|_| MailIndexError::Unavailable)?
+                        as u32;
                 }
             }
         }
@@ -118,14 +124,16 @@ impl MailIndex for SqliteMailIndex {
         for folder in folders {
             // The role is refreshed: a server may start declaring SPECIAL-USE for a mailbox it
             // previously described as an ordinary one. Nothing else about a stored folder is
-            // touched, so its cursor and its generation survive.
-            transaction
+            // touched, so its cursor and its generation survive. A row is changed only for a
+            // mailbox new to the account or one given another role.
+            changed += transaction
                 .execute(
                     "INSERT INTO folders (account_id, name, role) VALUES (?1, ?2, ?3)
-                     ON CONFLICT(account_id, name) DO UPDATE SET role = excluded.role",
+                     ON CONFLICT(account_id, name) DO UPDATE SET role = excluded.role
+                     WHERE folders.role IS NOT excluded.role",
                     (account, folder.name.as_str(), folder.role.stored()),
                 )
-                .map_err(|_| MailIndexError::Unavailable)?;
+                .map_err(|_| MailIndexError::Unavailable)? as u32;
 
             let id: i64 = transaction
                 .query_row(
@@ -148,7 +156,10 @@ impl MailIndex for SqliteMailIndex {
             .commit()
             .map_err(|_| MailIndexError::Unavailable)?;
 
-        Ok(recorded)
+        Ok(RecordedFolders {
+            folders: recorded,
+            changed,
+        })
     }
 
     fn folder_state(&self, folder_id: FolderId) -> Result<FolderSyncState, MailIndexError> {
@@ -535,18 +546,23 @@ impl MailIndex for SqliteMailIndex {
             .collect()
     }
 
-    fn forget_the_unplaced(&self, account: i64, named: &[MessageId]) -> Result<(), MailIndexError> {
+    fn forget_the_unplaced(
+        &self,
+        account: i64,
+        named: &[MessageId],
+    ) -> Result<usize, MailIndexError> {
         let mut connection = self.pool.get().map_err(|_| MailIndexError::Unavailable)?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| MailIndexError::Unavailable)?;
 
-        drop_orphans(&transaction, account, named)?;
+        let forgotten = drop_orphans(&transaction, account, named)?;
         threads::forget_empty_conversations(&transaction, account)?;
 
         transaction
             .commit()
-            .map_err(|_| MailIndexError::Unavailable)
+            .map_err(|_| MailIndexError::Unavailable)?;
+        Ok(forgotten)
     }
 }
 
@@ -836,8 +852,9 @@ fn drop_orphans(
     transaction: &Transaction<'_>,
     account: i64,
     named: &[MessageId],
-) -> Result<(), MailIndexError> {
+) -> Result<usize, MailIndexError> {
     let unplaced = unplaced_in(transaction, account)?;
+    let mut forgotten = 0;
 
     let named: std::collections::HashSet<i64> =
         named.iter().map(|message| message.get() as i64).collect();
@@ -860,12 +877,12 @@ fn drop_orphans(
         if spoken_of(message)? {
             continue;
         }
-        transaction
+        forgotten += transaction
             .execute("DELETE FROM messages WHERE id = ?1", [message])
             .map_err(|_| MailIndexError::Unavailable)?;
     }
 
-    Ok(())
+    Ok(forgotten)
 }
 
 /// The messages of an account no folder holds, as the index numbers them.

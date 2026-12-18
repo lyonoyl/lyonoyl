@@ -100,6 +100,13 @@ impl<P: MailSync, I: MailIndex> SyncFolder<P, I> {
                 .count() as u32
         };
 
+        // Every copy the folder held goes with its numbering, and is counted as gone: the pass reads
+        // back as arrivals whatever the server still has, and a folder renumbered and emptied at
+        // once would otherwise change the lists with nothing said.
+        let dropped = match resynced {
+            true => self.index.placement_count(folder_id)?,
+            false => 0,
+        };
         if resynced {
             self.index.reset_folder(folder_id, delta.uid_validity)?;
         } else if batch.cursor_before != state.cursor {
@@ -110,12 +117,13 @@ impl<P: MailSync, I: MailIndex> SyncFolder<P, I> {
 
         let (deletions, awaiting_confirmation) =
             self.decide_deletions(folder_id, delta, resynced)?;
-        let summary = self.index.apply(
+        let mut summary = self.index.apply(
             delta,
             &deletions,
             &batch.cursor_after,
             self.provider.flag_scope(),
         )?;
+        summary.removed += dropped;
 
         // How far down this pass looked, whether or not anything was there. A folder whose mail all
         // sits below the first window has nothing arrive and would otherwise never be read again.
@@ -210,9 +218,14 @@ impl OpenedBy {
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct AccountPass {
     pub folders: u32,
+    /// Of those, the ones the listing made, took away, or gave another role during this pass: what
+    /// the sidebar has to be told of, where `folders` is every one found.
+    pub folders_changed: u32,
     pub arrived: u32,
     pub updated: u32,
     pub removed: u32,
+    /// Messages forgotten at the end of the pass, no folder holding them any more.
+    pub forgotten: u32,
     /// Folders whose pass failed. The rest of the account still synchronised.
     pub folders_failed: u32,
     /// Folders whose first reading failed and that were read again at the end of the pass, whether
@@ -258,6 +271,25 @@ pub struct AccountPass {
     /// then; a round and a press of refresh tell it when they end. Nothing where the inbox could
     /// not be read.
     pub inbox_written: Option<std::time::Duration>,
+}
+
+impl AccountPass {
+    /// What the pass changed, as the window is told it.
+    ///
+    /// A message forgotten, no folder holding it any more, is one removed: a search finds a message
+    /// by its words wherever it is filed, and goes on finding one no folder holds until it is told.
+    /// A read settles nothing: what a push settled, the push says.
+    pub fn changed(&self) -> AccountChanged {
+        AccountChanged {
+            arrived: self.arrived,
+            updated: self.updated,
+            removed: self.removed + self.forgotten,
+            folders: self.folders_changed,
+            bodies_read: self.bodies_read,
+            unseen_in_inbox: self.unseen_in_inbox,
+            settled: 0,
+        }
+    }
 }
 
 /// What reading the inbox changed, in the words a pass's whole answer uses: its mail, and no
@@ -368,6 +400,7 @@ where
 
         let pass = AccountPass {
             folders: recorded.folders.len() as u32,
+            folders_changed: recorded.changed,
             ..AccountPass::default()
         };
 
@@ -560,7 +593,10 @@ where
             };
             if let Some(spared) = spared {
                 keep.extend(spared);
-                let _ = self.index.forget_the_unplaced(number, &keep);
+                pass.forgotten = self
+                    .index
+                    .forget_the_unplaced(number, &keep)
+                    .map_or(0, |forgotten| forgotten as u32);
             }
         }
 
@@ -1094,6 +1130,9 @@ mod tests {
             }
         }
 
+        /// How many messages the index answers it forgot, whatever it was asked to forget.
+        const FORGETS: usize = 2;
+
         /// An index holding one folder, whose generation is whatever the test says.
         #[derive(Clone)]
         struct Index {
@@ -1207,11 +1246,14 @@ mod tests {
                 &self,
                 _account: i64,
                 _folders: &[FolderRecord],
-            ) -> Result<Vec<(String, FolderId)>, MailIndexError> {
+            ) -> Result<crate::ports::mail_index::RecordedFolders, MailIndexError> {
                 for answer in self.unplaced.lock().expect("test lock").iter_mut() {
                     answer.extend(&self.taken_by_the_listing);
                 }
-                Ok(self.folders.clone())
+                Ok(crate::ports::mail_index::RecordedFolders {
+                    folders: self.folders.clone(),
+                    changed: 0,
+                })
             }
 
             fn folder_state(&self, folder: FolderId) -> Result<FolderSyncState, MailIndexError> {
@@ -1318,12 +1360,13 @@ mod tests {
                 &self,
                 _account: i64,
                 named: &[lyonoyl_domain::message::MessageId],
-            ) -> Result<(), MailIndexError> {
+            ) -> Result<usize, MailIndexError> {
                 *self.forgotten.lock().expect("test lock") = Some((
                     self.visited.lock().expect("test lock").len(),
                     named.iter().map(|message| message.get()).collect(),
                 ));
-                Ok(())
+                // Whatever it was asked: what the pass counts is what the index answers.
+                Ok(FORGETS)
             }
         }
 
@@ -2590,7 +2633,7 @@ mod tests {
         fn mail_filed_by_another_device_into_a_folder_read_one_window_short_is_not_forgotten() {
             // Nothing here asked for the move, so nothing in the queue names message 4: only the
             // sweep's waiting keeps it until Archive's window reaches it.
-            let ((_, _, _, _, _), forgotten) = pass_stopping_short(
+            let ((pass, _, _, _, _), forgotten) = pass_stopping_short(
                 7,
                 7,
                 Queue::default(),
@@ -2603,6 +2646,7 @@ mod tests {
             );
 
             assert_eq!(forgotten, None);
+            assert_eq!(pass.forgotten, 0, "counted as forgotten with no sweep");
         }
 
         #[test]
@@ -2694,7 +2738,7 @@ mod tests {
         fn what_the_queue_still_speaks_about_is_kept_by_the_sweep() {
             // An instruction waiting to be found again after its folder renumbered finds its
             // message under the same name only while the index still has that name.
-            let ((_, _, _, _, _), forgotten) = pass_over_holding(
+            let ((pass, _, _, _, _), forgotten) = pass_over_holding(
                 7,
                 7,
                 Queue {
@@ -2708,6 +2752,10 @@ mod tests {
             );
 
             assert_eq!(forgotten.map(|(_, kept)| kept), Some(vec![5, 9]));
+            assert_eq!(
+                pass.forgotten, FORGETS as u32,
+                "what the index forgot is not what the pass counted"
+            );
         }
 
         #[test]
@@ -3702,7 +3750,7 @@ mod tests {
             &self,
             _account: i64,
             _folders: &[crate::ports::mail_index::FolderRecord],
-        ) -> Result<Vec<(String, FolderId)>, MailIndexError> {
+        ) -> Result<crate::ports::mail_index::RecordedFolders, MailIndexError> {
             unreachable!("a pass over one folder records no mailboxes")
         }
 
@@ -3830,7 +3878,7 @@ mod tests {
             &self,
             _account: i64,
             _named: &[lyonoyl_domain::message::MessageId],
-        ) -> Result<(), MailIndexError> {
+        ) -> Result<usize, MailIndexError> {
             unreachable!("reading one folder forgets nothing")
         }
     }
@@ -3984,6 +4032,61 @@ mod tests {
             ],
             "after a reset there is nothing left to delete, and the stale cursor is not a failure"
         );
+    }
+
+    #[test]
+    fn a_folder_renumbered_and_emptied_at_once_counts_what_it_lost() {
+        // The reset takes every copy the folder held. A pass that then reads nothing back from it
+        // has changed the lists, and nothing else it counts would say so.
+        let index = FakeIndex {
+            stored_generation: Some(generation(6)),
+            ..FakeIndex::holding(&[1, 2, 3])
+        };
+        let mut emptied = delta(VanishedReport::Unknown);
+        emptied.arrived = Vec::new();
+
+        let outcome = SyncFolder::new(FakeProvider::returning(batch(emptied, Some("99"))), index)
+            .execute(folder())
+            .expect("the pass succeeds");
+
+        assert!(outcome.resynced);
+        assert_eq!(outcome.summary.added, 0);
+        assert_eq!(
+            outcome.summary.removed, 3,
+            "the copies the reset took were not counted"
+        );
+    }
+
+    #[test]
+    fn a_pass_that_found_its_folders_as_they_were_tells_the_window_nothing() {
+        // Every pass lists every folder, and nearly every one finds them as they were.
+        let quiet = crate::application::sync::AccountPass {
+            folders: 6,
+            ..Default::default()
+        };
+        assert!(
+            !quiet.changed().is_anything(),
+            "a pass that changed nothing was told as a change"
+        );
+
+        let made = crate::application::sync::AccountPass {
+            folders: 6,
+            folders_changed: 1,
+            ..Default::default()
+        };
+        assert_eq!(made.changed().folders, 1);
+    }
+
+    #[test]
+    fn a_message_forgotten_at_the_end_of_a_pass_is_told_as_removed() {
+        // A search finds a message by its words wherever it is filed, and finds one no folder holds
+        // any more until the window is told.
+        let pass = crate::application::sync::AccountPass {
+            removed: 1,
+            forgotten: 2,
+            ..Default::default()
+        };
+        assert_eq!(pass.changed().removed, 3);
     }
 
     /// A pass that has read this folder before, with mail nobody has seen in it.
@@ -4844,7 +4947,7 @@ mod reading_bodies {
             &self,
             _account: i64,
             _folders: &[FolderRecord],
-        ) -> Result<Vec<(String, FolderId)>, MailIndexError> {
+        ) -> Result<crate::ports::mail_index::RecordedFolders, MailIndexError> {
             unreachable!("reading bodies records no folder")
         }
 
@@ -4923,7 +5026,7 @@ mod reading_bodies {
             &self,
             _account: i64,
             _named: &[lyonoyl_domain::message::MessageId],
-        ) -> Result<(), MailIndexError> {
+        ) -> Result<usize, MailIndexError> {
             unreachable!("reading bodies forgets nothing")
         }
     }

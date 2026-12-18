@@ -18,9 +18,11 @@ pub struct AccountChanged {
     pub arrived: u32,
     pub updated: u32,
     pub removed: u32,
-    /// Folders the pass found. Counted because a first pass over an account brings folders and
-    /// often no mail at all, and an account whose folders arrived without anybody being told is an
-    /// account that sits empty in the sidebar until something else happens to it.
+    /// Folders the pass made, took away, or gave another role. Counted because a first pass over an
+    /// account brings folders and often no mail at all, and an account whose folders arrived
+    /// without anybody being told is an account that sits empty in the sidebar until something else
+    /// happens to it. Not every folder the pass found: every account would then have changed on
+    /// every round, and the window would read its lists again for nothing.
     pub folders: u32,
     /// Messages read whole. Counted because what they say goes into the index as they are read,
     /// so a round that brought no mail at all still changed what a search answers — and an open
@@ -32,6 +34,11 @@ pub struct AccountChanged {
     /// bearable: a first pass over an account brings its whole mailbox and none of it is news, and
     /// mail read on another device arrives here already seen.
     pub unseen_in_inbox: u32,
+    /// What this device asked of the server that came to an end with nothing read for it: a message
+    /// handed over, given back to the drafts or let go without its copy, and an instruction refused
+    /// for good, whose message shows again as the server holds it. Counted because each changes
+    /// what a list shows, and a window never told goes on showing what was asked.
+    pub settled: u32,
 }
 
 impl AccountChanged {
@@ -40,7 +47,8 @@ impl AccountChanged {
     /// What decides if the interface is told. A pass over a quiet mailbox is the common case, and
     /// announcing it would redraw the list under the reader for nothing.
     pub fn is_anything(self) -> bool {
-        self.arrived + self.updated + self.removed + self.folders + self.bodies_read > 0
+        self.arrived + self.updated + self.removed + self.folders + self.bodies_read + self.settled
+            > 0
     }
 }
 
@@ -93,6 +101,8 @@ pub struct Pushed {
     pub more: bool,
     /// Whether a message went out, so its copy is to be filed once the server has had its moment.
     pub sent: bool,
+    /// What it brought to an end that a list shows, as [`AccountChanged::settled`] counts it.
+    pub settled: u32,
 }
 
 /// What reading an account back after pushes found.
@@ -117,9 +127,10 @@ pub trait AccountPush: Send + Sync + 'static {
     /// answer, and the queue of instructions waits for the refusal to be lifted.
     fn hand_over(&self, account_id: &str) -> Result<Pushed, AccountSyncError>;
 
-    /// Files the copies of what went out, and answers whether any copy is now in the folder for
-    /// sent mail — which only reading the account brings into the index.
-    fn file_copies(&self, account_id: &str) -> Result<bool, AccountSyncError>;
+    /// Files the copies of what went out: `moved` when a copy is now in the folder for sent mail,
+    /// which only reading the account brings into the index, and `settled` for each message let go
+    /// with no copy, its server taking none.
+    fn file_copies(&self, account_id: &str) -> Result<Pushed, AccountSyncError>;
 
     fn read_back(&self, account_id: &str) -> Result<ReadBack, AccountSyncError>;
 

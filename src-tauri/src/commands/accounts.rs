@@ -180,6 +180,7 @@ pub async fn test_account_connection(
 /// back is nothing rather than a summary, because there is nothing left to describe.
 #[tauri::command]
 pub async fn remove_account(
+    app: tauri::AppHandle,
     account_id: String,
     state: State<'_, AppState>,
 ) -> Result<(), CommandError> {
@@ -194,6 +195,11 @@ pub async fn remove_account(
     })
     .await
     .map_err(background_task_failed)??;
+
+    // Its unread mail leaves the number on the icon now: a round redraws the number only where some
+    // account's mail changed, so nothing else would until then, and after the last account the
+    // Dock would show a number with no mailbox behind it.
+    crate::bootstrap::redraw_the_badge_soon(&app);
 
     Ok(())
 }

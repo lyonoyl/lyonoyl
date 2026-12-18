@@ -14,11 +14,11 @@ use std::time::Duration;
 
 use tokio::sync::Semaphore;
 
+use crate::infrastructure::inbox_first::InboxFirst;
 use crate::ports::account_sync::{
     AccountChanged, AccountSync, AccountSyncError, AccountWatch, Watched, Watermark,
 };
 use crate::ports::journal::{Journal, Note, Value, Word};
-use crate::ports::progress::Progress;
 
 /// How many conversations may be reading mail at once: one for each account being read, and those a
 /// pass a person waits on opens beside its own for its folders, which take only places free.
@@ -58,7 +58,7 @@ pub(crate) const BETWEEN_ROUNDS: Duration = Duration::from_secs(120);
 /// it hears about new mail within two minutes rather than at once.
 pub const WATCHING_AT_MOST: usize = 100;
 
-/// How many of `AT_ONCE` a round may hold at one moment.
+/// How many of `AT_ONCE` the rounds may hold at one moment, between them.
 ///
 /// The rest is what a person gets. The total limit is about the machine and the servers, and a
 /// round that takes all of it is a round a person waits behind: the round has until the next one
@@ -470,12 +470,17 @@ impl Drop for Asked {
     }
 }
 
-/// Reads one account, if nothing else is reading it, and answers with what changed.
+/// Reads one account, if nothing else is reading it, and tells the window what changed the moment
+/// its pass ends.
 ///
 /// Waits for a change on its way to the server, which would otherwise be read before the server
 /// had it, and leaves an account anything else is already reading. Read for a person — the round
 /// as the application starts — it says how far it has got as it goes, and the ask that counted it
 /// is let go once its turn has come.
+///
+/// Told by the pass and not by its round: mail the first account brings does not wait for the
+/// slowest one, and a pass its round stopped waiting on is told of when it does end. Answers
+/// whether there was anything to tell.
 async fn read_one<S: AccountSync>(
     sync: Arc<S>,
     in_flight: InFlight,
@@ -483,10 +488,13 @@ async fn read_one<S: AccountSync>(
     account_id: String,
     why: Why,
     asked: Option<Asked>,
-) -> Option<(String, AccountChanged)> {
+    announce: Announce,
+) -> bool {
     let claim = in_flight.claim_waiting(&account_id, why).await;
     drop(asked);
-    let claim = claim?;
+    let Some(claim) = claim else {
+        return false;
+    };
     let telling = match why {
         Why::Person => in_flight.how_far.clone(),
         _ => None,
@@ -494,7 +502,7 @@ async fn read_one<S: AccountSync>(
 
     // The pass itself is blocking: SQLite and a synchronous protocol adapter. It belongs off the
     // runtime's worker threads, or four accounts would stall everything else.
-    let outcome = runtime
+    runtime
         .spawn_blocking(move || {
             let changed = match &telling {
                 Some(how_far) => sync.sync_telling(&account_id, how_far),
@@ -502,31 +510,102 @@ async fn read_one<S: AccountSync>(
             };
             claim.ended(changed.map(|_| ()));
             drop(claim);
-            (account_id, changed)
+
+            match changed {
+                Ok(changed) if changed.is_anything() => {
+                    announce(&account_id, changed);
+                    true
+                }
+                _ => false,
+            }
         })
         .await
-        .ok()?;
+        .unwrap_or(false)
+}
 
-    match outcome {
-        (account_id, Ok(changed)) if changed.is_anything() => Some((account_id, changed)),
-        _ => None,
+/// The places a round's passes read in: the ones every reader shares, and the rounds' part of them.
+///
+/// One part for every round rather than one each. A pass its round stopped waiting on keeps its
+/// places until its own wait runs out, and the next round begins beside it: with a part of its
+/// own, the two would hold more than half between them, and a person pressing refresh would be
+/// behind the whole of the limit.
+#[derive(Clone)]
+pub struct Places {
+    /// Shared with the window's own way of asking, because the limit is about how many mailboxes
+    /// may be talking to a server at once and not about who asked. Two of them, one each, meant a
+    /// round and a person pressing refresh could be thirty-two conversations between them.
+    all: Arc<Semaphore>,
+    /// `A_ROUND_AT_ONCE` of them. Taken before a place of the whole and never the other way round,
+    /// so the two waits cannot cross.
+    rounds: Arc<Semaphore>,
+}
+
+impl Places {
+    pub fn new(all: Arc<Semaphore>) -> Self {
+        Self {
+            all,
+            rounds: Arc::new(Semaphore::new(A_ROUND_AT_ONCE)),
+        }
     }
 }
 
-/// Reads every account, `AT_ONCE` of them at a time, and answers with what changed.
+/// A round once every account in it has begun: what is left of it is their passes.
+pub struct Round {
+    running: Vec<tokio::task::JoinHandle<bool>>,
+    // What the whole round costs, beside what each pass in it costs. The two are different
+    // questions: a round of ten accounts that are each quick is still slow if they queue, and the
+    // per-pass line cannot say so because every pass in it looks fine.
+    began: std::time::Instant,
+    asked: usize,
+}
+
+impl Round {
+    /// Waits for every pass, each for as long as a round waits on one account, and writes down
+    /// what the whole round cost.
+    pub async fn ended(self) {
+        let mut changed = 0;
+        for task in self.running {
+            if let Ok(true) = task.await {
+                changed += 1;
+            }
+        }
+
+        let journal = crate::infrastructure::journal::journal();
+        if journal.keeps(Note::Detail) {
+            journal.write_down(
+                Note::Detail,
+                "round.finished",
+                &[
+                    (
+                        "took",
+                        Value::Millis(self.began.elapsed().as_millis() as u64),
+                    ),
+                    ("accounts", Value::Count(self.asked as u64)),
+                    ("atOnce", Value::Count(AT_ONCE as u64)),
+                    ("changed", Value::Count(changed)),
+                ],
+            );
+        }
+    }
+}
+
+/// Reads every account, `A_ROUND_AT_ONCE` of them at a time, each pass telling the window what it
+/// changed as it ends. Answers once every account has begun.
 pub async fn one_round<S: AccountSync>(
     sync: Arc<S>,
     in_flight: InFlight,
     runtime: tokio::runtime::Handle,
-    at_once: Arc<Semaphore>,
-) -> Vec<(String, AccountChanged)> {
+    places: Places,
+    announce: Announce,
+) -> Round {
     one_round_waiting_at_most(
         sync,
         in_flight,
         runtime,
-        at_once,
+        places,
         A_PASS_AT_MOST,
         Why::Background,
+        announce,
     )
     .await
 }
@@ -538,15 +617,17 @@ pub async fn the_round_at_launch<S: AccountSync>(
     sync: Arc<S>,
     in_flight: InFlight,
     runtime: tokio::runtime::Handle,
-    at_once: Arc<Semaphore>,
-) -> Vec<(String, AccountChanged)> {
+    places: Places,
+    announce: Announce,
+) -> Round {
     one_round_waiting_at_most(
         sync,
         in_flight,
         runtime,
-        at_once,
+        places,
         A_PASS_AT_MOST,
         Why::Person,
+        announce,
     )
     .await
 }
@@ -560,15 +641,18 @@ async fn one_round_waiting_at_most<S: AccountSync>(
     sync: Arc<S>,
     in_flight: InFlight,
     runtime: tokio::runtime::Handle,
-    // Shared with the window's own way of asking, because the limit is about how many mailboxes
-    // may be talking to a server at once and not about who asked. Two of them, one each, meant a
-    // round and a person pressing refresh could be thirty-two conversations between them.
-    permits: Arc<Semaphore>,
+    places: Places,
     at_most: Duration,
     why: Why,
-) -> Vec<(String, AccountChanged)> {
+    announce: Announce,
+) -> Round {
+    let began = std::time::Instant::now();
     let Ok(accounts) = sync.accounts() else {
-        return Vec::new();
+        return Round {
+            running: Vec::new(),
+            began,
+            asked: 0,
+        };
     };
 
     // A round a person is waiting on counts every account before the first is let in, so the
@@ -578,104 +662,90 @@ async fn one_round_waiting_at_most<S: AccountSync>(
         .map(|account_id| (why == Why::Person).then(|| in_flight.ask(account_id)))
         .collect();
 
-    // What the whole round costs, beside what each pass in it costs. The two are different
-    // questions: a round of ten accounts that are each quick is still slow if they queue, and the
-    // per-pass line cannot say so because every pass in it looks fine.
-    let began = std::time::Instant::now();
     let asked = accounts.len();
-
-    // A round's own share of the limit above, made here because one round runs at a time. Taken
-    // before the shared permit and never the other way round, so the two waits cannot cross.
-    let ours = Arc::new(Semaphore::new(A_ROUND_AT_ONCE));
-
-    let mut running = Vec::new();
+    let mut running = Vec::with_capacity(asked);
 
     for (account_id, asked) in accounts.into_iter().zip(asks.drain(..)) {
-        let ours = Arc::clone(&ours);
-        let permits = Arc::clone(&permits);
+        // Each account's places are taken here, in turn, and not in its pass: the round has begun
+        // once the last account has them, and the wait for the next round counts from there.
+        let Ok(share) = Arc::clone(&places.rounds).acquire_owned().await else {
+            break;
+        };
+        let Ok(place) = Arc::clone(&places.all).acquire_owned().await else {
+            break;
+        };
         let sync = Arc::clone(&sync);
         let in_flight = in_flight.clone();
-        let runtime = runtime.clone();
+        let reading = runtime.clone();
+        let announce = Arc::clone(&announce);
 
         running.push(tokio::spawn(async move {
-            let _share = ours.acquire().await.ok()?;
-            let _permit = permits.acquire().await.ok()?;
+            // Given up when the pass ends or the round stops waiting on it, whichever comes first:
+            // the slow one carries on to its own end without them.
+            let _places = (share, place);
             tokio::time::timeout(
                 at_most,
-                read_one(sync, in_flight, runtime, account_id, why, asked),
+                read_one(sync, in_flight, reading, account_id, why, asked, announce),
             )
             .await
-            .ok()?
+            .unwrap_or(false)
         }));
     }
 
-    let mut changed = Vec::new();
-    for task in running {
-        if let Ok(Some(one)) = task.await {
-            changed.push(one);
-        }
+    Round {
+        running,
+        began,
+        asked,
     }
-
-    let journal = crate::infrastructure::journal::journal();
-    if journal.keeps(Note::Detail) {
-        journal.write_down(
-            Note::Detail,
-            "round.finished",
-            &[
-                ("took", Value::Millis(began.elapsed().as_millis() as u64)),
-                ("accounts", Value::Count(asked as u64)),
-                ("atOnce", Value::Count(AT_ONCE as u64)),
-                ("changed", Value::Count(changed.len() as u64)),
-            ],
-        );
-    }
-
-    changed
 }
 
-/// Runs rounds until the application stops, announcing what each one changed.
+/// Runs rounds until the application stops.
 ///
-/// The first comes as the application starts and one every [`BETWEEN_ROUNDS`] after it, and
-/// nothing moves them: what a person does reaches the server through
-/// [`crate::infrastructure::pushes`], which never waits for a round and never starts one.
+/// The first comes as the application starts, and each one after it [`BETWEEN_ROUNDS`] after
+/// every account in the one before has begun, and nothing moves them: what a person does reaches
+/// the server through [`crate::infrastructure::pushes`], which never waits for a round and never
+/// starts one. Nor does a round wait for its passes to end: a pass that runs on for minutes holds
+/// its own account, which the rounds after it leave alone, and every other account is read on time.
 pub fn start<S: AccountSync>(
     sync: Arc<S>,
     in_flight: InFlight,
     runtime: tokio::runtime::Handle,
     // What every way of reading shares, because the limit is about how many mailboxes may be
     // talking to a server at once and not about who asked: a round, a person pressing refresh, a
-    // push, and a watcher whose server has just spoken. A round takes at most half of it
+    // push, and a watcher whose server has just spoken. The rounds take at most half of it
     // (`A_ROUND_AT_ONCE`) so that a person is never behind the whole of one.
     at_once: Arc<Semaphore>,
-    announce: impl Fn(&str, AccountChanged) + Send + 'static,
+    announce: Announce,
 ) {
     let spawner = runtime.clone();
     // From here, an account none of whose passes finishes for three rounds is late.
     crate::infrastructure::awake::awake().rounds_begin(&runtime);
     spawner.spawn(async move {
+        let places = Places::new(at_once);
+
         // Before the wait: every account is read as the application starts, and the foot of the
         // window shows that round as it shows a press of refresh; the rounds after it are quiet.
         // The window reads on its own only an account it has no folders for yet.
-        let mut changed = the_round_at_launch(
+        let mut round = the_round_at_launch(
             Arc::clone(&sync),
             in_flight.clone(),
             runtime.clone(),
-            Arc::clone(&at_once),
+            places.clone(),
+            Arc::clone(&announce),
         )
         .await;
 
         loop {
-            for (account_id, changed) in changed.drain(..) {
-                announce(&account_id, changed);
-            }
+            runtime.spawn(round.ended());
 
             until_the_next_round(BETWEEN_ROUNDS).await;
 
-            changed = one_round(
+            round = one_round(
                 Arc::clone(&sync),
                 in_flight.clone(),
                 runtime.clone(),
-                Arc::clone(&at_once),
+                places.clone(),
+                Arc::clone(&announce),
             )
             .await;
         }
@@ -920,65 +990,6 @@ async fn read_now<S: AccountSync>(
     changed.is_anything().then_some(changed)
 }
 
-/// What a pass has told the window before it ended: its inbox, the moment it was written down.
-///
-/// The inbox is read first, so the window shows it then rather than after the inbox's older mail,
-/// its messages read whole and every other folder. For a read a server's word about new mail
-/// started, that is the mail the server spoke of; for a read a person asked for, it is what they
-/// are waiting on — the inbox of a mailbox just added, which a pass over a server slow to answer
-/// each command writes down long before it ends. The pass's own answer at its end
-/// is the rest and no more: each announcement carries only what is new, and the window and the bell
-/// hear of one letter once.
-pub(crate) struct InboxFirst {
-    announce: Announce,
-    told: Mutex<AccountChanged>,
-}
-
-impl InboxFirst {
-    pub(crate) fn telling(announce: Announce) -> Self {
-        Self {
-            announce,
-            told: Mutex::new(AccountChanged::default()),
-        }
-    }
-
-    /// The whole of what the pass changed, less what the window has heard already.
-    ///
-    /// The folders as well, once the inbox was told of: they were written down before the inbox was
-    /// read, so the window read them when it read the inbox, and told of them again it reads every
-    /// list a second time for one letter.
-    pub(crate) fn rest_of(&self, whole: AccountChanged) -> AccountChanged {
-        let told = *self.told.lock().expect("the lock is never poisoned");
-        AccountChanged {
-            arrived: whole.arrived.saturating_sub(told.arrived),
-            updated: whole.updated.saturating_sub(told.updated),
-            removed: whole.removed.saturating_sub(told.removed),
-            folders: match told.is_anything() {
-                true => 0,
-                false => whole.folders,
-            },
-            bodies_read: whole.bodies_read,
-            unseen_in_inbox: whole.unseen_in_inbox.saturating_sub(told.unseen_in_inbox),
-        }
-    }
-}
-
-impl Progress for InboxFirst {
-    // How far a pass has got is the bar's business: a pass a person is waiting on tells the bar
-    // beside this one, and a pass a server's word started tells nobody.
-    fn reading(&self, _account_id: &str, _folders: u32) {}
-    fn folder_read(&self, _account_id: &str) {}
-
-    fn inbox_read(&self, account_id: &str, changed: AccountChanged) {
-        // A quiet inbox is said nothing about: the end of the pass says whatever else there is.
-        if !changed.is_anything() {
-            return;
-        }
-        *self.told.lock().expect("the lock is never poisoned") = changed;
-        (self.announce)(account_id, changed);
-    }
-}
-
 /// What one watch heard, and how long it lasted.
 ///
 /// The only record of a watch there is. A letter that came late is late on one of two sides —
@@ -1122,55 +1133,79 @@ fn fill_the_free_slots<S: AccountSync, W: AccountWatch>(
     }
 }
 
-/// Work whose last request is the only one that matters: at most one running, and one behind it.
-///
-/// What a burst of clicking asks of anything that reads everything again — the number on the icon
-/// walks every account's inbox. Started once per click, thirty clicks a second is thirty of those
-/// queued on the threads a push and a pass need, each answering a question the next one replaces.
-/// One behind the running one is enough for the last click to be counted.
-pub struct OneBehind(Mutex<(bool, bool)>);
-
-impl OneBehind {
-    pub const fn new() -> Self {
-        Self(Mutex::new((false, false)))
-    }
-
-    /// Whether the caller starts the work now. When it is already running, it is run once more
-    /// when it ends, and the caller does nothing.
-    pub fn asked(&self) -> bool {
-        let mut state = self.0.lock().expect("the lock is never poisoned");
-        match *state {
-            (true, _) => {
-                state.1 = true;
-                false
-            }
-            (false, _) => {
-                *state = (true, false);
-                true
-            }
-        }
-    }
-
-    /// Said by the one running it, when a run ends: whether to run it again.
-    pub fn finished(&self) -> bool {
-        let mut state = self.0.lock().expect("the lock is never poisoned");
-        let again = state.1;
-        *state = (again, false);
-        again
-    }
-}
-
-impl Default for OneBehind {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use super::*;
+
+    /// What the window was told, in the order it was told, and the way to tell it.
+    fn hearing() -> (Announce, Heard) {
+        let heard = Heard::default();
+        (heard_by(&heard), heard)
+    }
+
+    /// One round on the timer, from its first account to the end of its last pass, and what its
+    /// passes told the window.
+    async fn a_round<S: AccountSync>(
+        sync: Arc<S>,
+        in_flight: InFlight,
+        runtime: tokio::runtime::Handle,
+        at_once: Arc<Semaphore>,
+    ) -> Vec<(String, AccountChanged)> {
+        a_round_waiting_at_most(
+            sync,
+            in_flight,
+            runtime,
+            at_once,
+            A_PASS_AT_MOST,
+            Why::Background,
+        )
+        .await
+    }
+
+    /// The round as the application starts, the same way.
+    async fn a_round_at_launch<S: AccountSync>(
+        sync: Arc<S>,
+        in_flight: InFlight,
+        runtime: tokio::runtime::Handle,
+        at_once: Arc<Semaphore>,
+    ) -> Vec<(String, AccountChanged)> {
+        a_round_waiting_at_most(
+            sync,
+            in_flight,
+            runtime,
+            at_once,
+            A_PASS_AT_MOST,
+            Why::Person,
+        )
+        .await
+    }
+
+    async fn a_round_waiting_at_most<S: AccountSync>(
+        sync: Arc<S>,
+        in_flight: InFlight,
+        runtime: tokio::runtime::Handle,
+        at_once: Arc<Semaphore>,
+        at_most: Duration,
+        why: Why,
+    ) -> Vec<(String, AccountChanged)> {
+        let (announce, heard) = hearing();
+        one_round_waiting_at_most(
+            sync,
+            in_flight,
+            runtime,
+            Places::new(at_once),
+            at_most,
+            why,
+            announce,
+        )
+        .await
+        .ended()
+        .await;
+        let told = heard.lock().expect("the lock is never poisoned").clone();
+        told
+    }
 
     /// A glance that took about as long by the wall clock as it was meant to was not slept
     /// through, and one that took far longer was; a clock set back meanwhile is not a sleep.
@@ -1192,20 +1227,6 @@ mod tests {
         }
     }
     use crate::ports::account_sync::WatchEnded;
-
-    #[test]
-    fn a_burst_of_asking_is_one_run_and_one_behind_it() {
-        let drawing = OneBehind::new();
-
-        assert!(drawing.asked(), "nothing running: run it");
-        for _ in 0..30 {
-            assert!(!drawing.asked(), "started again while it was running");
-        }
-
-        assert!(drawing.finished(), "the last of the burst was not counted");
-        assert!(!drawing.finished(), "run more than once for the burst");
-        assert!(drawing.asked(), "stuck after the burst");
-    }
 
     /// A watcher that keeps going past any script is a defect, and a test must not wait for it.
     ///
@@ -1624,7 +1645,7 @@ mod tests {
         });
         let in_flight = InFlight::default();
         let round = || {
-            runtime.block_on(one_round(
+            runtime.block_on(a_round(
                 Arc::clone(&sync),
                 in_flight.clone(),
                 runtime.handle().clone(),
@@ -1642,7 +1663,7 @@ mod tests {
         );
 
         // A person reading the account asks the server again, once, and the next round leaves it.
-        runtime.block_on(the_round_at_launch(
+        runtime.block_on(a_round_at_launch(
             Arc::clone(&sync),
             in_flight.clone(),
             runtime.handle().clone(),
@@ -1682,7 +1703,7 @@ mod tests {
         let taken = Arc::new(Semaphore::new(AT_ONCE));
         let sync = Arc::new(HoldingSync::default());
 
-        let round = tokio::spawn(one_round(
+        let round = tokio::spawn(a_round(
             Arc::clone(&sync),
             InFlight::default(),
             tokio::runtime::Handle::current(),
@@ -1722,7 +1743,7 @@ mod tests {
         let in_flight = InFlight::default();
         let sync = Arc::new(HoldingSync::default());
 
-        let round = tokio::spawn(one_round(
+        let round = tokio::spawn(a_round(
             Arc::clone(&sync),
             in_flight.clone(),
             tokio::runtime::Handle::current(),
@@ -1753,7 +1774,7 @@ mod tests {
         let in_flight = InFlight::default();
         let sync = Arc::new(HoldingSync::default());
 
-        let round = tokio::spawn(the_round_at_launch(
+        let round = tokio::spawn(a_round_at_launch(
             Arc::clone(&sync),
             in_flight.clone(),
             tokio::runtime::Handle::current(),
@@ -1905,6 +1926,7 @@ mod tests {
                 folders: 0,
                 bodies_read: 1,
                 unseen_in_inbox: 0,
+                settled: 0,
             }),
             "the end of the pass told again what the window had heard"
         );
@@ -2014,7 +2036,7 @@ mod tests {
             InFlight::reporting_to(crate::infrastructure::progress::HowFarAlong::default());
         let sync = Arc::new(TellingSync::default());
 
-        the_round_at_launch(
+        a_round_at_launch(
             Arc::clone(&sync),
             in_flight.clone(),
             tokio::runtime::Handle::current(),
@@ -2028,7 +2050,7 @@ mod tests {
         );
         assert_eq!(sync.untold.load(Ordering::SeqCst), 0);
 
-        one_round(
+        a_round(
             Arc::clone(&sync),
             in_flight.clone(),
             tokio::runtime::Handle::current(),
@@ -2181,7 +2203,7 @@ mod tests {
             .collect();
 
         let sync = Arc::new(CountingSync::with(3));
-        let round = tokio::spawn(one_round(
+        let round = tokio::spawn(a_round(
             Arc::clone(&sync),
             InFlight::default(),
             tokio::runtime::Handle::current(),
@@ -2559,7 +2581,7 @@ mod tests {
                 .expect("nothing holds it yet"),
         );
 
-        let changed = one_round(
+        let changed = a_round(
             Arc::clone(&sync),
             in_flight,
             tokio::runtime::Handle::current(),
@@ -2826,7 +2848,7 @@ mod tests {
             InFlight::default(),
             tokio::runtime::Handle::current(),
             Arc::new(Semaphore::new(AT_ONCE)),
-            |_, _| {},
+            Arc::new(|_: &str, _: AccountChanged| {}),
         );
         settle().await;
         assert_eq!(
@@ -2917,7 +2939,7 @@ mod tests {
             .claim("acc-1", Why::Push)
             .expect("nothing holds it yet");
 
-        let round = runtime.spawn(one_round(
+        let round = runtime.spawn(a_round(
             Arc::clone(&sync),
             in_flight.clone(),
             runtime.handle().clone(),
@@ -3023,7 +3045,7 @@ mod tests {
         let runtime = runtime();
         let sync = Arc::new(CountingSync::with(9));
 
-        let changed = runtime.block_on(one_round(
+        let changed = runtime.block_on(a_round(
             Arc::clone(&sync),
             InFlight::default(),
             runtime.handle().clone(),
@@ -3096,7 +3118,7 @@ mod tests {
 
         let runtime = runtime();
         let started = std::time::Instant::now();
-        runtime.block_on(one_round_waiting_at_most(
+        runtime.block_on(a_round_waiting_at_most(
             Arc::clone(&sync),
             InFlight::default(),
             runtime.handle().clone(),
@@ -3125,12 +3147,188 @@ mod tests {
         );
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn each_account_is_told_of_as_its_pass_ends_and_not_after_the_round() {
+        // A change on its way to one account's server holds that account, and the round waits for
+        // it. The three read meanwhile are told of then, not once the round has done waiting.
+        let sync = Arc::new(CountingSync::with(4));
+        let in_flight = InFlight::default();
+        let pushing = in_flight
+            .claim("acc-0", Why::Push)
+            .expect("nothing holds it yet");
+        let (announce, heard) = hearing();
+
+        let round = one_round(
+            Arc::clone(&sync),
+            in_flight.clone(),
+            tokio::runtime::Handle::current(),
+            Places::new(Arc::new(Semaphore::new(AT_ONCE))),
+            announce,
+        )
+        .await;
+        let ending = tokio::spawn(round.ended());
+        settle().await;
+
+        // In whatever order their passes ended.
+        let mut told: Vec<String> = heard
+            .lock()
+            .expect("the lock is never poisoned")
+            .iter()
+            .map(|(account_id, _)| account_id.clone())
+            .collect();
+        told.sort();
+        assert_eq!(
+            told,
+            ["acc-1", "acc-2", "acc-3"],
+            "the accounts already read were not told of while the round waited"
+        );
+        assert!(
+            !ending.is_finished(),
+            "the round did not wait on the held one"
+        );
+
+        drop(pushing);
+        ending.await.expect("the round ends");
+        assert_eq!(
+            heard.lock().expect("the lock is never poisoned").len(),
+            4,
+            "the held account was not told of once its pass ended"
+        );
+    }
+
+    #[test]
+    fn a_pass_its_round_stopped_waiting_on_is_told_of_when_it_ends() {
+        // The round gives up waiting long before the pass is done. The mail the pass brings is
+        // still told of, the moment it is written down.
+        const HOLDS: Duration = Duration::from_millis(400);
+        let sync = Arc::new(StuckSync {
+            accounts: vec!["acc-0".to_owned()],
+            stuck: 1,
+            holds_for: HOLDS,
+            read: Mutex::new(Vec::new()),
+        });
+        let runtime = runtime();
+        let (announce, heard) = hearing();
+        let told = || heard.lock().expect("the lock is never poisoned").len();
+
+        let reading = runtime.handle().clone();
+        runtime.block_on(async {
+            one_round_waiting_at_most(
+                Arc::clone(&sync),
+                InFlight::default(),
+                reading,
+                Places::new(Arc::new(Semaphore::new(AT_ONCE))),
+                Duration::from_millis(50),
+                Why::Background,
+                announce,
+            )
+            .await
+            .ended()
+            .await
+        });
+        assert_eq!(told(), 0, "told of before its pass ended");
+
+        let waiting = std::time::Instant::now();
+        while told() == 0 {
+            assert!(waiting.elapsed() < HOLDS * 10, "never told of");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(told(), 1, "told of more than once");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_account_a_round_waits_on_does_not_hold_the_next_round_back() {
+        // The round waits on the held account for as long as a round waits on one. The next round
+        // counts down from the moment every account of this one began, so it reads the other three
+        // on time, two minutes later rather than twelve.
+        let sync = Arc::new(CountingSync::with(4));
+        let in_flight = InFlight::default();
+        let pushing = in_flight
+            .claim("acc-0", Why::Push)
+            .expect("nothing holds it yet");
+
+        start(
+            Arc::clone(&sync),
+            in_flight.clone(),
+            tokio::runtime::Handle::current(),
+            Arc::new(Semaphore::new(AT_ONCE)),
+            Arc::new(|_: &str, _: AccountChanged| {}),
+        );
+        settle().await;
+        assert_eq!(
+            sync.passes.load(Ordering::SeqCst),
+            3,
+            "the three nobody holds were not read as the application started"
+        );
+
+        after_a_round().await;
+        assert_eq!(
+            sync.passes.load(Ordering::SeqCst),
+            6,
+            "the next round waited for the account the first one was waiting on"
+        );
+
+        drop(pushing);
+        settle().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_rounds_hold_half_the_places_between_them_whatever_outlives_its_round() {
+        // Every place the rounds may hold is taken by a round waiting on accounts changes hold.
+        // A round begun beside it waits for one of those places, and a person keeps the other half.
+        let sync = Arc::new(CountingSync::with(A_ROUND_AT_ONCE + 1));
+        let in_flight = InFlight::default();
+        let pushing: Vec<Claim> = (0..A_ROUND_AT_ONCE)
+            .map(|number| {
+                in_flight
+                    .claim(&format!("acc-{number}"), Why::Push)
+                    .expect("nothing holds it yet")
+            })
+            .collect();
+        let places = Places::new(Arc::new(Semaphore::new(AT_ONCE)));
+        let quiet: Announce = Arc::new(|_: &str, _: AccountChanged| {});
+
+        let first = one_round(
+            Arc::clone(&sync),
+            in_flight.clone(),
+            tokio::runtime::Handle::current(),
+            places.clone(),
+            Arc::clone(&quiet),
+        );
+        let first = tokio::time::timeout(Duration::from_secs(60), first).await;
+        assert!(
+            first.is_err(),
+            "every account began although the held ones took all the rounds' places"
+        );
+
+        let beside = tokio::time::timeout(
+            Duration::from_secs(60),
+            one_round(
+                Arc::clone(&sync),
+                in_flight.clone(),
+                tokio::runtime::Handle::current(),
+                places.clone(),
+                quiet,
+            ),
+        )
+        .await;
+        assert!(beside.is_err(), "a round beside it took places of its own");
+        assert_eq!(
+            places.all.available_permits(),
+            AT_ONCE - A_ROUND_AT_ONCE,
+            "a person was left less than half"
+        );
+
+        drop(pushing);
+        settle().await;
+    }
+
     #[test]
     fn a_hundred_accounts_do_not_become_a_hundred_connections() {
         let runtime = runtime();
         let sync = Arc::new(CountingSync::with(100));
 
-        runtime.block_on(one_round(
+        runtime.block_on(a_round(
             Arc::clone(&sync),
             InFlight::default(),
             runtime.handle().clone(),
@@ -3195,7 +3393,7 @@ mod tests {
             // Let the watchers take their slots before the round starts, so the two overlap.
             tokio::time::sleep(Duration::from_millis(50)).await;
 
-            one_round(
+            a_round(
                 Arc::clone(&sync),
                 in_flight,
                 tokio::runtime::Handle::current(),
@@ -3236,7 +3434,7 @@ mod tests {
             .claim("acc-1", Why::Background)
             .expect("nothing holds it yet");
 
-        runtime.block_on(one_round(
+        runtime.block_on(a_round(
             Arc::clone(&sync),
             in_flight.clone(),
             runtime.handle().clone(),
@@ -3261,7 +3459,7 @@ mod tests {
         });
         let in_flight = InFlight::default();
 
-        let changed = runtime.block_on(one_round(
+        let changed = runtime.block_on(a_round(
             Arc::clone(&sync),
             in_flight.clone(),
             runtime.handle().clone(),
@@ -3285,7 +3483,7 @@ mod tests {
             ..CountingSync::with(5)
         });
 
-        let changed = runtime.block_on(one_round(
+        let changed = runtime.block_on(a_round(
             Arc::clone(&sync),
             InFlight::default(),
             runtime.handle().clone(),
@@ -3305,7 +3503,7 @@ mod tests {
         let runtime = runtime();
         let sync = Arc::new(CountingSync::with(6));
 
-        let changed = runtime.block_on(one_round(
+        let changed = runtime.block_on(a_round(
             Arc::clone(&sync),
             InFlight::default(),
             runtime.handle().clone(),
@@ -3337,6 +3535,25 @@ mod tests {
         // search open on the screen is answering with fewer matches than there now are.
         assert!(AccountChanged {
             bodies_read: 1,
+            ..AccountChanged::default()
+        }
+        .is_anything());
+        // Folders made, taken away or given another role: the sidebar is not what it was.
+        assert!(AccountChanged {
+            folders: 1,
+            ..AccountChanged::default()
+        }
+        .is_anything());
+        // A message handed over or given back, a change refused for good: nothing is read for
+        // them, and a list goes on showing what was asked.
+        assert!(AccountChanged {
+            settled: 1,
+            ..AccountChanged::default()
+        }
+        .is_anything());
+        // Mail nobody has seen arrives, and is counted, with the arrivals that carry it.
+        assert!(!AccountChanged {
+            unseen_in_inbox: 1,
             ..AccountChanged::default()
         }
         .is_anything());

@@ -22,7 +22,7 @@ use std::time::Duration;
 use tokio::sync::Semaphore;
 
 use crate::infrastructure::schedule::{Announce, InFlight, Why};
-use crate::ports::account_sync::{AccountPush, Pushed, ReadBack};
+use crate::ports::account_sync::{AccountChanged, AccountPush, Pushed, ReadBack};
 use crate::ports::outbox::A_COPY_SETTLES;
 
 /// How long a push waits for more to be asked about the same account before it goes.
@@ -131,6 +131,7 @@ impl Pushes {
             let pushed = self.once(&account_id).await;
             moved |= pushed.moved;
             went_out |= pushed.sent;
+            self.tell(&account_id, pushed.settled);
 
             // Round again, after the same short wait: a round, a watcher or a person waiting for
             // this account gets its turn in between, rather than behind a queue of any length.
@@ -150,7 +151,9 @@ impl Pushes {
                     continue;
                 }
                 went_out = false;
-                moved |= self.file_copies(&account_id).await;
+                let filed = self.file_copies(&account_id).await;
+                moved |= filed.moved;
+                self.tell(&account_id, filed.settled);
             }
 
             // The queue is as empty as this burst will make it. What it moved is read back now,
@@ -213,17 +216,32 @@ impl Pushes {
     }
 
     /// Files the copies of what went out, answering whether any is now on the server to be read
-    /// back.
-    async fn file_copies(&self, account_id: &str) -> bool {
+    /// back, and what was let go with no copy.
+    async fn file_copies(&self, account_id: &str) -> Pushed {
         // Filed over the reading server, whose password stands refused: the copy waits.
         if self.0.in_flight.refused().holds_off(account_id) {
-            return false;
+            return Pushed::default();
         }
         let push = Arc::clone(&self.0.push);
         self.holding(account_id, move |account_id| push.file_copies(account_id))
             .await
             .and_then(Result::ok)
-            .unwrap_or(false)
+            .unwrap_or_default()
+    }
+
+    /// Tells the window what a push brought to an end with nothing read for it, the moment it did:
+    /// a burst that moved nothing reads nothing back, and the window would hear of it only from
+    /// whatever changed next.
+    fn tell(&self, account_id: &str, settled: u32) {
+        if settled > 0 {
+            (self.0.announce)(
+                account_id,
+                AccountChanged {
+                    settled,
+                    ..AccountChanged::default()
+                },
+            );
+        }
     }
 
     /// Reads the account back after a burst that moved mail, announcing what that changed, and

@@ -260,7 +260,7 @@ mod tests {
             &self,
             _account: i64,
             _folders: &[FolderRecord],
-        ) -> Result<Vec<(String, FolderId)>, MailIndexError> {
+        ) -> Result<crate::ports::mail_index::RecordedFolders, MailIndexError> {
             unreachable!("a watch records no mailboxes")
         }
 
@@ -339,7 +339,7 @@ mod tests {
             &self,
             _account: i64,
             _named: &[lyonoyl_domain::message::MessageId],
-        ) -> Result<(), MailIndexError> {
+        ) -> Result<usize, MailIndexError> {
             unreachable!("a watch forgets nothing")
         }
     }
