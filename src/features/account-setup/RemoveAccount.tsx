@@ -104,7 +104,7 @@ export function RemoveAccount({
           type="button"
           variant="ghost"
           disabled={disabled}
-          className="text-destructive hover:bg-destructive/10 hover:text-destructive focus-visible:border-destructive/40 focus-visible:ring-destructive/20 aria-expanded:bg-destructive/10 aria-expanded:text-destructive dark:hover:bg-destructive/20"
+          className="text-destructive hover:text-destructive focus-visible:border-destructive/40 focus-visible:ring-destructive/20 aria-expanded:text-destructive"
         >
           {t("settings.removeAccount")}
         </Button>
@@ -196,7 +196,7 @@ export function RemoveAccount({
             {t("settings.removeAccountKeeps")}
           </AlertDialogCancel>
           <AlertDialogAction
-            variant="destructive"
+            variant="danger"
             disabled={!confirmed || removing}
             onClick={(event) => {
               // Closed by the answer rather than by the press: the primitive closes on any press,

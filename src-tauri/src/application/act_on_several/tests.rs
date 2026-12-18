@@ -22,8 +22,9 @@ fn target(message_id: u64, folder_id: u64) -> OperationTarget {
 }
 
 /// Account "a", known to the index as 1: its inbox is 10, its archive 11, its trash 12, its drafts
-/// 13 and a folder of the person's own 14. Account "b", known as 2: its inbox is 20 and it marks
-/// no archive.
+/// 13, a folder of the person's own 14 and all its mail 15. Account "b", known as 2: its inbox is
+/// 20 and it marks neither an archive nor all its mail. Account "c", known as 3, marks no archive
+/// and keeps all its mail in 31, as Gmail does, with its inbox at 30.
 fn of_a(message_id: u64, folder_id: u64) -> Chosen {
     Chosen {
         target: target(message_id, folder_id),
@@ -44,6 +45,16 @@ fn of_b(message_id: u64, folder_id: u64) -> Chosen {
     }
 }
 
+fn of_c(message_id: u64, folder_id: u64) -> Chosen {
+    Chosen {
+        target: target(message_id, folder_id),
+        owner: Some(Owner {
+            id: "c".into(),
+            number: 3,
+        }),
+    }
+}
+
 fn of_nobody(message_id: u64, folder_id: u64) -> Chosen {
     Chosen {
         target: target(message_id, folder_id),
@@ -54,6 +65,7 @@ fn of_nobody(message_id: u64, folder_id: u64) -> Chosen {
 /// One account's folders, as its own index knows them.
 struct Places {
     archive: Option<FolderId>,
+    all_mail: Option<FolderId>,
     trash: Option<FolderId>,
     roles: HashMap<FolderId, FolderRole>,
 }
@@ -74,6 +86,7 @@ impl Placements for Places {
     fn folder_for(&self, _: i64, role: FolderRole) -> Result<Option<FolderId>, PlacementError> {
         Ok(match role {
             FolderRole::Archive => self.archive,
+            FolderRole::AllMail => self.all_mail,
             FolderRole::Trash => self.trash,
             _ => None,
         })
@@ -100,6 +113,7 @@ fn places() -> HashMap<i64, Places> {
             1,
             Places {
                 archive: Some(folder(11)),
+                all_mail: Some(folder(15)),
                 trash: Some(folder(12)),
                 roles: HashMap::from([
                     (folder(10), FolderRole::Inbox),
@@ -107,6 +121,7 @@ fn places() -> HashMap<i64, Places> {
                     (folder(12), FolderRole::Trash),
                     (folder(13), FolderRole::Drafts),
                     (folder(14), FolderRole::Custom),
+                    (folder(15), FolderRole::AllMail),
                 ]),
             },
         ),
@@ -114,8 +129,21 @@ fn places() -> HashMap<i64, Places> {
             2,
             Places {
                 archive: None,
+                all_mail: None,
                 trash: None,
                 roles: HashMap::from([(folder(20), FolderRole::Inbox)]),
+            },
+        ),
+        (
+            3,
+            Places {
+                archive: None,
+                all_mail: Some(folder(31)),
+                trash: None,
+                roles: HashMap::from([
+                    (folder(30), FolderRole::Inbox),
+                    (folder(31), FolderRole::AllMail),
+                ]),
             },
         ),
     ])
@@ -412,6 +440,53 @@ fn an_archive_reaching_an_account_that_marks_no_archive_is_refused_whole() {
 
     assert!(matches!(refused, UseCaseError::NoArchive));
     assert!(queue.writes().is_empty());
+}
+
+#[test]
+fn an_account_that_marks_no_archive_archives_into_all_mail_as_gmail_does() {
+    let queue = Queue::default();
+
+    let pressed = acting(&queue)
+        .press(&[of_c(1, 30)], Press::Archive)
+        .expect("written");
+
+    assert_eq!(pressed.filed, vec![target(1, 30)]);
+    assert_eq!(
+        said(&queue),
+        vec![(1, 30, Some(OperationKind::MoveTo { folder: folder(31) }))]
+    );
+}
+
+#[test]
+fn an_account_that_marks_an_archive_archives_there_rather_than_into_all_mail() {
+    let queue = Queue::default();
+
+    acting(&queue)
+        .press(&[of_a(1, 10), of_a(2, 15)], Press::Archive)
+        .expect("written");
+
+    assert_eq!(
+        said(&queue),
+        vec![
+            (1, 10, Some(OperationKind::MoveTo { folder: folder(11) })),
+            (2, 15, Some(OperationKind::MoveTo { folder: folder(11) })),
+        ]
+    );
+}
+
+#[test]
+fn a_message_in_all_mail_of_an_account_that_marks_no_archive_is_archived_already() {
+    let queue = Queue::default();
+
+    let pressed = acting(&queue)
+        .press(&[of_c(1, 31), of_c(2, 30)], Press::Archive)
+        .expect("written");
+
+    assert_eq!(pressed.filed, vec![target(2, 30)]);
+    assert_eq!(
+        said(&queue),
+        vec![(2, 30, Some(OperationKind::MoveTo { folder: folder(31) }))]
+    );
 }
 
 #[test]

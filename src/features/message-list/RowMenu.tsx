@@ -2,6 +2,7 @@ import { folderName } from "@/entities/folder";
 import { useI18n } from "@/shared/i18n";
 import type { FolderIdDto } from "@/shared/ipc/generated/FolderIdDto";
 import type { MailboxTreeDto } from "@/shared/ipc/generated/MailboxTreeDto";
+import { DangerMenuItem } from "@/shared/ui/DangerMenuItem";
 import {
   ContextMenuItem,
   ContextMenuSeparator,
@@ -122,8 +123,7 @@ export function RowMenu({
         </ContextMenuSub>
       )}
       <ContextMenuSeparator />
-      <ContextMenuItem
-        variant="destructive"
+      <DangerMenuItem
         onSelect={() =>
           together === null
             ? onThrowAway(messageId, folderId)
@@ -131,7 +131,7 @@ export function RowMenu({
         }
       >
         {facts.inTrash ? words.deleteForGood : words.throwAway}
-      </ContextMenuItem>
+      </DangerMenuItem>
     </>
   );
 }

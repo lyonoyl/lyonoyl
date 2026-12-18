@@ -99,9 +99,8 @@ pub enum ErrorCode {
     /// The folder chosen as a destination is one that means something else — where drafts are
     /// kept, or what has already been sent.
     FolderCannotReceive,
-    /// The account's server marks no folder as the one it keeps archived mail in, so nothing can be
-    /// archived there: every Gmail account, which marks its All Mail but no archive, and any server
-    /// that marks none.
+    /// The account's server marks neither a folder it keeps archived mail in nor one holding all
+    /// its mail, so nothing can be archived there.
     NoArchive,
     /// There is no system dialog to ask in, so nobody can say where a file should go.
     NoPlaceToSave,
@@ -209,7 +208,7 @@ impl From<UseCaseError> for CommandError {
             ),
             UseCaseError::NoArchive => Self::new(
                 ErrorCode::NoArchive,
-                "This account marks no folder as its archive.",
+                "This account marks neither an archive nor All Mail.",
             ),
             // The window offers it only in the trash; this is a window that asked for it anyway.
             UseCaseError::NotInTheTrash => Self::new(

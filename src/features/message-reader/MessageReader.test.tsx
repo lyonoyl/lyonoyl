@@ -69,8 +69,11 @@ const moving = vi.mocked(moveMessage);
 const tree = vi.mocked(getMailboxTree);
 
 /** The sidebar as the core answers it, read before anything was asked for. */
-function sidebar(accounts: AccountNodeDto[]): MailboxTreeDto {
-  return { accounts, askedThrough: 0 };
+function sidebar(accounts: Omit<AccountNodeDto, "archive">[]): MailboxTreeDto {
+  return {
+    accounts: accounts.map((account) => ({ ...account, archive: null })),
+    askedThrough: 0,
+  };
 }
 const deleting = vi.mocked(deleteMessage);
 const undoing = vi.mocked(undoAction);
@@ -93,6 +96,7 @@ const DETAILS: MessageDetailsDto = {
     { folderId: "1", folderName: "INBOX", folderRole: "inbox" },
     { folderId: "7", folderName: "Projects 2026", folderRole: "custom" },
   ],
+  archive: "9",
 };
 
 /** The value beside the term the header names it by. */
@@ -573,6 +577,35 @@ describe("MessageReader", () => {
     // Which folder the archive is, is the core's business; what this sends is where the message is
     // now.
     message.mockResolvedValue(DETAILS);
+    renderReader("42");
+    await screen.findByText("Quarterly report");
+
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+
+    expect(archiving).toHaveBeenCalledWith("42", "1");
+  });
+
+  it.each([
+    ["an account that marks no folder for archiving", null],
+    ["the folder archiving files into, as All Mail is on Gmail", "1"],
+  ])("greys Archive in %s", async (_where, archive) => {
+    message.mockResolvedValue({ ...DETAILS, archive });
+    renderReader("42");
+    await screen.findByText("Quarterly report");
+
+    const button = screen.getByRole("button", { name: "Archive" });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("offers Archive in an inbox whose account archives into all its mail, as Gmail does", async () => {
+    message.mockResolvedValue({
+      ...DETAILS,
+      placements: [
+        { folderId: "1", folderName: "INBOX", folderRole: "inbox" },
+        { folderId: "31", folderName: "[Gmail]/All Mail", folderRole: "allMail" },
+      ],
+      archive: "31",
+    });
     renderReader("42");
     await screen.findByText("Quarterly report");
 

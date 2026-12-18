@@ -86,10 +86,10 @@
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
+  --muted-foreground: oklch(0.546 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
+  --destructive: oklch(0.544 0.222 27.325);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
@@ -151,7 +151,10 @@
  *
  * Every scheme restates the whole palette rather than patching the one above it: a token left out
  * would quietly take Graphite's value, and a colour that belongs to no scheme is exactly the kind
- * of thing nobody notices until a screenshot. */
+ * of thing nobody notices until a screenshot. Where a colour as its project publishes it would put
+ * text below the contrast every palette here keeps, it is the same colour taken lighter until it
+ * reads: Dracula's, Nord's, Solarized's and One Dark's quiet text, Solarized's blue, and every red,
+ * which is read on a lit row and a menu as well as on the page. */
 
 .dark[data-scheme="dracula"] {
   --background: #282a36;
@@ -165,10 +168,10 @@
   --secondary: #44475a;
   --secondary-foreground: #f8f8f2;
   --muted: #44475a;
-  --muted-foreground: #a4a8c0;
+  --muted-foreground: #b2b6ce;
   --accent: #44475a;
   --accent-foreground: #f8f8f2;
-  --destructive: #ff5555;
+  --destructive: #ffada6;
   --border: #44475a;
   --input: #44475a;
   --ring: #bd93f9;
@@ -194,10 +197,10 @@
   --secondary: #434c5e;
   --secondary-foreground: #eceff4;
   --muted: #434c5e;
-  --muted-foreground: #a6b0c0;
+  --muted-foreground: #b3bdcd;
   --accent: #434c5e;
   --accent-foreground: #eceff4;
-  --destructive: #bf616a;
+  --destructive: #ffb3b7;
   --border: #434c5e;
   --input: #434c5e;
   --ring: #88c0d0;
@@ -218,21 +221,21 @@
   --card-foreground: #eee8d5;
   --popover: #073642;
   --popover-foreground: #eee8d5;
-  --primary: #268bd2;
+  --primary: #3193db;
   --primary-foreground: #002b36;
   --secondary: #0b4553;
   --secondary-foreground: #eee8d5;
   --muted: #0b4553;
-  --muted-foreground: #93a1a1;
+  --muted-foreground: #9fadad;
   --accent: #0b4553;
   --accent-foreground: #eee8d5;
-  --destructive: #dc322f;
+  --destructive: #ff998d;
   --border: #0f4b5a;
   --input: #0f4b5a;
   --ring: #268bd2;
   --sidebar: #00212b;
   --sidebar-foreground: #eee8d5;
-  --sidebar-primary: #268bd2;
+  --sidebar-primary: #3193db;
   --sidebar-primary-foreground: #002b36;
   --sidebar-accent: #0b4553;
   --sidebar-accent-foreground: #eee8d5;
@@ -255,7 +258,7 @@
   --muted-foreground: #bdae93;
   --accent: #3c3836;
   --accent-foreground: #ebdbb2;
-  --destructive: #fb4934;
+  --destructive: #ff8a77;
   --border: #504945;
   --input: #504945;
   --ring: #fabd2f;
@@ -281,10 +284,10 @@
   --secondary: #3e4451;
   --secondary-foreground: #abb2bf;
   --muted: #3e4451;
-  --muted-foreground: #9aa2b1;
+  --muted-foreground: #a9b1c0;
   --accent: #3e4451;
   --accent-foreground: #abb2bf;
-  --destructive: #e06c75;
+  --destructive: #ff9ca1;
   --border: #3e4451;
   --input: #3e4451;
   --ring: #61afef;
@@ -307,7 +310,8 @@
  *
  * Each restates the whole palette, as the dark ones do. Where a colour as its project publishes it
  * would put text below the contrast every palette here keeps, it is the same colour taken darker
- * until it reads: Solarized's blue and red, Rosé Pine's quiet text and its red. */
+ * until it reads: Solarized's blue and red, Catppuccin's red, and Rosé Pine's quiet text and its
+ * red. Paper's quiet text and its red are shadcn's taken darker the same way. */
 
 :root:not(.dark)[data-light-scheme="solarizedLight"] {
   --background: #fdf6e3;
@@ -324,7 +328,7 @@
   --muted-foreground: #556a71;
   --accent: #eee8d5;
   --accent-foreground: #073642;
-  --destructive: #d12623;
+  --destructive: #c41216;
   --border: #e1dbc6;
   --input: #e1dbc6;
   --ring: #2074af;
@@ -382,7 +386,7 @@
   --muted-foreground: #5c5f77;
   --accent: #dce0e8;
   --accent-foreground: #4c4f69;
-  --destructive: #d20f39;
+  --destructive: #bf0031;
   --border: #ccd0da;
   --input: #ccd0da;
   --ring: #8839ef;
@@ -411,7 +415,7 @@
   --muted-foreground: #696582;
   --accent: #f2e9e1;
   --accent-foreground: #464261;
-  --destructive: #ab526c;
+  --destructive: #9f4762;
   --border: #dfdad9;
   --input: #dfdad9;
   --ring: #286983;
@@ -430,6 +434,24 @@
  * take. */
 :root[data-titlebar="overlay"] .under-window-controls {
   padding-top: 2rem;
+}
+
+/* A screen's column: at most `--column` wide with `--gutter` inside it on either side, centred in
+ * its pane, and never under the controls the pane floats over its top corners. The pane says how
+ * far in from each side they reach, `--corner-start` and `--corner-end`: a column centred well
+ * inside the pane starts past them already, and one that fills the pane is pushed in until it
+ * does. Padding rather than margins, because a percentage in a padding is of the pane's width. */
+@utility pane-column {
+  padding-inline-start: max(
+    var(--corner-start, 0rem),
+    calc((100% - var(--column)) / 2 + var(--gutter)),
+    var(--gutter)
+  );
+  padding-inline-end: max(
+    var(--corner-end, 0rem),
+    calc((100% - var(--column)) / 2 + var(--gutter)),
+    var(--gutter)
+  );
 }
 
 /* The window's buttons stay in the left corner when the panes are mirrored, and the corner they
@@ -461,6 +483,14 @@
   html {
     @apply font-sans;
     height: 100%;
+  }
+  /* Korean wraps between its words, as it is written: by default a line may break between any two
+     of its syllables, which splits 설정 in the sidebar's offer to be the default email app into 설
+     and 정하시겠습니까. A word longer than its line still breaks, so nothing runs past its box. Said
+     on the root alone and inherited, so a box that chooses its own breaking keeps it. */
+  html:lang(ko) {
+    word-break: keep-all;
+    overflow-wrap: break-word;
   }
   /* The window is the frame, not the document: the message list scrolls inside it. A document that
      grows with the list would be millions of pixels tall and would scroll in its place. */

@@ -42,7 +42,28 @@ export function useCovering(focusFirst: () => void) {
 
     first.current();
 
+    // The focus stays in the panel. With macOS's keyboard navigation as it ships, Tab moves only
+    // between fields, so from a panel holding only buttons it finds nowhere to go and leaves the
+    // focus on the page itself, outside the panel, where Escape and the panel's other keys reach
+    // nobody, as measured on the window's engine with real key presses. Taken back to the panel's
+    // root, the next key is the panel's again. Only from nothing: a list one of its fields opens
+    // is drawn outside it, and the focus going there goes where it was sent.
+    const panel = root.current;
+    let landing: ReturnType<typeof setTimeout> | undefined;
+    const keep = () => {
+      clearTimeout(landing);
+      // Once it has landed: while it leaves, the engine has not said yet where it goes.
+      landing = setTimeout(() => {
+        const at = document.activeElement;
+        if (panel?.isConnected && (at === null || at === document.body))
+          panel.focus({ preventScroll: true });
+      });
+    };
+    panel?.addEventListener("focusout", keep);
+
     return () => {
+      panel?.removeEventListener("focusout", keep);
+      clearTimeout(landing);
       counted();
       // Given back first: an inert control does not take the focus.
       for (const other of stilled) other.removeAttribute("inert");

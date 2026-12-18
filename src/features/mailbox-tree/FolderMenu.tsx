@@ -1,6 +1,7 @@
 import { useRef } from "react";
 
 import type { Translator } from "@/shared/i18n";
+import { DangerMenuItem } from "@/shared/ui/DangerMenuItem";
 import {
   ContextMenuContent,
   ContextMenuItem,
@@ -63,14 +64,13 @@ export function FolderMenu({
           >
             {t("folder.menuRename")}
           </ContextMenuItem>
-          <ContextMenuItem
-            variant="destructive"
+          <DangerMenuItem
             onSelect={() => {
               chosen.current = "delete";
             }}
           >
             {t("folder.menuDelete")}
-          </ContextMenuItem>
+          </DangerMenuItem>
         </>
       )}
     </ContextMenuContent>

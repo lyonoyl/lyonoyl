@@ -123,8 +123,21 @@ const overview = vi.mocked(client.getWorkspaceOverview);
 const tree = vi.mocked(client.getMailboxTree);
 
 /** The sidebar as the core answers it, read before anything was asked for. */
-function sidebar(accounts: AccountNodeDto[]): MailboxTreeDto {
-  return { accounts, askedThrough: 0 };
+/** The sidebar as the core tells it, each account saying where archiving files its mail. */
+function sidebar(accounts: Omit<AccountNodeDto, "archive">[]): MailboxTreeDto {
+  return {
+    accounts: accounts.map((account) => ({
+      ...account,
+      archive: archiveAmong(account.folders),
+    })),
+    askedThrough: 0,
+  };
+}
+/** Where the core says archiving files an account's mail: its archive, or else its All Mail. */
+function archiveAmong(folders: AccountNodeDto["folders"]): string | null {
+  const marked = (role: string) =>
+    folders.find((folder) => folder.role === role)?.folderId;
+  return marked("archive") ?? marked("allMail") ?? null;
 }
 const window_ = vi.mocked(client.getViewWindow);
 const mailChanged = vi.mocked(client.onMailChanged);
@@ -3305,6 +3318,7 @@ describe("reading, as the window does it", () => {
       named: null,
       chain: [],
       placements: [{ folderId: "1", folderName: "INBOX", folderRole: "inbox" }],
+      archive: ARCHIVE.folderId,
     };
   }
 

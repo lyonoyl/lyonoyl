@@ -666,8 +666,13 @@ export function MessageReader({
                       variant="ghost"
                       size="icon-sm"
                       aria-label={t("reading.archive")}
-                      // Greyed in the archive: archiving would file nothing.
-                      disabled={filing || roleHere === "archive"}
+                      // Greyed where archiving would file nothing: on an account with nowhere to
+                      // archive to, and in the folder it files into, which on Gmail is All Mail.
+                      disabled={
+                        filing ||
+                        message.archive === null ||
+                        message.archive === folderId
+                      }
                       onClick={() => act("archived")}
                     >
                       <Archive />

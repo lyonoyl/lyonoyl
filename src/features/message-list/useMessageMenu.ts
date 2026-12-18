@@ -52,9 +52,9 @@ function offeredNow(offered: MessageOfferedDto, asked: MessageAskedDto) {
  * are, and the message being read otherwise — and does what they do: the same press as the
  * reading pane's buttons, or what the row's menu and the keys do to one message. Each item is
  * offered only where it would change something, by what the folders say: marking read is greyed
- * over mail already read, archiving where the account keeps no archive or every message is in it,
- * moving lists the folders of the one folder they are in, and in the trash throwing away is for
- * good and asks first.
+ * over mail already read, archiving where the account has nowhere to archive to or every message
+ * is there already, moving lists the folders of the one folder they are in, and in the trash
+ * throwing away is for good and asks first.
  *
  * A hook of the list's because it is the list that knows both, and it goes with the list: while a
  * screen stands over the list there is no list, and the menu is told there is nothing to act on.

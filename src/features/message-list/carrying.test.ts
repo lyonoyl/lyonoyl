@@ -33,6 +33,7 @@ function account(accountId: string, folders: FolderDto[]) {
     answered: true,
     unread: 0,
     folders,
+    archive: null,
   };
 }
 

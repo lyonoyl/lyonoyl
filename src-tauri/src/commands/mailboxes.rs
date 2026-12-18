@@ -10,7 +10,7 @@ use crate::commands::sign_in::SignInDto;
 use crate::ports::account_repository::AccountRepository;
 use crate::read_model::mailboxes::{AccountNode, FolderNode, MailboxReadModel};
 use crate::AppState;
-use lyonoyl_domain::folder::{may_be_changed, FolderRole};
+use lyonoyl_domain::folder::{archive_among, may_be_changed, FolderRole};
 use lyonoyl_domain::operation::may_receive;
 
 /// What a folder is for. The interface names roles in the user's language and shows the provider's
@@ -109,6 +109,10 @@ pub struct AccountNodeDto {
     /// Unread across the whole account, whatever folder the mail sits in.
     pub unread: u32,
     pub folders: Vec<FolderDto>,
+    /// Where archiving files this account's mail: its archive, or All Mail where it marks none, as
+    /// on Gmail, and nothing where it marks neither. Told rather than worked out from the folders,
+    /// for the reason `can_receive` is.
+    pub archive: Option<FolderIdDto>,
     /// Whether this account's mail could be read at all.
     ///
     /// False leaves the account in the sidebar with nothing under it and a reason, rather than
@@ -120,6 +124,11 @@ impl TryFrom<AccountNode> for AccountNodeDto {
     type Error = CommandError;
 
     fn try_from(node: AccountNode) -> Result<Self, Self::Error> {
+        let archive = archive_among(
+            node.folders
+                .iter()
+                .map(|folder| (folder.folder_id, folder.role)),
+        );
         Ok(Self {
             account_id: node.account_id,
             email: node.email,
@@ -129,6 +138,7 @@ impl TryFrom<AccountNode> for AccountNodeDto {
             place: node.place,
             unread: node.unread,
             folders: node.folders.into_iter().map(FolderDto::from).collect(),
+            archive: archive.map(|folder| FolderIdDto(folder.get().to_string())),
             answered: node.answered,
         })
     }
@@ -185,4 +195,54 @@ pub async fn set_account_collapsed(
     .map_err(UseCaseError::from)?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lyonoyl_domain::message::FolderId;
+    use lyonoyl_domain::sign_in::SignIn;
+
+    fn account(roles: &[FolderRole]) -> AccountNodeDto {
+        let folders = roles
+            .iter()
+            .zip(1u64..)
+            .map(|(&role, id)| FolderNode {
+                folder_id: FolderId::new(id).expect("non-zero"),
+                name: format!("{role:?}"),
+                role,
+                total: 0,
+                unread: 0,
+                drafts_here: 0,
+            })
+            .collect();
+        AccountNodeDto::try_from(AccountNode {
+            account_id: "acc-1".to_owned(),
+            email: "zeta@example.com".to_owned(),
+            display_name: "Zeta Quorin".to_owned(),
+            signs_in: SignIn::Google,
+            collapsed: false,
+            place: 0,
+            unread: 0,
+            folders,
+            answered: true,
+        })
+        .expect("an account")
+    }
+
+    #[test]
+    fn tells_the_window_where_archiving_files_an_accounts_mail() {
+        // Folder numbers are their places in the list, from one.
+        let archive = |roles: &[FolderRole]| account(roles).archive.map(|folder| folder.0);
+
+        assert_eq!(
+            archive(&[FolderRole::Inbox, FolderRole::AllMail]),
+            Some("2".to_owned())
+        );
+        assert_eq!(
+            archive(&[FolderRole::AllMail, FolderRole::Archive]),
+            Some("2".to_owned())
+        );
+        assert_eq!(archive(&[FolderRole::Inbox, FolderRole::Trash]), None);
+    }
 }

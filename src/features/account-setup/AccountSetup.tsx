@@ -554,7 +554,7 @@ export function AccountSetup({
 
   return (
     <form
-      className="m-auto flex w-full max-w-xl flex-col gap-6 px-8 pt-8"
+      className="pane-column my-auto flex w-full flex-col gap-6 pt-8 [--column:36rem] [--gutter:2rem]"
       onSubmit={submit}
       aria-labelledby="account-setup-title"
     >

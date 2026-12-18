@@ -83,7 +83,7 @@ export function AddAccount({
 
   return (
     <form
-      className="m-auto flex w-full max-w-xl flex-col gap-6 p-8"
+      className="pane-column my-auto flex w-full flex-col gap-6 py-8 [--column:36rem] [--gutter:2rem]"
       onSubmit={submit}
       aria-labelledby="account-start-title"
     >

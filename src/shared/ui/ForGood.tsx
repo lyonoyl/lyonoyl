@@ -72,7 +72,7 @@ export function ForGood({
         <AlertDialogFooter>
           <AlertDialogCancel>{t("forGood.cancel")}</AlertDialogCancel>
           <AlertDialogAction
-            variant="destructive"
+            variant="danger"
             onClick={() => onAnswer(true)}
           >
             {t("forGood.delete")}

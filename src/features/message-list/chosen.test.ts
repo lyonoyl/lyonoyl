@@ -69,8 +69,13 @@ function folder(
   };
 }
 
-function account(accountId: string, folders: FolderDto[]) {
+function account(
+  accountId: string,
+  folders: FolderDto[],
+  archive: string | null = null,
+) {
   return {
+    archive,
     accountId,
     email: `${accountId}@example.com`,
     displayName: accountId,
@@ -83,18 +88,27 @@ function account(accountId: string, folders: FolderDto[]) {
   };
 }
 
-/** One account that keeps an archive and a trash, and one that marks no archive at all. */
+/**
+ * One account that keeps an archive and a trash, one that marks no folder to archive into at all,
+ * and one that marks no archive and keeps all its mail in one folder, which the core says it
+ * archives in, as Gmail does.
+ */
 const TREE = {
   askedThrough: 0,
   accounts: [
-    account("a", [
-      folder("1", "inbox"),
-      folder("2", "drafts", false),
-      folder("3", "archive"),
-      folder("4", "trash"),
-      folder("5", "custom"),
-    ]),
+    account(
+      "a",
+      [
+        folder("1", "inbox"),
+        folder("2", "drafts", false),
+        folder("3", "archive"),
+        folder("4", "trash"),
+        folder("5", "custom"),
+      ],
+      "3",
+    ),
     account("b", [folder("11", "inbox"), folder("14", "trash")]),
+    account("c", [folder("21", "inbox"), folder("22", "allMail")], "22"),
   ],
 } as unknown as MailboxTreeDto;
 
@@ -185,10 +199,16 @@ describe("what the folders say about the messages selected", () => {
   it("archives only where every account keeps an archive and not every one of them is in it", () => {
     expect(factsOf(TREE, [one("a", "1"), one("b", "3")]).archive).toBe(true);
     expect(factsOf(TREE, [one("a", "3"), one("b", "3")]).archive).toBe(false);
-    // An account that marks no archive has nowhere to archive to, whatever the other one has.
+    // An account that marks neither an archive nor all its mail has nowhere to archive to,
+    // whatever the other one has.
     expect(factsOf(TREE, [one("a", "1"), one("b", "11")]).archive).toBe(false);
     // Nor has a folder no account here holds.
     expect(factsOf(TREE, [one("a", "99")]).archive).toBe(false);
+    // Where the core says an account archives in all its mail, a message there is archived
+    // already, and one in its inbox is not.
+    expect(factsOf(TREE, [one("a", "21")]).archive).toBe(true);
+    expect(factsOf(TREE, [one("a", "22")]).archive).toBe(false);
+    expect(factsOf(TREE, [one("a", "22"), one("b", "1")]).archive).toBe(true);
   });
 
   it("moves from one folder only, into the others of its account that take messages", () => {

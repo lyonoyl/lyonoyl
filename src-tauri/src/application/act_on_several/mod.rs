@@ -21,7 +21,7 @@ use crate::application::error::UseCaseError;
 use crate::application::take_back::{TakeBack, TakenBack};
 use crate::ports::op_log::{Asking, OperationLog};
 use crate::ports::placement::Placements;
-use lyonoyl_domain::folder::FolderRole;
+use lyonoyl_domain::folder::{archive_among, FolderRole, ARCHIVE_ROLES};
 use lyonoyl_domain::message::{Flags, FolderId};
 use lyonoyl_domain::operation::{
     may_receive, DeleteIntent, MailOperation, OperationKind, OperationTarget,
@@ -93,9 +93,9 @@ impl<L: OperationLog + Clone, P: Placements> ActOnSeveral<L, P> {
     /// Writes one press down, refused whole where any of its messages would be.
     ///
     /// Refused when a message is in no account here; for an archive, when an account of the press
-    /// marks no folder as its archive; for a move, when the folder is not one of the account's own
-    /// or is one that means something else; for throwing away for good, when a message is not in
-    /// its account's trash. A message sent twice is asked about once.
+    /// marks neither an archive nor All Mail; for a move, when the folder is not one of the
+    /// account's own or is one that means something else; for throwing away for good, when a
+    /// message is not in its account's trash. A message sent twice is asked about once.
     pub fn press(&self, chosen: &[Chosen], press: Press) -> Result<Pressed, UseCaseError> {
         let mut asked = Vec::new();
         let mut seen = HashSet::new();
@@ -152,8 +152,15 @@ impl<L: OperationLog + Clone, P: Placements> ActOnSeveral<L, P> {
                     let archive = match archives.get(&owner.number) {
                         Some(&archive) => archive,
                         None => {
-                            let archive = places
-                                .folder_for(owner.number, FolderRole::Archive)?
+                            let marked = ARCHIVE_ROLES
+                                .into_iter()
+                                .map(|role| {
+                                    Ok(places
+                                        .folder_for(owner.number, role)?
+                                        .map(|folder| (folder, role)))
+                                })
+                                .collect::<Result<Vec<_>, UseCaseError>>()?;
+                            let archive = archive_among(marked.into_iter().flatten())
                                 .ok_or(UseCaseError::NoArchive)?;
                             archives.insert(owner.number, archive);
                             archive

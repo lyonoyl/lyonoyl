@@ -210,6 +210,20 @@ describe("the About panel", () => {
     expect(closed).toHaveBeenCalledTimes(2);
   });
 
+  it("leaves on Escape after Tab found nothing to go to and dropped the focus", async () => {
+    // Nothing here is a field, and Tab with macOS's keyboard navigation as it ships moves only
+    // between fields: it dropped the focus on the page, where Escape reached nobody.
+    const closed = show();
+    const root = (await screen.findByRole("dialog")).parentElement;
+
+    (document.activeElement as HTMLElement).blur();
+    await act(() => new Promise((landed) => setTimeout(landed)));
+
+    expect(document.activeElement).toBe(root);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps the keys and the focus away from the window it covers", async () => {
     const heard = vi.fn();
     window.addEventListener("keydown", heard);

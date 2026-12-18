@@ -80,7 +80,7 @@ export function RemoveGroup({
       />
       {refused && <RefusalLine>{t("group.removeNotSaved")}</RefusalLine>}
       <div className="flex gap-2">
-        <SendButton variant="destructive" ready={named} waiting={busy}>
+        <SendButton variant="danger" ready={named} waiting={busy}>
           {t("group.remove")}
         </SendButton>
         <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>

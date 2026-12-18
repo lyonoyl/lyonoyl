@@ -208,6 +208,36 @@ describe("a panel over the window", () => {
     window.removeEventListener("keydown", heard);
   });
 
+  it("takes the focus back where it fell out onto nothing, and keeps Escape", async () => {
+    // Tab with macOS's keyboard navigation as it ships moves only between fields: from a panel
+    // holding only buttons it finds nowhere to go and drops the focus on the page, where Escape
+    // reached nobody and the panel stayed up.
+    const cancelled = vi.fn();
+    open(<Host onCancel={cancelled} />);
+    const root = screen.getByRole("dialog").parentElement;
+
+    (document.activeElement as HTMLElement).blur();
+    await act(() => new Promise((landed) => setTimeout(landed)));
+
+    expect(document.activeElement).toBe(root);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(cancelled).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the focus in what one of its fields draws outside it", async () => {
+    // A list a field opens is drawn at the end of the page rather than inside the panel, after the
+    // rest of the page was stilled, and the focus going into it is going where it was sent.
+    open(<Host />);
+    const list = document.createElement("button");
+    list.setAttribute("data-left-inert", "");
+    document.body.append(list);
+
+    list.focus();
+    await act(() => new Promise((landed) => setTimeout(landed)));
+
+    expect(document.activeElement).toBe(list);
+  });
+
   it("is described by what its own sentences say it is about", () => {
     open(<Host describedBy="about" />);
 

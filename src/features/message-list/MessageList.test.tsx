@@ -295,6 +295,7 @@ beforeEach(() => {
         place: 0,
         signsIn: "password" as const,
         answered: true,
+        archive: "3",
         unread: 0,
         folders: [
           {
@@ -3938,6 +3939,7 @@ describe("selecting several messages", () => {
             place: 0,
             signsIn: "password" as const,
             answered: true,
+            archive: "3",
             unread: 0,
             folders: [
               {
@@ -4062,7 +4064,7 @@ describe("selecting several messages", () => {
   });
 
   describe("what the folders say", () => {
-    it("greys archiving out in a row's menu where the account keeps no archive", async () => {
+    it("greys archiving out in a row's menu where the account has nowhere to archive to", async () => {
       tree.mockResolvedValue({
         askedThrough: 0,
         accounts: [
@@ -4074,6 +4076,7 @@ describe("selecting several messages", () => {
             place: 0,
             signsIn: "password" as const,
             answered: true,
+            archive: null,
             unread: 0,
             folders: [
               {
@@ -4241,6 +4244,7 @@ describe("selecting several messages", () => {
             place: 0,
             signsIn: "password" as const,
             answered: true,
+            archive: null,
             unread: 0,
             folders: [
               {

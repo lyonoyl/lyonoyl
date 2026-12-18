@@ -102,7 +102,7 @@ export function EmptyTrash({
           <>
             <Button
               type="button"
-              variant="destructive"
+              variant="danger"
               size="sm"
               className={WRAPS}
               disabled={busy}

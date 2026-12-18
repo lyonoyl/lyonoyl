@@ -1,4 +1,4 @@
-import { keepsArchive, roleIn, whereItCanGo } from "@/entities/folder";
+import { archiveFor, roleIn, whereItCanGo } from "@/entities/folder";
 import type { ChosenDto } from "@/shared/ipc/generated/ChosenDto";
 import type { CommandError } from "@/shared/ipc/generated/CommandError";
 import type { FolderDto } from "@/shared/ipc/generated/FolderDto";
@@ -54,8 +54,9 @@ export interface Facts {
    */
   inTrash: boolean;
   /**
-   * Whether archiving would file any of them: every account they are in keeps finished mail in a
-   * folder of its own, and not every one of them is in it already.
+   * Whether archiving would file any of them: every account they are in has a folder the core
+   * says archiving files into, its archive or, as on Gmail, all its mail, and not every one of them
+   * is in it already.
    */
   archive: boolean;
   /**
@@ -183,8 +184,8 @@ export function factsOf(
   return {
     inTrash: roles.every((role) => role === "trash"),
     archive:
-      [...folders].every((folder) => keepsArchive(tree, folder)) &&
-      roles.some((role) => role !== "archive"),
+      [...folders].every((folder) => archiveFor(tree, folder) !== null) &&
+      [...folders].some((folder) => archiveFor(tree, folder) !== folder),
     places: folders.size === 1 ? whereItCanGo(tree, only) : null,
   };
 }

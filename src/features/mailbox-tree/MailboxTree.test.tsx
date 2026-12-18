@@ -87,6 +87,7 @@ function account(
     answered: true,
     unread: 0,
     folders,
+    archive: null,
     ...extra,
   };
 }
@@ -212,6 +213,7 @@ describe("MailboxTree", () => {
       answered: false,
       unread: 0,
       folders: [],
+      archive: null,
     };
 
     tree.mockResolvedValue(sidebar([quiet]));
@@ -741,6 +743,97 @@ describe("MailboxTree", () => {
       expect(onReconnect).toHaveBeenCalledWith("acc-1", true);
     },
   );
+
+  it.each([false, true])(
+    "forgets a failure once the account it is about is removed (folded: %s)",
+    async (folded) => {
+      // Removed from its own screen, an account that could not sign in leaves nobody to sign in
+      // again, and the sidebar knows it by no address any more: the line goes with it, rather than
+      // speaking of a password for a number nobody has been shown.
+      sync.mockImplementation((accountId) =>
+        accountId === "acc-1"
+          ? Promise.reject({ code: "unauthorized", message: "", path: null })
+          : Promise.resolve({
+              folders: 0,
+              arrived: 0,
+              foldersFailed: 0,
+              foldersIncomplete: 0,
+            }),
+      );
+      tree.mockResolvedValue(
+        sidebar([
+          account("acc-1", "zeta@example.com", [INBOX], { signsIn: "google" }),
+          account("acc-2", "kappa@example.net", [OTHER_INBOX]),
+        ]),
+      );
+      const draw = (generation: number) => (
+        <I18nProvider initial="en">
+          <MailboxTree
+            selected={null}
+            onSelect={vi.fn()}
+            onAddAccount={vi.fn()}
+            onReconnect={vi.fn()}
+            folded={folded}
+            onUnfold={vi.fn()}
+            generation={generation}
+          />
+        </I18nProvider>
+      );
+      const view = render(draw(0));
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Get new mail" }),
+      );
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        "zeta@example.com is no longer signed in",
+      );
+
+      tree.mockResolvedValue(
+        sidebar([account("acc-2", "kappa@example.net", [OTHER_INBOX])]),
+      );
+      view.rerender(draw(1));
+
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      expect(document.body.textContent).not.toContain("acc-1");
+    },
+  );
+
+  it("forgets a failure once its account is connected again", async () => {
+    // Signing in again, or typing the password again, happens on the account's own screen, and the
+    // window hands the account back to have its inbox opened: the line that sent the person there
+    // is over, rather than asking for a sign-in already done.
+    sync.mockRejectedValue({ code: "unauthorized", message: "", path: null });
+    tree.mockResolvedValue(
+      sidebar([
+        account("acc-1", "zeta@example.com", [INBOX], { signsIn: "google" }),
+      ]),
+    );
+    const onInboxOpened = vi.fn();
+    const draw = (generation: number, openInboxOf: string | null) => (
+      <I18nProvider initial="en">
+        <MailboxTree
+          selected={null}
+          onSelect={vi.fn()}
+          onAddAccount={vi.fn()}
+          onReconnect={vi.fn()}
+          generation={generation}
+          openInboxOf={openInboxOf}
+          onInboxOpened={onInboxOpened}
+        />
+      </I18nProvider>
+    );
+    const view = render(draw(0, null));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Get new mail" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "zeta@example.com is no longer signed in",
+    );
+
+    view.rerender(draw(1, "acc-1"));
+
+    await waitFor(() => expect(onInboxOpened).toHaveBeenCalled());
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 
   it("asks every account when told to get new mail", async () => {
     tree.mockResolvedValue(

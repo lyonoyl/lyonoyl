@@ -320,7 +320,7 @@ export function SettingsScreen({
     // by somebody who has gone to the very end on purpose.
     <div
       data-settings-body
-      className="mx-auto flex w-full max-w-2xl flex-col gap-10 p-8 pb-[50dvh]"
+      className="pane-column flex w-full flex-col gap-10 pt-8 pb-[50dvh] [--column:42rem] [--gutter:2rem]"
     >
       <header>
         <h1 className="text-lg font-semibold tracking-tight">

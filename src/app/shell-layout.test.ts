@@ -46,6 +46,43 @@ describe("application shell", () => {
     expect(rule?.[0]).toContain("text-align: match-parent");
   });
 
+  it("wraps Korean between its words, and still breaks a word longer than its line", () => {
+    // By default a line may break between any two Korean syllables. On the root alone and in the
+    // base layer, so a box that chooses its own breaking keeps it.
+    const base = styles.slice(styles.indexOf("@layer base"));
+    const rule = base.match(/html:lang\(ko\)\s*\{[^}]*\}/);
+    expect(rule?.[0]).toContain("word-break: keep-all");
+    expect(rule?.[0]).toContain("overflow-wrap: break-word");
+  });
+
+  it("keeps every screen's column clear of the controls over the pane's corners", () => {
+    // The pane says how far its corner controls reach; a column that fills the pane starts past
+    // them, and one centred well inside it keeps its own gutter.
+    const rule = styles.match(/@utility pane-column\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+    for (const side of ["start", "end"]) {
+      const padding = rule.match(
+        new RegExp(`padding-inline-${side}: max\\(([^;]*)\\);`),
+      )?.[1];
+      expect(padding?.replace(/\s+/g, " ").trim()).toBe(
+        `var(--corner-${side}, 0rem), calc((100% - var(--column)) / 2 + var(--gutter)), var(--gutter)`,
+      );
+    }
+    const screens = [
+      "features/composer/Composer.tsx",
+      "features/settings/SettingsScreen.tsx",
+      "features/account-setup/AccountSetup.tsx",
+      "features/account-setup/ChooseProvider.tsx",
+      "features/account-setup/AddAccount.tsx",
+      "features/account-setup/SignedInSettings.tsx",
+    ];
+    for (const file of screens) {
+      const code = readFileSync(join(__dirname, "..", file), "utf8");
+      expect(code, file).toMatch(
+        /className="pane-column [^"]*\[--column:[\d.]+rem\] \[--gutter:[\d.]+rem\]"/,
+      );
+    }
+  });
+
   it("keeps the panes beside the sidebar clear of the window's buttons when it is mirrored", () => {
     // The buttons stay in the left corner, which a mirrored window gives to the panes rather than
     // to the sidebar.
