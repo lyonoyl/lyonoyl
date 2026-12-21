@@ -564,6 +564,21 @@ impl SeededIndex {
         self.asked_to_file(message, from, into);
     }
 
+    /// The same, for the account the profile knows as `account` rather than the seeded one.
+    #[cfg(test)]
+    pub fn asked_back_for(&self, account: &str, message: u64, from: u64, into: u64) {
+        self.profile
+            .get()
+            .expect("connection")
+            .execute(
+                "INSERT INTO op_log
+                     (account_id, message_id, folder_id, kind, move_to, asked_at)
+                 VALUES (?1, ?2, ?3, 'move', ?4, 0)",
+                rusqlite::params![account, message as i64, from as i64, into as i64],
+            )
+            .expect("it is written");
+    }
+
     /// The same for throwing one away for good.
     #[cfg(test)]
     pub fn asked_to_throw_away_for_good(&self, message: u64, folder: u64) {
@@ -653,6 +668,21 @@ impl SeededIndex {
                 rusqlite::params![folder as i64, message as i64],
             )
             .expect("the copies are marked read");
+    }
+
+    /// Dates a folder's copies two seconds apart by their numbers: the copy numbered `first` two
+    /// seconds after `1700000000`, the next two seconds after that, and so on.
+    #[cfg(test)]
+    pub fn dated_two_seconds_apart(&self, folder: FolderId, first: u32) {
+        self.pool
+            .get()
+            .expect("connection")
+            .execute(
+                "UPDATE message_placements SET received_at = 1700000000 + (uid - ?2 + 1) * 2
+                 WHERE folder_id = ?1",
+                rusqlite::params![folder.get() as i64, i64::from(first)],
+            )
+            .expect("the folder is dated");
     }
 
     /// Spreads the folder over a week, two messages to a second.

@@ -43,6 +43,48 @@ fn what_is_waiting_is_found_by_an_index_rather_than_by_reading_the_queue() {
     );
 }
 
+/// The same for every account at once, which a view spanning accounts asks for every window: the
+/// queue keeps what it carried out for days after, and a read of all of it to find what is waiting
+/// grows with every press of those days.
+#[test]
+fn everything_waiting_is_found_by_an_index_rather_than_by_reading_the_queue() {
+    let mut connection = rusqlite::Connection::open_in_memory().expect("opens");
+    crate::infrastructure::sqlite::migrations::migrate_profile(&mut connection, ":memory:")
+        .expect("the profile schema applies");
+
+    for statement in [
+        crate::read_model::as_asked::everything_waiting(),
+        crate::read_model::as_asked::what_one_account_waits_for(),
+    ] {
+        let mut explained = connection
+            .prepare(&format!("EXPLAIN QUERY PLAN {statement}"))
+            .expect("prepares");
+        let unbound: Vec<rusqlite::types::Value> = (0..explained.parameter_count())
+            .map(|_| rusqlite::types::Value::Integer(1))
+            .collect();
+        let plan = explained
+            .query_map(rusqlite::params_from_iter(unbound), |row| {
+                row.get::<_, String>(3)
+            })
+            .expect("readable")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("readable")
+            .join(" | ");
+
+        // Walking the index is reading what is waiting and nothing else: it holds nothing else.
+        assert!(
+            plan.split(" | ")
+                .filter(|step| step.starts_with("SCAN o"))
+                .all(|step| step.contains("INDEX idx_op_log_by_message")),
+            "the queue is read in full for every window the list draws: {plan}"
+        );
+        assert!(
+            plan.contains("idx_op_log_by_message"),
+            "the queue is read without the index written for this question: {plan}"
+        );
+    }
+}
+
 fn seeded(name: &str, count: u32) -> SeededIndex {
     SeededIndex::with(name, folder(), count)
 }
@@ -2623,5 +2665,367 @@ fn the_unread_view_spanning_folders_keeps_its_index_while_it_keeps_a_message() {
 
         assert!(plan.contains(index), "{scope:?}: {plan}");
         assert!(!plan.contains("SCAN m"), "{scope:?}: {plan}");
+    }
+}
+
+/// The message the generator delivered under a subject, which names the number it was given.
+/// Mail on its way into one account's inbox is read from that account's file alone.
+///
+/// An instruction names a message by number, and the number says which message only beside the
+/// account the instruction was written for: asked of every file, a message another account holds
+/// under the same number, filed where no inbox is, would stand in a view of inboxes as on its way.
+#[test]
+fn mail_on_its_way_into_one_accounts_inbox_is_read_from_that_accounts_file_alone() {
+    let mine = seeded("on-its-way-mine", 6);
+    let theirs = seeded("on-its-way-theirs", 4);
+    mine.add_account("acc-7", 7);
+
+    // The same number in both files: archived in one, thrown away and asked back in the other.
+    let (archive, _) = a_second_folder(&mine, FolderRole::Archive);
+    mine.only_in(3, archive.get() as i64);
+    mine.say(3, "Mine, archived");
+
+    let (trash, _) = a_second_folder(&theirs, FolderRole::Trash);
+    theirs.only_in(3, trash.get() as i64);
+    theirs.say(3, "Theirs, on its way back");
+    mine.asked_back_for("acc-7", 3, trash.get(), folder().get());
+
+    let list = ListReadModel::spanning(
+        vec![(1, mine.pool.clone()), (7, theirs.pool.clone())],
+        mine.profile.clone(),
+    );
+
+    for (scope, total, on_its_way) in [
+        (ViewScope::Everything, 9, 1),
+        (ViewScope::Group(vec![1, 7]), 9, 1),
+        (ViewScope::Account(1), 5, 0),
+    ] {
+        for as_conversations in [false, true] {
+            let query = ViewQuery {
+                scope: scope.clone(),
+                unread_only: false,
+                as_conversations,
+                keeping: None,
+            };
+            let window = list.get_view_window(&query, 0, 50).expect("readable");
+            let read = as_read(&window);
+
+            assert_eq!(
+                read.iter()
+                    .filter(|row| row.as_str() == "Theirs, on its way back*")
+                    .count(),
+                on_its_way,
+                "{query:?}: {read:?}"
+            );
+            assert!(
+                !read.iter().any(|row| row.starts_with("Mine, archived")),
+                "the other account's message under the same number stands as on its way: \
+                 {query:?}: {read:?}"
+            );
+            assert_eq!(window.total, total, "{query:?}: {read:?}");
+            every_window_agrees(&list, &query);
+        }
+    }
+}
+
+fn delivered_as(db: &SeededIndex, subject: &str) -> MessageId {
+    let id: i64 = db
+        .pool
+        .get()
+        .expect("connection")
+        .query_row(
+            "SELECT id FROM messages WHERE subject = ?1",
+            [subject],
+            |row| row.get(0),
+        )
+        .expect("delivered");
+    MessageId::new(id as u64).expect("non-zero")
+}
+
+/// What each row says, top to bottom, with a star on a row on its way in.
+fn as_read(window: &ViewWindow) -> Vec<String> {
+    window
+        .rows
+        .iter()
+        .map(|row| {
+            let subject = row
+                .subject
+                .clone()
+                .unwrap_or_else(|| row.message_id.get().to_string());
+            match row.arriving {
+                true => format!("{subject}*"),
+                false => subject,
+            }
+        })
+        .collect()
+}
+
+/// Every window of a view, held against the whole of it read at once: each position holds the row
+/// the whole view has there, and each window counts the same length.
+///
+/// A window that starts below mail on its way is read from above itself and laid together with that
+/// mail, so where it starts is arithmetic over what stands above it -- and arithmetic off by one
+/// shows only at the window that starts in the wrong place.
+fn every_window_agrees(list: &ListReadModel, query: &ViewQuery) {
+    let whole = list
+        .get_view_window(query, 0, 1_000)
+        .expect("window is readable");
+    let total = whole.total as usize;
+    assert_eq!(whole.rows.len(), total, "{query:?}: as long as it says");
+
+    for offset in 0..=total {
+        for limit in 1..=total + 1 {
+            let window = list
+                .get_view_window(query, offset as u32, limit as u32)
+                .expect("window is readable");
+            assert_eq!(
+                shown_as(&window),
+                shown_as(&whole)
+                    .into_iter()
+                    .skip(offset)
+                    .take(limit)
+                    .collect::<Vec<_>>(),
+                "{query:?}: {limit} from {offset}"
+            );
+            assert_eq!(
+                window.total, whole.total,
+                "{query:?}: {limit} from {offset}"
+            );
+        }
+    }
+}
+
+/// An archive of six dated every other second, and mail from the inbox sent into it: newer than
+/// all of it, in the same second as one of it, between two, and older than all of it.
+fn mail_on_its_way_into_an_archive(name: &str) -> (SeededIndex, ViewQuery) {
+    let db = seeded(name, 20);
+    let (archive, into) = a_second_folder(&db, FolderRole::Archive);
+    db.fill_folder(archive, 101, 6);
+    db.dated_two_seconds_apart(archive, 101);
+
+    for uid in [15, 8, 5, 1] {
+        db.asked_to_file(
+            delivered_as(&db, &format!("Message {uid}")).get(),
+            folder().get(),
+            archive.get(),
+        );
+    }
+
+    (db, into)
+}
+
+#[test]
+fn mail_on_its_way_into_a_folder_stands_where_its_date_puts_it() {
+    // A server moving a message keeps its date, so once a pass has read it in, it stands among
+    // the folder's mail by that date. Shown first until then, it jumped down when the pass came.
+    // In the same second as a copy already there it stands above it: the server numbers it above
+    // every copy the folder has.
+    let (db, into) = mail_on_its_way_into_an_archive("on-its-way-by-date");
+
+    let shown = list(&db)
+        .get_view_window(&into, 0, 50)
+        .expect("window is readable");
+
+    assert_eq!(
+        as_read(&shown),
+        [
+            "Message 15*",
+            "Message 106",
+            "Message 105",
+            "Message 8*",
+            "Message 104",
+            "Message 103",
+            "Message 5*",
+            "Message 102",
+            "Message 101",
+            "Message 1*",
+        ]
+    );
+    assert_eq!(shown.total, 10, "and counted where it stands");
+}
+
+#[test]
+fn every_window_of_a_folder_agrees_with_mail_on_its_way_into_it() {
+    let (db, into) = mail_on_its_way_into_an_archive("on-its-way-every-window");
+
+    every_window_agrees(&list(&db), &into);
+}
+
+/// An inbox of six, the third of them thrown away and read into the trash by a pass, and asked
+/// back: what Cmd+Z does once the delete has been read back.
+fn the_third_on_its_way_back(name: &str) -> SeededIndex {
+    let db = seeded(name, 6);
+    let (trash, _) = a_second_folder(&db, FolderRole::Trash);
+    let third = delivered_as(&db, "Message 3");
+
+    db.only_in(third.get(), trash.get() as i64);
+    db.asked_back(third.get(), trash.get(), folder().get());
+
+    db
+}
+
+#[test]
+fn a_message_on_its_way_back_into_an_inbox_stands_where_it_was_in_every_view_of_inboxes() {
+    // Taken back after a pass read it into the trash: the index has it in no inbox, and a view of
+    // inboxes that read the index alone left it out until a pass read it home -- back for a moment
+    // from the window's own rows, and gone again with the next read.
+    let db = the_third_on_its_way_back("back-into-every-view");
+    let expected = [
+        "Message 6",
+        "Message 5",
+        "Message 4",
+        "Message 3*",
+        "Message 2",
+        "Message 1",
+    ];
+
+    for query in [
+        whole_folder(),
+        the_account_as_the_window_asks(),
+        conversations_of(&db),
+        ViewQuery {
+            scope: ViewScope::Group(vec![1]),
+            ..conversations_of(&db)
+        },
+        account(1),
+        everywhere(),
+    ] {
+        let shown = list(&db)
+            .get_view_window(&query, 0, 50)
+            .expect("window is readable");
+
+        assert_eq!(as_read(&shown), expected, "{query:?}");
+        assert_eq!(shown.total, 6, "{query:?}: and counted");
+        assert_eq!(
+            shown.rows[3].folder_id,
+            Some(folder()),
+            "{query:?}: anything done to it is done where it is going"
+        );
+        every_window_agrees(&list(&db), &query);
+    }
+}
+
+#[test]
+fn a_message_asked_back_before_its_delete_was_read_back_is_on_its_way_home() {
+    // Thrown away, carried out, and taken back before any pass read the delete: the index still
+    // has it in the inbox, where the server no longer does. It stands where it was, as mail on its
+    // way in -- what it is from now until a pass reads it home, before and after the pass that
+    // reads it out of the inbox.
+    let db = seeded("back-before-read", 6);
+    let (trash, _) = a_second_folder(&db, FolderRole::Trash);
+    let one = the_first(&db);
+
+    db.asked_to_throw_away(one.get(), folder().get());
+    db.carried_out_and_not_read_back();
+    db.asked_back(one.get(), trash.get(), folder().get());
+
+    for query in [whole_folder(), conversations_of(&db)] {
+        let shown = list(&db)
+            .get_view_window(&query, 0, 50)
+            .expect("window is readable");
+
+        assert_eq!(shown.rows[0].message_id, one, "{query:?}");
+        assert!(!shown.rows[0].leaving, "{query:?}: not leaving any more");
+        assert!(shown.rows[0].arriving, "{query:?}: and on its way home");
+        assert!(
+            shown.rows[1..].iter().all(|row| !row.arriving),
+            "{query:?}: and nothing else is"
+        );
+        assert_eq!(shown.total, 6, "{query:?}");
+    }
+}
+
+/// An inbox of conversations by hand: one of two messages whose newer message was thrown away and
+/// read into the trash, one whose older message was, and three of one message each. Both thrown
+/// away are asked back.
+fn conversations_with_mail_on_its_way_back(name: &str) -> SeededIndex {
+    let db = seeded(name, 0);
+    let (trash, _) = a_second_folder(&db, FolderRole::Trash);
+
+    db.place_conversation(folder(), &[(101, 1_000), (102, 3_000)], 101);
+    db.place_conversation(folder(), &[(103, 2_000)], 103);
+    db.place_conversation(folder(), &[(104, 4_000)], 104);
+    db.place_conversation(folder(), &[(105, 500)], 105);
+    db.place_conversation(folder(), &[(106, 6_000), (107, 100)], 106);
+
+    for thrown in [102, 107] {
+        db.only_in(thrown, trash.get() as i64);
+        db.asked_back(thrown, trash.get(), folder().get());
+    }
+
+    db
+}
+
+#[test]
+fn a_conversation_a_message_on_its_way_back_makes_newer_stands_where_that_message_puts_it() {
+    // The index has the first conversation where its older message puts it. Its newer message,
+    // taken back, puts it higher once a pass reads it home: it stands there now, once, shown by
+    // that message. The other's message taken back is older than the one it shows, and moves it
+    // nowhere.
+    let db = conversations_with_mail_on_its_way_back("conversation-made-newer");
+
+    for query in [
+        the_account_as_the_window_asks(),
+        conversations_of(&db),
+        ViewQuery {
+            scope: ViewScope::Group(vec![1]),
+            ..conversations_of(&db)
+        },
+    ] {
+        let shown = list(&db)
+            .get_view_window(&query, 0, 50)
+            .expect("window is readable");
+
+        assert_eq!(
+            as_read(&shown),
+            ["106", "104", "102*", "103", "105"],
+            "{query:?}"
+        );
+        assert_eq!(shown.rows[2].in_conversation, 2, "{query:?}");
+        assert_eq!(shown.total, 5, "{query:?}: one row for each conversation");
+        every_window_agrees(&list(&db), &query);
+    }
+}
+
+#[test]
+fn the_unread_view_shows_mail_on_its_way_back_that_will_be_unread_there() {
+    // The generator leaves every fifth message unread. The fifth and the fifteenth, unread, and the
+    // fourth, read, are thrown away, read into the trash, and asked back, and the fifteenth is
+    // marked read on its way: the unread view shows the one that will be unread in the inbox and
+    // neither of the others -- unless the fourth is the message being read, which that view keeps.
+    let db = seeded("unread-on-its-way-back", 15);
+    let (trash, _) = a_second_folder(&db, FolderRole::Trash);
+    let fifth = delivered_as(&db, "Message 5");
+    let fourth = delivered_as(&db, "Message 4");
+    let fifteenth = delivered_as(&db, "Message 15");
+
+    for thrown in [fifth, fourth, fifteenth] {
+        db.only_in(thrown.get(), trash.get() as i64);
+        db.asked_back(thrown.get(), trash.get(), folder().get());
+    }
+    db.asked_to_mark(fifteenth.get(), folder().get(), true);
+    db.every_copy_read(trash.get(), fourth.get());
+
+    for scope in [
+        ViewScope::Folder(folder()),
+        ViewScope::Account(1),
+        ViewScope::Everything,
+    ] {
+        let shown = list(&db)
+            .get_view_window(&unread_as_asked(scope.clone(), None), 0, 50)
+            .expect("window is readable");
+        assert_eq!(as_read(&shown), ["Message 10", "Message 5*"], "{scope:?}");
+        assert_eq!(shown.total, 2, "{scope:?}");
+        every_window_agrees(&list(&db), &unread_as_asked(scope.clone(), None));
+
+        let kept = list(&db)
+            .get_view_window(&unread_as_asked(scope.clone(), Some(fourth)), 0, 50)
+            .expect("window is readable");
+        assert_eq!(
+            as_read(&kept),
+            ["Message 10", "Message 5*", "Message 4*"],
+            "{scope:?}: keeping the message being read"
+        );
+        assert_eq!(kept.total, 3, "{scope:?}");
     }
 }

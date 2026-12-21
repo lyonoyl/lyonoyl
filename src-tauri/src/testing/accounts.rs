@@ -2046,7 +2046,9 @@ struct Pushing {
 impl Pushing {
     fn with_one_message(name: &str, subject: &str) -> Self {
         let address = a_mailbox_of_its_own(name);
-        on_the_server(&["expunge", "-u", &address, "mailbox", "Archive", "all"]);
+        for filed_into in ["Archive", "Trash"] {
+            on_the_server(&["expunge", "-u", &address, "mailbox", filed_into, "all"]);
+        }
         deliver(&address, subject);
 
         let index = crate::infrastructure::fake_provider::SeededIndex::with(
@@ -2187,6 +2189,105 @@ impl Pushing {
             "ALL",
         ])
     }
+
+    /// What the inbox shows and what All inboxes shows, each as the subjects of its rows in the
+    /// order it shows them and the length it says it has, asked as the window asks.
+    fn standing(&self) -> [(Vec<String>, u32); 2] {
+        self.read_as(|row| row.subject.clone().unwrap_or_default())
+    }
+
+    /// The rows each of the same two views draws as mail on its way in.
+    fn on_its_way(&self) -> [Vec<String>; 2] {
+        self.read_as(|row| row.subject.clone().filter(|_| row.arriving))
+            .map(|(rows, _)| rows.into_iter().flatten().collect())
+    }
+
+    fn read_as<T>(
+        &self,
+        each: impl Fn(&crate::read_model::list::ListRow) -> T,
+    ) -> [(Vec<T>, u32); 2] {
+        use crate::read_model::list::{ListReadModel, ViewQuery, ViewScope};
+        use lyonoyl_domain::folder::FolderRole;
+
+        let shown = |scope| {
+            let window = ListReadModel::spanning(
+                vec![(self.number, self.index.pool.clone())],
+                self.profile.pool.clone(),
+            )
+            .get_view_window(
+                &ViewQuery {
+                    scope,
+                    unread_only: false,
+                    as_conversations: true,
+                    keeping: None,
+                },
+                0,
+                50,
+            )
+            .expect("the list is readable");
+            (window.rows.iter().map(&each).collect(), window.total)
+        };
+
+        [
+            shown(ViewScope::Folder(self.folder(FolderRole::Inbox))),
+            shown(ViewScope::Everything),
+        ]
+    }
+}
+
+/// Three messages in an inbox of their own, a second apart and read into a profile of their own,
+/// and the one in the middle, which is the one deleted and taken back: where it stands then says
+/// whether it came back where it was.
+///
+/// A second apart because a server dates a copy to the second and a copy it moves keeps its date,
+/// while its number is new: a message sharing its second with another would come back ahead of it.
+fn three_in_an_inbox(name: &str) -> (Pushing, lyonoyl_domain::operation::OperationTarget) {
+    use lyonoyl_domain::folder::FolderRole;
+    use lyonoyl_domain::message::MessageId;
+    use lyonoyl_domain::operation::OperationTarget;
+
+    let pushing = Pushing::with_one_message(name, &format!("{name}-oldest"));
+    for which in ["middle", "newest"] {
+        std::thread::sleep(std::time::Duration::from_millis(1_100));
+        deliver(&pushing.address, &format!("{name}-{which}"));
+    }
+    pushing.read_the_account();
+
+    let middle: i64 = pushing
+        .index
+        .pool
+        .get()
+        .expect("connection")
+        .query_row(
+            "SELECT id FROM messages WHERE subject = ?1",
+            [format!("{name}-middle")],
+            |row| row.get(0),
+        )
+        .expect("the one in the middle is in the index");
+    let target = OperationTarget::new(
+        MessageId::new(middle as u64).expect("non-zero"),
+        pushing.folder(FolderRole::Inbox),
+    );
+
+    (pushing, target)
+}
+
+/// Where a message deleted and taken back stands before it was deleted, after the fixture is
+/// checked to have put it in the middle of both lists.
+fn in_the_middle(pushing: &Pushing, name: &str) -> [(Vec<String>, u32); 2] {
+    let before = pushing.standing();
+    let expected = (
+        ["newest", "middle", "oldest"]
+            .map(|which| format!("{name}-{which}"))
+            .to_vec(),
+        3,
+    );
+    assert_eq!(
+        before,
+        [expected.clone(), expected],
+        "the fixture puts it between the other two, in the inbox and in All inboxes"
+    );
+    before
 }
 
 /// Opening a message: counted read everywhere at once, told to the server by one push, and written
@@ -2329,6 +2430,174 @@ fn a_message_archived_and_taken_back_at_once_ends_up_home_with_nothing_stopped()
         )
         .expect("readable");
     assert_eq!(stopped, 0);
+}
+
+/// Deleting a message, the server moving it to the trash and a pass reading that, and then taking
+/// it back.
+///
+/// The way back is a second move, out of the trash, and until a pass reads it into the inbox the
+/// index has the message in the trash alone. In between it must stand where it stood: drawn first
+/// in the inbox as mail on its way, or left out of All inboxes, it came back and a few seconds
+/// later went from where it had been.
+#[test]
+fn a_message_taken_back_once_its_delete_is_read_comes_back_where_it_was() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    use crate::application::act_on_mail::ActOnMail;
+    use crate::application::take_back::{TakeBack, TakenBack};
+    use crate::infrastructure::sqlite::op_log::SqliteOperationLog;
+    use crate::infrastructure::sqlite::placement::SqlitePlacements;
+    use lyonoyl_domain::operation::DeleteIntent;
+
+    let name = "back-once-read";
+    let (pushing, middle) = three_in_an_inbox(name);
+    let before = in_the_middle(&pushing, name);
+    let queue = || SqliteOperationLog::new(pushing.profile.pool.clone());
+
+    ActOnMail::new(queue())
+        .delete("acc-1", middle, DeleteIntent::ToTrash)
+        .expect("written down");
+    assert_eq!(pushing.push().relocated, 1, "the server moved it");
+    pushing.read_the_account();
+    assert!(
+        pushing
+            .on_the_server("Trash")
+            .contains("back-once-read-middle"),
+        "into the trash: {}",
+        pushing.on_the_server("Trash")
+    );
+    assert_eq!(
+        pushing.standing()[0].1,
+        2,
+        "and a pass read it out of the inbox"
+    );
+
+    assert_eq!(
+        TakeBack::new(queue(), SqlitePlacements::new(pushing.index.pool.clone()))
+            .execute("acc-1", pushing.number, middle)
+            .expect("asked"),
+        TakenBack::AskedFor
+    );
+    assert_eq!(
+        pushing.standing(),
+        before,
+        "it comes back where it was the moment it is taken back"
+    );
+    let middle_on_its_way = || [0, 1].map(|_| vec!["back-once-read-middle".to_owned()]);
+    assert_eq!(
+        pushing.on_its_way(),
+        middle_on_its_way(),
+        "as mail on its way home"
+    );
+
+    assert_eq!(
+        pushing.push().relocated,
+        1,
+        "the way back reached the server"
+    );
+    assert_eq!(
+        pushing.standing(),
+        before,
+        "and stays there while no pass has read it home"
+    );
+    assert_eq!(pushing.on_its_way(), middle_on_its_way());
+
+    pushing.read_the_account();
+    assert_eq!(pushing.standing(), before, "and once one has");
+    assert_eq!(
+        pushing.on_its_way(),
+        [Vec::<String>::new(), Vec::new()],
+        "home, and drawn as any other mail"
+    );
+    assert!(
+        pushing
+            .on_the_server("INBOX")
+            .contains("back-once-read-middle"),
+        "home on the server too: {}",
+        pushing.on_the_server("INBOX")
+    );
+}
+
+/// The same, taken back before any pass has read the delete: the pass that does takes the message
+/// out of the inbox while the way back still waits to learn its number in the trash.
+#[test]
+fn a_message_taken_back_before_its_delete_is_read_stays_where_it_was() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    use crate::application::act_on_mail::ActOnMail;
+    use crate::application::take_back::{TakeBack, TakenBack};
+    use crate::infrastructure::sqlite::op_log::SqliteOperationLog;
+    use crate::infrastructure::sqlite::placement::SqlitePlacements;
+    use lyonoyl_domain::operation::DeleteIntent;
+
+    let name = "back-before-read";
+    let (pushing, middle) = three_in_an_inbox(name);
+    let before = in_the_middle(&pushing, name);
+    let queue = || SqliteOperationLog::new(pushing.profile.pool.clone());
+
+    ActOnMail::new(queue())
+        .delete("acc-1", middle, DeleteIntent::ToTrash)
+        .expect("written down");
+    assert_eq!(pushing.push().relocated, 1, "the server moved it");
+
+    assert_eq!(
+        TakeBack::new(queue(), SqlitePlacements::new(pushing.index.pool.clone()))
+            .execute("acc-1", pushing.number, middle)
+            .expect("asked"),
+        TakenBack::AskedFor
+    );
+    assert_eq!(
+        pushing.standing(),
+        before,
+        "it comes back where it was the moment it is taken back"
+    );
+    let middle_on_its_way = || [0, 1].map(|_| vec!["back-before-read-middle".to_owned()]);
+    assert_eq!(
+        pushing.on_its_way(),
+        middle_on_its_way(),
+        "as mail on its way home, though the index still has it there"
+    );
+
+    assert_eq!(
+        pushing.push().conflicted,
+        0,
+        "the way back waits for its number in the trash, and is not stopped"
+    );
+    let read = pushing.read_the_account();
+    assert_eq!(read.read_back, 1, "the delete is read back");
+    assert!(read.operations_found > 0, "and the way back is found");
+    assert_eq!(
+        pushing.standing(),
+        before,
+        "and stays there once a pass has read it out of the inbox"
+    );
+    assert_eq!(pushing.on_its_way(), middle_on_its_way());
+
+    assert_eq!(
+        pushing.push().relocated,
+        1,
+        "the way back reached the server"
+    );
+    assert_eq!(
+        pushing.standing(),
+        before,
+        "and while no pass has read it home"
+    );
+    assert_eq!(pushing.on_its_way(), middle_on_its_way());
+
+    pushing.read_the_account();
+    assert_eq!(pushing.standing(), before, "and once one has");
+    assert_eq!(
+        pushing.on_its_way(),
+        [Vec::<String>::new(), Vec::new()],
+        "home, and drawn as any other mail"
+    );
 }
 
 /// A message with nothing in it but what tells it apart, as a delivery would hand it over.

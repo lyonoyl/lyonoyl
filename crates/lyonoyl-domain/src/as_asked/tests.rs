@@ -187,6 +187,24 @@ fn a_message_moved_twice_arrives_where_it_was_sent_last_from_where_the_index_has
 }
 
 #[test]
+fn every_copy_on_its_way_in_is_an_arrival_and_nothing_else_is() {
+    // Filed away, taken back after a pass read the first move, filed twice, and marked read: the
+    // copy taken back goes home, the one filed twice goes where it was sent last, and a flag sends
+    // nothing anywhere.
+    let folded = AsAsked::of([
+        asked(1, 2, into(1)),
+        asked(2, 1, into(2)),
+        asked(2, 2, into(3)),
+        asked(3, 1, Change::Seen(true)),
+    ]);
+
+    assert_eq!(
+        folded.arrivals(),
+        vec![(message(1), folder(1)), (message(2), folder(3))]
+    );
+}
+
+#[test]
 fn a_message_deleted_for_good_arrives_nowhere() {
     let folded = AsAsked::of([asked(1, 1, Change::Leaves { to: None })]);
 

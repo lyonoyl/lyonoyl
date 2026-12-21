@@ -53,6 +53,20 @@ fn selected() -> &'static str {
      JOIN mail_accounts a ON a.id = o.account_id"
 }
 
+/// The same, read through the index that holds what a view shows and nothing else.
+///
+/// Asked without a message to look up, SQLite would rather walk the queue in the order of its rows
+/// than sort what the index gives it, and the queue keeps what it carried out for days: every
+/// window a list draws would read all of that to find the few instructions still waiting. Named
+/// here, the index is walked instead, and a schema without it refuses the statement rather than
+/// answering it slowly.
+fn selected_from_what_waits() -> &'static str {
+    "SELECT o.id, a.index_id, o.message_id, o.folder_id, o.kind, o.flags_add, o.flags_remove,
+            o.move_to, o.delete_intent, o.state, o.last_error
+     FROM op_log o INDEXED BY idx_op_log_by_message
+     JOIN mail_accounts a ON a.id = o.account_id"
+}
+
 /// Every instruction a view shows for these messages.
 pub fn about(profile: &SqlitePool, messages: &[i64]) -> Result<Vec<Queued>, ReadModelError> {
     let mut queued = Vec::new();
@@ -74,19 +88,40 @@ pub fn about(profile: &SqlitePool, messages: &[i64]) -> Result<Vec<Queued>, Read
     Ok(queued.into_iter().map(|one| one.queued).collect())
 }
 
+/// What the queue holds for one account, oldest first, named for the test that asks how it is
+/// answered.
+pub(crate) fn what_one_account_waits_for() -> String {
+    format!(
+        "{} WHERE {OUTSTANDING} AND a.index_id = ?1 ORDER BY o.id ASC",
+        selected_from_what_waits()
+    )
+}
+
 /// Every instruction a view shows for one account.
 pub fn of_account(profile: &SqlitePool, account: i64) -> Result<Vec<Queued>, ReadModelError> {
-    Ok(read(
-        profile,
-        &format!(
-            "{} WHERE {OUTSTANDING} AND a.index_id = ?1 ORDER BY o.id ASC",
-            selected()
-        ),
-        [account],
-    )?
-    .into_iter()
-    .map(|one| one.queued)
-    .collect())
+    Ok(read(profile, &what_one_account_waits_for(), [account])?
+        .into_iter()
+        .map(|one| one.queued)
+        .collect())
+}
+
+/// What the queue holds for every account, oldest first.
+///
+/// Named for the same reason as [`what_is_waiting_for`]: a view spanning accounts asks it for every
+/// window it draws, and the test that checks an index answers it asks the statement itself.
+pub(crate) fn everything_waiting() -> String {
+    format!(
+        "{} WHERE {OUTSTANDING} ORDER BY o.id ASC",
+        selected_from_what_waits()
+    )
+}
+
+/// Every instruction a view shows, for every account.
+pub fn everywhere(profile: &SqlitePool) -> Result<Vec<Queued>, ReadModelError> {
+    Ok(read(profile, &everything_waiting(), [])?
+        .into_iter()
+        .map(|one| one.queued)
+        .collect())
 }
 
 /// Every instruction a view shows, for every account, with how many instructions a person had
@@ -101,14 +136,10 @@ pub fn everywhere_as_of(profile: &SqlitePool) -> Result<(Vec<Queued>, u64), Read
         .transaction()
         .map_err(|_| ReadModelError::Unavailable)?;
 
-    let queued = read_on(
-        &reading,
-        &format!("{} WHERE {OUTSTANDING} ORDER BY o.id ASC", selected()),
-        [],
-    )?
-    .into_iter()
-    .map(|one| one.queued)
-    .collect();
+    let queued = read_on(&reading, &everything_waiting(), [])?
+        .into_iter()
+        .map(|one| one.queued)
+        .collect();
     let asked: i64 = reading
         .query_row("SELECT last FROM asked_counter WHERE id = 1", [], |row| {
             row.get(0)

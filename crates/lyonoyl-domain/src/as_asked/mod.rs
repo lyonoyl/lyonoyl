@@ -201,12 +201,23 @@ impl AsAsked {
     /// The caller leaves out the ones it has: those are the copy itself rather than a message on
     /// its way.
     pub fn arriving_into(&self, folder: FolderId) -> Vec<MessageId> {
+        self.arrivals()
+            .into_iter()
+            .filter(|(_, into)| *into == folder)
+            .map(|(message, _)| message)
+            .collect()
+    }
+
+    /// Every copy on its way into a folder, as the message and the folder it is going to, whether
+    /// or not the index already has it there.
+    ///
+    /// A view of every inbox at once asks which of these go into an inbox, rather than asking each
+    /// inbox in turn.
+    pub fn arrivals(&self) -> Vec<(MessageId, FolderId)> {
         self.copies
             .iter()
-            .filter(|((_, into), shown)| {
-                *into == folder && shown.arriving.is_some() && !shown.leaving
-            })
-            .map(|((message, _), _)| *message)
+            .filter(|(_, shown)| shown.arriving.is_some() && !shown.leaving)
+            .map(|(copy, _)| *copy)
             .collect()
     }
 
