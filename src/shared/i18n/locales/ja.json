@@ -507,6 +507,7 @@
   "reading.forwardWays": "転送方法",
   "reading.forwardWhole": "添付ファイルとして転送",
   "reading.from": "差出人",
+  "reading.unknownSender": "差出人不明",
   "reading.howToLook": "このメッセージの表示方法",
   "reading.imagesBlocked": {
     "other": "{count} 枚の画像を読み込んでいません"

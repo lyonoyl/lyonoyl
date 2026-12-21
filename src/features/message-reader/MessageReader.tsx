@@ -50,6 +50,7 @@ import {
 } from "@/shared/ui/primitives/tooltip";
 import { MessageBody } from "./MessageBody";
 import { Recipients } from "./Recipients";
+import { Sender } from "./Sender";
 import type { CommandError } from "@/shared/ipc/generated/CommandError";
 import type { FolderDto } from "@/shared/ipc/generated/FolderDto";
 import type { MessageDetailsDto } from "@/shared/ipc/generated/MessageDetailsDto";
@@ -794,7 +795,9 @@ export function MessageReader({
 
         <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
           <dt className="text-muted-foreground">{t("reading.from")}</dt>
-          <dd dir="auto">{message.sender ?? t("list.unknownSender")}</dd>
+          <dd className="min-w-0 [overflow-wrap:anywhere]">
+            <Sender message={message} />
+          </dd>
 
           {/* Who the message is for, and who is kept informed: each a list of its own, folded
               while it is long, and opened folded on the next message. */}

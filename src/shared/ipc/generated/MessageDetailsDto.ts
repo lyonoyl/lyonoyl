@@ -7,12 +7,13 @@ import type { RecipientsDto } from "./RecipientsDto";
 
 export type MessageDetailsDto = { messageId: MessageIdDto, subject: string | null, 
 /**
- * Who it is from, as the pane shows it: the name when the message gave one.
+ * Who it is from by name: the name the message gave, or its address where it gave none.
  */
 sender: string | null, 
 /**
- * Who it is from, as an answer has to address it. Never the name beside it, which cannot be
- * sent to; absent for a message that gave no address at all.
+ * The address it came from, as the reader shows it beside the name: never the name, which the
+ * sender writes as they like, and without the characters that turn text around. Absent for a
+ * message that gave no address, or one longer than an address can be.
  */
 senderAddress: string | null, 
 /**

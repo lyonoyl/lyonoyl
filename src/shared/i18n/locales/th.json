@@ -507,6 +507,7 @@
   "reading.forwardWays": "ตัวเลือกการส่งต่อ",
   "reading.forwardWhole": "ส่งต่อเป็นไฟล์แนบ",
   "reading.from": "จาก",
+  "reading.unknownSender": "ไม่ทราบผู้ส่ง",
   "reading.howToLook": "รูปแบบการดูอีเมลนี้",
   "reading.imagesBlocked": {
     "other": "ยังไม่ได้โหลดรูปภาพ {count} รูป"

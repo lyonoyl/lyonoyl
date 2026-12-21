@@ -280,7 +280,7 @@ function bodyForwarding(
 ): string {
   const lines = [t("compose.forwarded")];
 
-  const who = writerOf(message);
+  const who = writerLine(message);
   if (who !== null) lines.push(t("compose.forwardedFrom", { who }));
   lines.push(
     t("compose.forwardedDate", {
@@ -297,18 +297,37 @@ function bodyForwarding(
   return `\n\n${lines.join("\n")}\n\n${forward.text}`;
 }
 
+/** Who a message is from, as its From line names them. */
+export interface Writer {
+  /** The name the message gave, which is whatever the sender typed there. */
+  name: string | null;
+  /** The address it came from, which is where an answer to it goes. */
+  address: string | null;
+}
+
 /**
- * Who wrote it, as mail names somebody: the name and the address, or whichever of the two the
- * message gave. A name that is its own address is said once.
+ * Who wrote it: the name and the address, or whichever of the two the message gave. A name that is
+ * its own address is said once, as the address.
  */
-function writerOf(message: MessageDetailsDto): string | null {
+export function writerOf(
+  message: Pick<MessageDetailsDto, "sender" | "senderAddress">,
+): Writer {
   const name = message.sender?.trim() || null;
   const address = message.senderAddress;
 
-  if (name !== null && address !== null) {
-    return name.toLowerCase() === address.toLowerCase()
-      ? address
-      : `${name} <${address}>`;
+  if (
+    name !== null &&
+    address !== null &&
+    name.toLowerCase() === address.toLowerCase()
+  ) {
+    return { name: null, address };
   }
+  return { name, address };
+}
+
+/** Who wrote it, in the one line mail names somebody with: `Name <address>`. */
+function writerLine(message: MessageDetailsDto): string | null {
+  const { name, address } = writerOf(message);
+  if (name !== null && address !== null) return `${name} <${address}>`;
   return address ?? name;
 }

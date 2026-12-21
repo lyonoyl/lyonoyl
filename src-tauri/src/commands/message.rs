@@ -48,19 +48,26 @@ impl RecipientsDto {
         Self {
             shown: named
                 .iter()
-                .filter(|address| address.chars().count() <= LONGEST_ADDRESS)
-                .map(|address| {
-                    address
-                        .chars()
-                        .filter(|character| !reorders_text(*character))
-                        .collect::<String>()
-                })
-                .filter(|address| !address.is_empty())
+                .filter_map(|address| shown(address))
                 .take(MOST_SHOWN)
                 .collect(),
             all: u32::try_from(named.len()).unwrap_or(u32::MAX),
         }
     }
+}
+
+/// An address a message names, as the reader shows it: without the characters that turn text
+/// around, which would draw it as another, and nothing where it is longer than an address can be or
+/// where nothing else is left of it.
+fn shown(address: &str) -> Option<String> {
+    if address.chars().count() > LONGEST_ADDRESS {
+        return None;
+    }
+    let shown: String = address
+        .chars()
+        .filter(|character| !reorders_text(*character))
+        .collect();
+    (!shown.is_empty()).then_some(shown)
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -78,10 +85,11 @@ pub struct MessagePlacementDto {
 pub struct MessageDetailsDto {
     pub message_id: MessageIdDto,
     pub subject: Option<String>,
-    /// Who it is from, as the pane shows it: the name when the message gave one.
+    /// Who it is from by name: the name the message gave, or its address where it gave none.
     pub sender: Option<String>,
-    /// Who it is from, as an answer has to address it. Never the name beside it, which cannot be
-    /// sent to; absent for a message that gave no address at all.
+    /// The address it came from, as the reader shows it beside the name: never the name, which the
+    /// sender writes as they like, and without the characters that turn text around. Absent for a
+    /// message that gave no address, or one longer than an address can be.
     pub sender_address: Option<String>,
     /// Who the message is for, and who is kept informed.
     pub to: RecipientsDto,
@@ -153,7 +161,7 @@ impl MessageDetailsDto {
             message_id: MessageIdDto(details.message_id.get().to_string()),
             subject: details.subject,
             sender: details.sender,
-            sender_address: details.sender_address,
+            sender_address: details.sender_address.as_deref().and_then(shown),
             to: RecipientsDto::of(&details.to),
             cc: RecipientsDto::of(&details.cc),
             received_at: details.received_at,
@@ -556,6 +564,37 @@ mod tests {
         assert_eq!(
             dto.to.all, 2,
             "what is left of nothing is not shown, and still counted"
+        );
+    }
+
+    #[test]
+    fn the_address_a_message_came_from_is_shown_without_the_characters_that_turn_text_around() {
+        // The reader shows it beside the name the message gave: drawn as written, an address built
+        // for the override reads as somebody else's there too.
+        let from = |address: &str| {
+            MessageDetailsDto::of(
+                MessageDetails {
+                    sender_address: Some(address.to_owned()),
+                    ..details(&[], &[])
+                },
+                None,
+            )
+            .expect("a readable message")
+            .sender_address
+        };
+
+        assert_eq!(
+            from("\u{202E}zeta@example.com\u{2069}").as_deref(),
+            Some("zeta@example.com")
+        );
+        assert_eq!(from("\u{200F}\u{202A}"), None, "nothing is left to show");
+
+        let longest = format!("{}@example.com", "a".repeat(LONGEST_ADDRESS - 12));
+        assert_eq!(from(&longest), Some(longest.clone()));
+        assert_eq!(
+            from(&format!("a{longest}")),
+            None,
+            "longer than an address can be"
         );
     }
 

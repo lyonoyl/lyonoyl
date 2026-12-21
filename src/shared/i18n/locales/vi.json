@@ -507,6 +507,7 @@
   "reading.forwardWays": "Các cách chuyển tiếp",
   "reading.forwardWhole": "Chuyển tiếp dưới dạng tệp đính kèm",
   "reading.from": "Từ",
+  "reading.unknownSender": "Người gửi không xác định",
   "reading.howToLook": "Cách xem thư này",
   "reading.imagesBlocked": {
     "other": "{count} hình ảnh chưa được tải"

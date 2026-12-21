@@ -543,6 +543,7 @@
   "reading.forwardWays": "Formas de encaminhar",
   "reading.forwardWhole": "Encaminhar como anexo",
   "reading.from": "De",
+  "reading.unknownSender": "Remetente desconhecido",
   "reading.howToLook": "Como exibir esta mensagem",
   "reading.imagesBlocked": {
     "one": "{count} imagem não foi carregada",

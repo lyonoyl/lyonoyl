@@ -9,6 +9,7 @@ import {
   forwardSubject,
   forwardWholeOf,
   openingKey,
+  writerOf,
 } from "./message";
 import { createTranslator } from "@/shared/i18n";
 import type { ForwardDto } from "@/shared/ipc/generated/ForwardDto";
@@ -35,6 +36,58 @@ function details(over: Partial<MessageDetailsDto> = {}): MessageDetailsDto {
     ...over,
   };
 }
+
+describe("who a message is from", () => {
+  it("is the name the message gave and the address it came from", () => {
+    expect(writerOf(details())).toEqual({
+      name: "Zeta Quorin",
+      address: "zeta@example.com",
+    });
+  });
+
+  it.each([
+    [
+      "no name, which the core gives as the address",
+      { sender: "zeta@example.com" },
+    ],
+    [
+      "a name that is its own address in other letters",
+      { sender: "ZETA@Example.com" },
+    ],
+  ])("is the address alone for %s", (_, over) => {
+    expect(writerOf(details(over))).toEqual({
+      name: null,
+      address: "zeta@example.com",
+    });
+  });
+
+  it("keeps a name written to look like another address beside the address it came from", () => {
+    expect(writerOf(details({ sender: "kappa@example.net" }))).toEqual({
+      name: "kappa@example.net",
+      address: "zeta@example.com",
+    });
+  });
+
+  it.each([
+    [
+      "no address",
+      { senderAddress: null },
+      { name: "Zeta Quorin", address: null },
+    ],
+    [
+      "nothing at all",
+      { sender: null, senderAddress: null },
+      { name: null, address: null },
+    ],
+    [
+      "a name of nothing but spaces",
+      { sender: "  " },
+      { name: null, address: "zeta@example.com" },
+    ],
+  ])("is what there is for a message that gave %s", (_, over, writer) => {
+    expect(writerOf(details(over))).toEqual(writer);
+  });
+});
 
 describe("what an answer is called", () => {
   it("says what it is answering", () => {
@@ -376,10 +429,8 @@ describe("what a message passed on whole carries", () => {
 
   it("names a message too heavy to go whole as left behind", () => {
     expect(
-      forwardWholeOf(
-        details(),
-        passedOn({ leftBehind: ["About Tuesday.eml"] }),
-      ).leftBehind,
+      forwardWholeOf(details(), passedOn({ leftBehind: ["About Tuesday.eml"] }))
+        .leftBehind,
     ).toEqual(["About Tuesday.eml"]);
   });
 });

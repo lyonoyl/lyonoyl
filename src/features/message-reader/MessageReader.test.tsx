@@ -263,9 +263,58 @@ describe("MessageReader", () => {
     renderReader("42");
 
     expect(await screen.findByText("Quarterly report")).toBeTruthy();
-    // The name the message gave, which is what a person reads. The address behind it is what an
-    // answer is sent to, and it is carried rather than shown.
-    expect(screen.getByText("Zeta Quorin")).toBeTruthy();
+    // The name the message gave, then the address it came from, as mail writes them, so the line
+    // copies as an address.
+    expect(row("From").textContent).toBe("Zeta Quorin <zeta@example.com>");
+  });
+
+  it("shows a name written to look like an address beside the address the message came from", async () => {
+    message.mockResolvedValue({ ...DETAILS, sender: "kappa@example.net" });
+    renderReader("42");
+    await screen.findByText("Quarterly report");
+
+    expect(row("From").textContent).toBe(
+      "kappa@example.net <zeta@example.com>",
+    );
+  });
+
+  it.each([
+    [
+      "the address once where the message gave no name",
+      { sender: "zeta@example.com" },
+      "zeta@example.com",
+    ],
+    [
+      "the name alone where the message gave no address",
+      { senderAddress: null },
+      "Zeta Quorin",
+    ],
+    [
+      "that nobody is known where the message named nobody",
+      { sender: null, senderAddress: null },
+      "Unknown sender",
+    ],
+  ])("says %s", async (_, over, said) => {
+    message.mockResolvedValue({ ...DETAILS, ...over });
+    renderReader("42");
+    await screen.findByText("Quarterly report");
+
+    expect(row("From").textContent).toBe(said);
+  });
+
+  it("sets the name and the address apart in a window that runs right to left", async () => {
+    // A name can carry a character that turns the text after it around: the address stands apart.
+    message.mockResolvedValue({ ...DETAILS, sender: "Zeta\u202E Quorin" });
+    renderReader("42", "ar");
+    await screen.findByText("Quarterly report");
+
+    const [name, address, ...more] = Array.from(
+      row("من").querySelectorAll("bdi"),
+    );
+    expect(more).toEqual([]);
+    expect(name.textContent).toBe("Zeta\u202E Quorin");
+    expect(address.textContent).toBe("<zeta@example.com>");
+    expect(name.contains(address)).toBe(false);
   });
 
   it("names who the message is for under who it is from, then who is kept informed", async () => {
@@ -273,10 +322,14 @@ describe("MessageReader", () => {
     renderReader("42");
     await screen.findByText("Quarterly report");
 
-    const terms = Array.from(document.querySelectorAll("dt")).map((term) => term.textContent);
+    const terms = Array.from(document.querySelectorAll("dt")).map(
+      (term) => term.textContent,
+    );
     expect(terms).toEqual(["From", "To", "Copy to", "Received", "In folders"]);
     // Joined the way the language joins a list, as the folders below are.
-    expect(row("To").textContent).toBe("someone@example.com and kappa@example.net");
+    expect(row("To").textContent).toBe(
+      "someone@example.com and kappa@example.net",
+    );
     // The words the header of a message sent from here gives the same line.
     expect(row("Copy to").textContent).toBe("sigma@example.org");
   });
@@ -286,13 +339,18 @@ describe("MessageReader", () => {
     renderReader("42");
     await screen.findByText("Quarterly report");
 
-    const terms = Array.from(document.querySelectorAll("dt")).map((term) => term.textContent);
+    const terms = Array.from(document.querySelectorAll("dt")).map(
+      (term) => term.textContent,
+    );
     expect(terms).toEqual(["From", "To", "Received", "In folders"]);
   });
 
   it("shows three of a long list and how many more, and the rest when asked", async () => {
     // Forty people above the text would push the text off the screen.
-    const crowd = Array.from({ length: 40 }, (_, at) => `sigma.${at}@example.org`);
+    const crowd = Array.from(
+      { length: 40 },
+      (_, at) => `sigma.${at}@example.org`,
+    );
     message.mockResolvedValue({ ...DETAILS, to: { shown: crowd, all: 40 } });
     renderReader("42");
     await screen.findByText("Quarterly report");
@@ -321,19 +379,29 @@ describe("MessageReader", () => {
 
   it("leaves the focus where it was when the list is unfolded by the pointer", async () => {
     // A click does not take the focus, and a button that never had it hands none on.
-    const crowd = Array.from({ length: 40 }, (_, at) => `sigma.${at}@example.org`);
+    const crowd = Array.from(
+      { length: 40 },
+      (_, at) => `sigma.${at}@example.org`,
+    );
     message.mockResolvedValue({ ...DETAILS, to: { shown: crowd, all: 40 } });
     renderReader("42");
     await screen.findByText("Quarterly report");
 
     fireEvent.click(within(row("To")).getByRole("button", { name: "37 more" }));
 
-    expect(within(row("To")).getByRole("button", { name: "Show fewer" })).toBeTruthy();
+    expect(
+      within(row("To")).getByRole("button", { name: "Show fewer" }),
+    ).toBeTruthy();
     expect(document.activeElement).toBe(document.body);
   });
 
   it("shows four whole, rather than three and a button standing for one", async () => {
-    const four = ["a@example.org", "b@example.org", "c@example.org", "d@example.org"];
+    const four = [
+      "a@example.org",
+      "b@example.org",
+      "c@example.org",
+      "d@example.org",
+    ];
     message.mockResolvedValue({ ...DETAILS, to: { shown: four, all: 4 } });
     renderReader("42");
     await screen.findByText("Quarterly report");
@@ -346,19 +414,30 @@ describe("MessageReader", () => {
 
   it("counts the people it was not handed, folded and unfolded", async () => {
     // The core hands over a hundred and the number of the rest.
-    const hundred = Array.from({ length: 100 }, (_, at) => `sigma.${at}@example.org`);
-    message.mockResolvedValue({ ...DETAILS, to: { shown: hundred, all: 10_000 } });
+    const hundred = Array.from(
+      { length: 100 },
+      (_, at) => `sigma.${at}@example.org`,
+    );
+    message.mockResolvedValue({
+      ...DETAILS,
+      to: { shown: hundred, all: 10_000 },
+    });
     renderReader("42");
     await screen.findByText("Quarterly report");
 
     const more = within(row("To")).getByRole("button", { name: "9,997 more" });
     fireEvent.click(more);
 
-    expect(row("To").textContent).toBe(`${hundred.join(", ")}, and 9,900 more Show fewer`);
+    expect(row("To").textContent).toBe(
+      `${hundred.join(", ")}, and 9,900 more Show fewer`,
+    );
   });
 
   it("opens the next message with its list folded", async () => {
-    const crowd = Array.from({ length: 40 }, (_, at) => `sigma.${at}@example.org`);
+    const crowd = Array.from(
+      { length: 40 },
+      (_, at) => `sigma.${at}@example.org`,
+    );
     message.mockResolvedValue({ ...DETAILS, to: { shown: crowd, all: 40 } });
     const { rerenderWith } = renderReaderAgain("42");
     await screen.findByText("Quarterly report");
@@ -373,7 +452,9 @@ describe("MessageReader", () => {
     rerenderWith("43");
     await screen.findByText("Next quarter");
 
-    expect(within(row("To")).getByRole("button", { name: "37 more" })).toBeTruthy();
+    expect(
+      within(row("To")).getByRole("button", { name: "37 more" }),
+    ).toBeTruthy();
   });
 
   it("sets every address apart in a window that runs right to left", async () => {
@@ -381,8 +462,10 @@ describe("MessageReader", () => {
     renderReader("42", "ar");
     await screen.findByText("Quarterly report");
 
-    const to = document.querySelectorAll("dd bdi");
-    expect(Array.from(to).map((address) => address.textContent)).toEqual([
+    const to = [row("إلى"), row("نسخة إلى")].flatMap((line) =>
+      Array.from(line.querySelectorAll("bdi")),
+    );
+    expect(to.map((address) => address.textContent)).toEqual([
       "someone@example.com",
       "kappa@example.net",
       "sigma@example.org",
@@ -602,7 +685,11 @@ describe("MessageReader", () => {
       ...DETAILS,
       placements: [
         { folderId: "1", folderName: "INBOX", folderRole: "inbox" },
-        { folderId: "31", folderName: "[Gmail]/All Mail", folderRole: "allMail" },
+        {
+          folderId: "31",
+          folderName: "[Gmail]/All Mail",
+          folderRole: "allMail",
+        },
       ],
       archive: "31",
     });
@@ -1003,7 +1090,9 @@ describe("MessageReader", () => {
       "---------- Forwarded message ----------\nFrom: Zeta Quorin <zeta@example.com>",
     );
     expect(forward.body).toContain("To: kappa@example.net");
-    expect(forward.body.endsWith("\n\nThe figures for the quarter.")).toBe(true);
+    expect(forward.body.endsWith("\n\nThe figures for the quarter.")).toBe(
+      true,
+    );
     expect(lettingGo).not.toHaveBeenCalled();
   });
 

@@ -18,7 +18,8 @@ Every defense Lyonoyl Mail has, each beside what holds it: a test that fails wit
 | An address written alone in text opens only as `mailto:` and the address itself, a name of ASCII letters, digits and `._+-` and a domain of letters, digits, dots and hyphens, so it carries no header and no second address | `every_shared_example_is_found_as_written_and_opens_what_it_says`, `src/shared/ui/links.test.ts` |
 | A link in a message's text is drawn left to right and set apart, so a character that turns text around cannot show one address over the one that opens | `an_address_after_a_character_that_turns_text_around_is_drawn_as_it_opens` |
 | The project's pages are asked for by name, and every address is the core's, so the window cannot have an address of its own choosing opened through them | `the_window_names_a_page_and_never_an_address` |
-| An address a message names is shown without the characters that turn text around, so one built for them cannot read as somebody else's | `an_address_is_shown_without_the_characters_that_turn_text_around` |
+| An address a message names is shown without the characters that turn text around, so one built for them cannot read as somebody else's | `an_address_is_shown_without_the_characters_that_turn_text_around`, `the_address_a_message_came_from_is_shown_without_the_characters_that_turn_text_around` |
+| The From line shows the address a message came from beside the name it gave, each set apart from the other, so a name cannot pass for somebody else's address | `src/features/message-reader/MessageReader.test.tsx` |
 | `unsafe` Rust stands in one file, for one call into AppKit | `scripts/checks/layering.sh` |
 
 ## The mail is not lost
