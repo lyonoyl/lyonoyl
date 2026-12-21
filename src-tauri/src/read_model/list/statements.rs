@@ -47,7 +47,7 @@ pub(super) fn the_inbox_copy() -> String {
 /// — which cannot happen, but the read has to say something — counts as unread rather than as
 /// nothing. Written once because the row reports it and the filter selects on it: two spellings
 /// would be a list showing rows the filter says are not there.
-fn unread_in_any_copy() -> String {
+pub(super) fn unread_in_any_copy() -> String {
     "COALESCE((SELECT min(p.flags & 1) FROM message_placements p
                WHERE p.message_id = m.id), 1) = 0"
         .to_owned()

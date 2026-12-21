@@ -152,10 +152,6 @@ pub struct ViewWindow {
     pub not_answering: Vec<i64>,
 }
 
-/// How many messages on their way into a folder one statement asks about: well under what a
-/// statement may hold.
-const ARRIVING_AT_ONCE: usize = 500;
-
 /// The most messages one reading of a view's members names: the first of the view, in its order.
 ///
 /// Read as one window, which every file answers in one ordered pass and which is counted once:
@@ -236,6 +232,12 @@ impl ListReadModel {
             if shown.leaving {
                 row.leaving = true;
             }
+            // Sent here and not read here by any pass, though the index has a copy here: taken
+            // back after the server moved it away, and before a pass read that it had. Where it is
+            // on the server is not here yet, which is what a row on its way in says.
+            if shown.arriving.is_some() && !shown.leaving {
+                row.arriving = true;
+            }
             if let Some(seen) = shown
                 .seen
                 .or(shown.arriving.and_then(|arriving| arriving.seen))
@@ -254,95 +256,6 @@ impl ListReadModel {
             _ => &self.indexes.iter().find(|(held, _)| *held == account)?.1,
         };
         as_asked::trash_in(index, account)
-    }
-
-    /// The messages on their way into this folder, which no pass has read into it yet.
-    ///
-    /// Read from the operation log, which is where what a person asked for lives, and turned into
-    /// rows out of the index, which is where what the message says lives. Neither is changed: the
-    /// index goes on holding what the server said, and this is the two of them read together.
-    ///
-    /// A delete counts as arriving in the trash, because that is what "delete" means on an account
-    /// that has one -- and the trash is exactly the folder somebody opens to check.
-    fn arriving_into(&self, folder: FolderId) -> Result<Vec<ListRow>, ReadModelError> {
-        let Some(number) = self.account_of(folder)? else {
-            return Ok(Vec::new());
-        };
-        let index = self
-            .the_file_holding(&ViewScope::Folder(folder))?
-            .get()
-            .map_err(|_| ReadModelError::Unavailable)?;
-
-        let queued = as_asked::of_account(&self.profile, number)?;
-        if queued.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        let waiting: Vec<i64> = as_asked::folded(&queued, |account| self.trash_of(account))
-            .arriving_into(folder)
-            .into_iter()
-            .map(|message| message.get() as i64)
-            .collect();
-
-        if waiting.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        // In slices, as the overlay reads the queue: a statement holds at most so many values, and
-        // a press of forty thousand into one folder would be a list nobody could open.
-        let mut rows = Vec::with_capacity(waiting.len());
-        for slice in waiting.chunks(ARRIVING_AT_ONCE) {
-            let places = std::iter::repeat_n("?", slice.len())
-                .collect::<Vec<_>>()
-                .join(", ");
-
-            // Not the ones a pass has already brought in: between the instruction and the pass a
-            // message is in one of these lists, never in both, or it would be two rows for one
-            // message.
-            let mut statement = index
-                .prepare(&format!(
-                    "SELECT m.id, m.subject, m.sender, m.preview, m.received_at,
-                            COALESCE((SELECT min(p.flags & 1) FROM message_placements p
-                                      WHERE p.message_id = m.id), 1) = 0,
-                            NULL, 1
-                     FROM messages m
-                     WHERE m.id IN ({places})
-                       AND NOT EXISTS (SELECT 1 FROM message_placements p
-                                       WHERE p.message_id = m.id AND p.folder_id = ?{destination})",
-                    places = places,
-                    destination = slice.len() + 1,
-                ))
-                .map_err(|_| ReadModelError::Unavailable)?;
-
-            let mut asked: Vec<i64> = slice.to_vec();
-            asked.push(folder.get() as i64);
-
-            let read = statement
-                .query_map(rusqlite::params_from_iter(&asked), |row| Ok(read_row(row)))
-                .map_err(|_| ReadModelError::Unavailable)?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|_| ReadModelError::Unavailable)?
-                .into_iter()
-                .collect::<Result<Vec<ListRow>, _>>()?;
-            rows.extend(read);
-        }
-        // Newest first across every slice, as one statement would have ordered them.
-        rows.sort_by(|one, other| {
-            other
-                .received_at
-                .cmp(&one.received_at)
-                .then(other.message_id.get().cmp(&one.message_id.get()))
-        });
-
-        Ok(rows
-            .into_iter()
-            .map(|row| ListRow {
-                // The folder it is going to, so anything else done to it is done where it is going.
-                folder_id: Some(folder),
-                arriving: true,
-                ..row
-            })
-            .collect())
     }
 
     /// Whose folder this is, asked of the folder itself, so the queue is read for that account
@@ -486,40 +399,35 @@ impl ListReadModel {
     ) -> Result<ViewWindow, ReadModelError> {
         let shape = Shape::of(query);
 
-        // What a person asked to be put here, and no pass has moved yet. First in the window and
-        // counted in its length, so every position after them still names the row it did: they
-        // are what the list would show if the server had already been told, and a message that is
-        // gone from one folder and not yet in the other is a message that reads as lost.
-        let arriving = match &query.scope {
-            ViewScope::Folder(folder) if !query.unread_only => self.arriving_into(*folder)?,
-            _ => Vec::new(),
-        };
-        let ahead = u32::try_from(arriving.len()).unwrap_or(u32::MAX);
+        // What a person sent here and no pass has read here yet, where it will stand once one has,
+        // and counted in the length: every position names the row it will name then. A message
+        // gone from one folder and not yet in the other reads as lost, and one shown first jumps to
+        // its place when the pass comes.
+        let laid = self.laid_over(query)?;
 
-        let (rows, total, view_epoch, not_answering) = if shape.spans_accounts() {
-            self.merged(&shape, offset.saturating_sub(ahead), limit)?
+        let (mut rows, total, view_epoch, not_answering) = if shape.spans_accounts() {
+            self.merged(&shape, offset, limit, &laid)?
         } else {
-            let (rows, total, epoch) = Self::one_file(
+            // Read from as far above the window as the rows on their way can push a row the index
+            // holds down, and as far past it as the rows shown elsewhere leave places to fill.
+            let ahead = u32::try_from(laid.arriving.len()).unwrap_or(u32::MAX);
+            let behind = u32::try_from(laid.moved.len()).unwrap_or(u32::MAX);
+            let start = offset.saturating_sub(ahead);
+            let (held, total, epoch) = Self::one_file(
                 self.the_file_holding(&query.scope)?,
                 &shape,
-                offset.saturating_sub(ahead),
-                limit,
+                start,
+                (offset - start)
+                    .saturating_add(limit)
+                    .saturating_add(behind),
             )?;
-            (rows, total, epoch, Vec::new())
+            (
+                laid.window(&shape, held, start, offset, limit),
+                total + i64::from(ahead) - i64::from(behind),
+                epoch,
+                Vec::new(),
+            )
         };
-
-        // The ones that fall inside this window, and the rest of it filled from the index.
-        let taken: Vec<ListRow> = arriving
-            .into_iter()
-            .skip(offset as usize)
-            .take(limit as usize)
-            .collect();
-        let room = (limit as usize).saturating_sub(taken.len());
-        let mut rows: Vec<ListRow> = taken
-            .into_iter()
-            .chain(rows.into_iter().take(room))
-            .collect();
-        let total = total + i64::from(ahead);
 
         // Read from the index, then laid over with what the person has asked for since. The
         // overlay is outside the read on purpose: it is a different database, and holding one open
@@ -643,14 +551,20 @@ impl ListReadModel {
         shape: &Shape<'_>,
         offset: u32,
         limit: u32,
+        laid: &Laid,
     ) -> Result<(Vec<ListRow>, i64, i64, Vec<i64>), ReadModelError> {
-        let reach = offset.saturating_add(limit);
+        // Past the window by as many rows as are shown elsewhere: each leaves a place that the row
+        // after it takes.
+        let reach = offset
+            .saturating_add(limit)
+            .saturating_add(u32::try_from(laid.moved.len()).unwrap_or(u32::MAX));
 
         let mut runs = Vec::with_capacity(self.indexes.len());
         let mut total = 0i64;
         let mut view_epoch = 0i64;
 
         let mut not_answering = Vec::new();
+        let mut answering = Vec::new();
 
         // Which files to open *is* the narrowing. The mail is one file per account, so a group
         // asks each of its files exactly what everything on the device asks all of them — there is
@@ -674,20 +588,49 @@ impl ListReadModel {
                 not_answering.push(*account);
                 continue;
             };
-            total += counted;
+            let elsewhere: Vec<i64> = laid
+                .moved
+                .iter()
+                .filter(|moved| moved.account == *account)
+                .map(|moved| moved.fetched_by)
+                .collect();
+            total += counted - elsewhere.len() as i64;
             view_epoch += epoch;
+            answering.push(*account);
             runs.push(
                 places
                     .into_iter()
-                    .map(|(place, id)| (place, (*account, id)))
+                    .filter(|(_, id)| !elsewhere.contains(id))
+                    .map(|(place, id)| (place, Pick::Held(*account, id)))
                     .collect::<Vec<_>>()
                     .into_iter(),
             );
         }
 
+        // What is on its way, as one more run, each row where it will stand once a pass reads it
+        // there: the merge compares it with every file's rows the way it compares those.
+        let mut on_the_way: Vec<(Place, Pick)> = laid
+            .arriving
+            .iter()
+            .enumerate()
+            .filter(|(_, arrival)| answering.contains(&arrival.account))
+            .map(|(at, arrival)| {
+                (
+                    Place {
+                        arrived_at: arrival.row.received_at,
+                        id: arrival.row.message_id.get(),
+                    },
+                    Pick::Laid(at),
+                )
+            })
+            .collect();
+        total += on_the_way.len() as i64;
+        on_the_way.sort_by_key(|(place, _)| std::cmp::Reverse(*place));
+        runs.push(on_the_way.into_iter());
+
         // Fifty identifiers, in the order the list shows them. Everything above the window has
         // been compared and dropped without a subject, a sender or a preview ever being read.
-        let chosen: Vec<(i64, i64)> = window_across(&mut runs, offset as usize, limit as usize);
+        let chosen: Vec<Pick> = window_across(&mut runs, offset as usize, limit as usize);
 
         // Keyed by the file as well as by what the fetch was keyed on. A message number carries
         // its account in the top bits and is unique across the device, but a thread number does
@@ -701,8 +644,10 @@ impl ListReadModel {
         {
             let wanted: Vec<i64> = chosen
                 .iter()
-                .filter(|(from, _)| from == account)
-                .map(|(_, id)| *id)
+                .filter_map(|pick| match pick {
+                    Pick::Held(from, id) if from == account => Some(*id),
+                    _ => None,
+                })
                 .collect();
             if wanted.is_empty() {
                 continue;
@@ -731,7 +676,10 @@ impl ListReadModel {
         // left between the two reads, and it is left out rather than guessed at.
         let rows: Vec<ListRow> = chosen
             .into_iter()
-            .filter_map(|(account, id)| fetched.remove(&(account, id)))
+            .filter_map(|pick| match pick {
+                Pick::Held(account, id) => fetched.remove(&(account, id)),
+                Pick::Laid(at) => laid.arriving.get(at).map(|arrival| arrival.row.clone()),
+            })
             .collect();
 
         Ok((rows, total, view_epoch, not_answering))
@@ -888,7 +836,17 @@ impl ListReadModel {
 /// Where the rows of one file sit in the order, how many there are, and what notices a change.
 type InOrder = (Vec<(Place, i64)>, i64, i64);
 
+/// What a window spanning files took for a position: a row one file holds, by the file and what
+/// the row is fetched by, or a row on its way, by where it is in what was laid over the view.
+enum Pick {
+    Held(i64, i64),
+    Laid(usize),
+}
+
+mod arriving;
 mod statements;
+
+use arriving::Laid;
 
 use statements::{message_id, read_row, the_inbox_copy, Shape};
 
