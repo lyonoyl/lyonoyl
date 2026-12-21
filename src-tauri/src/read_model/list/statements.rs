@@ -706,6 +706,8 @@ pub(super) fn read_row(row: &Row<'_>) -> Result<ListRow, ReadModelError> {
         folder_id: folder
             .and_then(|stored| u64::try_from(stored).ok())
             .and_then(|value| FolderId::new(value).ok()),
+        // Told by the merge, which knows which account's file it read the row from.
+        mailbox: None,
         subject: row.get(1).map_err(|_| ReadModelError::Unavailable)?,
         sender: row.get(2).map_err(|_| ReadModelError::Unavailable)?,
         preview: row.get(3).map_err(|_| ReadModelError::Unavailable)?,

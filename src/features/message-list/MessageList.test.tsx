@@ -2797,6 +2797,126 @@ describe("MessageList, a stopped action in the tighter density", () => {
   });
 });
 
+describe("MessageList, saying whose mailbox a row is in", () => {
+  /**
+   * Three rows, the first two named as the core names them in a list of more than one mailbox, and
+   * the third not, each with the preview given; the first stopped, where asked.
+   */
+  function named(preview: string | null = null, stopped = false) {
+    windowFor.mockImplementation(async (request: { offset: number }) => {
+      const window = page(request.offset, 3);
+      return {
+        ...window,
+        rows: window.rows.map((row, at) => ({
+          ...row,
+          preview,
+          stopped: stopped && at === 0 ? "theServerRefused" : null,
+          ...(at === 2
+            ? {}
+            : { mailbox: at === 0 ? "Work" : "kappa@example.net" }),
+        })),
+      };
+    });
+  }
+
+  function renderIn(density: "comfortable" | "compact") {
+    render(
+      <I18nProvider initial="en">
+        <MessageList scope={{ kind: "everything" }} density={density} />
+      </I18nProvider>,
+    );
+  }
+
+  /** The name a row shows for its mailbox: the one thing in a row it sets apart. */
+  function nameIn(row: HTMLElement) {
+    return row.querySelector("bdi");
+  }
+
+  it("names the mailbox of each row the core names it for, at the foot of the row", async () => {
+    // The To line is whatever the sender wrote, so in a list of several mailboxes nothing else
+    // on a row says which of them a message came to.
+    named();
+    renderIn("comfortable");
+    await settled();
+
+    const rows = screen.getAllByRole("option");
+    expect(nameIn(rows[0])?.textContent).toBe("Work");
+    expect(nameIn(rows[1])?.textContent).toBe("kappa@example.net");
+    expect(nameIn(rows[2])).toBeNull();
+    expect(rows[2].textContent).not.toContain("Mailbox");
+  });
+
+  it("shows the name alone, cut short where the line is narrow, and says what it is to a screen reader", async () => {
+    // Beside the sender and the date the name tells the eye what it is; heard among the rest of
+    // the row, a name alone could be anybody's, so the line naming it is said in its place, once.
+    named();
+    renderIn("comfortable");
+    await settled();
+
+    const row = screen.getAllByRole("option")[0];
+    const name = nameIn(row);
+    expect(name?.className).toContain("truncate");
+    expect(name?.getAttribute("aria-hidden")).toBe("true");
+    expect(name?.previousElementSibling?.className).toContain("sr-only");
+    expect(
+      screen.getAllByRole("option", {
+        name: (spoken) =>
+          spoken.includes("Mailbox: Work") && spoken.split("Work").length === 2,
+      }),
+    ).toEqual([row]);
+  });
+
+  it("names it in the compact density beside the date, only where the row has room for it", async () => {
+    // At the narrowest a compact row holds the sender, the subject and the date alone, and the
+    // name would take the subject's place; the reading pane names the mailbox all the same.
+    named();
+    renderIn("compact");
+    await settled();
+
+    const row = screen.getAllByRole("option")[0];
+    const line = nameIn(row)?.parentElement;
+    expect(nameIn(row)?.textContent).toBe("Work");
+    expect(line?.className).toMatch(/(^| )hidden( |$)/);
+    expect(line?.className).toContain("@xl:flex");
+    expect(line?.closest(".\\@container")).not.toBeNull();
+    expect(line?.nextElementSibling?.tagName).toBe("TIME");
+  });
+
+  it("gives the preview a line less for each line drawn under it", async () => {
+    // Three lines of preview, what stopped, and the mailbox's line are more than a row holds, and
+    // the lines that would be cut off are the ones at the foot of the row.
+    named("Here is the draft we talked about, with the figures", true);
+    renderIn("comfortable");
+    await settled();
+
+    const previews = screen.getAllByText(/Here is the draft/);
+    // Stopped and named, named alone, and neither.
+    expect(previews[0].className).toContain("line-clamp-1");
+    expect(previews[1].className).toContain("line-clamp-2");
+    expect(previews[2].className).toContain("line-clamp-3");
+  });
+
+  it("gives the preview a line less under an action that stopped, in a list of one mailbox", async () => {
+    windowFor.mockImplementation(async (request: { offset: number }) => {
+      const window = page(request.offset, 3);
+      return {
+        ...window,
+        rows: window.rows.map((row, at) => ({
+          ...row,
+          preview: "Here is the draft we talked about, with the figures",
+          stopped: at === 0 ? "theServerRefused" : null,
+        })),
+      };
+    });
+    renderList();
+    await settled();
+
+    const previews = screen.getAllByText(/Here is the draft/);
+    expect(previews[0].className).toContain("line-clamp-2");
+    expect(previews[1].className).toContain("line-clamp-3");
+  });
+});
+
 describe("MessageList, saying where a row sits", () => {
   it("counts a row against the whole list, not against the page drawn", async () => {
     // The list draws about thirty rows out of however many there are, so a reader left to count

@@ -373,6 +373,7 @@
   "list.label": "메일 목록",
   "list.labelUnread": "읽지 않은 메일 목록",
   "list.loadingRow": "불러오는 중…",
+  "list.mailbox": "계정: {mailbox}",
   "list.markRead": "읽음으로 표시",
   "list.markUnread": "읽지 않음으로 표시",
   "list.markedRead": "읽음으로 표시했습니다",
@@ -513,6 +514,7 @@
   "reading.imagesBlocked": {
     "other": "이미지 {count}개를 불러오지 않았습니다"
   },
+  "reading.mailbox": "계정",
   "reading.missing": "이 메일은 더 이상 로컬 색인에 없습니다",
   "reading.moreRecipients": {
     "other": "나머지 {count}명"

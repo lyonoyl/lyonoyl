@@ -13,6 +13,12 @@ export type RowWords = {
   explanations: Record<string, string>;
   noSubject: string;
   unknownSender: string;
+  /**
+   * The line a screen reader says for the mailbox a message is in. The row shows the name alone,
+   * which beside the sender and the date tells the eye what it is; heard among the rest of the
+   * row, a name alone could be anybody's.
+   */
+  mailboxLine: (name: string) => string;
   menu: RowMenuWords;
 };
 
@@ -30,6 +36,7 @@ export function rowWords(t: Translator): RowWords {
     },
     noSubject: t("list.noSubject"),
     unknownSender: t("list.unknownSender"),
+    mailboxLine: (name) => t("list.mailbox", { mailbox: name }),
     menu: {
       forMessage: t("list.menuFor"),
       forChosen: t("list.menuForChosen"),

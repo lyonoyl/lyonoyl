@@ -108,6 +108,12 @@ pub struct ListRow {
     /// what is displayed. `None` for a message that sits in no folder this device knows, which
     /// can only happen between a pass removing a placement and the next read.
     pub folder_id: Option<FolderId>,
+    /// The account whose mail this is, told where the window merges the mail of more than one.
+    ///
+    /// All inboxes, a group and a search put several mailboxes in one list, and nothing else on a
+    /// row says which of them a message came to: the To line is whatever the sender wrote there.
+    /// A list of one account's mail leaves it out, since the sidebar already says whose it is.
+    pub mailbox: Option<i64>,
     pub subject: Option<String>,
     pub sender: Option<String>,
     /// The opening of the message, as plain text. Absent until its body has been read.
@@ -575,6 +581,15 @@ impl ListReadModel {
             ViewScope::Group(accounts) => Some(accounts.as_slice()),
             _ => None,
         };
+        // Whether the rows say whose mail they are: wherever more than one account's file is asked,
+        // whether or not each answers, so a mailbox that stops answering does not take the names
+        // off the rest.
+        let several = self
+            .indexes
+            .iter()
+            .filter(|(held, _)| only.is_none_or(|wanted| wanted.contains(held)))
+            .count()
+            > 1;
 
         for (account, pool) in self
             .indexes
@@ -677,8 +692,15 @@ impl ListReadModel {
         let rows: Vec<ListRow> = chosen
             .into_iter()
             .filter_map(|pick| match pick {
-                Pick::Held(account, id) => fetched.remove(&(account, id)),
-                Pick::Laid(at) => laid.arriving.get(at).map(|arrival| arrival.row.clone()),
+                Pick::Held(account, id) => fetched.remove(&(account, id)).map(|row| (account, row)),
+                Pick::Laid(at) => laid
+                    .arriving
+                    .get(at)
+                    .map(|arrival| (arrival.account, arrival.row.clone())),
+            })
+            .map(|(account, row)| ListRow {
+                mailbox: several.then_some(account),
+                ..row
             })
             .collect();
 

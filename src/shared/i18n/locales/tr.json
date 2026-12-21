@@ -388,6 +388,7 @@
   "list.label": "İletiler",
   "list.labelUnread": "Okunmamış iletiler",
   "list.loadingRow": "Yükleniyor…",
+  "list.mailbox": "Hesap: {mailbox}",
   "list.markRead": "Okundu olarak işaretle",
   "list.markUnread": "Okunmadı olarak işaretle",
   "list.markedRead": "Okundu olarak işaretlendi",
@@ -532,6 +533,7 @@
     "one": "Bir resim yüklenmedi",
     "other": "{count} resim yüklenmedi"
   },
+  "reading.mailbox": "Hesap",
   "reading.missing": "Bu ileti artık yerel dizinde yok",
   "reading.moreRecipients": {
     "one": "{count} adres daha",

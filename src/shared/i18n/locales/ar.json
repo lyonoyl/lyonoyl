@@ -448,6 +448,7 @@
   "list.label": "الرسائل",
   "list.labelUnread": "الرسائل غير المقروءة",
   "list.loadingRow": "جارٍ التحميل…",
+  "list.mailbox": "الحساب: {mailbox}",
   "list.markRead": "وضع علامة كمقروءة",
   "list.markUnread": "وضع علامة كغير مقروءة",
   "list.markedRead": "عُلِّمت كمقروءة",
@@ -608,6 +609,7 @@
     "many": "لم تُحمَّل {count} صورة",
     "other": "لم تُحمَّل {count} صورة"
   },
+  "reading.mailbox": "الحساب",
   "reading.missing": "لم تعد هذه الرسالة في الفهرس المحلي",
   "reading.moreRecipients": {
     "zero": "لا عناوين أخرى",

@@ -403,6 +403,7 @@
   "list.label": "Mensagens",
   "list.labelUnread": "Mensagens não lidas",
   "list.loadingRow": "Carregando…",
+  "list.mailbox": "Conta: {mailbox}",
   "list.markRead": "Marcar como lida",
   "list.markUnread": "Marcar como não lida",
   "list.markedRead": "Mensagem marcada como lida",
@@ -551,6 +552,7 @@
     "many": "{count} imagens não foram carregadas",
     "other": "{count} imagens não foram carregadas"
   },
+  "reading.mailbox": "Conta",
   "reading.missing": "Esta mensagem não está mais no índice local",
   "reading.moreRecipients": {
     "one": "mais {count}",

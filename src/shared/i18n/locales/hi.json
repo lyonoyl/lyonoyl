@@ -388,6 +388,7 @@
   "list.label": "संदेश",
   "list.labelUnread": "बिना पढ़े संदेश",
   "list.loadingRow": "लोड हो रहा है…",
+  "list.mailbox": "खाता: {mailbox}",
   "list.markRead": "पढ़ा हुआ मार्क करें",
   "list.markUnread": "बिना पढ़ा मार्क करें",
   "list.markedRead": "पढ़ा हुआ मार्क किया गया",
@@ -532,6 +533,7 @@
     "one": "{count} इमेज लोड नहीं की गई",
     "other": "{count} इमेज लोड नहीं की गईं"
   },
+  "reading.mailbox": "खाता",
   "reading.missing": "यह संदेश अब स्थानीय इंडेक्स में नहीं है",
   "reading.moreRecipients": {
     "one": "{count} अन्य",

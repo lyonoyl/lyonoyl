@@ -573,6 +573,31 @@ describe("MessageReader", () => {
     expect(await screen.findByText("Inbox and Projects 2026")).toBeTruthy();
   });
 
+  it("names the mailbox the message is in above its folders, where the core names one", async () => {
+    // With more than one mailbox the folders alone do not say whose they are, and the To line is
+    // whatever the sender wrote.
+    message.mockResolvedValue({ ...DETAILS, mailbox: "Work" });
+    renderReader("42");
+
+    await screen.findByText("Inbox and Projects 2026");
+    expect(row("Mailbox").textContent).toBe("Work");
+    // Set apart, so a name in another script keeps its own direction beside the words around it.
+    expect(row("Mailbox").querySelector("bdi")?.textContent).toBe("Work");
+    const terms = Array.from(
+      document.querySelectorAll("dt"),
+      (term) => term.textContent,
+    );
+    expect(terms.slice(-2)).toEqual(["Mailbox", "In folders"]);
+  });
+
+  it("names no mailbox where the core names none, as with only one", async () => {
+    message.mockResolvedValue(DETAILS);
+    renderReader("42");
+
+    await screen.findByText("Inbox and Projects 2026");
+    expect(() => row("Mailbox")).toThrow();
+  });
+
   it("keeps a folder's own name in its own direction in a window that runs right to left", async () => {
     // `Projects 2026` inside an Arabic list keeps its order, and the list is joined around the names
     // rather than through them.

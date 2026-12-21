@@ -373,6 +373,7 @@
   "list.label": "รายการอีเมล",
   "list.labelUnread": "รายการอีเมลที่ยังไม่ได้อ่าน",
   "list.loadingRow": "กำลังโหลด…",
+  "list.mailbox": "บัญชี: {mailbox}",
   "list.markRead": "ทำเครื่องหมายว่าอ่านแล้ว",
   "list.markUnread": "ทำเครื่องหมายว่ายังไม่ได้อ่าน",
   "list.markedRead": "ทำเครื่องหมายว่าอ่านแล้วเรียบร้อย",
@@ -513,6 +514,7 @@
   "reading.imagesBlocked": {
     "other": "ยังไม่ได้โหลดรูปภาพ {count} รูป"
   },
+  "reading.mailbox": "บัญชี",
   "reading.missing": "อีเมลนี้ไม่อยู่ในดัชนีในเครื่องแล้ว",
   "reading.moreRecipients": {
     "other": "อีก {count} คน"

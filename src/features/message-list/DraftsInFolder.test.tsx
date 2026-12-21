@@ -454,7 +454,7 @@ describe("the drafts folder", () => {
       within(rows[1])
         .getByText(
           (_, element) =>
-            element?.tagName === "SPAN" && element.className.includes("w-48"),
+            element?.tagName === "SPAN" && element.className.includes("w-40"),
         )
         .getAttribute("dir"),
     ).toBe("auto");
