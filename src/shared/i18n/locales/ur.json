@@ -525,6 +525,8 @@
   "reading.forwardWays": "آگے بھیجنے کے طریقے",
   "reading.forwardWhole": "منسلکہ کے طور پر آگے بھیجیں",
   "reading.from": "منجانب",
+  "reading.unknownSender": "نامعلوم بھیجنے والا",
+  "reading.writeTo": "{address} پر پیغام لکھیں",
   "reading.howToLook": "یہ پیغام کس طرح دیکھیں",
   "reading.imagesBlocked": {
     "one": "ایک تصویر لوڈ نہیں کی گئی",

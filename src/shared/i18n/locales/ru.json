@@ -561,6 +561,8 @@
   "reading.forwardWays": "Способы пересылки",
   "reading.forwardWhole": "Переслать как вложение",
   "reading.from": "От кого",
+  "reading.unknownSender": "Неизвестный отправитель",
+  "reading.writeTo": "Написать на {address}",
   "reading.howToLook": "Как смотреть это письмо",
   "reading.imagesBlocked": {
     "one": "{count} картинка не загружена",

@@ -507,6 +507,8 @@
   "reading.forwardWays": "转发方式",
   "reading.forwardWhole": "作为附件转发",
   "reading.from": "发件人",
+  "reading.unknownSender": "未知发件人",
+  "reading.writeTo": "给 {address} 写邮件",
   "reading.howToLook": "此邮件的查看方式",
   "reading.imagesBlocked": {
     "other": "{count} 张图片未加载"

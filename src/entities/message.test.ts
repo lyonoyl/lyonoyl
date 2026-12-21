@@ -9,6 +9,8 @@ import {
   forwardSubject,
   forwardWholeOf,
   openingKey,
+  writerOf,
+  writingTo,
 } from "./message";
 import { createTranslator } from "@/shared/i18n";
 import type { ForwardDto } from "@/shared/ipc/generated/ForwardDto";
@@ -35,6 +37,73 @@ function details(over: Partial<MessageDetailsDto> = {}): MessageDetailsDto {
     ...over,
   };
 }
+
+describe("who a message is from", () => {
+  it("is the name the message gave and the address it came from", () => {
+    expect(writerOf(details())).toEqual({
+      name: "Zeta Quorin",
+      address: "zeta@example.com",
+    });
+  });
+
+  it.each([
+    [
+      "no name, which the core gives as the address",
+      { sender: "zeta@example.com" },
+    ],
+    [
+      "a name that is its own address in other letters",
+      { sender: "ZETA@Example.com" },
+    ],
+  ])("is the address alone for %s", (_, over) => {
+    expect(writerOf(details(over))).toEqual({
+      name: null,
+      address: "zeta@example.com",
+    });
+  });
+
+  it("keeps a name written to look like another address beside the address it came from", () => {
+    expect(writerOf(details({ sender: "kappa@example.net" }))).toEqual({
+      name: "kappa@example.net",
+      address: "zeta@example.com",
+    });
+  });
+
+  it.each([
+    [
+      "no address",
+      { senderAddress: null },
+      { name: "Zeta Quorin", address: null },
+    ],
+    [
+      "nothing at all",
+      { sender: null, senderAddress: null },
+      { name: null, address: null },
+    ],
+    [
+      "a name of nothing but spaces",
+      { sender: "  " },
+      { name: null, address: "zeta@example.com" },
+    ],
+  ])("is what there is for a message that gave %s", (_, over, writer) => {
+    expect(writerOf(details(over))).toEqual(writer);
+  });
+});
+
+describe("a new message to an address in a message's header", () => {
+  it("goes to that address alone, says nothing yet, and is written from the account given", () => {
+    expect(writingTo("kappa@example.net", "acc-2")).toEqual({
+      to: "kappa@example.net",
+      cc: "",
+      bcc: "",
+      subject: "",
+      body: "",
+      answering: null,
+      chain: [],
+      fromAccount: "acc-2",
+    });
+  });
+});
 
 describe("what an answer is called", () => {
   it("says what it is answering", () => {

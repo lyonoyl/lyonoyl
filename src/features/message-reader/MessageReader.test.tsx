@@ -129,6 +129,21 @@ function renderReaderAgain(messageId: string) {
   };
 }
 
+function renderWriting(messageId: string, language = "en") {
+  const onWrite = vi.fn();
+  render(
+    <I18nProvider initial={language}>
+      <MessageReader
+        messageId={messageId}
+        folderId="1"
+        onReply={vi.fn()}
+        onWrite={onWrite}
+      />
+    </I18nProvider>,
+  );
+  return { onWrite };
+}
+
 function renderReader(messageId: string | null, language = "en") {
   const onReply = vi.fn();
   render(
@@ -263,9 +278,167 @@ describe("MessageReader", () => {
     renderReader("42");
 
     expect(await screen.findByText("Quarterly report")).toBeTruthy();
-    // The name the message gave, which is what a person reads. The address behind it is what an
-    // answer is sent to, and it is carried rather than shown.
-    expect(screen.getByText("Zeta Quorin")).toBeTruthy();
+    // The name the message gave, then the address it came from, as mail writes them, so the line
+    // copies as an address.
+    expect(row("From").textContent).toBe("Zeta Quorin <zeta@example.com>");
+  });
+
+  it("shows a name written to look like an address beside the address the message came from", async () => {
+    message.mockResolvedValue({ ...DETAILS, sender: "kappa@example.net" });
+    renderReader("42");
+    await screen.findByText("Quarterly report");
+
+    expect(row("From").textContent).toBe(
+      "kappa@example.net <zeta@example.com>",
+    );
+  });
+
+  it.each([
+    [
+      "the address once where the message gave no name",
+      { sender: "zeta@example.com" },
+      "zeta@example.com",
+    ],
+    [
+      "the name alone where the message gave no address",
+      { senderAddress: null },
+      "Zeta Quorin",
+    ],
+    [
+      "that nobody is known where the message named nobody",
+      { sender: null, senderAddress: null },
+      "Unknown sender",
+    ],
+  ])("says %s", async (_, over, said) => {
+    message.mockResolvedValue({ ...DETAILS, ...over });
+    renderReader("42");
+    await screen.findByText("Quarterly report");
+
+    expect(row("From").textContent).toBe(said);
+  });
+
+  it("sets the name and the address apart in a window that runs right to left", async () => {
+    // A name can carry a character that turns the text after it around: the address stands apart.
+    message.mockResolvedValue({ ...DETAILS, sender: "Zeta\u202E Quorin" });
+    renderReader("42", "ar");
+    await screen.findByText("Quarterly report");
+
+    const [name, address, ...more] = Array.from(
+      row("من").querySelectorAll("bdi"),
+    );
+    expect(more).toEqual([]);
+    expect(name.textContent).toBe("Zeta\u202E Quorin");
+    expect(address.textContent).toBe("<zeta@example.com>");
+    expect(name.contains(address)).toBe(false);
+  });
+
+  it("opens a new message to the address it came from, written from the account it came to", async () => {
+    message.mockResolvedValue(DETAILS);
+    const { onWrite } = renderWriting("42");
+    await screen.findByText("Quarterly report");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Write to zeta@example.com" }),
+    );
+
+    expect(onWrite).toHaveBeenCalledTimes(1);
+    expect(onWrite).toHaveBeenCalledWith({
+      to: "zeta@example.com",
+      cc: "",
+      bcc: "",
+      subject: "",
+      body: "",
+      answering: null,
+      chain: [],
+      fromAccount: "acc-1",
+    });
+  });
+
+  it("makes the address a link and leaves the name as it is", async () => {
+    message.mockResolvedValue(DETAILS);
+    renderWriting("42");
+    await screen.findByText("Quarterly report");
+
+    const pressed = Array.from(row("From").querySelectorAll("button"));
+    // The brackets go with the address, so a line never breaks between them.
+    expect(pressed.map((button) => button.textContent)).toEqual([
+      "<zeta@example.com>",
+    ]);
+    expect(row("From").textContent).toBe("Zeta Quorin <zeta@example.com>");
+  });
+
+  it("makes the address a link where the message gave no name", async () => {
+    message.mockResolvedValue({ ...DETAILS, sender: "zeta@example.com" });
+    const { onWrite } = renderWriting("42");
+    await screen.findByText("Quarterly report");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Write to zeta@example.com" }),
+    );
+
+    expect(onWrite).toHaveBeenCalledWith(
+      expect.objectContaining({ to: "zeta@example.com" }),
+    );
+  });
+
+  it.each([
+    ["To", "kappa@example.net"],
+    ["Copy to", "sigma@example.org"],
+  ])("opens a new message to an address in %s", async (line, address) => {
+    message.mockResolvedValue(DETAILS);
+    const { onWrite } = renderWriting("42");
+    await screen.findByText("Quarterly report");
+
+    const link = Array.from(row(line).querySelectorAll("button")).find(
+      (button) => button.textContent === address,
+    );
+    fireEvent.click(link!);
+
+    expect(link?.getAttribute("aria-label")).toBe(`Write to ${address}`);
+    expect(onWrite).toHaveBeenCalledWith(
+      expect.objectContaining({ to: address, fromAccount: "acc-1" }),
+    );
+  });
+
+  it("makes every address of a long list a link once it is unfolded, and the count stays a count", async () => {
+    const crowd = Array.from(
+      { length: 6 },
+      (_, at) => `person.${at + 1}@example.org`,
+    );
+    message.mockResolvedValue({ ...DETAILS, to: { shown: crowd, all: 6 } });
+    renderWriting("42");
+    await screen.findByText("Quarterly report");
+
+    const named = () =>
+      Array.from(row("To").querySelectorAll("button[aria-label]")).map(
+        (button) => button.textContent,
+      );
+    expect(named()).toEqual(crowd.slice(0, 3));
+
+    fireEvent.click(screen.getByRole("button", { name: "3 more" }));
+
+    expect(named()).toEqual(crowd);
+  });
+
+  it("shows the addresses as text where the window cannot open a new message", async () => {
+    message.mockResolvedValue(DETAILS);
+    renderReader("42");
+    await screen.findByText("Quarterly report");
+
+    for (const line of ["From", "To", "Copy to"]) {
+      expect(row(line).querySelector("button")).toBeNull();
+    }
+  });
+
+  it("keeps each linked address set apart in a window that runs right to left", async () => {
+    message.mockResolvedValue(DETAILS);
+    renderWriting("42", "ar");
+    await screen.findByText("Quarterly report");
+
+    const links = Array.from(row("من").querySelectorAll("button"));
+    expect(links.map((link) => link.querySelector("bdi")?.textContent)).toEqual(
+      ["zeta@example.com"],
+    );
   });
 
   it("names who the message is for under who it is from, then who is kept informed", async () => {
@@ -381,8 +554,10 @@ describe("MessageReader", () => {
     renderReader("42", "ar");
     await screen.findByText("Quarterly report");
 
-    const to = document.querySelectorAll("dd bdi");
-    expect(Array.from(to).map((address) => address.textContent)).toEqual([
+    const to = [row("إلى"), row("نسخة إلى")].flatMap((line) =>
+      Array.from(line.querySelectorAll("bdi")),
+    );
+    expect(to.map((address) => address.textContent)).toEqual([
       "someone@example.com",
       "kappa@example.net",
       "sigma@example.org",

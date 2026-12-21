@@ -525,6 +525,8 @@
   "reading.forwardWays": "ফরোয়ার্ড করার উপায়",
   "reading.forwardWhole": "সংযুক্তি হিসেবে ফরোয়ার্ড করুন",
   "reading.from": "প্রেরক",
+  "reading.unknownSender": "অজানা প্রেরক",
+  "reading.writeTo": "{address} ঠিকানায় বার্তা লিখুন",
   "reading.howToLook": "বার্তাটি কীভাবে দেখবেন",
   "reading.imagesBlocked": {
     "one": "{count}টি ছবি লোড করা হয়নি",
