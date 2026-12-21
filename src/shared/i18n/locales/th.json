@@ -508,6 +508,7 @@
   "reading.forwardWhole": "ส่งต่อเป็นไฟล์แนบ",
   "reading.from": "จาก",
   "reading.unknownSender": "ไม่ทราบผู้ส่ง",
+  "reading.writeTo": "เขียนอีเมลถึง {address}",
   "reading.howToLook": "รูปแบบการดูอีเมลนี้",
   "reading.imagesBlocked": {
     "other": "ยังไม่ได้โหลดรูปภาพ {count} รูป"

@@ -526,6 +526,7 @@
   "reading.forwardWhole": "Als Anhang weiterleiten",
   "reading.from": "Von",
   "reading.unknownSender": "Unbekannter Absender",
+  "reading.writeTo": "Nachricht an {address} schreiben",
   "reading.howToLook": "Darstellung dieser Nachricht",
   "reading.imagesBlocked": {
     "one": "Ein Bild wurde nicht geladen",

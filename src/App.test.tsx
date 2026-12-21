@@ -3612,6 +3612,24 @@ describe("reading, as the window does it", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("opens a new message to an address pressed in the header of the message being read", async () => {
+    reading.mockImplementation(async (messageId: string) => details(messageId));
+    renderApp();
+    fireEvent.click(await screen.findByText("About m-1"));
+    await screen.findByRole("heading", { name: "About m-1" });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Write to zeta@example.com" }),
+    );
+
+    const to = (await screen.findByLabelText(/^to$/i)) as HTMLInputElement;
+    await waitFor(() => expect(to.value).toBe("zeta@example.com"));
+    expect(
+      (screen.getByLabelText(/^subject$/i) as HTMLInputElement).value,
+    ).toBe("");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("answers everybody on the message being read by its letter", async () => {
     reading.mockImplementation(async (messageId: string) => details(messageId));
     answering.mockReturnValue(new Promise(() => {}));

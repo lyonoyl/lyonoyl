@@ -526,6 +526,7 @@
   "reading.forwardWhole": "अटैचमेंट के रूप में फ़ॉरवर्ड करें",
   "reading.from": "प्रेषक",
   "reading.unknownSender": "अज्ञात प्रेषक",
+  "reading.writeTo": "{address} पर संदेश लिखें",
   "reading.howToLook": "इस संदेश को किस रूप में देखें",
   "reading.imagesBlocked": {
     "one": "{count} इमेज लोड नहीं की गई",

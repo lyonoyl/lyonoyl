@@ -508,6 +508,7 @@
   "reading.forwardWhole": "Teruskan sebagai lampiran",
   "reading.from": "Dari",
   "reading.unknownSender": "Pengirim tidak dikenal",
+  "reading.writeTo": "Tulis pesan ke {address}",
   "reading.howToLook": "Cara melihat pesan ini",
   "reading.imagesBlocked": {
     "other": "{count} gambar tidak dimuat"

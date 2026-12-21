@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/shared/i18n";
 import type { RecipientsDto } from "@/shared/ipc/generated/RecipientsDto";
 import { Button } from "@/shared/ui/primitives/button";
+import { AddressLink } from "./AddressLink";
 
 /** How many of a long list are shown until the rest is asked for. */
 const FIRST = 3;
@@ -15,9 +16,16 @@ const FIRST = 3;
  * A long list shows its first three, and how many more there are as the last of the list, so a
  * message written to forty people does not push its own text off the screen. The number is a
  * button that shows the rest, and a button after them folds them away again. Four are shown whole:
- * a button standing for one address takes the room the address would.
+ * a button standing for one address takes the room the address would. Where the window can open a
+ * new message, each address is pressed to write to it.
  */
-export function Recipients({ recipients }: { recipients: RecipientsDto }) {
+export function Recipients({
+  recipients,
+  onWrite,
+}: {
+  recipients: RecipientsDto;
+  onWrite?: (address: string) => void;
+}) {
   const { t, language } = useI18n();
   const [whole, setWhole] = useState(false);
   /** The button that folds or unfolds, which the keyboard that pressed the other one moves to. */
@@ -69,7 +77,11 @@ export function Recipients({ recipients }: { recipients: RecipientsDto }) {
             <span key={at}>{part.value}</span>
           );
         }
-        return <bdi key={at}>{part.value}</bdi>;
+        return onWrite ? (
+          <AddressLink key={at} address={part.value} onWrite={onWrite} />
+        ) : (
+          <bdi key={at}>{part.value}</bdi>
+        );
       })}
       {folds && !folded && <> {button(t("reading.fewerRecipients"))}</>}
     </>

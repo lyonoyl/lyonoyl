@@ -544,6 +544,7 @@
   "reading.forwardWhole": "Reenviar como archivo adjunto",
   "reading.from": "De",
   "reading.unknownSender": "Remitente desconocido",
+  "reading.writeTo": "Escribir a {address}",
   "reading.howToLook": "Cómo ver este mensaje",
   "reading.imagesBlocked": {
     "one": "Hay una imagen sin cargar",

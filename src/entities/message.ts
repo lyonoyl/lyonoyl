@@ -17,10 +17,9 @@ export interface Answer {
   /**
    * Who the answer goes to: the address the message came from, and only them.
    *
-   * Never the name shown beside it. `From: Zeta Quorin <zeta@example.com>` is shown as
-   * `Zeta Quorin`, and a reply addressed to that is refused before it reaches the outbox — while
-   * a display name written to look like an address would send the answer somewhere the message
-   * never came from.
+   * Never the name beside it. A reply addressed to `Zeta Quorin` is refused before it reaches
+   * the outbox — while a display name written to look like an address would send the answer
+   * somewhere the message never came from.
    */
   to: string;
   /** Everyone being kept informed of the answer. Empty unless it is an answer to everybody. */
@@ -101,6 +100,17 @@ export function answerFromLink(
     chain: [],
     fromAccount,
   };
+}
+
+/**
+ * A new message to one address pressed in the header of a message, written from the account that
+ * message came to, as a mail link in it would be.
+ */
+export function writingTo(address: string, fromAccount: string | null): Answer {
+  return answerFromLink(
+    { to: [address], cc: [], bcc: [], subject: "", body: "" },
+    fromAccount,
+  );
 }
 
 /**

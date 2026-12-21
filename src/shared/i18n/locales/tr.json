@@ -526,6 +526,7 @@
   "reading.forwardWhole": "Ek olarak ilet",
   "reading.from": "Kimden",
   "reading.unknownSender": "Bilinmeyen gönderen",
+  "reading.writeTo": "{address} adresine ileti yaz",
   "reading.howToLook": "Bu iletiyi görüntüleme biçimi",
   "reading.imagesBlocked": {
     "one": "Bir resim yüklenmedi",

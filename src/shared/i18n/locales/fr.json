@@ -544,6 +544,7 @@
   "reading.forwardWhole": "Transférer en pièce jointe",
   "reading.from": "De",
   "reading.unknownSender": "Expéditeur inconnu",
+  "reading.writeTo": "Écrire à {address}",
   "reading.howToLook": "Mode d’affichage du message",
   "reading.imagesBlocked": {
     "one": "{count} image n’a pas été chargée",

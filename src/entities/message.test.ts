@@ -10,6 +10,7 @@ import {
   forwardWholeOf,
   openingKey,
   writerOf,
+  writingTo,
 } from "./message";
 import { createTranslator } from "@/shared/i18n";
 import type { ForwardDto } from "@/shared/ipc/generated/ForwardDto";
@@ -86,6 +87,21 @@ describe("who a message is from", () => {
     ],
   ])("is what there is for a message that gave %s", (_, over, writer) => {
     expect(writerOf(details(over))).toEqual(writer);
+  });
+});
+
+describe("a new message to an address in a message's header", () => {
+  it("goes to that address alone, says nothing yet, and is written from the account given", () => {
+    expect(writingTo("kappa@example.net", "acc-2")).toEqual({
+      to: "kappa@example.net",
+      cc: "",
+      bcc: "",
+      subject: "",
+      body: "",
+      answering: null,
+      chain: [],
+      fromAccount: "acc-2",
+    });
   });
 });
 
@@ -429,8 +445,10 @@ describe("what a message passed on whole carries", () => {
 
   it("names a message too heavy to go whole as left behind", () => {
     expect(
-      forwardWholeOf(details(), passedOn({ leftBehind: ["About Tuesday.eml"] }))
-        .leftBehind,
+      forwardWholeOf(
+        details(),
+        passedOn({ leftBehind: ["About Tuesday.eml"] }),
+      ).leftBehind,
     ).toEqual(["About Tuesday.eml"]);
   });
 });

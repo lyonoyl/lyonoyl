@@ -48,7 +48,8 @@ Select a message in the list to read it. The reader offers **Reply**, **Reply to
 
 - **Pictures from the web wait for you.** A message that points at pictures kept elsewhere says how many were not loaded, and **Show pictures** fetches them. Fetching one tells whoever keeps it that the message was opened just then.
 - **Links ask first.** Clicking a link to a website shows **Open this link?** with the real address it leads to, and when the name in it is spelled with letters that look like others, how the link itself writes it.
-- **Email links open a new message.** Clicking an email link in a message opens a new message filled in as the link asks, from the mailbox the message is in, or, if that one cannot send, the first you connected that can. Nothing is sent until you press **Send**.
+- **The sender's address is shown.** **From** shows the address a message came from beside the name it gave, so a name cannot pass for somebody else's address.
+- **Email links and addresses open a new message.** Clicking an email link in a message opens a new message filled in as the link asks, and clicking an address under **From**, **To**, or **Copy to** opens one to that address—each from the mailbox the message is in, or, if that one cannot send, the first you connected that can. Nothing is sent until you press **Send**.
 - **Files are listed under Files**, by their real name and size. **Save…** puts a file where you choose through the system's dialog. **Open** is offered only for a PDF or a picture, judged by what the file is rather than what it is called, and shows a read-only copy in the application your system uses for it.
 
 ## Find mail

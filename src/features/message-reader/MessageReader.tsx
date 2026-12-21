@@ -18,6 +18,7 @@ import {
   answerTo,
   forwardOf,
   forwardWholeOf,
+  writingTo,
   type Answer,
 } from "@/entities/message";
 import { describeError, listOf, useI18n } from "@/shared/i18n";
@@ -455,6 +456,11 @@ export function MessageReader({
       });
   }
 
+  /** Opens a new message to an address pressed in this one's header. */
+  const writeTo =
+    onWrite &&
+    ((address: string) => onWrite(writingTo(address, message.accountId)));
+
   /**
    * Opens an answer to this message.
    *
@@ -796,7 +802,7 @@ export function MessageReader({
         <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
           <dt className="text-muted-foreground">{t("reading.from")}</dt>
           <dd className="min-w-0 [overflow-wrap:anywhere]">
-            <Sender message={message} />
+            <Sender message={message} onWrite={writeTo} />
           </dd>
 
           {/* Who the message is for, and who is kept informed: each a list of its own, folded
@@ -805,7 +811,7 @@ export function MessageReader({
             <>
               <dt className="text-muted-foreground">{t("reading.to")}</dt>
               <dd className="min-w-0 [overflow-wrap:anywhere]">
-                <Recipients recipients={message.to} />
+                <Recipients recipients={message.to} onWrite={writeTo} />
               </dd>
             </>
           )}
@@ -813,7 +819,7 @@ export function MessageReader({
             <>
               <dt className="text-muted-foreground">{t("reading.copy")}</dt>
               <dd className="min-w-0 [overflow-wrap:anywhere]">
-                <Recipients recipients={message.cc} />
+                <Recipients recipients={message.cc} onWrite={writeTo} />
               </dd>
             </>
           )}
