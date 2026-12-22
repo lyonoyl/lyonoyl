@@ -968,6 +968,17 @@ export function sentHere(accountId: string): Promise<SentHereDto[]> {
 }
 
 /**
+ * The copy the account's folder for sent mail holds of a message sent from here, found by the
+ * `Message-ID` it went out under; nothing while the account has not been read back with it.
+ */
+export function copyOfSent(
+  accountId: string,
+  sentAs: string,
+): Promise<OpeningDto | null> {
+  return invoke<OpeningDto | null>("copy_of_sent", { accountId, sentAs });
+}
+
+/**
  * The people this account has written to whose address or name begins with what is being typed
  * into a line of addresses, the most written to first.
  *

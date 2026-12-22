@@ -1,8 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useI18n } from "@/shared/i18n";
 import { openLink } from "@/shared/ipc/client";
 import type { LinkAsked } from "@/shared/ipc/generated/LinkAsked";
+import { CopyLink } from "@/shared/ui/CopyLink";
 import { Button } from "@/shared/ui/primitives/button";
 
 /** A link somebody followed, waiting for an answer, and whether opening it has already failed once. */
@@ -13,7 +14,8 @@ export type Asked = { link: LinkAsked; failed: boolean };
  *
  * Both forms of the host are shown when they differ: a name that reads as one thing and is written
  * as another is the whole of a homograph attack, and showing only the readable half is how it
- * works. The address comes here only to be shown: what goes back is the name it is known by.
+ * works. The address comes here only to be shown, and copied as it is shown: what goes back is the
+ * name it is known by.
  */
 export function LinkConfirmation({
   asked,
@@ -27,6 +29,8 @@ export function LinkConfirmation({
   const { t } = useI18n();
   const { link } = asked;
   const refuse = useRef<HTMLButtonElement>(null);
+  /** Whether the clipboard refused the address the last time it was asked to take it. */
+  const [notCopied, setNotCopied] = useState(false);
 
   // Focus goes to the refusal, not to the opening. This panel appears because somebody clicked a
   // link inside a message, and a message is hostile input: a stray Enter must decline. Without
@@ -70,12 +74,27 @@ export function LinkConfirmation({
             {t("link.writtenAs", { written: link.hostAsWritten })}
           </p>
         )}
-        <p
+        {/* The button that copies it at its end, inside the box: what it copies is what the box
+            shows, whole, however much of it fits. An address can run to thousands of characters,
+            and a box as tall as one would push the answer below the window: past eight lines the
+            address scrolls inside it instead. */}
+        <div
           dir="ltr"
-          className="overflow-x-auto rounded-md border border-border bg-muted px-3 py-2 font-mono text-xs"
+          className="flex items-center rounded-md border border-border bg-muted"
         >
-          {link.url}
-        </p>
+          <p className="max-h-36 min-w-0 flex-1 overflow-auto px-3 py-2 font-mono text-xs">
+            {link.url}
+          </p>
+          <CopyLink
+            address={link.url}
+            onCopied={(copied) => setNotCopied(!copied)}
+          />
+        </div>
+        {notCopied && (
+          <p role="alert" className="text-sm text-destructive">
+            {t("link.copyFailed")}
+          </p>
+        )}
         <p className="text-sm text-muted-foreground">{t("link.body")}</p>
         {asked.failed && (
           <p role="alert" className="text-sm text-destructive">

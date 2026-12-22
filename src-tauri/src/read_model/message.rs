@@ -80,7 +80,8 @@ pub struct WhereToRead {
 /// The message carrying `rfc822_message_id` in the mailbox named `mailbox`, with that folder.
 ///
 /// For the build made for screenshots, which opens on a message its scene names, and knows it by
-/// the name the scene gave it. Nothing else asks a message by its name.
+/// the name the scene gave it. The reader asks by the name too, for the copy of a message sent from
+/// here, and only in the folder for sent mail: `crate::read_model::sent_here::copy_of`.
 #[cfg(any(test, feature = "screenshots"))]
 pub fn named_in(
     index: &SqlitePool,

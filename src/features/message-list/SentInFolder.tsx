@@ -10,7 +10,7 @@ import {
 } from "react";
 
 import { useI18n, type Translator } from "@/shared/i18n";
-import { isCommandError, sentHere } from "@/shared/ipc/client";
+import { copyOfSent, isCommandError, sentHere } from "@/shared/ipc/client";
 import type { CommandError } from "@/shared/ipc/generated/CommandError";
 import type { DensityDto } from "@/shared/ipc/generated/DensityDto";
 import type { SentHereDto } from "@/shared/ipc/generated/SentHereDto";
@@ -104,7 +104,7 @@ function newestFirst(rows: SentHereDto[]): SentHereDto[] {
  * seconds, or longer with no connection. Until then it is shown from the outbox on this device,
  * above the server's part and drawn as the row its copy will be, with "Sending…" where the date
  * goes while no server has taken it. Once the copy is read, the row from here goes and the
- * server's stands in its place.
+ * server's stands in its place, and in the reader too, where the message is shown from here.
  *
  * Read again whenever the window says the mail changed, and every second while anything here is on
  * its way and somebody can see it: taking a message is not a change to the mail, and it is the
@@ -132,9 +132,12 @@ export function SentInFolder({
   /** The server's folder for sent mail, as the list of mail any folder is. */
   list: FolderList;
   /** The message from here the reader shows, if it shows one. */
-  opened: number | null;
-  /** Opens one sent from here in the reader, as the message it is. */
-  onOpen: (sent: SentHereDto) => void;
+  opened: SentHereDto | null;
+  /**
+   * Opens one sent from here in the reader, as the message it is; or, with nothing, takes the one
+   * shown from here away, once it is in this folder no more.
+   */
+  onOpen: (sent: SentHereDto | null) => void;
 }) {
   const { t, language } = useI18n();
   const [local, setLocal] = useState<Local>({ status: "reading" });
@@ -150,6 +153,11 @@ export function SentInFolder({
   const tellWindow = list.onHolds;
   /** The newest question asked; an answer to any older one is not what is here now. */
   const asked = useRef(0);
+  const openedId = opened?.id ?? null;
+  /** The message the reader shows from here now, for an answer that arrives after it changed. */
+  const showing = useRef(openedId);
+  /** The one followed out of this folder last, so that it is followed once. */
+  const followed = useRef<number | null>(null);
   const column = useRef<HTMLDivElement>(null);
   /** Where among the rows from here the focus is, while it is on one of them. */
   const focusedAt = useRef<number | null>(null);
@@ -195,6 +203,35 @@ export function SentInFolder({
     return () => window.clearInterval(ticking);
   }, [onItsWay, read]);
 
+  useEffect(() => {
+    showing.current = openedId;
+  }, [openedId]);
+
+  // The message the reader shows from here goes with its row, once this device lets go of it.
+  // Read back, its copy takes its place in the reader as the copy's row does in the list: that is
+  // the message answering and filing act on, and its links are asked about as any message's are.
+  // Kept as it was written, its links would be asked about a message this device no longer holds,
+  // and nothing would open. Gone back to the drafts, it is in this folder no more, and the reader
+  // lets go of it.
+  const openCopy = list.onOpen;
+  useEffect(() => {
+    if (opened === null || local.status !== "read") return;
+    if (local.sent.some((one) => one.id === opened.id)) return;
+    if (followed.current === opened.id) return;
+    followed.current = opened.id;
+
+    copyOfSent(accountId, opened.sentAs)
+      .then((copy) => {
+        if (showing.current !== opened.id) return;
+        if (copy === null) onOpen(null);
+        else openCopy?.(copy);
+      })
+      .catch(() => {
+        // Asked again with the next answer that still leaves it out.
+        if (followed.current === opened.id) followed.current = null;
+      });
+  }, [accountId, local, onOpen, openCopy, opened]);
+
   const readBack = local.status === "read" ? local.readBack : NONE_HELD;
   useEffect(() => {
     if (readBack.length === 0) return;
@@ -213,7 +250,9 @@ export function SentInFolder({
         ? local.sent
         : newestFirst([...local.sent, ...readBack]);
   const keptShown = !list.unreadOnly;
-  const shownHere = keptShown ? drawn : drawn.filter((one) => one.id === opened);
+  const shownHere = keptShown
+    ? drawn
+    : drawn.filter((one) => one.id === openedId);
   const here = shownHere.length;
   const settled = (!keptShown || local.status !== "reading") && serverAnswered;
   const localShows = here > 0 || (keptShown && local.status === "failed");
@@ -256,7 +295,7 @@ export function SentInFolder({
       document.getElementById(LIST_ID) ??
       document.querySelector<HTMLElement>("[data-search]");
     next?.focus();
-  }, [local, keptShown, opened]);
+  }, [local, keptShown, openedId]);
 
   // Told before the frame with the server's rows is painted, so a row read back goes from here in
   // the frame its copy arrives in there.
@@ -294,7 +333,7 @@ export function SentInFolder({
           ) : local.status === "read" ? (
             <SentHere
               sent={shownHere}
-              opened={opened}
+              opened={openedId}
               density={list.density ?? "comfortable"}
               dates={rowDates(language)}
               t={t}

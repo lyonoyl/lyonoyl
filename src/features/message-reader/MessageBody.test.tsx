@@ -298,7 +298,10 @@ describe("MessageBody", () => {
     expect(screen.getByText("ζήτα.example").className).toContain(
       "[text-align:match-parent]",
     );
-    expect(screen.getByText(/offer\?who=you/).getAttribute("dir")).toBe("ltr");
+    // The box holding it, with the button that copies it at its end, is laid out so too.
+    expect(
+      screen.getByText(/offer\?who=you/).parentElement?.getAttribute("dir"),
+    ).toBe("ltr");
     expect(follow).not.toHaveBeenCalled();
   });
 

@@ -654,6 +654,9 @@ pub struct SentHereDto {
     pub written_at: i64,
     /// Whether no server has taken it yet.
     pub on_its_way: bool,
+    /// The `Message-ID` it went out under, which its copy carries: what the reader asks for that
+    /// copy by once this device lets go of the message.
+    pub sent_as: String,
 }
 
 /// Writes down what is in the window, under the number it was written down as before, with the
@@ -1138,6 +1141,7 @@ fn as_sent_dto(sent: crate::read_model::sent_here::SentHere) -> SentHereDto {
         files: sent.files,
         written_at: sent.written_at,
         on_its_way: sent.on_its_way,
+        sent_as: sent.sent_as,
     }
 }
 

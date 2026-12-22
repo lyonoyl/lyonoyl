@@ -1077,7 +1077,7 @@ function App() {
                     key={scopeKey(shown)}
                     accountId={showingSent}
                     list={folderList}
-                    opened={openedHere?.id ?? null}
+                    opened={openedHere}
                     onOpen={(sent) => {
                       setOpenedHere(sent);
                       setOpenedMessage(null);

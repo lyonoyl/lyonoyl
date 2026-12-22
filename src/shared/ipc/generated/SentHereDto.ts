@@ -25,4 +25,9 @@ writtenAt: number,
 /**
  * Whether no server has taken it yet.
  */
-onItsWay: boolean, };
+onItsWay: boolean, 
+/**
+ * The `Message-ID` it went out under, which its copy carries: what the reader asks for that
+ * copy by once this device lets go of the message.
+ */
+sentAs: string, };

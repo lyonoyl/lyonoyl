@@ -35,15 +35,17 @@ vi.mock("@/shared/ipc/client", async () => {
   return {
     ...actual,
     sentHere: vi.fn(),
+    copyOfSent: vi.fn(),
     getViewWindow: vi.fn(),
     markMessageRead: vi.fn(),
   };
 });
 
-const { sentHere, getViewWindow, markMessageRead } = await import(
+const { sentHere, copyOfSent, getViewWindow, markMessageRead } = await import(
   "@/shared/ipc/client"
 );
 const sent = vi.mocked(sentHere);
+const copyOf = vi.mocked(copyOfSent);
 const windowFor = vi.mocked(getViewWindow);
 const marking = vi.mocked(markMessageRead);
 
@@ -68,6 +70,7 @@ function sentFromHere(
     files: [],
     writtenAt: WRITTEN_AT,
     onItsWay,
+    sentAs: `<${id}@example.com>`,
   };
 }
 
@@ -164,7 +167,7 @@ function show({
   unreadOnly,
 }: {
   density?: DensityDto;
-  opened?: number | null;
+  opened?: SentHereDto | null;
   unreadOnly?: boolean;
 } = {}) {
   const onOpen = vi.fn();
@@ -173,7 +176,7 @@ function show({
   let only = unreadOnly;
   let shownAt = 0;
   let chosenNow = opened;
-  const folder = (generation: number, chosen: number | null) => (
+  const folder = (generation: number, chosen: SentHereDto | null) => (
     <I18nProvider initial="en">
       {/* Where the focus goes when nothing in the folder is left to take it. */}
       <input data-search aria-label="Search" />
@@ -198,7 +201,7 @@ function show({
     onOpenHere,
     onHolds,
     /** The window saying the mail changed, and what the reader shows from here. */
-    again: (generation: number, chosen: number | null = opened) => {
+    again: (generation: number, chosen: SentHereDto | null = opened) => {
       shownAt = generation;
       chosenNow = chosen;
       rerender(folder(generation, chosen));
@@ -220,6 +223,8 @@ function seen(visibility: DocumentVisibilityState) {
 }
 
 beforeEach(() => {
+  copyOf.mockReset();
+  copyOf.mockResolvedValue(null);
   sent.mockReset();
   sent.mockResolvedValue([sentFromHere(4, "About Tuesday", true)]);
   windowFor.mockReset();
@@ -239,7 +244,10 @@ describe("the folder for sent mail", () => {
       sentFromHere(4, "About Tuesday", false),
       sentFromHere(5, "Minutes", false),
     ]);
-    show({ unreadOnly: true, opened: 4 });
+    show({
+      unreadOnly: true,
+      opened: sentFromHere(4, "About Tuesday", false),
+    });
 
     await waitFor(() =>
       expect(drawnHere("About Tuesday", "Minutes")).toEqual(["About Tuesday"]),
@@ -569,12 +577,115 @@ describe("the folder for sent mail", () => {
     expect(screen.queryByText("Sending…")).toBeNull();
   });
 
+  it("opens the copy in the reader once the one it shows from here is read back", async () => {
+    const message = sentFromHere(4, "About Tuesday", false);
+    sent.mockResolvedValue([message]);
+    const { onOpen, onOpenHere, again } = show({ opened: message });
+    await screen.findByText("About Tuesday");
+    sent.mockResolvedValue([]);
+    copyOf.mockResolvedValue({ messageId: "31", folderId: "9" });
+
+    again(1);
+
+    await waitFor(() =>
+      expect(onOpen).toHaveBeenCalledWith({ messageId: "31", folderId: "9" }),
+    );
+    expect(copyOf).toHaveBeenCalledWith("acc-1", "<4@example.com>");
+    expect(onOpenHere).not.toHaveBeenCalled();
+  });
+
+  it("lets go of the one the reader shows once it has gone back to the drafts", async () => {
+    const message = sentFromHere(4, "About Tuesday", true);
+    const { onOpen, onOpenHere, again } = show({ opened: message });
+    await screen.findByText("About Tuesday");
+    sent.mockResolvedValue([]);
+
+    again(1);
+
+    await waitFor(() => expect(onOpenHere).toHaveBeenCalledWith(null));
+    expect(copyOf).toHaveBeenCalledWith("acc-1", "<4@example.com>");
+    expect(onOpen).not.toHaveBeenCalledWith(
+      expect.objectContaining({ messageId: expect.any(String) }),
+    );
+  });
+
+  it("asks nothing about a copy while the one the reader shows is still here", async () => {
+    const message = sentFromHere(4, "About Tuesday", false);
+    sent.mockResolvedValue([message]);
+    const { again } = show({ opened: message });
+    await screen.findByText("About Tuesday");
+
+    again(1);
+    await waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
+    await settleDown();
+
+    expect(copyOf).not.toHaveBeenCalled();
+  });
+
+  it("moves nothing once the reader shows something else", async () => {
+    const message = sentFromHere(4, "About Tuesday", false);
+    sent.mockResolvedValue([message]);
+    const { onOpen, onOpenHere, again } = show({ opened: message });
+    await screen.findByText("About Tuesday");
+    const answer = held<{ messageId: string; folderId: string } | null>();
+    copyOf.mockReturnValue(answer.promise);
+    sent.mockResolvedValue([]);
+    again(1);
+    await waitFor(() => expect(copyOf).toHaveBeenCalled());
+
+    again(2, null);
+    await act(async () => answer.settle({ messageId: "31", folderId: "9" }));
+    await settleDown();
+
+    expect(onOpen).not.toHaveBeenCalledWith({ messageId: "31", folderId: "9" });
+    expect(onOpenHere).not.toHaveBeenCalled();
+  });
+
+  it("asks about the copy once however often the folder is read again", async () => {
+    const message = sentFromHere(4, "About Tuesday", false);
+    sent.mockResolvedValue([message]);
+    const { again } = show({ opened: message });
+    await screen.findByText("About Tuesday");
+    copyOf.mockReturnValue(new Promise(() => {}));
+    sent.mockResolvedValue([]);
+
+    again(1);
+    await waitFor(() => expect(copyOf).toHaveBeenCalledTimes(1));
+    again(2);
+    await waitFor(() => expect(sent).toHaveBeenCalledTimes(3));
+    await settleDown();
+
+    expect(copyOf).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again with the next answer when the core could not say where the copy is", async () => {
+    const message = sentFromHere(4, "About Tuesday", false);
+    sent.mockResolvedValue([message]);
+    const { onOpen, again } = show({ opened: message });
+    await screen.findByText("About Tuesday");
+    copyOf.mockRejectedValueOnce({ code: "storageUnavailable", message: "", path: null });
+    copyOf.mockResolvedValue({ messageId: "31", folderId: "9" });
+    sent.mockResolvedValue([]);
+
+    again(1);
+    await waitFor(() => expect(copyOf).toHaveBeenCalledTimes(1));
+    await settleDown();
+    expect(onOpen).not.toHaveBeenCalledWith({ messageId: "31", folderId: "9" });
+
+    again(2);
+
+    await waitFor(() =>
+      expect(onOpen).toHaveBeenCalledWith({ messageId: "31", folderId: "9" }),
+    );
+    expect(copyOf).toHaveBeenCalledTimes(2);
+  });
+
   it("marks the one the reader shows", async () => {
     sent.mockResolvedValue([
       sentFromHere(4, "About Tuesday", true),
       sentFromHere(5, "About Wednesday", true),
     ]);
-    show({ opened: 5 });
+    show({ opened: sentFromHere(5, "About Wednesday", true) });
 
     const shown = (await screen.findByText("About Wednesday")).closest(
       "button",

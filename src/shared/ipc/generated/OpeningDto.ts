@@ -3,6 +3,6 @@ import type { FolderIdDto } from "./FolderIdDto";
 import type { MessageIdDto } from "./MessageIdDto";
 
 /**
- * The message the window opens on, and the folder it is read in.
+ * A message for the window to open, and the folder it is read in.
  */
 export type OpeningDto = { messageId: MessageIdDto, folderId: FolderIdDto, };

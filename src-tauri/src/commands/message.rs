@@ -192,7 +192,7 @@ impl MessageDetailsDto {
     }
 }
 
-/// The message the window opens on, and the folder it is read in.
+/// A message for the window to open, and the folder it is read in.
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/shared/ipc/generated/")]
@@ -211,6 +211,41 @@ pub async fn opening_message() -> Result<Option<OpeningDto>, CommandError> {
             folder_id: FolderIdDto(folder.get().to_string()),
         }),
     )
+}
+
+/// The copy the account's folder for sent mail holds of a message sent from this device, found by
+/// the `Message-ID` it went out under; nothing while the index holds none.
+///
+/// What the reader opens in place of the message as it was written here once this device lets go
+/// of it: the server's copy takes its place there as it does in the list.
+#[tauri::command]
+pub async fn copy_of_sent(
+    state: State<'_, AppState>,
+    account_id: String,
+    sent_as: String,
+) -> Result<Option<OpeningDto>, CommandError> {
+    let profile = state.storage.profile()?;
+    let number =
+        crate::read_model::mailboxes::index_id_of(&profile, &account_id)?.ok_or_else(|| {
+            CommandError::new(
+                ErrorCode::InvalidRequest,
+                "That account is not on this device.",
+            )
+        })?;
+    let index = state.storage.index_of_account(number)?;
+
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::read_model::sent_here::copy_of(&index, number, &sent_as)
+            .map(|copy| {
+                copy.map(|(message, folder)| OpeningDto {
+                    message_id: MessageIdDto(message.get().to_string()),
+                    folder_id: FolderIdDto(folder.get().to_string()),
+                })
+            })
+            .map_err(CommandError::from)
+    })
+    .await
+    .map_err(|_| CommandError::new(ErrorCode::Internal, "A background task failed."))?
 }
 
 /// Reads one message. `None` means it is no longer in the index.

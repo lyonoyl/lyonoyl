@@ -175,6 +175,7 @@ fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::body::close_message_body,
         commands::body::open_link,
         commands::body::ask_about_a_written_link,
+        commands::message::copy_of_sent,
         commands::mail_links::take_arrived_mail_link,
         commands::mail_links::write_from_link,
         commands::mail_links::mail_links_shown,
