@@ -12,7 +12,8 @@ import { LinkConfirmation, type Asked } from "@/shared/ui/LinkConfirmation";
  * shows it: who it went to, what it says and what it carries.
  *
  * Nothing here acts on it. Answering, filing and throwing away act on the server's copy, and that
- * copy takes this one's place in the list seconds after a server takes the message.
+ * copy takes this one's place, in the list and in the reader, once the account is read back with
+ * it, seconds after a server takes the message.
  *
  * The text is what the person wrote in the composer, which writes plain text: it is drawn as text,
  * the way the composer draws it, and nothing in it is read as markup. Its addresses are links, as
@@ -47,7 +48,8 @@ export function SentHereReader({
           : setAsked({ link, failed: false }),
       )
       .catch(() => {
-        /* Read back since it was drawn: its copy takes this one's place, with the same links. */
+        /* Let go of by this device since it was drawn: its copy takes this one's place in the
+           reader in a moment, with the same links. */
       });
   };
   const addressed = [

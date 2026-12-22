@@ -1,0 +1,172 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { I18nProvider } from "@/shared/i18n";
+import type { LinkAsked } from "@/shared/ipc/generated/LinkAsked";
+
+import { COPIED_MS } from "./CopyLink";
+import { LinkConfirmation } from "./LinkConfirmation";
+
+vi.mock("@/shared/ipc/client", async () => {
+  const actual = await vi.importActual<typeof import("@/shared/ipc/client")>(
+    "@/shared/ipc/client",
+  );
+  return { ...actual, openLink: vi.fn() };
+});
+
+const client = await import("@/shared/ipc/client");
+const opening = vi.mocked(client.openLink);
+
+/** A link whose address runs far past the box it is shown in. */
+const LINK: LinkAsked = {
+  name: "held-1",
+  url: `https://example.com/a/${"long/".repeat(40)}path?query=1#part`,
+  host: "example.com",
+  hostAsWritten: null,
+  mailto: false,
+};
+
+/** The clipboard of the engine the window runs in, answering as `written` says. */
+function clipboardThat(written: () => Promise<void>) {
+  const writeText = vi.fn(written);
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  return writeText;
+}
+
+function ask() {
+  const onCancel = vi.fn();
+  render(
+    <I18nProvider initial="en">
+      <LinkConfirmation
+        asked={{ link: LINK, failed: false }}
+        onCancel={onCancel}
+        onFailed={() => {}}
+      />
+    </I18nProvider>,
+  );
+  return { onCancel };
+}
+
+/** What the status a screen reader hears says now. */
+function heard(): string {
+  return screen.getByRole("status").textContent ?? "";
+}
+
+beforeEach(() => {
+  opening.mockReset();
+  opening.mockResolvedValue(undefined);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("the panel asking before a link opens, copying its address", () => {
+  it("puts the whole address on the clipboard, as the box shows it", async () => {
+    const writing = clipboardThat(() => Promise.resolve());
+    ask();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+
+    await waitFor(() => expect(heard()).toBe("Link copied"));
+    expect(writing).toHaveBeenCalledTimes(1);
+    expect(writing).toHaveBeenCalledWith(LINK.url);
+    expect(screen.getByText(LINK.url)).toBeTruthy();
+  });
+
+  it("says the link is copied in its hint and with a tick, and offers to copy again after a moment", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    clipboardThat(() => Promise.resolve());
+    ask();
+    const button = screen.getByRole("button", { name: "Copy link" });
+
+    fireEvent.click(button);
+
+    expect((await screen.findByRole("tooltip")).textContent).toContain(
+      "Link copied",
+    );
+    expect(button.querySelector(".lucide-check")).not.toBeNull();
+    expect(button.querySelector(".lucide-copy")).toBeNull();
+
+    act(() => vi.advanceTimersByTime(COPIED_MS));
+
+    expect(heard()).toBe("");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(button.querySelector(".lucide-copy")).not.toBeNull();
+    // Its name is what pressing it does, before and after.
+    expect(button.getAttribute("aria-label")).toBe("Copy link");
+  });
+
+  it("says so when the clipboard refuses, and never that the link is copied", async () => {
+    clipboardThat(() => Promise.reject(new Error("refused")));
+    ask();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The link could not be copied",
+    );
+    expect(heard()).toBe("");
+    expect(screen.queryByText("Link copied")).toBeNull();
+  });
+
+  it("says so where the web view has no clipboard to write", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: undefined,
+    });
+    ask();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The link could not be copied",
+    );
+  });
+
+  it("stops saying it could not be copied once a press copies it", async () => {
+    let refuse = true;
+    clipboardThat(() =>
+      refuse ? Promise.reject(new Error("refused")) : Promise.resolve(),
+    );
+    ask();
+    const button = screen.getByRole("button", { name: "Copy link" });
+    fireEvent.click(button);
+    await screen.findByRole("alert");
+
+    refuse = false;
+    fireEvent.click(button);
+
+    await waitFor(() => expect(heard()).toBe("Link copied"));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("neither opens the link nor answers the question", async () => {
+    clipboardThat(() => Promise.resolve());
+    const { onCancel } = ask();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+    await waitFor(() => expect(heard()).toBe("Link copied"));
+
+    expect(opening).not.toHaveBeenCalled();
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Open this link?" })).toBeTruthy();
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Copy link" }), {
+      key: "Escape",
+    });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the focus on the refusal, so a stray Enter still declines", () => {
+    clipboardThat(() => Promise.resolve());
+    ask();
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Cancel" }),
+    );
+  });
+});

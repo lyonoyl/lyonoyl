@@ -8,7 +8,8 @@
 use crate::infrastructure::sqlite::connection::SqlitePool;
 use crate::read_model::list::ReadModelError;
 use lyonoyl_domain::folder::FolderRole;
-use lyonoyl_domain::message::Rfc822MessageId;
+use lyonoyl_domain::message::{FolderId, MessageId, Rfc822MessageId};
+use rusqlite::OptionalExtension;
 
 /// How much of the text a row shows: as much as the list is given for a message read from a server.
 const PREVIEW_CHARS: usize = 320;
@@ -34,6 +35,9 @@ pub struct SentHere {
     pub written_at: i64,
     /// Whether no server has taken it yet.
     pub on_its_way: bool,
+    /// The `Message-ID` it went out under, as the outbox keeps it: what its copy carries, and so
+    /// what finds that copy once the account has been read back with it.
+    pub sent_as: String,
 }
 
 /// What one account sent from this device that its folder for sent mail does not hold yet, newest
@@ -85,7 +89,7 @@ pub fn of(
     let index = index.get().map_err(|_| ReadModelError::Unavailable)?;
     let mut sent = Vec::new();
     for (id, message_id, sender, subject, body, written_at, state) in rows {
-        if in_sent(&index, number, &message_id)? {
+        if copy_in_sent(&index, number, &message_id)?.is_some() {
             continue;
         }
 
@@ -101,39 +105,69 @@ pub fn of(
             files: file_names(&profile, id)?,
             written_at,
             on_its_way: state != "sent",
+            sent_as: message_id,
         });
     }
 
     Ok(sent)
 }
 
-/// Whether the index holds a copy of the message in one of the account's folders for sent mail.
+/// The copy of a message sent from this device that the account's folder for sent mail holds, and
+/// that folder, found by the `Message-ID` it went out under. Nothing while the index holds none.
+///
+/// Where the reader goes from the message as it was written here once this device lets go of it:
+/// the server's copy takes its place there as it does in the list, and answering, filing and its
+/// links act on that copy.
+pub fn copy_of(
+    index: &SqlitePool,
+    number: i64,
+    sent_as: &str,
+) -> Result<Option<(MessageId, FolderId)>, ReadModelError> {
+    let index = index.get().map_err(|_| ReadModelError::Unavailable)?;
+    copy_in_sent(&index, number, sent_as)
+}
+
+/// The copy the index holds of the message in one of the account's folders for sent mail, and that
+/// folder: the first by the folder's number, then the message's, where there are several.
 ///
 /// The outbox keeps the header's value in its angle brackets and the index keeps it without them,
 /// so it is compared as the domain reads it. A value that does not read as one names nothing the
 /// index could hold.
-fn in_sent(
+fn copy_in_sent(
     index: &rusqlite::Connection,
     number: i64,
     message_id: &str,
-) -> Result<bool, ReadModelError> {
+) -> Result<Option<(MessageId, FolderId)>, ReadModelError> {
     let Ok(message_id) = Rfc822MessageId::parse(message_id) else {
-        return Ok(false);
+        return Ok(None);
     };
 
-    index
+    let found: Option<(i64, i64)> = index
         .query_row(
-            "SELECT EXISTS (
-                 SELECT 1
-                 FROM messages m
-                 JOIN message_placements p ON p.message_id = m.id
-                 JOIN folders f ON f.id = p.folder_id
-                 WHERE m.account_id = ?1 AND m.rfc822_message_id = ?2 AND f.role = ?3
-             )",
+            "SELECT m.id, p.folder_id
+             FROM messages m
+             JOIN message_placements p ON p.message_id = m.id
+             JOIN folders f ON f.id = p.folder_id
+             WHERE m.account_id = ?1 AND m.rfc822_message_id = ?2 AND f.role = ?3
+             ORDER BY p.folder_id, m.id
+             LIMIT 1",
             rusqlite::params![number, message_id.as_str(), FolderRole::Sent.stored()],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
-        .map_err(|_| ReadModelError::Unavailable)
+        .optional()
+        .map_err(|_| ReadModelError::Unavailable)?;
+
+    found
+        .map(|(message, folder)| {
+            let message = u64::try_from(message)
+                .ok()
+                .and_then(|value| MessageId::new(value).ok());
+            let folder = u64::try_from(folder)
+                .ok()
+                .and_then(|value| FolderId::new(value).ok());
+            message.zip(folder).ok_or(ReadModelError::Corrupted)
+        })
+        .transpose()
 }
 
 fn recipients(

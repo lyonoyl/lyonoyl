@@ -39,6 +39,7 @@ beforeEach(() => {
 
 const SENT: SentHereDto = {
   id: 4,
+  sentAs: "<4@example.com>",
   sender: "zeta@example.com",
   to: ["kappa@example.net", "sigma@example.org"],
   cc: ["records@example.com"],

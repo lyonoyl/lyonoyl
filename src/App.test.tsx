@@ -90,6 +90,7 @@ vi.mock("@/shared/ipc/client", async () => {
     whatIsBeingRead: vi.fn(),
     keptDrafts: vi.fn(),
     sentHere: vi.fn(),
+    copyOfSent: vi.fn(),
     discardDraft: vi.fn(),
     keepDraft: vi.fn(),
     reopenDraft: vi.fn(),
@@ -179,6 +180,7 @@ const howThings = vi.mocked(client.howThingsAre);
 const beingRead = vi.mocked(client.whatIsBeingRead);
 const keptHere = vi.mocked(client.keptDrafts);
 const sentFromHere = vi.mocked(client.sentHere);
+const copyOfSent = vi.mocked(client.copyOfSent);
 const throwingAway = vi.mocked(client.discardDraft);
 const keeping = vi.mocked(client.keepDraft);
 const reopening = vi.mocked(client.reopenDraft);
@@ -319,6 +321,8 @@ beforeEach(() => {
     notAnswering: [],
   });
   mailChanged.mockResolvedValue(() => {});
+  copyOfSent.mockReset();
+  copyOfSent.mockResolvedValue(null);
   // A build made without a provider to sign in to, as most of these tests are about the rest.
   vi.mocked(client.signInOffered).mockResolvedValue([]);
   menuOpens.mockReset();
@@ -2666,6 +2670,7 @@ describe("App, the folder for sent mail", () => {
     files: [],
     writtenAt: 1_700_000_000,
     onItsWay: true,
+    sentAs: "<about-tuesday@example.com>",
   };
 
   /** An account whose folder for sent mail holds one message, with one more sent from here. */
@@ -2748,6 +2753,53 @@ describe("App, the folder for sent mail", () => {
 
     await waitFor(() => expect(reading).toHaveBeenCalledWith("30"));
     expect(screen.queryByText("Blind copy to")).toBeNull();
+  });
+
+  it("shows the copy in the reader once the account is read back with the message from here", async () => {
+    // Kept as it was written, the message would ask about its links in an outbox that let go of
+    // it, and no link would open.
+    let announce = (_change: unknown) => {};
+    mailChanged.mockImplementation(async (handle) => {
+      announce = handle as (change: unknown) => void;
+      return () => {};
+    });
+    withSentMail();
+    fireEvent.click(await screen.findByRole("button", { name: /^sent/i }));
+    fireEvent.click(await screen.findByText("About Tuesday"));
+    await screen.findByText("Blind copy to");
+    sentFromHere.mockResolvedValue([]);
+    copyOfSent.mockResolvedValue({ messageId: "31", folderId: "9" });
+
+    announce({ accountId: "acc-1", arrived: 1, updated: 0, removed: 0 });
+
+    await waitFor(() => expect(reading).toHaveBeenCalledWith("31"));
+    expect(copyOfSent).toHaveBeenCalledWith(
+      "acc-1",
+      "<about-tuesday@example.com>",
+    );
+    expect(screen.queryByText("Blind copy to")).toBeNull();
+  });
+
+  it("lets go of the message from here once it has gone back to the drafts", async () => {
+    let announce = (_change: unknown) => {};
+    mailChanged.mockImplementation(async (handle) => {
+      announce = handle as (change: unknown) => void;
+      return () => {};
+    });
+    withSentMail();
+    fireEvent.click(await screen.findByRole("button", { name: /^sent/i }));
+    fireEvent.click(await screen.findByText("About Tuesday"));
+    await screen.findByText("Blind copy to");
+    sentFromHere.mockResolvedValue([]);
+
+    announce({ accountId: "acc-1", arrived: 0, updated: 1, removed: 0 });
+
+    await waitFor(() => expect(screen.queryByText("Blind copy to")).toBeNull());
+    expect(copyOfSent).toHaveBeenCalledWith(
+      "acc-1",
+      "<about-tuesday@example.com>",
+    );
+    expect(reading).not.toHaveBeenCalled();
   });
 
   it("puts the message from here away when another folder is chosen", async () => {

@@ -115,6 +115,7 @@ fn a_message_no_server_has_taken_yet_is_shown_on_its_way_with_everything_it_carr
             files: vec!["agenda.pdf".to_owned(), "notes.txt".to_owned()],
             written_at,
             on_its_way: true,
+            sent_as: "<whole@example.com>".to_owned(),
         }]
     );
     assert!(written_at > 0, "the fixture wrote no date");
@@ -294,4 +295,73 @@ fn an_opening_is_one_line_cut_where_the_list_cuts_one() {
     );
     let exact = "a".repeat(PREVIEW_CHARS);
     assert_eq!(preview_of(&exact), Some(exact.clone()));
+}
+
+#[test]
+fn the_copy_read_back_into_sent_is_found_by_the_message_id_it_went_out_under() {
+    // As the outbox keeps the value, in its angle brackets, which the index keeps without them;
+    // and the message and folder are the ones the index knows the copy by in Sent.
+    let index = account("sent-here-copy-of");
+    let id = written(&index, "<read-back@example.com>", "Read back");
+    taken(&index, id);
+    index.holds_a_copy_of(2, 7, "read-back@example.com");
+    let in_sent =
+        crate::read_model::message::named_in(&index.pool, "read-back@example.com", "Sent")
+            .expect("readable")
+            .expect("the copy in Sent");
+
+    assert_eq!(
+        copy_of(&index.pool, 1, "<read-back@example.com>"),
+        Ok(Some(in_sent))
+    );
+    assert_eq!(in_sent.1.get(), 2, "found in a folder other than Sent");
+}
+
+#[test]
+fn nothing_is_the_copy_while_the_index_holds_none() {
+    // Sent and filed, and the account not read back with it yet.
+    let index = account("sent-here-no-copy");
+    let id = written(&index, "<not-yet@example.com>", "Not yet");
+    taken(&index, id);
+
+    assert_eq!(copy_of(&index.pool, 1, "<not-yet@example.com>"), Ok(None));
+}
+
+#[test]
+fn a_copy_anywhere_but_sent_is_not_the_one_the_reader_goes_to() {
+    // Somebody who wrote to themselves has it in the inbox too: the message read in Sent stays
+    // the one sent, and its copy there is the one that takes its place.
+    let index = account("sent-here-copy-in-inbox");
+    let id = written(&index, "<to-me@example.com>", "To me");
+    taken(&index, id);
+    index.holds_a_copy_of(1, 3, "to-me@example.com");
+
+    assert_eq!(copy_of(&index.pool, 1, "<to-me@example.com>"), Ok(None));
+
+    index.holds_a_copy_of(2, 4, "to-me@example.com");
+    let copy = copy_of(&index.pool, 1, "<to-me@example.com>")
+        .expect("readable")
+        .expect("the copy in Sent");
+    assert_eq!(copy.1.get(), 2, "found the copy in the inbox instead");
+}
+
+#[test]
+fn a_message_id_that_does_not_read_as_one_finds_nothing() {
+    let index = account("sent-here-copy-unnamed");
+    index.holds_a_copy_of(2, 1, "named@example.com");
+
+    assert_eq!(copy_of(&index.pool, 1, ""), Ok(None));
+    assert_eq!(copy_of(&index.pool, 1, "no brackets and spaces"), Ok(None));
+}
+
+#[test]
+fn an_index_that_cannot_be_read_says_so_rather_than_that_no_copy_is_there() {
+    // Taken for none, the reader would let go of the message as gone while its copy is in Sent.
+    let index = account("sent-here-copy-unreadable");
+    index.stops_answering();
+
+    assert_eq!(
+        copy_of(&index.pool, 1, "<any@example.com>"),
+        Err(ReadModelError::Unavailable)
+    );
 }
