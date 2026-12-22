@@ -16,7 +16,7 @@ import type { Choice } from "./chosen";
 import { ConversationSize } from "./ConversationSize";
 import { RowMenu } from "./RowMenu";
 import { ROW_HEIGHT, rowId } from "./rows";
-import { MailboxName } from "./MailboxName";
+import { MailboxAddress } from "./MailboxAddress";
 import type { RowWords } from "./rowWords";
 import type { Click } from "./usePicked";
 
@@ -306,15 +306,16 @@ export const MessageRow = memo(function MessageRow({
                     </button>
                   </span>
                 )}
-                {/* Which mailbox the message is in, where the list holds more than one: beside the
-                    date, the one other thing a row says about where and when it arrived. Only in a
-                    row wide enough for it: at the narrowest a compact row has room for the sender,
-                    the subject and the date alone, and the reading pane names the mailbox. */}
+                {/* The address of the mailbox the message is in, where the list holds more than
+                    one: beside the date, the one other thing a row says about where and when it
+                    arrived, and brighter than it, as the roomy row draws it. Only in a row wide
+                    enough for it: at the narrowest a compact row has room for the sender, the
+                    subject and the date alone, and the reading pane names the mailbox. */}
                 {row.mailbox !== undefined && (
-                  <MailboxName
-                    name={row.mailbox}
+                  <MailboxAddress
+                    address={row.mailbox}
                     said={mailboxLine(row.mailbox)}
-                    className="hidden max-w-32 text-[0.6875rem] text-muted-foreground @xl:flex"
+                    className="hidden max-w-32 text-[0.6875rem] font-medium text-foreground/70 @xl:flex"
                   />
                 )}
                 <time
@@ -400,14 +401,16 @@ export const MessageRow = memo(function MessageRow({
                   </span>
                 )}
 
-                {/* Which mailbox the message is in, where the list holds more than one: the To
-                    line is whatever the sender wrote, and says nothing of whose mailbox it reached.
-                    At the foot of the row, where it stands on every row whatever is above it. */}
+                {/* The address of the mailbox the message is in, where the list holds more than
+                    one: the To line is whatever the sender wrote, and says nothing of whose mailbox
+                    it reached. At the foot of the row, where it stands on every row whatever is
+                    above it, and at its end, under the date, brighter than the preview: where the
+                    preview starts its lines and in its colour, it reads as one more line of it. */}
                 {row.mailbox !== undefined && (
-                  <MailboxName
-                    name={row.mailbox}
+                  <MailboxAddress
+                    address={row.mailbox}
                     said={mailboxLine(row.mailbox)}
-                    className="mt-auto flex text-[0.625rem] leading-tight font-medium text-muted-foreground"
+                    className="mt-auto flex max-w-full self-end text-[0.625rem] leading-tight font-medium text-foreground/70"
                   />
                 )}
               </div>

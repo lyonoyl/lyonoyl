@@ -2799,8 +2799,8 @@ describe("MessageList, a stopped action in the tighter density", () => {
 
 describe("MessageList, saying whose mailbox a row is in", () => {
   /**
-   * Three rows, the first two named as the core names them in a list of more than one mailbox, and
-   * the third not, each with the preview given; the first stopped, where asked.
+   * Three rows, the first two named by the address the core gives their mailboxes in a list of more
+   * than one, and the third not, each with the preview given; the first stopped, where asked.
    */
   function named(preview: string | null = null, stopped = false) {
     windowFor.mockImplementation(async (request: { offset: number }) => {
@@ -2813,7 +2813,7 @@ describe("MessageList, saying whose mailbox a row is in", () => {
           stopped: stopped && at === 0 ? "theServerRefused" : null,
           ...(at === 2
             ? {}
-            : { mailbox: at === 0 ? "Work" : "kappa@example.net" }),
+            : { mailbox: at === 0 ? "zeta@example.com" : "kappa@example.net" }),
         })),
       };
     });
@@ -2827,12 +2827,19 @@ describe("MessageList, saying whose mailbox a row is in", () => {
     );
   }
 
-  /** The name a row shows for its mailbox: the one thing in a row it sets apart. */
-  function nameIn(row: HTMLElement) {
+  /** The address a row shows for its mailbox: the one thing in a row it sets apart. */
+  function addressIn(row: HTMLElement) {
     return row.querySelector("bdi");
   }
 
-  it("names the mailbox of each row the core names it for, at the foot of the row", async () => {
+  /** The colour a line is drawn in, by the classes that give it one. */
+  function colourOf(element: Element | null | undefined) {
+    return Array.from(element?.classList ?? []).filter((name) =>
+      /^text-[a-z]/.test(name),
+    );
+  }
+
+  it("shows the address of each row's mailbox the core names, at the foot of the row", async () => {
     // The To line is whatever the sender wrote, so in a list of several mailboxes nothing else
     // on a row says which of them a message came to.
     named();
@@ -2840,46 +2847,65 @@ describe("MessageList, saying whose mailbox a row is in", () => {
     await settled();
 
     const rows = screen.getAllByRole("option");
-    expect(nameIn(rows[0])?.textContent).toBe("Work");
-    expect(nameIn(rows[1])?.textContent).toBe("kappa@example.net");
-    expect(nameIn(rows[2])).toBeNull();
+    expect(addressIn(rows[0])?.textContent).toBe("zeta@example.com");
+    expect(addressIn(rows[1])?.textContent).toBe("kappa@example.net");
+    expect(addressIn(rows[2])).toBeNull();
     expect(rows[2].textContent).not.toContain("Mailbox");
   });
 
-  it("shows the name alone, cut short where the line is narrow, and says what it is to a screen reader", async () => {
-    // Beside the sender and the date the name tells the eye what it is; heard among the rest of
-    // the row, a name alone could be anybody's, so the line naming it is said in its place, once.
+  it("shows the address alone, cut short where the line is narrow, and says what it is to a screen reader", async () => {
+    // A person knows their own addresses on sight; heard among the rest of the row, an address
+    // alone could be the sender's, so the line naming it is said in its place, once.
     named();
     renderIn("comfortable");
     await settled();
 
     const row = screen.getAllByRole("option")[0];
-    const name = nameIn(row);
-    expect(name?.className).toContain("truncate");
-    expect(name?.getAttribute("aria-hidden")).toBe("true");
-    expect(name?.previousElementSibling?.className).toContain("sr-only");
+    const address = addressIn(row);
+    expect(address?.className).toContain("truncate");
+    expect(address?.getAttribute("aria-hidden")).toBe("true");
+    expect(address?.previousElementSibling?.className).toContain("sr-only");
     expect(
       screen.getAllByRole("option", {
         name: (spoken) =>
-          spoken.includes("Mailbox: Work") && spoken.split("Work").length === 2,
+          spoken.includes("Mailbox: zeta@example.com") &&
+          spoken.split("zeta@example.com").length === 2,
       }),
     ).toEqual([row]);
   });
 
-  it("names it in the compact density beside the date, only where the row has room for it", async () => {
+  it("sets the address apart from the preview, at the end of the foot and not in its colour", async () => {
+    // Where the preview starts its lines and in its colour, the address reads as one more line of
+    // it, and the eye passes over it with the rest; under the date it reads as where the message
+    // came, beside when.
+    named("Here is the draft we talked about, with the figures");
+    renderIn("comfortable");
+    await settled();
+
+    const row = screen.getAllByRole("option")[0];
+    const line = addressIn(row)?.parentElement;
+    const preview = screen.getAllByText(/Here is the draft/)[0];
+    expect(line?.className).toContain("self-end");
+    expect(colourOf(line)).not.toEqual([]);
+    expect(colourOf(line)).not.toEqual(colourOf(preview));
+  });
+
+  it("shows it in the compact density beside the date, only where the row has room for it", async () => {
     // At the narrowest a compact row holds the sender, the subject and the date alone, and the
-    // name would take the subject's place; the reading pane names the mailbox all the same.
+    // address would take the subject's place; the reading pane names the mailbox all the same.
     named();
     renderIn("compact");
     await settled();
 
     const row = screen.getAllByRole("option")[0];
-    const line = nameIn(row)?.parentElement;
-    expect(nameIn(row)?.textContent).toBe("Work");
+    const line = addressIn(row)?.parentElement;
+    expect(addressIn(row)?.textContent).toBe("zeta@example.com");
     expect(line?.className).toMatch(/(^| )hidden( |$)/);
     expect(line?.className).toContain("@xl:flex");
     expect(line?.closest(".\\@container")).not.toBeNull();
     expect(line?.nextElementSibling?.tagName).toBe("TIME");
+    // Brighter than the date beside it, as the roomy row draws it.
+    expect(colourOf(line)).not.toEqual(colourOf(line?.nextElementSibling));
   });
 
   it("gives the preview a line less for each line drawn under it", async () => {

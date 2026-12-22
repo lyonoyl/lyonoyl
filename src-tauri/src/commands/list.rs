@@ -56,9 +56,8 @@ pub struct ListRowDto {
     /// Absent only for a message that sits in no folder this device knows; the interface offers
     /// nothing to do with such a row rather than guessing at one.
     pub folder_id: Option<FolderIdDto>,
-    /// The mailbox the message is in, by its name, or its address where it has none or another
-    /// mailbox has the same one, where the list holds the mail of more than one: all inboxes, a
-    /// group, a search. Absent in a list of one mailbox.
+    /// The address of the mailbox the message is in, where the list holds the mail of more than
+    /// one: all inboxes, a group, a search. Absent in a list of one mailbox.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub mailbox: Option<String>,
@@ -91,7 +90,7 @@ pub struct ViewWindowDto {
     pub total: u32,
     /// Changes when the set changes. The list re-anchors on it instead of reloading.
     pub view_epoch: String,
-    /// Accounts whose mail could not be read for this window, by the identifier they go by.
+    /// Accounts whose mail could not be read for this window, by their addresses.
     ///
     /// Their mail is missing from the rows and from the total, and the window says so rather than
     /// coming back shorter with no explanation. Empty is the ordinary case.
@@ -107,7 +106,7 @@ impl From<ListRow> for ListRowDto {
                 .map(|id| MessageIdDto(id.get().to_string())),
             message_id: MessageIdDto(row.message_id.get().to_string()),
             folder_id: row.folder_id.map(|id| FolderIdDto(id.get().to_string())),
-            // Called by the window it crosses in, which reads what the accounts are called.
+            // Named by the window it crosses in, which reads the accounts' addresses.
             mailbox: None,
             stopped: row.stopped.map(|reason| reason.as_str().to_owned()),
             subject: row.subject,
@@ -125,25 +124,25 @@ impl ViewWindowDto {
     /// Turns a window into what crosses, naming the accounts that would not answer, and the mailbox
     /// of each row where the list holds more than one.
     ///
-    /// The names are in the profile, not in the mail — which is why this takes it. An account whose
-    /// file could not be read is named by what a person calls it, because a number would tell them
+    /// The addresses are in the profile, not in the mail — which is why this takes it. An account
+    /// whose file could not be read is named by its address, because a number would tell a person
     /// nothing about which of their mailboxes is missing.
     fn of(window: ViewWindow, profile: &SqlitePool) -> Self {
         // Read at once, and only for a window that names an account: one that will not answer, or
-        // the mailbox of a row. Both are called alike, so the notice over the list and the rows
-        // under it name a mailbox the same way. Names that cannot be read leave the rows unnamed
-        // rather than the list unshown, as an account that will not answer leaves the rest of it.
-        let called = if !window.not_answering.is_empty()
+        // the mailbox of a row, so the notice over the list and the rows under it name a mailbox
+        // the same way. Addresses that cannot be read leave the rows unnamed rather than the list
+        // unshown, as an account that will not answer leaves the rest of it.
+        let addresses = if !window.not_answering.is_empty()
             || window.rows.iter().any(|row| row.mailbox.is_some())
         {
-            crate::read_model::mailboxes::accounts_called(profile).unwrap_or_default()
+            crate::read_model::mailboxes::account_addresses(profile).unwrap_or_default()
         } else {
             std::collections::HashMap::new()
         };
         let not_answering = window
             .not_answering
             .into_iter()
-            .filter_map(|account| called.get(&account).cloned())
+            .filter_map(|account| addresses.get(&account).cloned())
             .collect();
 
         Self {
@@ -153,7 +152,7 @@ impl ViewWindowDto {
                 .map(|row| ListRowDto {
                     mailbox: row
                         .mailbox
-                        .and_then(|account| called.get(&account).cloned()),
+                        .and_then(|account| addresses.get(&account).cloned()),
                     ..ListRowDto::from(row)
                 })
                 .collect(),
@@ -527,9 +526,9 @@ mod tests {
     }
 
     #[test]
-    fn an_account_that_would_not_answer_is_named_as_a_person_calls_it() {
-        // By its name, or its address where it has none: the id it is kept by tells nobody which
-        // of their mailboxes is missing.
+    fn an_account_that_would_not_answer_is_named_by_its_address() {
+        // Whatever name it goes by: the id it is kept by tells nobody which of their mailboxes is
+        // missing, and a name two of them can share tells no more.
         let profile = crate::infrastructure::fake_provider::SeededProfile::new("not-answering");
         profile.add_account("acc-named", "zeta@example.com", 1);
         profile.add_account("acc-plain", "kappa@example.net", 2);
@@ -544,38 +543,14 @@ mod tests {
 
         assert_eq!(
             ViewWindowDto::of(window, &profile.pool).not_answering,
-            ["Work", "kappa@example.net"]
+            ["zeta@example.com", "kappa@example.net"]
         );
     }
 
     #[test]
-    fn an_account_that_would_not_answer_is_named_as_the_rows_name_it() {
-        // Two mailboxes called alike are each called by their address, over the list as in it:
-        // the notice naming a mailbox that will not answer says which of the two it is.
-        let profile =
-            crate::infrastructure::fake_provider::SeededProfile::new("not-answering-alike");
-        profile.add_account("acc-gmail", "zeta@example.com", 1);
-        profile.add_account("acc-workspace", "zeta@example.net", 2);
-        profile.name_account("acc-gmail", "Zeta Quorin");
-        profile.name_account("acc-workspace", "Zeta Quorin");
-        let window = ViewWindow {
-            rows: Vec::new(),
-            total: 0,
-            view_epoch: 0,
-            not_answering: vec![2],
-        };
-
-        assert_eq!(
-            ViewWindowDto::of(window, &profile.pool).not_answering,
-            ["zeta@example.net"]
-        );
-    }
-
-    #[test]
-    fn a_row_names_its_mailbox_as_a_person_calls_it() {
-        // By its name, or its address where it has none. Nothing for a number no account has any
-        // longer, and nothing for a row the window did not name, which crosses with no such field
-        // rather than an empty one.
+    fn a_row_names_its_mailbox_by_its_address() {
+        // Whatever name it goes by. Nothing for a number no account has any longer, and nothing for
+        // a row the window did not name, which crosses with no such field rather than an empty one.
         let profile = crate::infrastructure::fake_provider::SeededProfile::new("rows-named");
         profile.add_account("acc-named", "zeta@example.com", 1);
         profile.add_account("acc-plain", "kappa@example.net", 2);
@@ -605,7 +580,15 @@ mod tests {
         let crossed = ViewWindowDto::of(window, &profile.pool).rows;
 
         let named: Vec<Option<&str>> = crossed.iter().map(|row| row.mailbox.as_deref()).collect();
-        assert_eq!(named, [Some("Work"), Some("kappa@example.net"), None, None]);
+        assert_eq!(
+            named,
+            [
+                Some("zeta@example.com"),
+                Some("kappa@example.net"),
+                None,
+                None
+            ]
+        );
         let written: Vec<bool> = crossed
             .iter()
             .map(|row| {

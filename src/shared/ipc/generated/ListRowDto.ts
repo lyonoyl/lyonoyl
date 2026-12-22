@@ -33,9 +33,8 @@ stopped: string | null,
  */
 folderId: FolderIdDto | null, 
 /**
- * The mailbox the message is in, by its name, or its address where it has none or another
- * mailbox has the same one, where the list holds the mail of more than one: all inboxes, a
- * group, a search. Absent in a list of one mailbox.
+ * The address of the mailbox the message is in, where the list holds the mail of more than
+ * one: all inboxes, a group, a search. Absent in a list of one mailbox.
  */
 mailbox?: string, subject: string | null, sender: string | null, 
 /**

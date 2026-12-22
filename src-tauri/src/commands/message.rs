@@ -119,8 +119,8 @@ pub struct MessageDetailsDto {
     /// so the second button is not offered even though answering everybody would reach them. The
     /// answer is still there; the shortcut to it is not.
     pub addressed_to_more: bool,
-    /// The mailbox the message is in, called as the list calls it, while there is another it could
-    /// be in. Absent with one mailbox, and for a message whose account has been removed.
+    /// The address of the mailbox the message is in, while there is another it could be in. Absent
+    /// with one mailbox, and for a message whose account has been removed.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub mailbox: Option<String>,
@@ -235,17 +235,19 @@ pub async fn get_message(
             return Ok::<_, crate::read_model::list::ReadModelError>(None);
         };
 
-        // Where the message sits says which account it belongs to; the profile says what that
-        // account is called. An answer is written from that account and no other.
-        let (account_id, mailbox) = match MessageReadModel::new(pool.clone())
-            .where_to_read(parsed)?
-        {
-            Some(place) => (
-                MailboxReadModel::new(profile.clone(), pool).account_of(place.account)?,
-                crate::read_model::mailboxes::account_called_among_others(&profile, place.account)?,
-            ),
-            None => (None, None),
-        };
+        // Where the message sits says which account it belongs to; the profile says which one that
+        // is, and its address. An answer is written from that account and no other.
+        let (account_id, mailbox) =
+            match MessageReadModel::new(pool.clone()).where_to_read(parsed)? {
+                Some(place) => (
+                    MailboxReadModel::new(profile.clone(), pool).account_of(place.account)?,
+                    crate::read_model::mailboxes::account_address_among_others(
+                        &profile,
+                        place.account,
+                    )?,
+                ),
+                None => (None, None),
+            };
 
         Ok(Some((details, account_id, mailbox)))
     })

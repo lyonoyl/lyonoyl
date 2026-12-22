@@ -831,8 +831,8 @@ export function MessageReader({
             </time>
           </dd>
 
-          {/* Whose mailbox the folders below are in, while there is more than one: the To line is
-              whatever the sender wrote, and does not say. */}
+          {/* Whose mailbox the folders below are in, by its address, while there is more than
+              one: the To line is whatever the sender wrote, and does not say. */}
           {message.mailbox !== undefined && (
             <>
               <dt className="text-muted-foreground">{t("reading.mailbox")}</dt>

@@ -50,8 +50,8 @@ accountId: string | null,
  */
 addressedToMore: boolean, 
 /**
- * The mailbox the message is in, called as the list calls it, while there is another it could
- * be in. Absent with one mailbox, and for a message whose account has been removed.
+ * The address of the mailbox the message is in, while there is another it could be in. Absent
+ * with one mailbox, and for a message whose account has been removed.
  */
 mailbox?: string, 
 /**

@@ -576,13 +576,15 @@ describe("MessageReader", () => {
   it("names the mailbox the message is in above its folders, where the core names one", async () => {
     // With more than one mailbox the folders alone do not say whose they are, and the To line is
     // whatever the sender wrote.
-    message.mockResolvedValue({ ...DETAILS, mailbox: "Work" });
+    message.mockResolvedValue({ ...DETAILS, mailbox: "kappa@example.net" });
     renderReader("42");
 
     await screen.findByText("Inbox and Projects 2026");
-    expect(row("Mailbox").textContent).toBe("Work");
-    // Set apart, so a name in another script keeps its own direction beside the words around it.
-    expect(row("Mailbox").querySelector("bdi")?.textContent).toBe("Work");
+    expect(row("Mailbox").textContent).toBe("kappa@example.net");
+    // Set apart, so an address in another script keeps its own direction.
+    expect(row("Mailbox").querySelector("bdi")?.textContent).toBe(
+      "kappa@example.net",
+    );
     const terms = Array.from(
       document.querySelectorAll("dt"),
       (term) => term.textContent,
