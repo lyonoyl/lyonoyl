@@ -388,6 +388,7 @@
   "list.label": "پیغامات",
   "list.labelUnread": "بغیر پڑھے پیغامات",
   "list.loadingRow": "لوڈ ہو رہا ہے…",
+  "list.mailbox": "اکاؤنٹ: {mailbox}",
   "list.markRead": "پڑھا ہوا نشان زد کریں",
   "list.markUnread": "بغیر پڑھا ہوا نشان زد کریں",
   "list.markedRead": "پڑھا ہوا نشان زد ہو گیا",
@@ -532,6 +533,7 @@
     "one": "ایک تصویر لوڈ نہیں کی گئی",
     "other": "{count} تصاویر لوڈ نہیں کی گئیں"
   },
+  "reading.mailbox": "اکاؤنٹ",
   "reading.missing": "یہ پیغام اب مقامی انڈیکس میں نہیں ہے",
   "reading.moreRecipients": {
     "one": "{count} دیگر",

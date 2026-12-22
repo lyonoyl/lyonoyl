@@ -31,7 +31,12 @@ stopped: string | null,
  * Absent only for a message that sits in no folder this device knows; the interface offers
  * nothing to do with such a row rather than guessing at one.
  */
-folderId: FolderIdDto | null, subject: string | null, sender: string | null, 
+folderId: FolderIdDto | null, 
+/**
+ * The address of the mailbox the message is in, where the list holds the mail of more than
+ * one: all inboxes, a group, a search. Absent in a list of one mailbox.
+ */
+mailbox?: string, subject: string | null, sender: string | null, 
 /**
  * The opening of the message, as plain text. Absent until its body has been read.
  */

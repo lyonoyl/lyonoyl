@@ -119,6 +119,11 @@ pub struct MessageDetailsDto {
     /// so the second button is not offered even though answering everybody would reach them. The
     /// answer is still there; the shortcut to it is not.
     pub addressed_to_more: bool,
+    /// The address of the mailbox the message is in, while there is another it could be in. Absent
+    /// with one mailbox, and for a message whose account has been removed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub mailbox: Option<String>,
     /// Every folder the message appears in.
     pub placements: Vec<MessagePlacementDto>,
     /// Where archiving would file it: its account's archive, or All Mail where the account marks
@@ -152,11 +157,17 @@ impl MessageDetailsDto {
     /// The two databases meet here.
     ///
     /// Which account owns a message is a fact the index holds as a number and the profile holds as
-    /// an identifier, and nothing can join them in one query because they are two files. So the
-    /// caller looks it up and hands it in, rather than this conversion reaching for a connection.
-    fn of(details: MessageDetails, account_id: Option<String>) -> Result<Self, CommandError> {
+    /// an identifier, and what it is called, and nothing can join them in one query because they
+    /// are two files. So the caller looks both up and hands them in, rather than this conversion
+    /// reaching for a connection.
+    fn of(
+        details: MessageDetails,
+        account_id: Option<String>,
+        mailbox: Option<String>,
+    ) -> Result<Self, CommandError> {
         Ok(Self {
             account_id,
+            mailbox,
             addressed_to_more: details.to.len() + details.cc.len() > 1,
             message_id: MessageIdDto(details.message_id.get().to_string()),
             subject: details.subject,
@@ -224,20 +235,27 @@ pub async fn get_message(
             return Ok::<_, crate::read_model::list::ReadModelError>(None);
         };
 
-        // Where the message sits says which account it belongs to; the profile says what that
-        // account is called. An answer is written from that account and no other.
-        let account_id = match MessageReadModel::new(pool.clone()).where_to_read(parsed)? {
-            Some(place) => MailboxReadModel::new(profile, pool).account_of(place.account)?,
-            None => None,
-        };
+        // Where the message sits says which account it belongs to; the profile says which one that
+        // is, and its address. An answer is written from that account and no other.
+        let (account_id, mailbox) =
+            match MessageReadModel::new(pool.clone()).where_to_read(parsed)? {
+                Some(place) => (
+                    MailboxReadModel::new(profile.clone(), pool).account_of(place.account)?,
+                    crate::read_model::mailboxes::account_address_among_others(
+                        &profile,
+                        place.account,
+                    )?,
+                ),
+                None => (None, None),
+            };
 
-        Ok(Some((details, account_id)))
+        Ok(Some((details, account_id, mailbox)))
     })
     .await
     .map_err(|_| CommandError::new(ErrorCode::Internal, "A background task failed."))??;
 
     found
-        .map(|(details, account_id)| MessageDetailsDto::of(details, account_id))
+        .map(|(details, account_id, mailbox)| MessageDetailsDto::of(details, account_id, mailbox))
         .transpose()
 }
 
@@ -520,7 +538,7 @@ mod tests {
     }
 
     fn asked(to: &[&str], cc: &[&str]) -> MessageDetailsDto {
-        MessageDetailsDto::of(details(to, cc), Some("acc-1".to_owned()))
+        MessageDetailsDto::of(details(to, cc), Some("acc-1".to_owned()), None)
             .expect("a readable message")
     }
 
@@ -577,6 +595,7 @@ mod tests {
                     sender_address: Some(address.to_owned()),
                     ..details(&[], &[])
                 },
+                None,
                 None,
             )
             .expect("a readable message")

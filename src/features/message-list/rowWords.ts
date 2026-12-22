@@ -13,6 +13,12 @@ export type RowWords = {
   explanations: Record<string, string>;
   noSubject: string;
   unknownSender: string;
+  /**
+   * The line a screen reader says for the mailbox a message is in. The row shows its address
+   * alone, under the date, where a person knows their own address on sight; heard among the rest
+   * of the row, an address alone could be the sender's.
+   */
+  mailboxLine: (address: string) => string;
   menu: RowMenuWords;
 };
 
@@ -30,6 +36,7 @@ export function rowWords(t: Translator): RowWords {
     },
     noSubject: t("list.noSubject"),
     unknownSender: t("list.unknownSender"),
+    mailboxLine: (address) => t("list.mailbox", { mailbox: address }),
     menu: {
       forMessage: t("list.menuFor"),
       forChosen: t("list.menuForChosen"),

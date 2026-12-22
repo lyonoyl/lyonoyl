@@ -11,7 +11,7 @@ total: number,
  */
 viewEpoch: string, 
 /**
- * Accounts whose mail could not be read for this window, by the identifier they go by.
+ * Accounts whose mail could not be read for this window, by their addresses.
  *
  * Their mail is missing from the rows and from the total, and the window says so rather than
  * coming back shorter with no explanation. Empty is the ordinary case.

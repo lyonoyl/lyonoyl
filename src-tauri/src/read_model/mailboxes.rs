@@ -599,7 +599,7 @@ fn carry_drafts(folders: &mut [FolderNode], written_here: u32) {
 }
 
 /// Which account the index knows by a number: its id, the one the rest of the application names it
-/// by. Never shown to a person — [`account_called`] is what they read.
+/// by. Never shown to a person — [`account_addresses`] is what they read.
 pub fn account_id_of(
     profile: &SqlitePool,
     index_id: i64,
@@ -619,32 +619,39 @@ pub fn account_id_of(
         })
 }
 
-/// What a person calls the account the index knows by a number, as the sidebar calls it: the name it
-/// goes by, or its address where it has none. `None` for a number no account has.
-pub fn account_called(
+/// The address of every account, by the number the index knows it by, read at once for a list that
+/// names the mailbox of every row.
+///
+/// A mailbox is named by its address, which its owner knows as theirs. The name an account goes by
+/// is what it sends as, and two can go by the same one: a Gmail and a Google Workspace account
+/// signed in through the browser are both named after their owner.
+pub fn account_addresses(profile: &SqlitePool) -> Result<HashMap<i64, String>, ReadModelError> {
+    let connection = profile.get().map_err(|_| ReadModelError::Unavailable)?;
+    let mut statement = connection
+        .prepare("SELECT index_id, email FROM mail_accounts")
+        .map_err(|_| ReadModelError::Unavailable)?;
+    let every = statement
+        .query_map([], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(|_| ReadModelError::Unavailable)?
+        .collect::<Result<HashMap<_, _>, _>>()
+        .map_err(|_| ReadModelError::Unavailable)?;
+    Ok(every)
+}
+
+/// The address of the account a message is in, while there is another it could be in: with one
+/// mailbox there is nothing to tell it from, and nothing is named.
+pub fn account_address_among_others(
     profile: &SqlitePool,
     index_id: i64,
 ) -> Result<Option<String>, ReadModelError> {
-    profile
-        .get()
-        .map_err(|_| ReadModelError::Unavailable)?
-        .query_row(
-            "SELECT display_name, email FROM mail_accounts WHERE index_id = ?1",
-            [index_id],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-        )
-        .map(|(name, email)| {
-            let name = name.trim();
-            Some(if name.is_empty() {
-                email
-            } else {
-                name.to_owned()
-            })
-        })
-        .or_else(|error| match error {
-            rusqlite::Error::QueryReturnedNoRows => Ok(None),
-            _ => Err(ReadModelError::Unavailable),
-        })
+    let mut every = account_addresses(profile)?;
+    Ok(if every.len() > 1 {
+        every.remove(&index_id)
+    } else {
+        None
+    })
 }
 
 /// Which account's file a number was minted in, read out of the number itself.
@@ -1716,25 +1723,46 @@ mod tests {
     }
 
     #[test]
-    fn an_account_is_called_by_its_name_or_else_its_address() {
-        // What a person reads where an account is named, never the id the application keeps.
-        let workspace = Workspace::new("called", 1);
+    fn every_account_is_named_by_its_address() {
+        // What a person reads where a mailbox is named: its address, whatever name it goes by, two
+        // named alike as well, and never the id the application keeps.
+        let workspace = Workspace::new("addressed", 1);
         workspace.add_account("acc-named", "zeta@example.com", 1);
-        workspace.add_account("acc-plain", "kappa@example.net", 2);
-        workspace.add_account("acc-blank", "sigma@example.org", 3);
-        workspace.profile.name_account("acc-named", "  Work  ");
-        workspace.profile.name_account("acc-blank", "   ");
+        workspace.add_account("acc-alike", "zeta@example.net", 2);
+        workspace.add_account("acc-plain", "kappa@example.net", 3);
+        workspace.profile.name_account("acc-named", "Zeta Quorin");
+        workspace.profile.name_account("acc-alike", "Zeta Quorin");
         let profile = &workspace.profile.pool;
-        let called = |number| account_called(profile, number).expect("readable");
+        let every = account_addresses(profile).expect("readable");
+        let named = |number| every.get(&number).map(String::as_str);
 
-        assert_eq!(called(1).as_deref(), Some("Work"));
-        assert_eq!(called(2).as_deref(), Some("kappa@example.net"));
-        assert_eq!(called(3).as_deref(), Some("sigma@example.org"));
-        assert_eq!(called(4), None);
+        assert_eq!(every.len(), 3);
+        assert_eq!(named(1), Some("zeta@example.com"));
+        assert_eq!(named(2), Some("zeta@example.net"));
+        assert_eq!(named(3), Some("kappa@example.net"));
+        assert_eq!(named(4), None);
         // The id is still what the rest of the application asks an account by.
         assert_eq!(
             account_id_of(profile, 1).expect("readable").as_deref(),
             Some("acc-named")
         );
+    }
+
+    #[test]
+    fn a_message_names_its_mailbox_only_beside_another() {
+        // With one mailbox there is nothing to tell it from, so it is named once there is a
+        // second, and an account that is gone is not named at all.
+        let workspace = Workspace::new("addressed-among-others", 1);
+        workspace.add_account("acc-named", "zeta@example.com", 1);
+        workspace.profile.name_account("acc-named", "Work");
+        let profile = &workspace.profile.pool;
+        let named = |number| account_address_among_others(profile, number).expect("readable");
+
+        assert_eq!(named(1), None, "the only mailbox");
+
+        workspace.add_account("acc-plain", "kappa@example.net", 2);
+        assert_eq!(named(1).as_deref(), Some("zeta@example.com"));
+        assert_eq!(named(2).as_deref(), Some("kappa@example.net"));
+        assert_eq!(named(3), None, "a number no account has any longer");
     }
 }

@@ -388,6 +388,7 @@
   "list.label": "বার্তা",
   "list.labelUnread": "অপঠিত বার্তা",
   "list.loadingRow": "লোড হচ্ছে…",
+  "list.mailbox": "অ্যাকাউন্ট: {mailbox}",
   "list.markRead": "পঠিত হিসেবে চিহ্নিত করুন",
   "list.markUnread": "অপঠিত হিসেবে চিহ্নিত করুন",
   "list.markedRead": "পঠিত হিসেবে চিহ্নিত হয়েছে",
@@ -532,6 +533,7 @@
     "one": "{count}টি ছবি লোড করা হয়নি",
     "other": "{count}টি ছবি লোড করা হয়নি"
   },
+  "reading.mailbox": "অ্যাকাউন্ট",
   "reading.missing": "এই বার্তাটি আর স্থানীয় সূচিতে নেই",
   "reading.moreRecipients": {
     "one": "আরও {count} জন",

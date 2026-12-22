@@ -337,7 +337,9 @@ function KeptHere({
                   <>
                     <span
                       dir="auto"
-                      className="w-48 shrink-0 truncate text-xs text-muted-foreground"
+                      // The width the list below gives its senders, so the subjects of both start
+                      // in one column.
+                      className="w-40 shrink-0 truncate text-xs text-muted-foreground"
                     >
                       {recipients}
                     </span>

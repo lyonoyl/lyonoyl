@@ -388,6 +388,7 @@
   "list.label": "Messages",
   "list.labelUnread": "Unread messages",
   "list.loadingRow": "Loading…",
+  "list.mailbox": "Mailbox: {mailbox}",
   "list.markRead": "Mark as read",
   "list.markUnread": "Mark as unread",
   "list.markedRead": "Marked read",
@@ -532,6 +533,7 @@
     "one": "One picture was not loaded",
     "other": "{count} pictures were not loaded"
   },
+  "reading.mailbox": "Mailbox",
   "reading.missing": "This message is no longer in the local index",
   "reading.moreRecipients": {
     "one": "{count} more",

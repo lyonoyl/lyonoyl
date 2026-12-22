@@ -388,6 +388,7 @@
   "list.label": "Nachrichten",
   "list.labelUnread": "Ungelesene Nachrichten",
   "list.loadingRow": "Wird geladen…",
+  "list.mailbox": "Postfach: {mailbox}",
   "list.markRead": "Als gelesen markieren",
   "list.markUnread": "Als ungelesen markieren",
   "list.markedRead": "Als gelesen markiert",
@@ -532,6 +533,7 @@
     "one": "Ein Bild wurde nicht geladen",
     "other": "{count} Bilder wurden nicht geladen"
   },
+  "reading.mailbox": "Postfach",
   "reading.missing": "Diese Nachricht ist nicht mehr im lokalen Index",
   "reading.moreRecipients": {
     "one": "{count} weitere Adresse",

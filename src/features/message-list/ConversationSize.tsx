@@ -32,7 +32,10 @@ export function ConversationSize({
         event.stopPropagation();
         onToggle();
       }}
-      className={`shrink-0 rounded-full px-1.5 text-[0.625rem] leading-[1.125rem] tabular-nums transition-colors ${
+      // Taller than the subject beside it, and drawn over the gaps above and below rather than
+      // making the line taller: a row's height is fixed, and a taller line takes its height off the
+      // foot of the preview, through the letters of its last line.
+      className={`-my-0.5 shrink-0 rounded-full px-1.5 text-[0.625rem] leading-[1.125rem] tabular-nums transition-colors ${
         open
           ? "bg-primary text-primary-foreground"
           : "bg-muted text-muted-foreground hover:bg-muted-foreground/20"

@@ -50,6 +50,11 @@ accountId: string | null,
  */
 addressedToMore: boolean, 
 /**
+ * The address of the mailbox the message is in, while there is another it could be in. Absent
+ * with one mailbox, and for a message whose account has been removed.
+ */
+mailbox?: string, 
+/**
  * Every folder the message appears in.
  */
 placements: Array<MessagePlacementDto>, 

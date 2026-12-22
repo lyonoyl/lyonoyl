@@ -2728,6 +2728,177 @@ fn mail_on_its_way_into_one_accounts_inbox_is_read_from_that_accounts_file_alone
     }
 }
 
+/// Whose mail each row of a window is, by the number of its account.
+fn whose(window: &ViewWindow) -> Vec<Option<i64>> {
+    window.rows.iter().map(|row| row.mailbox).collect()
+}
+
+/// Every row of a list across accounts says whose mail it is.
+///
+/// All inboxes, a group and a search put several mailboxes in one list, and nothing a message
+/// carries says which of them it came to: the To line is whatever the sender wrote. The file a row
+/// was read from does, and a row named after the wrong file names the wrong mailbox, which the
+/// counts here catch, the two files holding different numbers of messages.
+#[test]
+fn a_row_of_a_list_across_accounts_says_whose_mail_it_is() {
+    let first = seeded("whose-mail-one", 6);
+    let second = seeded("whose-mail-two", 4);
+
+    let list = ListReadModel::spanning(
+        vec![(1, first.pool.clone()), (7, second.pool.clone())],
+        first.profile.clone(),
+    );
+
+    for scope in [
+        ViewScope::Everything,
+        ViewScope::Group(vec![1, 7]),
+        // Every message the generator writes is called "Message <uid>".
+        ViewScope::Looking("message".to_owned()),
+    ] {
+        for as_conversations in [false, true] {
+            let query = ViewQuery {
+                scope: scope.clone(),
+                unread_only: false,
+                as_conversations,
+                keeping: None,
+            };
+            let named = whose(&list.get_view_window(&query, 0, 50).expect("readable"));
+
+            assert_eq!(named.len(), 10, "{query:?}: {named:?}");
+            assert_eq!(
+                named.iter().filter(|one| **one == Some(1)).count(),
+                6,
+                "{query:?}: {named:?}"
+            );
+            assert_eq!(
+                named.iter().filter(|one| **one == Some(7)).count(),
+                4,
+                "{query:?}: {named:?}"
+            );
+        }
+    }
+}
+
+/// A list of one account's mail does not say whose it is: the sidebar already does.
+///
+/// Its folder, the account itself, a group of that account alone, a group whose other account is
+/// gone, and everything on a device that holds one account each hold one mailbox's mail, and a
+/// name on every row of it would say the same thing forty times.
+#[test]
+fn a_list_of_one_accounts_mail_does_not_say_whose_it_is() {
+    let mine = FolderId::new((1u64 << 40) | 1).expect("non-zero");
+    let theirs = FolderId::new((7u64 << 40) | 1).expect("non-zero");
+    let ours = SeededIndex::with("one-mailbox-mine", mine, 6);
+    let others = SeededIndex::with("one-mailbox-theirs", theirs, 4);
+
+    let two = ListReadModel::spanning(
+        vec![(1, ours.pool.clone()), (7, others.pool.clone())],
+        ours.profile.clone(),
+    );
+    let one = ListReadModel::spanning(vec![(1, ours.pool.clone())], ours.profile.clone());
+
+    for (list, scope, shown) in [
+        (&two, ViewScope::Folder(mine), 6),
+        (&two, ViewScope::Folder(theirs), 4),
+        (&two, ViewScope::Account(1), 6),
+        (&two, ViewScope::Group(vec![7]), 4),
+        (&one, ViewScope::Group(vec![1, 7]), 6),
+        (&one, ViewScope::Everything, 6),
+        (&one, ViewScope::Looking("message".to_owned()), 6),
+    ] {
+        let query = ViewQuery {
+            scope,
+            unread_only: false,
+            as_conversations: false,
+            keeping: None,
+        };
+        let named = whose(&list.get_view_window(&query, 0, 50).expect("readable"));
+
+        assert_eq!(named.len(), shown, "{query:?}");
+        assert!(named.iter().all(Option::is_none), "{query:?}: {named:?}");
+    }
+}
+
+/// The rows of a list across accounts stay named while one of its accounts will not answer.
+///
+/// The list says which account is missing, and the mail of the rest is still the mail of more than
+/// one mailbox: rows that lost their names whenever a file would not open would change under the
+/// person reading them.
+#[test]
+fn rows_stay_named_while_one_of_the_accounts_will_not_answer() {
+    let working = seeded("named-one-broken", 6);
+    let broken = seeded("named-the-broken-one", 0);
+    broken.stops_answering();
+
+    let list = ListReadModel::spanning(
+        vec![(1, working.pool.clone()), (7, broken.pool.clone())],
+        working.profile.clone(),
+    );
+
+    let window = list
+        .get_view_window(&everywhere(), 0, 50)
+        .expect("the list still answers");
+
+    assert_eq!(window.not_answering, vec![7]);
+    assert_eq!(whose(&window), vec![Some(1); 6]);
+}
+
+/// Mail on its way into an inbox is named after the account whose inbox it is going to.
+///
+/// It is read from the queue rather than from a file, so the file cannot name it: the account it
+/// was sent back to does, the same account whose file will hold it once a pass reads it there.
+#[test]
+fn mail_on_its_way_into_an_inbox_is_named_after_the_account_it_is_going_to() {
+    let mine = seeded("named-on-its-way-mine", 6);
+    let theirs = seeded("named-on-its-way-theirs", 4);
+    mine.add_account("acc-7", 7);
+
+    // The same number in both files, archived in one and asked back in the other, as two accounts
+    // number their mail alike.
+    let (archive, _) = a_second_folder(&mine, FolderRole::Archive);
+    mine.only_in(3, archive.get() as i64);
+    let (trash, _) = a_second_folder(&theirs, FolderRole::Trash);
+    theirs.only_in(3, trash.get() as i64);
+    theirs.say(3, "Theirs, on its way back");
+    mine.asked_back_for("acc-7", 3, trash.get(), folder().get());
+
+    let list = ListReadModel::spanning(
+        vec![(1, mine.pool.clone()), (7, theirs.pool.clone())],
+        mine.profile.clone(),
+    );
+
+    for scope in [ViewScope::Everything, ViewScope::Group(vec![1, 7])] {
+        for as_conversations in [false, true] {
+            let query = ViewQuery {
+                scope: scope.clone(),
+                unread_only: false,
+                as_conversations,
+                keeping: None,
+            };
+            let window = list.get_view_window(&query, 0, 50).expect("readable");
+            let on_its_way: Vec<Option<i64>> = window
+                .rows
+                .iter()
+                .filter(|row| row.arriving)
+                .map(|row| row.mailbox)
+                .collect();
+
+            assert_eq!(on_its_way, [Some(7)], "{query:?}: {:?}", as_read(&window));
+            for (account, rows) in [(1, 5), (7, 4)] {
+                assert_eq!(
+                    whose(&window)
+                        .iter()
+                        .filter(|one| **one == Some(account))
+                        .count(),
+                    rows,
+                    "{query:?}: {:?}",
+                    as_read(&window)
+                );
+            }
+        }
+    }
+}
+
 fn delivered_as(db: &SeededIndex, subject: &str) -> MessageId {
     let id: i64 = db
         .pool

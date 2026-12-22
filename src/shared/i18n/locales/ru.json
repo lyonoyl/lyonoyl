@@ -418,6 +418,7 @@
   "list.label": "Письма",
   "list.labelUnread": "Непрочитанные письма",
   "list.loadingRow": "Загрузка…",
+  "list.mailbox": "Ящик: {mailbox}",
   "list.markRead": "Отметить прочитанным",
   "list.markUnread": "Отметить непрочитанным",
   "list.markedRead": "Отмечено прочитанным",
@@ -570,6 +571,7 @@
     "many": "{count} картинок не загружено",
     "other": "{count} картинки не загружены"
   },
+  "reading.mailbox": "Ящик",
   "reading.missing": "Этого письма больше нет в локальном индексе",
   "reading.moreRecipients": {
     "one": "ещё {count}",

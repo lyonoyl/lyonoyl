@@ -831,6 +831,17 @@ export function MessageReader({
             </time>
           </dd>
 
+          {/* Whose mailbox the folders below are in, by its address, while there is more than
+              one: the To line is whatever the sender wrote, and does not say. */}
+          {message.mailbox !== undefined && (
+            <>
+              <dt className="text-muted-foreground">{t("reading.mailbox")}</dt>
+              <dd className="min-w-0 [overflow-wrap:anywhere]">
+                <bdi>{message.mailbox}</bdi>
+              </dd>
+            </>
+          )}
+
           <dt className="text-muted-foreground">{t("reading.folders")}</dt>
           <dd>
             {/* Joined the way the language joins a list, not with an English comma. */}

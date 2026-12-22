@@ -16,8 +16,16 @@ import type { Choice } from "./chosen";
 import { ConversationSize } from "./ConversationSize";
 import { RowMenu } from "./RowMenu";
 import { ROW_HEIGHT, rowId } from "./rows";
+import { MailboxAddress } from "./MailboxAddress";
 import type { RowWords } from "./rowWords";
 import type { Click } from "./usePicked";
+
+/** The preview's lines, by how many fit in the row; each class written whole for the sheet. */
+const PREVIEW_CLAMP: Record<number, string> = {
+  1: "line-clamp-1",
+  2: "line-clamp-2",
+  3: "line-clamp-3",
+};
 
 /**
  * One row of the message list.
@@ -107,6 +115,7 @@ export const MessageRow = memo(function MessageRow({
     explanations,
     noSubject,
     unknownSender,
+    mailboxLine,
     menu,
   } = words;
   const compact = density === "compact";
@@ -117,6 +126,12 @@ export const MessageRow = memo(function MessageRow({
     row?.stopped == null
       ? null
       : (explanations[row.stopped] ?? explanations.theServerRefused);
+  // The preview gives up a line to each line drawn under it, so that nothing under it is cut off:
+  // three lines alone, one fewer under an action that stopped, one fewer under the mailbox's name.
+  const previewLines =
+    3 -
+    (row?.stopped != null && inFolder !== null ? 1 : 0) -
+    (row?.mailbox !== undefined ? 1 : 0);
 
   const drawn = (
     <div
@@ -182,7 +197,11 @@ export const MessageRow = memo(function MessageRow({
         // One somebody else's window did, or this one before it was last closed: that message is
         // still where it was and cannot be moved out from under the reader, so it only fades.
         className={`flex h-full gap-3 overflow-hidden rounded-md px-2 transition-[opacity,translate] duration-200 ease-out motion-reduce:transition-none ${
-          compact ? "items-center py-2" : "items-start pt-3 pb-[0.5625rem]"
+          // Compact, the row is measured by what it holds: the mailbox's name stands in it only
+          // where the subject keeps room beside it.
+          compact
+            ? "@container items-center py-2"
+            : "items-start pt-3 pb-[0.5625rem]"
         } ${
           // In forced colors a background is the window's own and a ring is not drawn at all, so
           // chosen is an outline in the system's colour for it, and the place a dashed border.
@@ -244,7 +263,10 @@ export const MessageRow = memo(function MessageRow({
               <>
                 <span
                   dir="auto"
-                  className="w-48 shrink-0 truncate text-xs text-muted-foreground"
+                  // A column every row of the list shares, the kept drafts and the mail on its way
+                  // above included. Wider, beside a date written longer, as in Portuguese or
+                  // Vietnamese, it leaves the subject a few letters of the narrowest list, or none.
+                  className="w-40 shrink-0 truncate text-xs text-muted-foreground"
                 >
                   {row.sender ?? unknownSender}
                 </span>
@@ -284,6 +306,18 @@ export const MessageRow = memo(function MessageRow({
                     </button>
                   </span>
                 )}
+                {/* The address of the mailbox the message is in, where the list holds more than
+                    one: beside the date, the one other thing a row says about where and when it
+                    arrived, and brighter than it, as the roomy row draws it. Only in a row wide
+                    enough for it: at the narrowest a compact row has room for the sender, the
+                    subject and the date alone, and the reading pane names the mailbox. */}
+                {row.mailbox !== undefined && (
+                  <MailboxAddress
+                    address={row.mailbox}
+                    said={mailboxLine(row.mailbox)}
+                    className="hidden max-w-32 text-[0.6875rem] font-medium text-foreground/70 @xl:flex"
+                  />
+                )}
                 <time
                   dateTime={new Date(row.receivedAt * 1000).toISOString()}
                   className="shrink-0 text-[0.6875rem] text-muted-foreground"
@@ -298,7 +332,7 @@ export const MessageRow = memo(function MessageRow({
               // The date sits above the text rather than beside it. A column of its own would take
               // its width from every line of every message, for the sake of eight characters on the
               // first one.
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5 self-stretch">
                 <div className="flex min-w-0 items-baseline gap-2">
                   <span
                     dir="auto"
@@ -341,7 +375,7 @@ export const MessageRow = memo(function MessageRow({
                 {row.preview && (
                   <span
                     dir="auto"
-                    className="line-clamp-3 text-[0.625rem] leading-snug text-muted-foreground"
+                    className={`${PREVIEW_CLAMP[previewLines]} text-[0.625rem] leading-snug text-muted-foreground`}
                   >
                     {row.preview}
                   </span>
@@ -365,6 +399,19 @@ export const MessageRow = memo(function MessageRow({
                       {tryAgain}
                     </button>
                   </span>
+                )}
+
+                {/* The address of the mailbox the message is in, where the list holds more than
+                    one: the To line is whatever the sender wrote, and says nothing of whose mailbox
+                    it reached. At the foot of the row, where it stands on every row whatever is
+                    above it, and at its end, under the date, brighter than the preview: where the
+                    preview starts its lines and in its colour, it reads as one more line of it. */}
+                {row.mailbox !== undefined && (
+                  <MailboxAddress
+                    address={row.mailbox}
+                    said={mailboxLine(row.mailbox)}
+                    className="mt-auto flex max-w-full self-end text-[0.625rem] leading-tight font-medium text-foreground/70"
+                  />
                 )}
               </div>
             )}

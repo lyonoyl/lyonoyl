@@ -373,6 +373,7 @@
   "list.label": "Pesan",
   "list.labelUnread": "Pesan yang belum dibaca",
   "list.loadingRow": "Memuat…",
+  "list.mailbox": "Akun: {mailbox}",
   "list.markRead": "Tandai sudah dibaca",
   "list.markUnread": "Tandai belum dibaca",
   "list.markedRead": "Ditandai sudah dibaca",
@@ -513,6 +514,7 @@
   "reading.imagesBlocked": {
     "other": "{count} gambar tidak dimuat"
   },
+  "reading.mailbox": "Akun",
   "reading.missing": "Pesan ini sudah tidak ada di indeks lokal",
   "reading.moreRecipients": {
     "other": "{count} lainnya"
