@@ -32,7 +32,7 @@
   "account.couldNotSignIn": "সাইন-ইন করা যায়নি",
   "account.couldNotSignInAgain": "সাইন-ইন করা যায়নি",
   "account.displayName": "প্রদর্শিত নাম",
-  "account.displayNameHint": "এই অ্যাকাউন্ট যে তালিকাতেই থাকুক, Lyonoyl Mail সেখানে ঠিকানার বদলে এই নামটি দেখায়। ঐচ্ছিক",
+  "account.displayNameHint": "এই অ্যাকাউন্ট থেকে আপনার পাঠানো প্রতিটি বার্তায় Lyonoyl Mail আপনার ঠিকানার পাশে এই নামটি যোগ করে। ঐচ্ছিক",
   "account.email": "ইমেল ঠিকানা",
   "account.encryption": "এনক্রিপশন",
   "account.encryptionNone": "কোনোটিই নয়",

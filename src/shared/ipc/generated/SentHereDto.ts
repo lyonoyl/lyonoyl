@@ -8,7 +8,16 @@ export type SentHereDto = {
 /**
  * A row identifier, small enough for a JavaScript number — the same choice drafts make.
  */
-id: number, sender: string, to: Array<string>, cc: Array<string>, bcc: Array<string>, subject: string, body: string, 
+id: number, 
+/**
+ * The address it is from.
+ */
+sender: string, 
+/**
+ * The name it went out with beside that address, which is what the list shows for it, as it
+ * shows for its copy: nothing for a mailbox with no name.
+ */
+senderName: string | null, to: Array<string>, cc: Array<string>, bcc: Array<string>, subject: string, body: string, 
 /**
  * The opening of the text, as a row of the list shows it.
  */

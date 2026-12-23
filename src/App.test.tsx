@@ -2751,6 +2751,7 @@ describe("App, the folder for sent mail", () => {
   const FROM_HERE = {
     id: 4,
     sender: "user@example.com",
+    senderName: null,
     to: ["kappa@example.net"],
     cc: [],
     bcc: ["sigma@example.org"],

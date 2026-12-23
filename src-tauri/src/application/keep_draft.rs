@@ -331,6 +331,7 @@ mod tests {
         let as_sent = Outgoing {
             files: Vec::new(),
             from: EmailAddress::parse("zeta@example.com").expect("an address"),
+            from_name: None,
             to: each(&answer.recipients),
             cc: each(&answer.copies),
             bcc: Vec::new(),

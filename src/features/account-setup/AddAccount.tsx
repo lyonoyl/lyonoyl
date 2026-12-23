@@ -1,6 +1,7 @@
 import { Eye, Loader2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
+import { LONGEST_SENDER_NAME } from "@/entities/account";
 import { inOrderOfNames } from "@/entities/group";
 import { accountHint } from "@/shared/ipc/client";
 import { keyTheCoreSent, useI18n, type TranslationKey } from "@/shared/i18n";
@@ -113,6 +114,7 @@ export function AddAccount({
             id="start-display-name"
             dir={typedDirection(draft.displayName)}
             aria-describedby="start-display-name-hint"
+            maxLength={LONGEST_SENDER_NAME}
             value={draft.displayName}
             onChange={(event) => onEdit("displayName", event.target.value)}
           />

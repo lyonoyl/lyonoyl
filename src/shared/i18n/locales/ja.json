@@ -32,7 +32,7 @@
   "account.couldNotSignIn": "サインインできませんでした",
   "account.couldNotSignInAgain": "サインインできませんでした",
   "account.displayName": "表示名",
-  "account.displayNameHint": "Lyonoyl Mail でこのアカウントが一覧に並ぶときは、アドレスの代わりにこの名前が表示されます。入力は任意です",
+  "account.displayNameHint": "Lyonoyl Mail は、このアカウントから送信するすべてのメッセージで、メールアドレスにこの名前を添えます。入力は任意です",
   "account.email": "メールアドレス",
   "account.encryption": "暗号化",
   "account.encryptionNone": "なし",

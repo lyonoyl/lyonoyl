@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { WorkspaceOverviewDto } from "@/shared/ipc/generated/WorkspaceOverviewDto";
 
-import { signedAs, withAccount } from "./account";
+import { LONGEST_SENDER_NAME, signedAs, withAccount } from "./account";
 
 const mailbox = (id: string, signature?: string) => ({
   id,
@@ -65,5 +67,19 @@ describe("withAccount", () => {
       ["zeta", "Zeta Quorin"],
       ["sigma", undefined],
     ]);
+  });
+});
+
+describe("the longest name a mailbox goes by", () => {
+  it("is the one the core signs a message with no more of", () => {
+    // One rule written twice, in two languages: read from the core's source so the fields cannot
+    // let through a name the messages would carry cut short.
+    const domain = readFileSync(
+      join(__dirname, "..", "..", "crates/lyonoyl-domain/src/outgoing.rs"),
+      "utf8",
+    );
+    const core = /pub const LONGEST_SENDER_NAME: usize = ([\d_]+);/.exec(domain);
+
+    expect(Number(core?.[1].replace(/_/g, ""))).toBe(LONGEST_SENDER_NAME);
   });
 });

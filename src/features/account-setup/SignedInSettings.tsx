@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 
+import { LONGEST_SENDER_NAME } from "@/entities/account";
 import { useTranslation } from "@/shared/i18n";
 import {
   getAccountSettings,
@@ -148,6 +149,7 @@ export function SignedInSettings({
             dir={typedDirection(name)}
             aria-describedby="account-display-name-hint"
             autoComplete="name"
+            maxLength={LONGEST_SENDER_NAME}
             disabled={kept === null}
             value={name}
             onChange={(event) => {

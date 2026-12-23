@@ -12,7 +12,9 @@ use crate::infrastructure::sqlite::connection::SqlitePool;
 use crate::infrastructure::sqlite::originals::{self, Beside};
 use crate::ports::outbox::{Held, Outbox, OutboxError, WhyHeld};
 use lyonoyl_domain::message::Rfc822MessageId;
-use lyonoyl_domain::outgoing::{EmailAddress, InThread, Outgoing, OutgoingFile, Subject};
+use lyonoyl_domain::outgoing::{
+    EmailAddress, InThread, Outgoing, OutgoingFile, SenderName, Subject,
+};
 
 pub struct SqliteOutbox {
     pool: SqlitePool,
@@ -29,13 +31,14 @@ impl SqliteOutbox {
 }
 
 /// The columns every query here reads, in the order `held_from` expects them.
-const WHAT_A_ROW_HOLDS: &str =
-    "id, message_id, sender, subject, body, attempts, answering, chain, written_at, filing_refused";
+const WHAT_A_ROW_HOLDS: &str = "id, message_id, sender, sender_name, subject, body, attempts, \
+     answering, chain, written_at, filing_refused";
 
 type Row = (
     i64,
     String,
     String,
+    Option<String>,
     String,
     String,
     i64,
@@ -52,8 +55,19 @@ type Row = (
 /// here that is nobody's copy of anything, so a row in it cannot simply be dropped. Refusing to
 /// read it says so, where sending it would put somebody else's header on a person's mail.
 fn held_from(connection: &rusqlite::Connection, row: Row) -> Result<Held, OutboxError> {
-    let (id, message_id, sender, subject, body, attempts, answering, chain, written_at, refused) =
-        row;
+    let (
+        id,
+        message_id,
+        sender,
+        sender_name,
+        subject,
+        body,
+        attempts,
+        answering,
+        chain,
+        written_at,
+        refused,
+    ) = row;
 
     Ok(Held {
         id,
@@ -63,6 +77,9 @@ fn held_from(connection: &rusqlite::Connection, row: Row) -> Result<Held, Outbox
         message: Outgoing {
             files: files_of(connection, id)?,
             from: parse(&sender)?,
+            // Mended again on the way out, as every name is on the way in: what a row holds is
+            // whatever a build wrote into it.
+            from_name: sender_name.as_deref().and_then(SenderName::of),
             to: recipients(connection, id, "to")?,
             cc: recipients(connection, id, "cc")?,
             bcc: recipients(connection, id, "bcc")?,
@@ -108,13 +125,14 @@ fn held_rows(
                 row.get::<_, i64>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
+                row.get::<_, Option<String>>(3)?,
                 row.get::<_, String>(4)?,
-                row.get::<_, i64>(5)?,
-                row.get::<_, Option<String>>(6)?,
+                row.get::<_, String>(5)?,
+                row.get::<_, i64>(6)?,
                 row.get::<_, Option<String>>(7)?,
-                row.get::<_, i64>(8)?,
+                row.get::<_, Option<String>>(8)?,
                 row.get::<_, i64>(9)?,
+                row.get::<_, i64>(10)?,
             ))
         })
         .map_err(|_| OutboxError::Unavailable)?;
@@ -175,12 +193,14 @@ impl Outbox for SqliteOutbox {
 
         let written = writing.execute(
             "INSERT INTO outbox
-                 (account_id, message_id, sender, subject, body, answering, chain, written_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, unixepoch())",
+                 (account_id, message_id, sender, sender_name, subject, body, answering, chain,
+                  written_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, unixepoch())",
             rusqlite::params![
                 account_id,
                 message_id,
                 message.from.as_str(),
+                message.from_name.as_ref().map(SenderName::as_str),
                 message.subject.as_str(),
                 message.body,
                 message
@@ -618,6 +638,7 @@ mod tests {
         Outgoing {
             files: Vec::new(),
             from: address("zeta@example.com"),
+            from_name: None,
             to: vec![address("kappa@example.net")],
             cc: vec![address("sigma@example.org")],
             bcc: vec![address("records@example.com")],
@@ -701,6 +722,63 @@ mod tests {
         assert_eq!(
             profile.recipients("to"),
             vec!["Kappa.Vandel@example.net".to_owned()]
+        );
+    }
+
+    #[test]
+    fn a_message_comes_back_signed_with_the_name_it_was_written_down_with() {
+        // The message goes out and its copy is filed in Sent from what is read back here, minutes
+        // or a restart apart: both carry the name only if the row kept it.
+        let profile = TempProfile::new("signed");
+        let mut signed = a_message();
+        signed.from_name = SenderName::of("Ζήτα Κουόριν");
+        profile
+            .outbox()
+            .queue("acc-1", "<signed@example.com>", &signed)
+            .expect("it is written");
+        profile
+            .outbox()
+            .queue("acc-1", "<unsigned@example.com>", &a_message())
+            .expect("it is written");
+
+        let mut held = profile.outbox().ready("acc-1", 10).expect("readable");
+        held.sort_by(|one, other| one.message_id.cmp(&other.message_id));
+
+        assert_eq!(
+            held.iter()
+                .map(|one| (one.message_id.as_str(), one.message.from_name.clone()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("<signed@example.com>", SenderName::of("Ζήτα Κουόριν")),
+                ("<unsigned@example.com>", None),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_name_a_row_holds_is_mended_as_it_is_read() {
+        // Whatever a build wrote into the row: a line break there would otherwise reach the
+        // header as it is.
+        let profile = TempProfile::new("mended");
+        profile
+            .outbox()
+            .queue("acc-1", "<one@example.com>", &a_message())
+            .expect("it is written");
+        profile
+            .pool
+            .get()
+            .expect("a connection")
+            .execute(
+                "UPDATE outbox SET sender_name = ' Zeta\r\nBcc: kappa@example.net '",
+                [],
+            )
+            .expect("a name written by some other build");
+
+        let held = profile.outbox().ready("acc-1", 10).expect("readable");
+
+        assert_eq!(
+            held[0].message.from_name,
+            SenderName::of("Zeta  Bcc: kappa@example.net")
         );
     }
 

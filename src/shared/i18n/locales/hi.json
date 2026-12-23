@@ -32,7 +32,7 @@
   "account.couldNotSignIn": "साइन इन नहीं हो सका",
   "account.couldNotSignInAgain": "साइन इन नहीं हो सका",
   "account.displayName": "दिखने वाला नाम",
-  "account.displayNameHint": "Lyonoyl Mail जहाँ भी इस खाते को सूची में दिखाता है, वहाँ पते की जगह यह नाम दिखता है। वैकल्पिक",
+  "account.displayNameHint": "इस खाते से भेजे गए हर संदेश में Lyonoyl Mail आपके पते के साथ यह नाम जोड़ता है। वैकल्पिक",
   "account.email": "ईमेल पता",
   "account.encryption": "एन्क्रिप्शन",
   "account.encryptionNone": "कोई नहीं",

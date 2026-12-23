@@ -32,7 +32,7 @@
   "account.couldNotSignIn": "Could not sign in",
   "account.couldNotSignInAgain": "Could not sign in",
   "account.displayName": "Display name",
-  "account.displayNameHint": "Shown in place of the address wherever Lyonoyl Mail lists this mailbox. Optional",
+  "account.displayNameHint": "Lyonoyl Mail puts this name next to your address on every message you send from this mailbox. Optional",
   "account.email": "Email address",
   "account.encryption": "Encryption",
   "account.encryptionNone": "None",

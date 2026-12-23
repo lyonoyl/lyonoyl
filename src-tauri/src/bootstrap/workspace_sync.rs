@@ -956,6 +956,7 @@ mod tests {
         let message = Outgoing {
             files: Vec::new(),
             from: EmailAddress::parse("zeta@example.com").expect("valid"),
+            from_name: None,
             to: vec![EmailAddress::parse("kappa@example.net").expect("valid")],
             cc: Vec::new(),
             bcc: vec![EmailAddress::parse("sigma@example.org").expect("valid")],
@@ -1074,6 +1075,7 @@ mod tests {
             let message = Outgoing {
                 files: Vec::new(),
                 from: EmailAddress::parse(&address).expect("valid"),
+                from_name: None,
                 to: vec![EmailAddress::parse("kappa@example.net").expect("valid")],
                 cc: Vec::new(),
                 bcc: Vec::new(),

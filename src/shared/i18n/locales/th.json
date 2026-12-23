@@ -32,7 +32,7 @@
   "account.couldNotSignIn": "ลงชื่อเข้าใช้ไม่ได้",
   "account.couldNotSignInAgain": "ลงชื่อเข้าใช้ไม่ได้",
   "account.displayName": "ชื่อที่แสดง",
-  "account.displayNameHint": "Lyonoyl Mail แสดงชื่อนี้แทนที่อยู่อีเมลในรายชื่อบัญชีทุกแห่ง จะเว้นว่างไว้ก็ได้",
+  "account.displayNameHint": "Lyonoyl Mail จะใส่ชื่อนี้ไว้ข้างที่อยู่อีเมลของคุณในอีเมลทุกฉบับที่คุณส่งจากบัญชีนี้ จะเว้นว่างไว้ก็ได้",
   "account.email": "ที่อยู่อีเมล",
   "account.encryption": "การเข้ารหัส",
   "account.encryptionNone": "ไม่เข้ารหัส",

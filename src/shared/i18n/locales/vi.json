@@ -32,7 +32,7 @@
   "account.couldNotSignIn": "Không đăng nhập được",
   "account.couldNotSignInAgain": "Không đăng nhập được",
   "account.displayName": "Tên hiển thị",
-  "account.displayNameHint": "Hiển thị thay cho địa chỉ email ở mọi nơi Lyonoyl Mail liệt kê tài khoản này. Không bắt buộc",
+  "account.displayNameHint": "Lyonoyl Mail đặt tên này cạnh địa chỉ email của bạn trong mọi thư bạn gửi từ tài khoản này. Không bắt buộc",
   "account.email": "Địa chỉ email",
   "account.encryption": "Mã hóa",
   "account.encryptionNone": "Không mã hóa",

@@ -335,8 +335,13 @@ export function writerOf(
   return { name, address };
 }
 
-/** Who wrote it, in the one line mail names somebody with: `Name <address>`. */
-function writerLine(message: MessageDetailsDto): string | null {
+/**
+ * Somebody, in the one line mail names them with: `Name <address>`, or whichever of the two there
+ * is. A message's writer, and the mailbox a message goes out from, which is what it goes out as.
+ */
+export function writerLine(
+  message: Pick<MessageDetailsDto, "sender" | "senderAddress">,
+): string | null {
   const { name, address } = writerOf(message);
   if (name !== null && address !== null) return `${name} <${address}>`;
   return address ?? name;

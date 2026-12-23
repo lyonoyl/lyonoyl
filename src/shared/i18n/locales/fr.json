@@ -32,7 +32,7 @@
   "account.couldNotSignIn": "Identification impossible",
   "account.couldNotSignInAgain": "Identification impossible",
   "account.displayName": "Nom affiché",
-  "account.displayNameHint": "Affiché à la place de l’adresse dans toutes les listes de comptes de Lyonoyl Mail. Facultatif",
+  "account.displayNameHint": "Lyonoyl Mail place ce nom à côté de votre adresse dans chaque message que vous envoyez depuis ce compte. Facultatif",
   "account.email": "Adresse e-mail",
   "account.encryption": "Chiffrement",
   "account.encryptionNone": "Aucun",

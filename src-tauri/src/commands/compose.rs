@@ -248,13 +248,14 @@ pub async fn send_message(
     let kept = message.kept.map(i64::from);
 
     let (sent, outgoing) = tauri::async_runtime::spawn_blocking(move || {
+        let mut outgoing = outgoing;
         let sent = being_written
             .hand_over(adapters::drafts(profile.clone()), &writing, kept, || {
                 SendMessage::new(
                     adapters::outbox(profile.clone()),
                     adapters::accounts(profile),
                 )
-                .execute(&account_id, &outgoing, &unique)
+                .execute(&account_id, &mut outgoing, &unique)
             })
             .map_err(CommandError::from);
         (sent, outgoing)
@@ -638,7 +639,11 @@ pub struct KeptDraftDto {
 pub struct SentHereDto {
     /// A row identifier, small enough for a JavaScript number — the same choice drafts make.
     pub id: u32,
+    /// The address it is from.
     pub sender: String,
+    /// The name it went out with beside that address, which is what the list shows for it, as it
+    /// shows for its copy: nothing for a mailbox with no name.
+    pub sender_name: Option<String>,
     pub to: Vec<String>,
     pub cc: Vec<String>,
     pub bcc: Vec<String>,
@@ -1075,6 +1080,7 @@ fn read(
     Ok(Outgoing {
         files,
         from: address(&message.from)?,
+        from_name: None,
         to: addresses(&message.to)?,
         cc: addresses(&message.cc)?,
         bcc: addresses(&message.bcc)?,
@@ -1132,6 +1138,7 @@ fn as_sent_dto(sent: crate::read_model::sent_here::SentHere) -> SentHereDto {
     SentHereDto {
         id: u32::try_from(sent.id).unwrap_or_default(),
         sender: sent.sender,
+        sender_name: sent.sender_name,
         to: sent.to,
         cc: sent.cc,
         bcc: sent.bcc,

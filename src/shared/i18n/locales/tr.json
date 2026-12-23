@@ -32,7 +32,7 @@
   "account.couldNotSignIn": "Oturum açılamadı",
   "account.couldNotSignInAgain": "Oturum açılamadı",
   "account.displayName": "Görünen ad",
-  "account.displayNameHint": "Lyonoyl Mail'in bu hesabı listelediği her yerde adres yerine görünür. İsteğe bağlı",
+  "account.displayNameHint": "Lyonoyl Mail, bu hesaptan gönderdiğiniz her iletide adresinizin yanına bu adı ekler. İsteğe bağlı",
   "account.email": "E-posta adresi",
   "account.encryption": "Şifreleme",
   "account.encryptionNone": "Yok",

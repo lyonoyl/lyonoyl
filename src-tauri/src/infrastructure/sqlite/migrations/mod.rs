@@ -795,6 +795,11 @@ fn profile_migrations() -> Migrations {
         // which is what every mailbox had before.
         Migration::up("ALTER TABLE mail_accounts ADD COLUMN signature TEXT NOT NULL DEFAULT '';")
             .down("ALTER TABLE mail_accounts DROP COLUMN signature;"),
+        // 032: the name a message in the outbox is signed with beside its address, as its mailbox
+        // had it when it was sent, so that the message and its copy in Sent carry the same one
+        // whenever each is written. None is none, which is what every message had before.
+        Migration::up("ALTER TABLE outbox ADD COLUMN sender_name TEXT;")
+            .down("ALTER TABLE outbox DROP COLUMN sender_name;"),
     ])
 }
 

@@ -32,7 +32,7 @@
   "account.couldNotSignIn": "Не удалось войти",
   "account.couldNotSignInAgain": "Не удалось войти",
   "account.displayName": "Отображаемое имя",
-  "account.displayNameHint": "Lyonoyl Mail показывает его вместо адреса во всех списках ящиков. Необязательно",
+  "account.displayNameHint": "Lyonoyl Mail указывает это имя рядом с вашим адресом в каждом письме, которое вы отправляете с этого ящика. Необязательно",
   "account.email": "Адрес электронной почты",
   "account.encryption": "Шифрование",
   "account.encryptionNone": "Без шифрования",

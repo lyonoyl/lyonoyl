@@ -784,6 +784,7 @@ mod tests {
                     .map(|(name, size)| (*a_file("", name, *size).file).clone())
                     .collect(),
                 from: EmailAddress::parse("zeta@example.com").expect("an address"),
+                from_name: None,
                 to: vec![EmailAddress::parse("kappa@example.net").expect("an address")],
                 cc: vec![EmailAddress::parse("sigma@example.org").expect("an address")],
                 bcc: vec![EmailAddress::parse("records@example.com").expect("an address")],

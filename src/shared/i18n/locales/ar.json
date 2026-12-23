@@ -32,7 +32,7 @@
   "account.couldNotSignIn": "تعذر تسجيل الدخول",
   "account.couldNotSignInAgain": "تعذر تسجيل الدخول",
   "account.displayName": "الاسم المعروض",
-  "account.displayNameHint": "يظهر بدلًا من عنوان البريد حيثما يعرض Lyonoyl Mail هذا الحساب في قائمة. اختياري",
+  "account.displayNameHint": "يضع Lyonoyl Mail هذا الاسم بجانب عنوان بريدك في كل رسالة ترسلها من هذا الحساب. اختياري",
   "account.email": "عنوان البريد الإلكتروني",
   "account.encryption": "التشفير",
   "account.encryptionNone": "بلا تشفير",

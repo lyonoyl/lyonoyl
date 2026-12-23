@@ -109,6 +109,7 @@ fn queued(profile: &TempProfile, message_id: &str, original: Option<Original>) -
     let message = Outgoing {
         files: Vec::new(),
         from: EmailAddress::parse("zeta@example.com").expect("an address"),
+        from_name: None,
         to: vec![EmailAddress::parse("kappa@example.net").expect("an address")],
         cc: Vec::new(),
         bcc: Vec::new(),

@@ -6,6 +6,7 @@ import { ScreenPane } from "@/app/ScreenPane";
 import { I18nProvider } from "@/shared/i18n";
 import type { CommandError } from "@/shared/ipc/generated/CommandError";
 import type { MailAccountSummaryDto } from "@/shared/ipc/generated/MailAccountSummaryDto";
+import { LONGEST_SENDER_NAME } from "@/entities/account";
 import { AccountSetup } from "./AccountSetup";
 import type { AccountStep } from "./useAccountSteps";
 
@@ -610,6 +611,14 @@ describe("An account signed in through the browser, on its own screen", () => {
     expect(name.readOnly).toBe(false);
     expect(screen.queryByLabelText(/Password/)).toBeNull();
     expect(screen.queryByText(/signs in with Google/)).toBeNull();
+  });
+
+  it("takes no longer a name than the messages it sends carry whole", async () => {
+    renderSignedIn();
+    const name = screen.getByLabelText("Display name") as HTMLInputElement;
+    await waitFor(() => expect(name.value).toBe("Zeta Quorin"));
+
+    expect(name.maxLength).toBe(LONGEST_SENDER_NAME);
   });
 
   it("saves the name typed and stays, with nothing left to save", async () => {

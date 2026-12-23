@@ -8,7 +8,11 @@ import {
   type FormEvent,
 } from "react";
 
-import { throughTheBrowser, type ThroughTheBrowser } from "@/entities/account";
+import {
+  LONGEST_SENDER_NAME,
+  throughTheBrowser,
+  type ThroughTheBrowser,
+} from "@/entities/account";
 import { groupOf } from "@/entities/group";
 import type { Mailbox } from "@/entities/mailbox";
 
@@ -611,6 +615,7 @@ export function AccountSetup({
             dir={typedDirection(draft.displayName)}
             aria-describedby="account-display-name-hint"
             autoComplete="name"
+            maxLength={LONGEST_SENDER_NAME}
             value={draft.displayName}
             onChange={(event) => edit("displayName")(event.target.value)}
           />

@@ -32,7 +32,7 @@
   "account.couldNotSignIn": "Tidak dapat login",
   "account.couldNotSignInAgain": "Tidak dapat login",
   "account.displayName": "Nama tampilan",
-  "account.displayNameHint": "Ditampilkan sebagai pengganti alamat email di mana pun Lyonoyl Mail mencantumkan akun ini. Opsional",
+  "account.displayNameHint": "Lyonoyl Mail mencantumkan nama ini di samping alamat email Anda di setiap pesan yang Anda kirim dari akun ini. Opsional",
   "account.email": "Alamat email",
   "account.encryption": "Enkripsi",
   "account.encryptionNone": "Tanpa enkripsi",

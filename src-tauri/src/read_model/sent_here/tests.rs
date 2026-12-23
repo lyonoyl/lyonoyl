@@ -3,7 +3,7 @@ use crate::infrastructure::fake_provider::SeededIndex;
 use crate::infrastructure::sqlite::outbox::SqliteOutbox;
 use crate::ports::outbox::{Outbox, WhyHeld};
 use lyonoyl_domain::message::FolderId;
-use lyonoyl_domain::outgoing::{EmailAddress, Outgoing, OutgoingFile, Subject};
+use lyonoyl_domain::outgoing::{EmailAddress, Outgoing, OutgoingFile, SenderName, Subject};
 
 /// An account with an inbox and a folder for sent mail, holding nothing yet.
 fn account(name: &str) -> SeededIndex {
@@ -20,6 +20,7 @@ fn address(value: &str) -> EmailAddress {
 fn message(subject: &str) -> Outgoing {
     Outgoing {
         from: address("zeta@example.com"),
+        from_name: None,
         to: vec![address("kappa@example.net")],
         cc: vec![address("sigma@example.org")],
         bcc: Vec::new(),
@@ -77,6 +78,7 @@ fn subjects(index: &SeededIndex) -> Vec<String> {
 fn a_message_no_server_has_taken_yet_is_shown_on_its_way_with_everything_it_carries() {
     let index = account("sent-here-whole");
     let mut message = message("About Tuesday");
+    message.from_name = SenderName::of("Zeta Quorin");
     message.bcc = vec![address("records@example.com")];
     message.body = "Shall we\nmeet   at noon?\n".to_owned();
     message.files = vec![
@@ -106,6 +108,7 @@ fn a_message_no_server_has_taken_yet_is_shown_on_its_way_with_everything_it_carr
         vec![SentHere {
             id,
             sender: "zeta@example.com".to_owned(),
+            sender_name: Some("Zeta Quorin".to_owned()),
             to: vec!["kappa@example.net".to_owned()],
             cc: vec!["sigma@example.org".to_owned()],
             bcc: vec!["records@example.com".to_owned()],
@@ -364,4 +367,21 @@ fn an_index_that_cannot_be_read_says_so_rather_than_that_no_copy_is_there() {
         copy_of(&index.pool, 1, "<any@example.com>"),
         Err(ReadModelError::Unavailable)
     );
+}
+
+#[test]
+fn a_message_from_a_mailbox_with_no_name_is_shown_by_its_address_alone() {
+    // What its copy shows too: it went out with no name beside the address.
+    let index = account("sent-here-unnamed");
+    written_from(
+        &index,
+        "acc-1",
+        "<unnamed@example.com>",
+        &message("Unnamed"),
+    );
+
+    let shown = shown(&index);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].sender, "zeta@example.com");
+    assert_eq!(shown[0].sender_name, None);
 }

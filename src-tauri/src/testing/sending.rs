@@ -203,12 +203,17 @@ fn on_the_server(arguments: &[&str]) -> String {
 
 /// The numbers of the messages in an inbox that carry this name, as the server has them now.
 fn carrying(recipient: &str, message_id: &str) -> Vec<Uid> {
+    carrying_in(recipient, "INBOX", message_id)
+}
+
+/// The same, in any folder of the mailbox.
+fn carrying_in(owner: &str, folder: &str, message_id: &str) -> Vec<Uid> {
     let listing = on_the_server(&[
         "search",
         "-u",
-        recipient,
+        owner,
         "mailbox",
-        "INBOX",
+        folder,
         "HEADER",
         "Message-ID",
         message_id,
@@ -243,26 +248,31 @@ fn arrival(recipient: &str, message_id: &str) -> Uid {
 /// Through the production adapter rather than through `doveadm`: the claim is that the recipient
 /// can read it, and the recipient reads over IMAP.
 fn read_by(recipient: &str, uid: Uid) -> Vec<u8> {
-    let reader = development_account("reader", recipient);
+    read_in(recipient, "INBOX", uid)
+}
+
+/// The same, in any folder of the mailbox, as its owner's own login reads it.
+fn read_in(owner: &str, folder: &str, uid: Uid) -> Vec<u8> {
+    let reader = development_account("reader", owner);
 
     ImapProvider::new(
         imap_account(&reader, &password(PASSWORD)),
         runtime().handle().clone(),
     )
     .expect("the provider builds")
-    .whole_message("INBOX", generation_of(recipient), uid)
-    .expect("the recipient reads the message")
+    .whole_message(folder, generation_in(owner, folder), uid)
+    .expect("the owner reads the message")
 }
 
-/// The generation the numbers in a recipient's inbox count in, as the server has it now.
-fn generation_of(recipient: &str) -> UidValidity {
+/// The generation the numbers in a folder count in, as the server has it now.
+fn generation_in(owner: &str, folder: &str) -> UidValidity {
     // One line: the mailbox, then `uidvalidity=` and the number.
-    on_the_server(&["mailbox", "status", "-u", recipient, "uidvalidity", "INBOX"])
+    on_the_server(&["mailbox", "status", "-u", owner, "uidvalidity", folder])
         .split_whitespace()
         .find_map(|word| word.strip_prefix("uidvalidity="))
         .and_then(|number| number.parse::<u32>().ok())
         .and_then(|number| UidValidity::new(number).ok())
-        .unwrap_or_else(|| panic!("the server states no generation for {recipient}'s inbox"))
+        .unwrap_or_else(|| panic!("the server states no generation for {owner}'s {folder}"))
 }
 
 /// Takes a test's own messages out again, so the inboxes it uses do not grow run after run.
@@ -298,6 +308,7 @@ fn received_headers(raw: &[u8]) -> Vec<String> {
 fn written_by_zeta(to: &[&str], bcc: &[&str], subject: &str) -> Outgoing {
     Outgoing {
         from: address("zeta@example.com"),
+        from_name: None,
         to: to.iter().map(|one| address(one)).collect(),
         cc: Vec::new(),
         bcc: bcc.iter().map(|one| address(one)).collect(),
@@ -460,12 +471,12 @@ fn a_message_written_down_in_the_outbox_is_handed_over_once_and_arrives() {
 
     // Written down the way the composer's command writes it: through the use case, into the
     // profile, under a name decided before anything is sent.
-    let message = written_by_zeta(&["kappa@example.net"], &[], "From the outbox");
+    let mut message = written_by_zeta(&["kappa@example.net"], &[], "From the outbox");
     let message_id = SendMessage::new(
         SqliteOutbox::new(profile.pool.clone()),
         SqliteAccountRepository::new(profile.pool.clone()),
     )
-    .execute("acc-zeta", &message, &unique())
+    .execute("acc-zeta", &mut message, &unique())
     .expect("the message is written down");
 
     let deliver = || -> Delivered {
@@ -525,6 +536,109 @@ fn a_message_written_down_in_the_outbox_is_handed_over_once_and_arrives() {
     remove("kappa@example.net", &message_id);
 }
 
+/// Who a message says it is from, read back as a mail program reads it: name and address.
+fn signed_by(raw: &[u8]) -> (Option<String>, Option<String>) {
+    let parsed = mail_parser::MessageParser::default()
+        .parse(raw)
+        .expect("a message");
+    let from = parsed
+        .from()
+        .and_then(|from| from.first())
+        .expect("it says who it is from");
+    (
+        from.name().map(str::to_owned),
+        from.address().map(str::to_owned),
+    )
+}
+
+#[test]
+fn a_message_from_a_named_mailbox_arrives_and_is_filed_in_sent_under_that_name() {
+    if !server_is_running() {
+        eprintln!("the development mail server is not running; skipping");
+        return;
+    }
+
+    // An address of its own, so its folder for sent mail holds this test's copy and nothing else,
+    // and a name a server has to carry encoded: the cast written in another script.
+    let user = format!("{}@example.com", unique());
+    let name = "Ζήτα Κουόριν";
+    let account = development_account("acc-named", &user).named(name);
+    let profile = Profile::new("named-live");
+    SqliteAccountRepository::new(profile.pool.clone())
+        .save(&account)
+        .expect("the account is stored");
+
+    // Written down the way the composer's command writes it, and through the outbox from there:
+    // the name goes on in the use case, is kept in the profile, and is written into both copies.
+    let mut message = written_by_zeta(&["kappa@example.net"], &[], "Signed with a name");
+    message.from = address(&user);
+    let message_id = SendMessage::new(
+        SqliteOutbox::new(profile.pool.clone()),
+        SqliteAccountRepository::new(profile.pool.clone()),
+    )
+    .execute("acc-named", &mut message, &unique())
+    .expect("the message is written down");
+
+    let deliver = || -> Delivered {
+        DeliverOutbox::new(
+            SqliteOutbox::new(profile.pool.clone()),
+            submission_for(&account, password(PASSWORD)),
+            ImapMailActions::new(
+                imap_account(&account, &password(PASSWORD)),
+                runtime().handle().clone(),
+            )
+            .expect("the acting connection builds"),
+            SqliteDrafts::new(profile.pool.clone()),
+        )
+        .execute("acc-named")
+        .expect("the round runs")
+    };
+    assert_eq!(deliver().sent, 1);
+    // Taken longer ago than a copy the server files itself is looked for.
+    profile
+        .pool
+        .get()
+        .expect("a connection")
+        .execute("UPDATE outbox SET accepted_at = unixepoch() - 61", [])
+        .expect("the clock moves on");
+    let filing = deliver();
+    assert_eq!(filing.filed, 1, "{filing:?}");
+
+    let arrived = read_by(
+        "kappa@example.net",
+        arrival("kappa@example.net", &message_id),
+    );
+    assert_eq!(
+        signed_by(&arrived),
+        (Some(name.to_owned()), Some(user.clone())),
+        "the message arrived signed differently"
+    );
+    let in_sent = carrying_in(&user, "Sent", &message_id);
+    assert_eq!(
+        in_sent.len(),
+        1,
+        "{message_id} is in Sent {} times",
+        in_sent.len()
+    );
+    assert_eq!(
+        signed_by(&read_in(&user, "Sent", in_sent[0])),
+        (Some(name.to_owned()), Some(user.clone())),
+        "the copy in Sent is signed differently from the message that went out"
+    );
+
+    remove("kappa@example.net", &message_id);
+    on_the_server(&[
+        "expunge",
+        "-u",
+        &user,
+        "mailbox",
+        "Sent",
+        "HEADER",
+        "Message-ID",
+        &message_id,
+    ]);
+}
+
 #[test]
 fn a_password_the_server_refuses_is_said_once_and_the_message_waits_for_a_person() {
     if !server_is_running() {
@@ -549,12 +663,12 @@ fn a_password_the_server_refuses_is_said_once_and_the_message_waits_for_a_person
         .save(&zeta)
         .expect("the account is stored");
 
-    let message = written_by_zeta(&["kappa@example.net"], &[], "Held for a person");
+    let mut message = written_by_zeta(&["kappa@example.net"], &[], "Held for a person");
     let message_id = SendMessage::new(
         SqliteOutbox::new(profile.pool.clone()),
         SqliteAccountRepository::new(profile.pool.clone()),
     )
-    .execute("acc-zeta", &message, &unique())
+    .execute("acc-zeta", &mut message, &unique())
     .expect("the message is written down");
 
     let round = DeliverOutbox::new(
@@ -705,12 +819,12 @@ fn a_message_a_round_took_and_never_finished_is_given_back_once_and_never_sent_a
         .save(&zeta)
         .expect("the account is stored");
 
-    let message = written_by_zeta(&["kappa@example.net"], &[], "Taken and never finished");
+    let mut message = written_by_zeta(&["kappa@example.net"], &[], "Taken and never finished");
     SendMessage::new(
         SqliteOutbox::new(profile.pool.clone()),
         SqliteAccountRepository::new(profile.pool.clone()),
     )
-    .execute("acc-zeta", &message, &unique())
+    .execute("acc-zeta", &mut message, &unique())
     .expect("the message is written down");
 
     let outbox = SqliteOutbox::new(profile.pool.clone());
@@ -801,12 +915,13 @@ fn every_message_the_outbox_will_not_try_again_is_left_in_its_draft_and_nowhere_
         SqliteAccountRepository::new(profile.pool.clone())
             .save(&zeta)
             .expect("the account is stored");
-        let message = written_by_zeta(&["kappa@example.net"], &["sigma@example.org"], "Not going");
+        let mut message =
+            written_by_zeta(&["kappa@example.net"], &["sigma@example.org"], "Not going");
         SendMessage::new(
             SqliteOutbox::new(profile.pool.clone()),
             SqliteAccountRepository::new(profile.pool.clone()),
         )
-        .execute("acc-zeta", &message, &unique())
+        .execute("acc-zeta", &mut message, &unique())
         .expect("the message is written down");
         // Past every wait the outbox gives a server it could not reach.
         profile
@@ -875,7 +990,7 @@ fn a_message_given_back_by_a_round_that_then_stopped_comes_back_once_with_its_fi
     SqliteAccountRepository::new(profile.pool.clone())
         .save(&zeta)
         .expect("the account is stored");
-    let write_down = |message: &Outgoing| {
+    let write_down = |message: &mut Outgoing| {
         SendMessage::new(
             SqliteOutbox::new(profile.pool.clone()),
             SqliteAccountRepository::new(profile.pool.clone()),
@@ -883,12 +998,12 @@ fn a_message_given_back_by_a_round_that_then_stopped_comes_back_once_with_its_fi
         .execute("acc-zeta", message, &unique())
         .expect("the message is written down")
     };
-    let message = written_by_zeta(&["kappa@example.net"], &[], "Given back, then stopped");
-    write_down(&message);
+    let mut message = written_by_zeta(&["kappa@example.net"], &[], "Given back, then stopped");
+    write_down(&mut message);
     let outbox = SqliteOutbox::new(profile.pool.clone());
     let id = outbox.ready("acc-zeta", 10).expect("readable")[0].id;
     assert_eq!(outbox.claim(id), Ok(true), "the round that stopped took it");
-    write_down(&written_by_zeta(
+    write_down(&mut written_by_zeta(
         &["kappa@example.net"],
         &[],
         "Waiting behind it",
@@ -974,7 +1089,7 @@ fn a_held_message_that_names_its_draft_goes_with_the_next_round_and_one_that_nam
         )
         .execute(
             "acc-zeta",
-            &written_by_zeta(&["kappa@example.net"], &["sigma@example.org"], subject),
+            &mut written_by_zeta(&["kappa@example.net"], &["sigma@example.org"], subject),
             &unique(),
         )
         .expect("the message is written down");
@@ -1067,7 +1182,7 @@ fn a_message_sent_from_a_draft_carries_its_files_and_leaves_none_of_them_behind(
         opened.hold_kept(token.clone(), one.kept_as, one.file);
         tokens.push(token);
     }
-    let message = Outgoing {
+    let mut message = Outgoing {
         files: opened.take(&tokens).expect("the draft's files are held"),
         ..written.clone()
     };
@@ -1075,7 +1190,7 @@ fn a_message_sent_from_a_draft_carries_its_files_and_leaves_none_of_them_behind(
         SqliteOutbox::new(profile.pool.clone()),
         SqliteAccountRepository::new(profile.pool.clone()),
     )
-    .execute("acc-zeta", &message, &unique())
+    .execute("acc-zeta", &mut message, &unique())
     .expect("the message is written down");
     drafts.discard(draft_id).expect("the draft is let go");
 
@@ -1165,7 +1280,7 @@ fn sent_a_while_ago_each(profile: &Profile, subjects: &[&str]) -> Vec<String> {
                 SqliteOutbox::new(profile.pool.clone()),
                 SqliteAccountRepository::new(profile.pool.clone()),
             )
-            .execute("acc-zeta", &message, &unique())
+            .execute("acc-zeta", &mut message, &unique())
             .expect("the message is written down")
         })
         .collect();
@@ -1422,7 +1537,7 @@ fn a_message_filed_before_a_round_is_kept_until_the_account_is_read_back() {
     )
     .execute(
         "acc-zeta",
-        &written_by_zeta(&["kappa@example.net"], &[], "Still to be filed"),
+        &mut written_by_zeta(&["kappa@example.net"], &[], "Still to be filed"),
         &unique(),
     )
     .expect("the message is written down");
@@ -1530,7 +1645,7 @@ fn a_sent_message_is_let_go_once_its_copy_is_in_sent_and_read_back_on_the_develo
             SqliteOutbox::new(profile.pool.clone()),
             SqliteAccountRepository::new(profile.pool.clone()),
         )
-        .execute("acc-filing", &message, &unique())
+        .execute("acc-filing", &mut message, &unique())
         .expect("the message is written down");
         (message_id, message)
     };

@@ -32,7 +32,7 @@ The release signs in to Google. A copy built from source does so only when it is
 
 ### With another mail server
 
-1. Type your **Email address** and **Password**. **Display name** is optional: Lyonoyl Mail shows it in place of the address wherever it lists the mailbox.
+1. Type your **Email address** and **Password**. **Display name** is optional: Lyonoyl Mail puts it next to your address on every message you send from this mailbox.
 2. Press **Continue**. Lyonoyl Mail looks up the server settings: it knows those of common providers, and for any other address it asks the domain in the address, at the two places a domain may publish them, and nobody else. When it finds them, it connects and adds the mailbox.
 3. When it cannot find them, it shows **Connection details**. Fill in **Incoming mail (IMAP)** and **Outgoing mail (SMTP)** from your provider's help pages, then press **Check connection** and **Add account**. **Same servers as** copies the servers of a mailbox you already added, and a blank sending server adds the mailbox for reading only.
 

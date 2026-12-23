@@ -195,6 +195,58 @@ impl std::fmt::Debug for Subject {
     }
 }
 
+/// The most characters of a name written beside a sender's address.
+///
+/// More than any person's name needs, and few enough that the `From:` line holding it stays within
+/// the 998 characters RFC 5322 allows a line, encoded and beside the longest address this build
+/// accepts, whatever script the name is written in. The fields a name is typed into take no more.
+pub const LONGEST_SENDER_NAME: usize = 128;
+
+/// The name a message is signed with, beside its sender's address.
+///
+/// Its mailbox's own name, as the person typed it or as their provider gave it, written into the
+/// `From:` line everybody the message goes to reads. Mended rather than refused, because what is at
+/// stake is a label and not where the message goes, and the person was told the name goes with
+/// every message: a control character becomes a space, since a line break inside a header ends it
+/// there and starts another and a NUL cuts it short on some servers, and a name longer than
+/// [`LONGEST_SENDER_NAME`] keeps that many characters. A name of nothing but spaces is no name.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SenderName(String);
+
+impl SenderName {
+    /// The name as a header can carry it, without the spaces around it, or nothing for a mailbox
+    /// with no name.
+    pub fn of(value: &str) -> Option<Self> {
+        let written: String = value
+            .trim()
+            .chars()
+            .map(|character| match character.is_control() {
+                true => ' ',
+                false => character,
+            })
+            .take(LONGEST_SENDER_NAME)
+            .collect();
+        let written = written.trim();
+
+        (!written.is_empty()).then(|| Self(written.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Prints nothing of what it holds: it is somebody's name.
+impl std::fmt::Debug for SenderName {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "SenderName({} characters)",
+            self.0.chars().count()
+        )
+    }
+}
+
 /// The name a message is known by, made here rather than by whatever sends it.
 ///
 /// The domain comes from the sender's address and never from the machine. A `Message-ID` built
@@ -305,6 +357,9 @@ impl InThread {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outgoing {
     pub from: EmailAddress,
+    /// The name it is signed with beside `from`: its mailbox's own, or nothing for a mailbox with
+    /// none.
+    pub from_name: Option<SenderName>,
     pub to: Vec<EmailAddress>,
     pub cc: Vec<EmailAddress>,
     pub bcc: Vec<EmailAddress>,
@@ -684,6 +739,7 @@ mod tests {
         Outgoing {
             files: Vec::new(),
             from: address("zeta@example.com"),
+            from_name: None,
             to,
             cc,
             bcc,
@@ -906,6 +962,7 @@ mod where_a_reply_belongs {
         Outgoing {
             files: Vec::new(),
             from: EmailAddress::parse("zeta@example.com").expect("an address"),
+            from_name: None,
             to: vec![EmailAddress::parse("kappa@example.net").expect("an address")],
             cc: Vec::new(),
             bcc: Vec::new(),
@@ -1058,5 +1115,77 @@ mod what_a_message_is_called {
         // A subject is what somebody wrote about.
         let subject = Subject::parse("Divorce papers").expect("a subject");
         assert_eq!(format!("{subject:?}"), "Subject(14 characters)");
+    }
+}
+
+#[cfg(test)]
+mod who_a_message_is_signed_by {
+    use super::*;
+
+    #[test]
+    fn a_name_is_kept_as_it_was_given_without_the_spaces_around_it() {
+        let name = SenderName::of("  Zeta Quorin  ").expect("a name");
+        assert_eq!(name.as_str(), "Zeta Quorin");
+    }
+
+    #[test]
+    fn a_name_in_another_script_is_kept_whole() {
+        let name = SenderName::of("Ζήτα Κουόριν").expect("a name");
+        assert_eq!(name.as_str(), "Ζήτα Κουόριν");
+    }
+
+    #[test]
+    fn a_mailbox_with_no_name_signs_with_none() {
+        // A name of nothing but spaces is what an emptied field leaves, and signing with it would
+        // write a blank name in front of the address.
+        assert_eq!(SenderName::of(""), None);
+        assert_eq!(SenderName::of("   "), None);
+        assert_eq!(SenderName::of("\t\r\n"), None);
+    }
+
+    #[test]
+    fn a_line_break_in_a_name_goes_as_a_space_and_starts_no_second_header() {
+        let name = SenderName::of("Zeta\r\nBcc: kappa@example.net").expect("a name");
+        assert_eq!(name.as_str(), "Zeta  Bcc: kappa@example.net");
+        assert!(!name.as_str().contains(['\r', '\n']));
+    }
+
+    #[test]
+    fn every_control_character_goes_as_a_space() {
+        // Not only CR and LF: NUL cuts a header short on some servers, and the rest have no
+        // business in a name.
+        for control in ['\0', '\t', '\u{7}', '\u{1b}', '\u{7f}', '\u{85}', '\u{9f}'] {
+            let name = SenderName::of(&format!("Zeta{control}Quorin")).expect("a name");
+            assert_eq!(name.as_str(), "Zeta Quorin", "{:?}", control);
+        }
+    }
+
+    #[test]
+    fn a_name_longer_than_a_header_carries_keeps_its_first_characters() {
+        // Counted in characters, not bytes: cut by bytes, a name in another script would end
+        // inside a letter.
+        let longest = "Ζ".repeat(LONGEST_SENDER_NAME);
+        assert_eq!(
+            SenderName::of(&longest).expect("a name").as_str(),
+            longest,
+            "a name of the longest length lost a character"
+        );
+        let longer = format!("{longest}ήτα");
+        assert_eq!(SenderName::of(&longer).expect("a name").as_str(), longest);
+    }
+
+    #[test]
+    fn a_name_cut_short_leaves_no_space_at_its_end() {
+        let cut_at_a_space = format!("{} Quorin", "a".repeat(LONGEST_SENDER_NAME - 1));
+        assert_eq!(
+            SenderName::of(&cut_at_a_space).expect("a name").as_str(),
+            "a".repeat(LONGEST_SENDER_NAME - 1)
+        );
+    }
+
+    #[test]
+    fn what_it_holds_stays_out_of_a_log() {
+        let name = SenderName::of("Zeta Quorin").expect("a name");
+        assert_eq!(format!("{name:?}"), "SenderName(11 characters)");
     }
 }

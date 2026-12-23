@@ -7,6 +7,7 @@ import { ScreenPane } from "@/app/ScreenPane";
 import { I18nProvider, LANGUAGES } from "@/shared/i18n";
 import { secretStoreName } from "@/shared/platform";
 import type { CommandError } from "@/shared/ipc/generated/CommandError";
+import { LONGEST_SENDER_NAME } from "@/entities/account";
 import { AccountSetup } from "./AccountSetup";
 import type { AccountStep } from "./useAccountSteps";
 
@@ -325,6 +326,14 @@ describe("AccountSetup", () => {
 
     fireEvent.click(button("Close this screen"));
     expect(onCancel).toHaveBeenCalled();
+  });
+
+  it("takes no longer a name than the messages the mailbox sends carry whole", () => {
+    renderForm();
+
+    expect(
+      (screen.getByLabelText(/^Display name$/) as HTMLInputElement).maxLength,
+    ).toBe(LONGEST_SENDER_NAME);
   });
 
   it("sends what was typed and reports the account that came back", async () => {
@@ -1074,6 +1083,14 @@ describe("AccountSetup, the two screens of adding one", () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByText(new RegExp(named, "i"))).toBeNull();
+  });
+
+  it("takes no longer a name than the messages the mailbox sends carry whole", () => {
+    renderFlow();
+
+    expect(
+      (screen.getByLabelText(/^Display name$/) as HTMLInputElement).maxLength,
+    ).toBe(LONGEST_SENDER_NAME);
   });
 
   it("asks for three things and nothing else", () => {

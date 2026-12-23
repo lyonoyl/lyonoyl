@@ -33,13 +33,20 @@ function rustSources(directory: string): string[] {
 }
 const rust = [...rustSources("src-tauri/src"), ...rustSources("crates")];
 
+/**
+ * Every test function in those sources, by name: the first function within 300 characters of a test
+ * attribute. Read once, in one pass over each source: a search of every source for every name the
+ * document lists runs past the time a test is given while the rest of the suite runs beside it.
+ */
+const rustTests = new Set(
+  rust.flatMap((source) =>
+    Array.from(source.matchAll(/#\[(?:tokio::)?test\b[\s\S]{0,300}?\bfn (\w+)\s*\(/g), (found) => found[1]),
+  ),
+);
+
 /** A test function by that name, under a test attribute. */
 function isATest(name: string): boolean {
-  const declared = new RegExp(`fn ${name}\\s*\\(`);
-  return rust.some((source) => {
-    const at = source.search(declared);
-    return at >= 0 && /#\[(?:tokio::)?test\b/.test(source.slice(Math.max(0, at - 300), at));
-  });
+  return rustTests.has(name);
 }
 
 describe("the defenses document", () => {

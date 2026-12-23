@@ -484,7 +484,7 @@ function SentHere({
                     // one column.
                     className="w-40 shrink-0 truncate text-xs text-muted-foreground"
                   >
-                    {one.sender}
+                    {one.senderName?.trim() || one.sender}
                   </span>
                   <span dir="auto" className="flex-1 truncate text-xs">
                     {subject}
@@ -498,7 +498,7 @@ function SentHere({
                       dir="auto"
                       className="min-w-0 flex-1 truncate text-[0.8125rem] leading-tight font-medium text-foreground/70"
                     >
-                      {one.sender}
+                      {one.senderName?.trim() || one.sender}
                     </span>
                     {when}
                   </span>

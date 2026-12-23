@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -61,6 +62,7 @@ function sentFromHere(
   return {
     id,
     sender: "zeta@example.com",
+    senderName: null,
     to: ["kappa@example.net"],
     cc: [],
     bcc: [],
@@ -291,6 +293,30 @@ describe("the folder for sent mail", () => {
     // Faint, as a row on its way anywhere is in the list below.
     expect(row.className).toContain("opacity-40");
     expect(screen.queryByText("This folder is empty")).toBeNull();
+  });
+
+  it("names a message by the name it went out with, as its copy will be named, in either density", async () => {
+    for (const density of ["comfortable", "compact"] as const) {
+      sent.mockResolvedValue([
+        { ...sentFromHere(4, "About Tuesday", true), senderName: "Zeta Quorin" },
+      ]);
+      show({ density });
+
+      const row = (await screen.findByText("About Tuesday")).closest("button")!;
+      expect(within(row).getByText("Zeta Quorin")).toBeTruthy();
+      expect(within(row).queryByText("zeta@example.com")).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("names a message from a mailbox with no name by its address", async () => {
+    sent.mockResolvedValue([
+      { ...sentFromHere(4, "About Tuesday", true), senderName: "   " },
+    ]);
+    show();
+
+    const row = (await screen.findByText("About Tuesday")).closest("button")!;
+    expect(within(row).getByText("zeta@example.com")).toBeTruthy();
   });
 
   it("shows a message a server took with its date, as its copy will be shown", async () => {

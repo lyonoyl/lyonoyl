@@ -32,7 +32,7 @@
   "account.couldNotSignIn": "Anmeldung fehlgeschlagen",
   "account.couldNotSignInAgain": "Anmeldung fehlgeschlagen",
   "account.displayName": "Anzeigename",
-  "account.displayNameHint": "Erscheint statt der Adresse überall, wo Lyonoyl Mail dieses Postfach auflistet. Optional",
+  "account.displayNameHint": "Lyonoyl Mail setzt diesen Namen in jeder Nachricht, die Sie von diesem Postfach aus senden, neben Ihre Adresse. Optional",
   "account.email": "E-Mail-Adresse",
   "account.encryption": "Verschlüsselung",
   "account.encryptionNone": "Keine",
