@@ -7,11 +7,13 @@ use thiserror::Error;
 /// Telling the operating system that something happened.
 ///
 /// One method, two strings, and what may be done from the notice itself, because that is the whole
-/// of what a notification has room for. What goes in them is decided one level up, by
-/// [`AnnounceMail`], against what the person asked a notice to say — so this trait neither knows
-/// nor can be told which parts of a message reached it, and an adapter cannot add one.
+/// of what a notification has room for. What goes in them is decided one level up — by
+/// [`AnnounceMail`], against what the person asked a notice to say, and by [`TellOfAnUpdate`] — so
+/// this trait neither knows nor can be told which parts of a message reached it, and an adapter
+/// cannot add one.
 ///
 /// [`AnnounceMail`]: crate::application::announce_mail::AnnounceMail
+/// [`TellOfAnUpdate`]: crate::application::tell_of_an_update::TellOfAnUpdate
 pub trait Notifier: Send + Sync {
     fn show(&self, notice: &Notice) -> Result<(), NotifyError>;
 }
@@ -29,18 +31,25 @@ pub struct Notice {
     pub title: String,
     /// One sentence, handed over from the interface catalogue in the language the person chose.
     pub body: String,
-    /// What may be done from the notice to the one message it names, or nothing where it names
-    /// none: a notice standing for several messages names the newest, and its buttons act on that
-    /// one and no other.
+    /// What may be done from the notice itself, or nothing.
     pub offers: Option<Offers>,
 }
 
-/// The message a notice names, and where its buttons may put it.
+/// What a notice's buttons do.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Offers {
-    pub about: OperationTarget,
-    /// Never empty: a notice with nothing to offer carries no `Offers` at all.
-    pub each: Vec<Offer>,
+pub enum Offers {
+    /// What may be done to the one message a notice names: a notice standing for several messages
+    /// names the newest, and its buttons act on that one and no other.
+    ForAMessage {
+        about: OperationTarget,
+        /// Never empty: a notice with nothing to offer carries no `Offers` at all.
+        each: Vec<Offer>,
+    },
+    /// Installing the newer version a notice says is out, as the sidebar's strip installs it.
+    ToInstall {
+        /// What the button says, handed over from the interface catalogue.
+        said: String,
+    },
 }
 
 /// One button.

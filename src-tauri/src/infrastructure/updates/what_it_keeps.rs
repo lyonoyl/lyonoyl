@@ -1,10 +1,13 @@
-//! What the updater keeps on this machine between runs: when this copy last looked, what changed in
-//! the version it put in place until somebody has read it, and the folder a version waits in.
+//! What the updater keeps on this machine between runs: when this copy last looked, which version a
+//! notice last said is out, what changed in the version it put in place until somebody has read it,
+//! and the folder a version waits in.
 //!
 //! About the update mechanism rather than about anything a person chose, so none of it belongs in
 //! the settings they can see.
 
 use std::path::{Path, PathBuf};
+
+use lyonoyl_domain::version::Version;
 
 use crate::ports::updates::{Notes, UpdateError};
 
@@ -75,6 +78,20 @@ pub(super) fn when_it_last_looked(beside: &Path) -> Option<u64> {
 pub(super) fn remember_it_looked(beside: &Path, now: u64) {
     if let Ok(waiting) = the_folder(beside) {
         let _ = std::fs::write(waiting.join("last-looked"), now.to_string());
+    }
+}
+
+/// The latest version a notice said is out. Anything that does not read as a version is no mark at
+/// all, which tells of the next version once more rather than never.
+pub(super) fn last_told(beside: &Path) -> Option<Version> {
+    let at = the_folder(beside).ok()?.join("last-told");
+    Version::parse(std::fs::read_to_string(at).ok()?.trim()).ok()
+}
+
+/// Written down once a notice has said a version is out.
+pub(super) fn remember_told(beside: &Path, version: Version) {
+    if let Ok(waiting) = the_folder(beside) {
+        let _ = std::fs::write(waiting.join("last-told"), version.to_string());
     }
 }
 
@@ -157,6 +174,47 @@ mod tests {
         assert_eq!(when_it_last_looked(&given), None);
         remember_it_looked(&given, 1_700_000_000);
         assert_eq!(when_it_last_looked(&given), Some(1_700_000_000));
+
+        std::fs::remove_dir_all(&given).ok();
+    }
+
+    /// The version a notice last said is out comes back as it was written, the latest written
+    /// standing, and is nothing before any was.
+    #[test]
+    fn the_version_last_told_comes_back_as_it_was_written() {
+        let given = a_place("told");
+        let version = |written: &str| Version::parse(written).expect("a version");
+
+        assert_eq!(last_told(&given), None);
+        remember_told(&given, version("1.2.0"));
+        assert_eq!(last_told(&given), Some(version("1.2.0")));
+        remember_told(&given, version("1.10.3"));
+        assert_eq!(last_told(&given), Some(version("1.10.3")));
+
+        std::fs::remove_dir_all(&given).ok();
+    }
+
+    /// A mark that does not read as a version is no mark: the next version is told of once more
+    /// rather than never.
+    #[test]
+    fn a_mark_that_is_not_a_version_is_none() {
+        let given = a_place("told-not-a-version");
+        let waiting = the_folder(&given).expect("somewhere to keep it");
+
+        for written in [
+            "",
+            "1.2",
+            "1.2.0-beta",
+            "01.2.0",
+            "not a version",
+            "1.2.0\n1.3.0",
+        ] {
+            std::fs::write(waiting.join("last-told"), written).expect("written");
+            assert_eq!(last_told(&given), None, "{written:?}");
+        }
+        // The line end a file usually carries is not part of what was written.
+        std::fs::write(waiting.join("last-told"), "1.2.0\n").expect("written");
+        assert_eq!(last_told(&given), Version::parse("1.2.0").ok());
 
         std::fs::remove_dir_all(&given).ok();
     }

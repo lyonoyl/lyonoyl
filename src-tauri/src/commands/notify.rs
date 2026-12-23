@@ -44,7 +44,7 @@ pub async fn set_notification_words(
 }
 
 /// The words as a notification may carry them, or a refusal.
-fn carried(said: &str) -> Result<String, CommandError> {
+pub(crate) fn carried(said: &str) -> Result<String, CommandError> {
     let said = said.trim();
 
     if said.is_empty() || said.chars().count() > AT_MOST {

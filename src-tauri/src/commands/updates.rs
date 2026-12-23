@@ -9,11 +9,15 @@ use serde::Serialize;
 use tauri::Emitter;
 use ts_rs::TS;
 
+use lyonoyl_domain::version::Version;
+
 use crate::application::error::UseCaseError;
 use crate::application::settings::GetPreferences;
+use crate::application::tell_of_an_update::{TellOfAnUpdate, UpdateWords};
 use crate::application::updating::{seconds_now, InstallTheUpdate, LookForAnUpdate};
 use crate::bootstrap::adapters;
 use crate::commands::error::{CommandError, ErrorCode};
+use crate::commands::notify::carried;
 use crate::infrastructure::updates::asking_the_project::{
     this_build_can_be_updated, AskingTheProject,
 };
@@ -99,6 +103,10 @@ pub const COMING: &str = "update:coming";
 /// for however long the unpacking takes is a bar that has stopped meaning anything.
 pub const PUTTING: &str = "update:putting";
 
+/// And the one that says somebody pressed *Install* on a notice saying a newer version is out: the
+/// strip starts the download its own *Install* starts, so there is one way an update goes in.
+pub const FROM_A_NOTICE: &str = "update:install-from-a-notice";
+
 /// Whether a newer version is out.
 ///
 /// Asked two ways and the difference matters. On a timer it is silent: a machine that is offline
@@ -146,6 +154,75 @@ pub async fn look_for_an_update(
     .await
     .map_err(|_| CommandError::new(ErrorCode::Internal, "The update check could not be run."))?
     .map_err(CommandError::from)
+}
+
+/// Tells somebody outside the window that a newer version is out, where that is worth it.
+///
+/// Asked by the window when its strip takes a version this copy found looking on its own, with the
+/// notice's words in the language the window shows: the sentence, with the version in it, and what
+/// the button says. Whether anybody is told is the use case's answer, and every answer is silence to
+/// the window, which has nothing to do differently either way.
+#[tauri::command]
+pub async fn tell_of_an_update(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    version: String,
+    out: String,
+    install: String,
+) -> Result<(), CommandError> {
+    let (version, words) = what_a_notice_is_asked_to_say(&version, &out, &install)?;
+
+    // A copy nothing updates is told of nothing, as it looks for nothing.
+    if !this_build_can_be_updated() {
+        return Ok(());
+    }
+
+    // Storage that will not open says nothing was agreed to, and nobody is told: the careful side.
+    let Ok(profile) = state.storage.profile() else {
+        return Ok(());
+    };
+
+    let project = the_project(&app)?;
+    let attention = state.attention.clone();
+    let notifier = crate::bootstrap::updates::the_notifier(&app);
+    let product = app.config().product_name.clone().unwrap_or_default();
+    let running = Version::parse(env!("CARGO_PKG_VERSION")).map_err(|_| {
+        CommandError::new(ErrorCode::Internal, "This version is not three numbers.")
+    })?;
+
+    tauri::async_runtime::spawn_blocking(move || {
+        // Silence and a notice the system refused end the same way: nothing for the window to say.
+        let _ = TellOfAnUpdate::new(
+            adapters::preferences(profile),
+            attention,
+            notifier,
+            project,
+            product,
+            running,
+        )
+        .execute(version, &words);
+    })
+    .await
+    .map_err(|_| CommandError::new(ErrorCode::Internal, "The notice could not be decided on."))
+}
+
+/// The version a notice is asked to tell of and its words, or a refusal: three numbers, and each of
+/// the words one short line a notification can carry.
+fn what_a_notice_is_asked_to_say(
+    version: &str,
+    out: &str,
+    install: &str,
+) -> Result<(Version, UpdateWords), CommandError> {
+    let version = Version::parse(version)
+        .map_err(|_| CommandError::new(ErrorCode::InvalidRequest, "That is not a version."))?;
+
+    Ok((
+        version,
+        UpdateWords {
+            out: carried(out)?,
+            install: carried(install)?,
+        },
+    ))
 }
 
 /// Brings the offered version down, verifies it, and puts it in place.
@@ -234,4 +311,44 @@ pub async fn restart_into_the_new_version(app: tauri::AppHandle) -> Result<(), C
 fn the_project(app: &tauri::AppHandle) -> Result<AskingTheProject, CommandError> {
     crate::bootstrap::updates::the_updater(app)
         .map_err(|why| CommandError::new(ErrorCode::Internal, why))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_notice_is_asked_to_say_one_line_each_about_a_version() {
+        let (version, words) =
+            what_a_notice_is_asked_to_say("1.2.0", " Version 1.2.0 is out ", "Install")
+                .expect("asked");
+
+        assert_eq!(version, Version::parse("1.2.0").expect("a version"));
+        assert_eq!(
+            words,
+            UpdateWords {
+                out: "Version 1.2.0 is out".to_owned(),
+                install: "Install".to_owned(),
+            }
+        );
+    }
+
+    #[test]
+    fn a_notice_asked_to_say_anything_else_is_refused() {
+        let long = "ж".repeat(121);
+        for (version, out, install) in [
+            ("1.2", "Version 1.2.0 is out", "Install"),
+            ("1.2.0-beta", "Version 1.2.0 is out", "Install"),
+            ("", "Version 1.2.0 is out", "Install"),
+            ("1.2.0", "", "Install"),
+            ("1.2.0", "Version 1.2.0\nis out", "Install"),
+            ("1.2.0", long.as_str(), "Install"),
+            ("1.2.0", "Version 1.2.0 is out", "   "),
+            ("1.2.0", "Version 1.2.0 is out", "Inst\u{0007}all"),
+        ] {
+            let refused = what_a_notice_is_asked_to_say(version, out, install)
+                .expect_err("{version:?} {out:?} {install:?} is not a notice");
+            assert_eq!(refused.code, ErrorCode::InvalidRequest);
+        }
+    }
 }

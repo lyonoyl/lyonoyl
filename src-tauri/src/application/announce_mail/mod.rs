@@ -164,7 +164,7 @@ impl<S: PreferencesRepository, A: Attention, N: Notifier, R: Arrivals> AnnounceM
             })
             .collect();
 
-            (!each.is_empty()).then_some(Offers { about, each })
+            (!each.is_empty()).then_some(Offers::ForAMessage { about, each })
         });
 
         Notice {

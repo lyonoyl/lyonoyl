@@ -26,6 +26,8 @@ vi.mock("@/shared/ipc/client", async () => {
     onUpdateComing: vi.fn(),
     onUpdatePutting: vi.fn(),
     restartIntoTheNewVersion: vi.fn(),
+    tellOfAnUpdate: vi.fn(),
+    onInstallFromANotice: vi.fn(),
   };
 });
 
@@ -35,12 +37,16 @@ const {
   onUpdateComing,
   onUpdatePutting,
   restartIntoTheNewVersion,
+  tellOfAnUpdate,
+  onInstallFromANotice,
 } = await import("@/shared/ipc/client");
 const looking = vi.mocked(lookForAnUpdate);
 const installing = vi.mocked(installTheUpdate);
 const coming = vi.mocked(onUpdateComing);
 const putting = vi.mocked(onUpdatePutting);
 const restarting = vi.mocked(restartIntoTheNewVersion);
+const telling = vi.mocked(tellOfAnUpdate);
+const noticing = vi.mocked(onInstallFromANotice);
 
 const OFFERED: OfferedDto = {
   version: "1.1.0",
@@ -52,6 +58,8 @@ const OFFERED: OfferedDto = {
 let tellItHowFar:
   ((how: { soFar: number; whole: number | null }) => void) | null;
 let tellItPutting: (() => void) | null;
+/** The handler the component gave Install pressed on a notice, so a test can press it. */
+let pressOnTheNotice: (() => void) | null;
 
 function show(className?: string) {
   render(
@@ -66,6 +74,7 @@ describe("the update strip", () => {
     vi.clearAllMocks();
     tellItHowFar = null;
     tellItPutting = null;
+    pressOnTheNotice = null;
 
     looking.mockResolvedValue(null);
     installing.mockResolvedValue("swapped");
@@ -76,6 +85,11 @@ describe("the update strip", () => {
     restarting.mockResolvedValue(undefined);
     putting.mockImplementation((handle) => {
       tellItPutting = handle;
+      return Promise.resolve(() => {});
+    });
+    telling.mockResolvedValue(undefined);
+    noticing.mockImplementation((handle) => {
+      pressOnTheNotice = handle;
       return Promise.resolve(() => {});
     });
   });
@@ -351,6 +365,157 @@ describe("the update strip", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Hide this" }));
 
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  });
+
+  /// What it finds on its own, it has the core tell of to somebody looking at something else, in the
+  /// notice's words in the language the window shows.
+  it("has the core tell of a version it found on its own, in the notice's words", async () => {
+    looking.mockResolvedValue(OFFERED);
+    show();
+
+    await waitFor(() =>
+      expect(telling).toHaveBeenCalledWith(
+        "1.1.0",
+        "Version 1.1.0 is out",
+        "Install",
+      ),
+    );
+    expect(telling).toHaveBeenCalledTimes(1);
+  });
+
+  it("has nobody told of a version somebody found by asking", async () => {
+    show();
+    await waitFor(() => expect(looking).toHaveBeenCalled());
+
+    act(() => handToTheStrip(OFFERED));
+    expect(await screen.findByRole("button", { name: "Install" })).toBeTruthy();
+
+    expect(telling).not.toHaveBeenCalled();
+  });
+
+  it("has nobody told again of a version it offers already, or of one somebody hid", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    looking.mockResolvedValue(OFFERED);
+    show();
+    await waitFor(() => expect(telling).toHaveBeenCalledTimes(1));
+
+    // The hour passes with the version on offer, and it is found again.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    });
+    // Hidden, and found again an hour later.
+    fireEvent.click(screen.getByRole("button", { name: "Hide this" }));
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    });
+
+    expect(looking.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(telling).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("goes on offering the version when the notice could not be decided on", async () => {
+    looking.mockResolvedValue(OFFERED);
+    telling.mockRejectedValue({ code: "internal", message: "", path: null });
+    show();
+
+    expect(await screen.findByRole("button", { name: "Install" })).toBeTruthy();
+    await waitFor(() => expect(telling).toHaveBeenCalled());
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(screen.getByRole("status").textContent).toContain("1.1.0");
+  });
+
+  /// Install on the notice is the strip's own: the same download, the same bar, the same restart.
+  it("installs what it offers when Install is pressed on the notice", async () => {
+    looking.mockResolvedValue(OFFERED);
+    installing.mockImplementation(() => new Promise(() => {}));
+    show();
+    expect(await screen.findByRole("button", { name: "Install" })).toBeTruthy();
+
+    act(() => pressOnTheNotice?.());
+
+    await waitFor(() => expect(installing).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("progressbar")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
+  });
+
+  it("installs a version somebody hid when Install is pressed on the notice after all", async () => {
+    looking.mockResolvedValue(OFFERED);
+    installing.mockImplementation(() => new Promise(() => {}));
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Hide this" }));
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+
+    act(() => pressOnTheNotice?.());
+
+    await waitFor(() => expect(installing).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("status").textContent).toContain("of");
+  });
+
+  it("tries again when Install is pressed on the notice after an install failed", async () => {
+    looking.mockResolvedValue(OFFERED);
+    installing.mockRejectedValueOnce({
+      code: "offline",
+      message: "",
+      path: null,
+    });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    expect(
+      await screen.findByRole("button", { name: "Try again" }),
+    ).toBeTruthy();
+    installing.mockImplementation(() => new Promise(() => {}));
+
+    act(() => pressOnTheNotice?.());
+
+    await waitFor(() => expect(installing).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("starts one download however often Install is pressed on the notice", async () => {
+    looking.mockResolvedValue(OFFERED);
+    installing.mockImplementation(() => new Promise(() => {}));
+    show();
+    expect(await screen.findByRole("button", { name: "Install" })).toBeTruthy();
+
+    // Twice before the strip has drawn the first: what it is doing has not caught up yet.
+    act(() => {
+      pressOnTheNotice?.();
+      pressOnTheNotice?.();
+    });
+    fireEvent.click(
+      screen.queryByRole("button", { name: "Install" }) ?? document.body,
+    );
+    act(() => pressOnTheNotice?.());
+
+    await waitFor(() => expect(tellItHowFar).not.toBeNull());
+    expect(installing).toHaveBeenCalledTimes(1);
+  });
+
+  it("installs nothing when Install is pressed on the notice with nothing on offer", async () => {
+    show();
+    await waitFor(() => expect(pressOnTheNotice).not.toBeNull());
+    await waitFor(() => expect(looking).toHaveBeenCalled());
+
+    act(() => pressOnTheNotice?.());
+
+    expect(installing).not.toHaveBeenCalled();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("installs nothing again when Install is pressed on the notice once it is installed", async () => {
+    looking.mockResolvedValue(OFFERED);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    expect(
+      await screen.findByRole("button", { name: "Restart now" }),
+    ).toBeTruthy();
+
+    act(() => pressOnTheNotice?.());
+
+    expect(installing).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Restart now" })).toBeTruthy();
   });
 
   /// A person who asked in the About panel asked this time: what it found is offered here, where

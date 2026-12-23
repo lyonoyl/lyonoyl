@@ -34,7 +34,7 @@ use crate::infrastructure::updates::the_manifest::{self, a_plain_name, LARGEST};
 use crate::infrastructure::updates::the_seal::{what_the_seal_says, TheKey};
 use crate::infrastructure::updates::{staging, what_it_keeps};
 use crate::ports::journal::{Journal, Note, Value};
-use crate::ports::updates::{Notes, Offered, Staged, UpdateError, Updates, Watching};
+use crate::ports::updates::{Notes, Offered, Staged, UpdateError, Updates, UpdatesTold, Watching};
 
 /// The key this build will accept an update from, put here when it was built.
 ///
@@ -251,6 +251,16 @@ impl Updates for AskingTheProject {
 
     fn remember_it_looked(&self, now: u64) {
         what_it_keeps::remember_it_looked(&self.beside, now)
+    }
+}
+
+impl UpdatesTold for AskingTheProject {
+    fn last_told(&self) -> Option<Version> {
+        what_it_keeps::last_told(&self.beside)
+    }
+
+    fn remember_told(&self, version: Version) {
+        what_it_keeps::remember_told(&self.beside, version)
     }
 }
 

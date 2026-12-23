@@ -27,6 +27,7 @@ pub mod settings;
 pub mod sign_in;
 pub mod sync;
 pub mod take_back;
+pub mod tell_of_an_update;
 pub mod updating;
 pub mod watch;
 pub mod what_is_held;

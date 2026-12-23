@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use crate::infrastructure::net::TransportPolicy;
+use crate::infrastructure::notification::{Pressed, SystemNotifier};
 use crate::infrastructure::updates::asking_the_project::AskingTheProject;
 use crate::infrastructure::updates::providers::the_projects_providers;
 
@@ -23,4 +24,24 @@ pub fn the_updater(app: &tauri::AppHandle) -> Result<AskingTheProject, &'static 
         the_projects_providers(road, tauri::async_runtime::handle().inner().clone()),
         beside,
     ))
+}
+
+/// What a notice saying a newer version is out is shown through, and what its *Install* does: the
+/// window comes forward, and the strip in its sidebar starts the download and installation its own
+/// *Install* starts.
+pub fn the_notifier(app: &tauri::AppHandle) -> SystemNotifier {
+    use tauri::Emitter;
+
+    let pressed_on = app.clone();
+
+    SystemNotifier::new(
+        app.clone(),
+        Arc::new(move |pressed| {
+            // A notice about an update carries no button for a message.
+            if pressed == Pressed::Install {
+                super::window::bring_forward(&pressed_on);
+                let _ = pressed_on.emit(crate::commands::updates::FROM_A_NOTICE, ());
+            }
+        }),
+    )
 }

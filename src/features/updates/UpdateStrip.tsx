@@ -1,12 +1,20 @@
 import { CircleArrowUp } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import {
   installTheUpdate,
   lookForAnUpdate,
+  onInstallFromANotice,
   onUpdateComing,
   onUpdatePutting,
   restartIntoTheNewVersion,
+  tellOfAnUpdate,
 } from "@/shared/ipc/client";
 import type { OfferedDto } from "@/shared/ipc/generated/OfferedDto";
 import { useI18n, type Translator } from "@/shared/i18n";
@@ -26,12 +34,13 @@ import {
  *
  * `hidden` is not the same as `idle`: somebody who pressed *Hide this* is not asked again for this
  * version, and somebody who has not been offered anything has nothing to hide. Collapsing the two
- * would turn *no update* into *an update you dismissed*, and the strip would never come back.
+ * would turn *no update* into *an update you dismissed*, and the strip would never come back. What
+ * was hidden is kept, for a notice whose *Install* somebody presses after all.
  */
 type Doing =
   | { at: "nothing" }
   | { at: "offered"; offered: OfferedDto }
-  | { at: "hidden"; version: string }
+  | { at: "hidden"; offered: OfferedDto }
   | { at: "coming"; offered: OfferedDto; soFar: number; whole: number | null }
   | { at: "putting"; offered: OfferedDto }
   | { at: "ready"; offered: OfferedDto }
@@ -46,6 +55,10 @@ type Doing =
  * It draws nothing at all when there is nothing to say — the same rule the activity line beside it
  * lives by. A corner that announces *you are up to date* all day is a corner people stop reading,
  * and then it is not there for the day it matters.
+ *
+ * **What it finds on its own, it has the core tell of** to somebody looking at something else, in a
+ * notice whose *Install* is this strip's own: pressed, it installs here, with the bar and the
+ * restart, as the strip's button does.
  *
  * **On a background that stands out, and not the one a selected folder wears.** `bg-accent` and
  * `bg-muted` are the same value in this palette, and `bg-muted` is what a chosen mailbox already
@@ -71,11 +84,28 @@ export function UpdateStrip({
   onShowing?: (showing: boolean) => void;
 }) {
   const { t, language } = useI18n();
-  const [doing, setDoing] = useState<Doing>({ at: "nothing" });
+  const [doing, drawDoing] = useState<Doing>({ at: "nothing" });
+
+  // What it is doing as the answers, the events and the notice's press below find it, kept with
+  // every change rather than once it is drawn: a press landing between the two would find the
+  // answer before.
+  const doingNow = useRef<Doing>(doing);
+  const setDoing = useCallback((next: Doing | ((was: Doing) => Doing)) => {
+    doingNow.current =
+      typeof next === "function" ? next(doingNow.current) : next;
+    drawDoing(doingNow.current);
+  }, []);
 
   // Held in a ref as well, because the listener below is set up once and would otherwise close over
   // the state as it was when it was made.
   const going = useRef(false);
+
+  // The words of the language shown, as the answer below finds them: it is set up once. Kept
+  // before the drawing, so no answer lands between a language chosen and its words.
+  const tNow = useRef(t);
+  useLayoutEffect(() => {
+    tNow.current = t;
+  }, [t]);
 
   useEffect(() => {
     let stillHere = true;
@@ -91,10 +121,22 @@ export function UpdateStrip({
     const ask = () => {
       lookForAnUpdate(false)
         .then((offered) => {
+          if (!stillHere || offered === null) return;
           // Never over something already happening. Somebody watching a download would otherwise
           // see the bar replaced by the offer it came from.
-          if (stillHere && offered !== null)
-            setDoing((was) => (was.at === "nothing" ? { at: "offered", offered } : was));
+          if (doingNow.current.at !== "nothing") return;
+          setDoing((was) =>
+            was.at === "nothing" ? { at: "offered", offered } : was,
+          );
+          // Found on its own, so the core is asked to tell of it outside the window too. Never over
+          // a version somebody hid: they were asked already.
+          tellOfAnUpdate(
+            offered.version,
+            tNow.current("notify.updateOut", { version: offered.version }),
+            tNow.current("notify.install"),
+          ).catch(() => {
+            /* Nobody asked for a notice, so one that could not be decided on says nothing. */
+          });
         })
         .catch(() => {
           /* A check nobody started reports nothing. */
@@ -207,6 +249,33 @@ export function UpdateStrip({
       });
   }, []);
 
+  // Install pressed on the notice the core showed: what the strip offers is installed as its own
+  // button installs it, a version somebody hid as well, since they asked for it after all, and one
+  // whose install failed as Try again does. While one comes down, goes in, or waits for a restart,
+  // or with nothing on offer, the press brought the window forward and the strip says the rest.
+  useEffect(() => {
+    let stop: (() => void) | null = null;
+    let stillHere = true;
+
+    onInstallFromANotice(() => {
+      const now = doingNow.current;
+      if (now.at === "offered" || now.at === "hidden" || now.at === "failed")
+        install(now.offered);
+    })
+      .then((off) => {
+        if (stillHere) stop = off;
+        else off();
+      })
+      .catch(() => {
+        /* Without it the notice's Install only brings the window forward; the strip's own works. */
+      });
+
+    return () => {
+      stillHere = false;
+      stop?.();
+    };
+  }, [install]);
+
   const size = (bytes: number) => inRoundNumbers(String(bytes), language, t);
   const says = said(doing, size, t);
   const showing = says !== null;
@@ -251,9 +320,7 @@ export function UpdateStrip({
             type="button"
             size="xs"
             variant="ghost"
-            onClick={() =>
-              setDoing({ at: "hidden", version: doing.offered.version })
-            }
+            onClick={() => setDoing({ at: "hidden", offered: doing.offered })}
           >
             {t("update.dismiss")}
           </Button>
@@ -299,9 +366,7 @@ export function UpdateStrip({
             type="button"
             size="xs"
             variant="ghost"
-            onClick={() =>
-              setDoing({ at: "hidden", version: doing.offered.version })
-            }
+            onClick={() => setDoing({ at: "hidden", offered: doing.offered })}
           >
             {t("update.dismiss")}
           </Button>
