@@ -167,6 +167,28 @@ pub trait Updates: Send + Sync {
     fn remember_it_looked(&self, now: u64);
 }
 
+/// Which newer version a notice outside the window has said is out.
+///
+/// Kept beside the updater's other marks and between runs, so a version is told of once however
+/// often the copy starts and asks.
+pub trait UpdatesTold: Send + Sync {
+    /// The latest version a notice has said is out, or nothing before any has.
+    fn last_told(&self) -> Option<Version>;
+
+    /// Written down once a notice has said a version is out.
+    fn remember_told(&self, version: Version);
+}
+
+impl<T: UpdatesTold + ?Sized> UpdatesTold for &T {
+    fn last_told(&self) -> Option<Version> {
+        (**self).last_told()
+    }
+
+    fn remember_told(&self, version: Version) {
+        (**self).remember_told(version)
+    }
+}
+
 impl<T: Updates + ?Sized> Updates for &T {
     fn look(&self) -> Result<Option<Offered>, UpdateError> {
         (**self).look()

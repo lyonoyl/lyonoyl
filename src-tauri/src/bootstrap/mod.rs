@@ -1609,11 +1609,14 @@ pub fn ring_when_there_is_something_to_say(
 
     let app = app.clone();
     let product = app.config().product_name.clone().unwrap_or_default();
-    // A button pressed on a notice is carried out as the window's own buttons are.
+    // A button pressed on a notice is carried out as the window's own buttons are. A notice about
+    // mail carries no Install, so nothing else is pressed on one.
     let answered: crate::infrastructure::notification::Answered = {
         let app = app.clone();
-        std::sync::Arc::new(move |message, into| {
-            crate::commands::act::put_away_from_a_notice(&app, message, into);
+        std::sync::Arc::new(move |pressed| {
+            if let crate::infrastructure::notification::Pressed::PutAway(message, into) = pressed {
+                crate::commands::act::put_away_from_a_notice(&app, message, into);
+            }
         })
     };
 

@@ -115,15 +115,14 @@ fn words() -> NoticeWords {
 
 /// The buttons a notice carried, as where each puts the message and what it says.
 fn buttons(said: &Notice) -> Option<(OperationTarget, Vec<(PutInto, String)>)> {
-    said.offers.as_ref().map(|offers| {
-        (
-            offers.about,
-            offers
-                .each
-                .iter()
+    said.offers.as_ref().map(|offers| match offers {
+        Offers::ForAMessage { about, each } => (
+            *about,
+            each.iter()
                 .map(|offer| (offer.into, offer.said.clone()))
                 .collect(),
-        )
+        ),
+        Offers::ToInstall { .. } => panic!("a notice about mail offers to install nothing"),
     })
 }
 
@@ -594,10 +593,9 @@ fn a_place_the_account_does_not_keep_is_not_offered() {
         .expect("said");
 
         let said = the_one(&shown);
-        let carried: Vec<PutInto> = said
-            .offers
-            .iter()
-            .flat_map(|offers| offers.each.iter().map(|offer| offer.into))
+        let carried: Vec<PutInto> = buttons(&said)
+            .into_iter()
+            .flat_map(|(_, each)| each.into_iter().map(|(into, _)| into))
             .collect();
         assert_eq!(carried, offered, "trash {has_trash}, junk {has_junk}");
         // Nothing to offer is no offers at all, never an empty row of buttons.

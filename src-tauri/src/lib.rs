@@ -102,6 +102,7 @@ fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::sign_in::sign_in_again,
         commands::sign_in::stop_signing_in,
         commands::updates::look_for_an_update,
+        commands::updates::tell_of_an_update,
         commands::updates::install_the_update,
         commands::updates::what_changed,
         commands::updates::changes_seen,

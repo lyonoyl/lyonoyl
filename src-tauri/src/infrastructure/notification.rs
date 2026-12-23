@@ -6,8 +6,17 @@ use tauri_plugin_notification::NotificationExt;
 use crate::ports::notifier::{Notice, Notifier, NotifyError, PutInto};
 use lyonoyl_domain::operation::OperationTarget;
 
-/// What is told which button somebody pressed on a notice, and the message the notice named.
-pub type Answered = Arc<dyn Fn(OperationTarget, PutInto) + Send + Sync>;
+/// What is told which button somebody pressed on a notice.
+pub type Answered = Arc<dyn Fn(Pressed) + Send + Sync>;
+
+/// A button somebody pressed on a notice, with what the notice was about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pressed {
+    /// Put the message the notice named into the trash or the junk.
+    PutAway(OperationTarget, PutInto),
+    /// Install the newer version the notice said is out.
+    Install,
+}
 
 /// Hands a notice to the operating system.
 ///
@@ -110,12 +119,13 @@ mod centre {
     use mac_usernotifications::{Action, Notification};
     use tauri::AppHandle;
 
-    use super::Answered;
+    use super::{Answered, Pressed};
     use crate::ports::notifier::{Notice, Offers, PutInto};
 
     /// What the centre hands back for each button. Its own names, never words a person reads.
     const INTO_TRASH: &str = "lyonoyl.into-trash";
     const INTO_JUNK: &str = "lyonoyl.into-junk";
+    const INSTALL: &str = "lyonoyl.install";
 
     /// How the name of every notice with buttons begins: what a later run knows its leftovers by.
     const WITH_BUTTONS: &str = "lyonoyl.with-buttons.";
@@ -133,6 +143,32 @@ mod centre {
 
     /// How many notices this run has asked to show, which numbers each.
     static ASKED: AtomicU64 = AtomicU64::new(0);
+
+    /// The number of the newest notice asked for about mail, and about an update.
+    static NEWEST: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+
+    /// What a notice is about, which decides the notices it waits behind: one about mail says
+    /// nothing a notice about an update says, nor the other way round.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(super) enum Kind {
+        Mail = 0,
+        Update = 1,
+    }
+
+    /// A notice about an update always offers to install it; every other notice is about mail.
+    fn kind_of(notice: &Notice) -> Kind {
+        match notice.offers {
+            Some(Offers::ToInstall { .. }) => Kind::Update,
+            _ => Kind::Mail,
+        }
+    }
+
+    /// A button, by what it does.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(super) enum Button {
+        Into(PutInto),
+        Install,
+    }
 
     /// Whether this run shows through the centre, decided once.
     ///
@@ -167,37 +203,52 @@ mod centre {
     }
 
     /// The name the centre gives back for a button.
-    pub(super) fn named(into: PutInto) -> &'static str {
-        match into {
-            PutInto::Trash => INTO_TRASH,
-            PutInto::Junk => INTO_JUNK,
+    pub(super) fn named(button: Button) -> &'static str {
+        match button {
+            Button::Into(PutInto::Trash) => INTO_TRASH,
+            Button::Into(PutInto::Junk) => INTO_JUNK,
+            Button::Install => INSTALL,
         }
     }
 
     /// Which button a name the centre gave back is, or nothing: a press on the notice itself, a
     /// dismissal, or a name this build never gave.
-    pub(super) fn pressed(name: &str) -> Option<PutInto> {
+    pub(super) fn pressed(name: &str) -> Option<Button> {
         match name {
-            INTO_TRASH => Some(PutInto::Trash),
-            INTO_JUNK => Some(PutInto::Junk),
+            INTO_TRASH => Some(Button::Into(PutInto::Trash)),
+            INTO_JUNK => Some(Button::Into(PutInto::Junk)),
+            INSTALL => Some(Button::Install),
             _ => None,
         }
     }
 
-    /// Which of a notice's own buttons a press was, or nothing: a button it did not carry is not
-    /// one somebody could have pressed on it.
-    pub(super) fn answer(offers: &Offers, name: &str) -> Option<PutInto> {
-        pressed(name).filter(|into| offers.each.iter().any(|offer| offer.into == *into))
+    /// Which of a notice's own buttons a press was, with what the notice was about, or nothing: a
+    /// button it did not carry is not one somebody could have pressed on it.
+    pub(super) fn answer(offers: &Offers, name: &str) -> Option<Pressed> {
+        match (offers, pressed(name)?) {
+            (Offers::ForAMessage { about, each }, Button::Into(into)) => each
+                .iter()
+                .any(|offer| offer.into == into)
+                .then_some(Pressed::PutAway(*about, into)),
+            (Offers::ToInstall { .. }, Button::Install) => Some(Pressed::Install),
+            _ => None,
+        }
     }
 
     /// The buttons, each asking for the Mac to be unlocked before it does anything: a notice is
     /// shown on a locked screen, and whoever is passing it must not be able to throw somebody's
-    /// mail away.
+    /// mail away, or start replacing the application.
     pub(super) fn buttons(offers: &Offers) -> Vec<Action> {
-        offers
-            .each
-            .iter()
-            .map(|offer| Action::button(named(offer.into), &offer.said).requires_authentication())
+        let each: Vec<(Button, &str)> = match offers {
+            Offers::ForAMessage { each, .. } => each
+                .iter()
+                .map(|offer| (Button::Into(offer.into), offer.said.as_str()))
+                .collect(),
+            Offers::ToInstall { said } => vec![(Button::Install, said.as_str())],
+        };
+
+        each.into_iter()
+            .map(|(button, said)| Action::button(named(button), said).requires_authentication())
             .collect()
     }
 
@@ -208,15 +259,17 @@ mod centre {
     /// touches keeps its task waiting until the end of the run, as one cleared with the rest of the
     /// centre's list does, since the centre says nothing about that; each costs a few bytes.
     pub(super) fn show(app: AppHandle, notice: Notice, answered: Answered) {
-        let number = numbered();
+        let kind = kind_of(&notice);
+        let number = numbered(kind);
 
         tauri::async_runtime::spawn(async move {
             let allowed = allowed().await;
 
             // The first time, the wait is the person's answer to the system's question, and every
-            // notice asked for meanwhile waited for it too: only the newest still says what is
-            // true, and the older ones would all appear at once, about mail since read or put away.
-            if !still_the_newest(number) {
+            // notice asked for meanwhile waited for it too: only the newest of each kind still says
+            // what is true, and the older ones would all appear at once, about mail since read or
+            // put away.
+            if !still_the_newest(kind, number) {
                 return;
             }
 
@@ -257,20 +310,22 @@ mod centre {
                 return;
             };
 
-            if let Some(into) = answer(&offers, &response.action_identifier) {
-                answered(offers.about, into);
+            if let Some(pressed) = answer(&offers, &response.action_identifier) {
+                answered(pressed);
             }
         });
     }
 
-    /// The next notice's number, the newest the highest.
-    fn numbered() -> u64 {
-        ASKED.fetch_add(1, Ordering::SeqCst) + 1
+    /// The next notice's number, the newest the highest, kept as the newest of its kind.
+    fn numbered(kind: Kind) -> u64 {
+        let number = ASKED.fetch_add(1, Ordering::SeqCst) + 1;
+        NEWEST[kind as usize].fetch_max(number, Ordering::SeqCst);
+        number
     }
 
-    /// Whether no notice has been asked for since the one numbered so.
-    fn still_the_newest(number: u64) -> bool {
-        ASKED.load(Ordering::SeqCst) == number
+    /// Whether no notice of the same kind has been asked for since the one numbered so.
+    fn still_the_newest(kind: Kind, number: u64) -> bool {
+        NEWEST[kind as usize].load(Ordering::SeqCst) == number
     }
 
     /// Whether the centre lets this application's notices through, asked once a run: the first
@@ -340,10 +395,19 @@ mod centre {
 
         #[test]
         fn a_button_pressed_is_the_button_it_was_given_as() {
-            for into in [PutInto::Trash, PutInto::Junk] {
-                assert_eq!(pressed(named(into)), Some(into));
+            let every = [
+                Button::Into(PutInto::Trash),
+                Button::Into(PutInto::Junk),
+                Button::Install,
+            ];
+            for button in every {
+                assert_eq!(pressed(named(button)), Some(button));
             }
-            assert_ne!(named(PutInto::Trash), named(PutInto::Junk));
+            for (at, one) in every.iter().enumerate() {
+                for other in &every[at + 1..] {
+                    assert_ne!(named(*one), named(*other), "{one:?} and {other:?}");
+                }
+            }
         }
 
         #[test]
@@ -358,18 +422,32 @@ mod centre {
                 "LYONOYL.INTO-TRASH",
                 "into-trash",
                 "Move to trash",
+                "lyonoyl.install ",
+                "LYONOYL.INSTALL",
+                "install",
+                "Install",
             ] {
                 assert_eq!(pressed(name), None, "{name:?}");
             }
         }
 
+        fn the_message() -> OperationTarget {
+            OperationTarget::new(
+                MessageId::new(7).expect("an identifier"),
+                FolderId::new(1).expect("a folder"),
+            )
+        }
+
+        fn to_install() -> Offers {
+            Offers::ToInstall {
+                said: "Install".to_owned(),
+            }
+        }
+
         #[test]
         fn a_press_is_taken_only_for_a_button_the_notice_carried() {
-            let only_junk = Offers {
-                about: OperationTarget::new(
-                    MessageId::new(7).expect("an identifier"),
-                    FolderId::new(1).expect("a folder"),
-                ),
+            let only_junk = Offers::ForAMessage {
+                about: the_message(),
                 each: vec![Offer {
                     into: PutInto::Junk,
                     said: "Move to junk".to_owned(),
@@ -377,10 +455,18 @@ mod centre {
             };
 
             assert_eq!(
-                answer(&only_junk, named(PutInto::Junk)),
-                Some(PutInto::Junk)
+                answer(&only_junk, named(Button::Into(PutInto::Junk))),
+                Some(Pressed::PutAway(the_message(), PutInto::Junk))
             );
-            assert_eq!(answer(&only_junk, named(PutInto::Trash)), None);
+            assert_eq!(
+                answer(&only_junk, named(Button::Into(PutInto::Trash))),
+                None
+            );
+            assert_eq!(
+                answer(&only_junk, named(Button::Install)),
+                None,
+                "a notice about a message installed something"
+            );
             assert_eq!(
                 answer(
                     &only_junk,
@@ -391,48 +477,106 @@ mod centre {
         }
 
         #[test]
-        fn a_notice_asked_for_after_another_is_the_only_one_still_the_newest() {
-            let older = numbered();
-            let newer = numbered();
+        fn a_notice_about_an_update_answers_only_to_its_install_button() {
+            assert_eq!(
+                answer(&to_install(), named(Button::Install)),
+                Some(Pressed::Install)
+            );
+            // A press on the notice itself brings the window forward, which the system does by
+            // itself, and installs nothing; nor does a dismissal or a message's button.
+            for name in [
+                "com.apple.UNNotificationDefaultActionIdentifier",
+                "com.apple.UNNotificationDismissActionIdentifier",
+                named(Button::Into(PutInto::Trash)),
+                named(Button::Into(PutInto::Junk)),
+            ] {
+                assert_eq!(answer(&to_install(), name), None, "{name:?}");
+            }
+        }
 
-            assert!(!still_the_newest(older), "the older one waits for nothing");
-            assert!(still_the_newest(newer));
+        #[test]
+        fn a_notice_asked_for_after_another_is_the_only_one_still_the_newest() {
+            // In one test, since every notice of this run counts in the same place.
+            let older = numbered(Kind::Mail);
+            let newer = numbered(Kind::Mail);
+
+            assert!(
+                !still_the_newest(Kind::Mail, older),
+                "the older one waits for nothing"
+            );
+            assert!(still_the_newest(Kind::Mail, newer));
+
+            // A notice about an update says nothing about mail, so one asked for after a notice
+            // about mail leaves that notice the newest of its own kind, and the other way round.
+            let update = numbered(Kind::Update);
+            assert!(still_the_newest(Kind::Mail, newer));
+            assert!(still_the_newest(Kind::Update, update));
+
+            let mail = numbered(Kind::Mail);
+            assert!(still_the_newest(Kind::Update, update));
+            assert!(still_the_newest(Kind::Mail, mail));
+            assert!(!still_the_newest(Kind::Mail, newer));
+        }
+
+        #[test]
+        fn a_notice_is_about_an_update_only_where_it_offers_to_install_one() {
+            let notice = |offers| Notice {
+                title: "Lyonoyl Mail".to_owned(),
+                body: "New mail".to_owned(),
+                offers,
+            };
+
+            assert_eq!(kind_of(&notice(Some(to_install()))), Kind::Update);
+            assert_eq!(kind_of(&notice(None)), Kind::Mail);
+            assert_eq!(
+                kind_of(&notice(Some(Offers::ForAMessage {
+                    about: the_message(),
+                    each: vec![Offer {
+                        into: PutInto::Trash,
+                        said: "Move to trash".to_owned(),
+                    }],
+                }))),
+                Kind::Mail
+            );
         }
 
         #[test]
         fn every_button_asks_for_the_mac_to_be_unlocked() {
-            let offers = Offers {
-                about: OperationTarget::new(
-                    MessageId::new(7).expect("an identifier"),
-                    FolderId::new(1).expect("a folder"),
-                ),
-                each: vec![
-                    Offer {
-                        into: PutInto::Trash,
-                        said: "Move to trash".to_owned(),
-                    },
-                    Offer {
-                        into: PutInto::Junk,
-                        said: "Move to junk".to_owned(),
-                    },
-                ],
-            };
+            let each = vec![
+                Offer {
+                    into: PutInto::Trash,
+                    said: "Move to trash".to_owned(),
+                },
+                Offer {
+                    into: PutInto::Junk,
+                    said: "Move to junk".to_owned(),
+                },
+            ];
+            let mut wanted: Vec<(&str, &str)> = each
+                .iter()
+                .map(|offer| (named(Button::Into(offer.into)), offer.said.as_str()))
+                .collect();
+            wanted.push((named(Button::Install), "Install"));
 
-            let made = buttons(&offers);
+            let mut made = buttons(&Offers::ForAMessage {
+                about: the_message(),
+                each: each.clone(),
+            });
+            made.extend(buttons(&to_install()));
 
-            assert_eq!(made.len(), 2);
-            for (button, offer) in made.iter().zip(&offers.each) {
+            assert_eq!(made.len(), wanted.len());
+            for (button, (name, said)) in made.iter().zip(&wanted) {
                 match button {
                     Action::Button {
                         identifier,
                         title,
                         requires_authentication,
                     } => {
-                        assert_eq!(identifier, named(offer.into));
-                        assert_eq!(title, &offer.said, "the window's words, as handed over");
+                        assert_eq!(identifier, name);
+                        assert_eq!(title, said, "the window's words, as handed over");
                         assert!(*requires_authentication, "{title} works on a locked Mac");
                     }
-                    Action::Reply { .. } => panic!("a notice about mail takes no reply"),
+                    Action::Reply { .. } => panic!("a notice takes no reply"),
                 }
             }
         }
