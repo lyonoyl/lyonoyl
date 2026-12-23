@@ -37,7 +37,6 @@ import { FocusFallback } from "@/shared/ui/focusFallback";
 import { PointerHint } from "@/shared/ui/PointerHint";
 import { AccountBranch } from "./AccountBranch";
 import { movedWithin, type AccountActions } from "./AccountMenu";
-import { AddMenu } from "./AddMenu";
 import {
   afterDrop,
   END,
@@ -84,13 +83,13 @@ const NO_CHANGES: ReadChange[] = [];
 export function MailboxTree({
   selected,
   onSelect,
-  onAddAccount,
   onArrangementChanged,
   onFoldersChanged,
   onReconnect,
   openInboxOf = null,
   onInboxOpened,
   generation = 0,
+  groupsAdded = 0,
   readChanges = NO_CHANGES,
   recovering = null,
   folded = false,
@@ -98,8 +97,8 @@ export function MailboxTree({
 }: {
   /**
    * Drawn in the folded sidebar: the button that gets mail, and the mailboxes an icon can stand
-   * for — the folders of the only account, or with several accounts All inboxes alone. Nothing
-   * that adds an account, and no chevrons: the folds are the open sidebar's, and so is the plus.
+   * for — the folders of the only account, or with several accounts All inboxes alone. No
+   * chevrons: the folds are the open sidebar's.
    */
   folded?: boolean;
   /**
@@ -114,7 +113,6 @@ export function MailboxTree({
     | null;
   selected: Mailbox | null;
   onSelect: (mailbox: Mailbox) => void;
-  onAddAccount: () => void;
   /** Called when the groups change here, so the settings beside this read them again. */
   onArrangementChanged?: () => void;
   /** Called when a folder is made, renamed or removed here, so the list reads the folders again. */
@@ -134,6 +132,11 @@ export function MailboxTree({
   onInboxOpened?: () => void;
   /** Bumped by the caller when the index changed, which is when this reads itself again. */
   generation?: number;
+  /**
+   * How many groups the plus at the sidebar's foot has added. A new count is a group this has not
+   * read, so it reads its groups again and tells the window, as it does for one made here.
+   */
+  groupsAdded?: number;
   /** Messages marked read or unread that the counts read last may not hold yet. */
   readChanges?: ReadChange[];
 }) {
@@ -254,6 +257,16 @@ export function MailboxTree({
     collided.current.clear();
     setReloads((reload) => reload + 1);
   }, [generation]);
+
+  // Read again for a group added at the sidebar's foot, which only the count says was added. The
+  // window is told as well: its settings list the groups too.
+  const groupsFirstSeen = useRef(groupsAdded);
+  useEffect(() => {
+    if (groupsAdded === groupsFirstSeen.current) return;
+    groupsFirstSeen.current = groupsAdded;
+    setReloads((reload) => reload + 1);
+    onArrangementChanged?.();
+  }, [groupsAdded]);
 
   /** Folded away or open, written down at once so the next start opens as it was left. */
   const foldGroup = useCallback((groupId: string, collapsed: boolean) => {
@@ -772,8 +785,7 @@ export function MailboxTree({
         className={`flex min-h-0 flex-col gap-1 ${folded ? "w-full items-center" : ""}`}
       >
         {folded ? (
-          // Under Compose, where the heading stood: the heading is words, and the plus beside it
-          // adds a mailbox or a group, which is something done with the sidebar open.
+          // Under Compose, in the place of the heading, which is words the rail has no room for.
           accounts.length > 0 && (
             <>
               <RailButton
@@ -815,7 +827,6 @@ export function MailboxTree({
                 </Button>
                 </PointerHint>
               )}
-              <AddMenu onAddAccount={onAddAccount} onGroupAdded={actions.regrouped} />
             </div>
           </ColumnHeading>
         )}

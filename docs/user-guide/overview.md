@@ -20,7 +20,7 @@ A short welcome then shows how Lyonoyl Mail protects you and asks for a few choi
 
 Lyonoyl Mail reads mail over IMAP and sends it over SMTP, so it works with any provider that offers them, and a Gmail or Google Workspace mailbox can also sign in on Google's own page.
 
-Press **Connect an email account** on the first screen. For another mailbox, press the + beside **Mailboxes** at the top of the sidebar, then **Add account**. The first question is where your mail is: choose **Google** or **Other mail server**, then press **Continue**. **Group**, on the same screen, puts the mailbox in a group you made.
+Press **Connect an email account** on the first screen. For another mailbox, press the + beside **Settings** at the bottom of the sidebar, or above it when the sidebar is collapsed, then **Add account**. The first question is where your mail is: choose **Google** or **Other mail server**, then press **Continue**. **Group**, on the same screen, puts the mailbox in a group you made.
 
 ### With Google
 

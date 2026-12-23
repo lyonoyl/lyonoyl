@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { SettingsButton } from "@/app/SettingsButton";
 import { ActivityLine } from "@/features/activity/ActivityLine";
 import { MailLinksOffer } from "@/features/mail-links/MailLinksOffer";
+import { AddMenu } from "@/features/mailbox-tree/AddMenu";
 import { MailboxTree } from "@/features/mailbox-tree/MailboxTree";
 import { SettingsSections } from "@/features/settings/SettingsSections";
 import { UpdateStrip } from "@/features/updates/UpdateStrip";
@@ -26,7 +27,8 @@ import { EDGE_MOVES_FOR, ResizableColumn } from "@/shared/ui/ResizableColumn";
 export const RAIL = 72;
 
 /**
- * The column on the window's leading edge: Compose, the mailboxes, and the foot with the gear.
+ * The column on the window's leading edge: Compose, the mailboxes, and the foot with the plus and
+ * the gear.
  *
  * It folds into a rail of icons and opens again by the button after the gear. The rail is the same
  * column drawn as icons whose names are in their hints — Compose, the button that gets mail, and
@@ -47,6 +49,7 @@ export function Sidebar({
   empty,
   ready,
   onCompose,
+  onAddAccount,
   tree,
   preferences,
   onOpenSettings,
@@ -61,8 +64,13 @@ export function Sidebar({
   /** Whether the mail has been read, which is when there is something to write from. */
   ready: boolean;
   onCompose: () => void;
+  /** Asked for by the plus at the foot. */
+  onAddAccount: () => void;
   /** The mailboxes, as the window hands them over: this column decides only how they are drawn. */
-  tree: Omit<ComponentProps<typeof MailboxTree>, "folded" | "onUnfold">;
+  tree: Omit<
+    ComponentProps<typeof MailboxTree>,
+    "folded" | "onUnfold" | "groupsAdded"
+  >;
   preferences: PreferencesDto | null;
   onOpenSettings: () => void;
 }) {
@@ -72,6 +80,8 @@ export function Sidebar({
   const [moving, setMoving] = useState(false);
   /** Whether the update strip is showing in the foot, which the offer beside it waits for. */
   const [updateShowing, setUpdateShowing] = useState(false);
+  /** How many groups the plus at the foot has added, which the mailboxes read theirs again for. */
+  const [groupsAdded, setGroupsAdded] = useState(0);
   const arrives = useRef<number | null>(null);
   /**
    * Whether somebody has folded or opened it since the window started. What was kept is read again
@@ -192,18 +202,26 @@ export function Sidebar({
               : `flex min-h-0 flex-col ${folded ? "w-full items-center" : ""}`
           }
         >
-          <MailboxTree {...tree} folded={folded} onUnfold={unfold} />
+          <MailboxTree
+            {...tree}
+            folded={folded}
+            onUnfold={unfold}
+            groupsAdded={groupsAdded}
+          />
         </div>
 
         {/* One foot. The line answers the two questions a background process creates -- is this
             current, and did what I asked for land -- and takes the width the buttons leave it,
-            wrapping when it has more to say than one line holds; an update, when there is one,
-            takes a line of its own above them, and so does a round being read, whose words are cut
-            short where the room runs out. Every piece draws nothing when it has nothing to say.
+            wrapping when it has more to say than one line holds. Where they leave it less than
+            its longest word, or less than six rem, it takes a line of its own above them instead:
+            beside three buttons, the narrowest column left it a strip of single letters. An
+            update, when there is one, takes a line of its own above them, and so does a round
+            being read, whose words are cut short where the room runs out. Every piece draws
+            nothing when it has nothing to say.
 
-            Along the bottom, so the gear and the button beside it stay at the column's foot
-            however many lines stand beside them, one button tall: the foot's height is taken from
-            the mailboxes. The line's padding below lifts its last line to the middle of the
+            Along the bottom, so the plus, the gear and the button after it stay at the column's
+            foot however many lines stand beside them, one button tall: the foot's height is taken
+            from the mailboxes. The line's padding below lifts its last line to the middle of the
             buttons. Folded, the pieces stand one above another, each a mark or nothing. */}
         <div
           className={`mt-auto flex gap-2 ${
@@ -225,7 +243,7 @@ export function Sidebar({
             onUnfold={unfold}
           />
           <ActivityLine
-            className={drawnFolded ? "w-full px-3" : "min-w-0 flex-1 pb-1.5"}
+            className={drawnFolded ? "w-full px-3" : "grow basis-24 pb-1.5"}
             roundClassName="basis-full"
             folded={drawnFolded}
             onUnfold={unfold}
@@ -233,6 +251,19 @@ export function Sidebar({
           <div
             className={`flex items-center gap-1 ${drawnFolded ? "flex-col" : "ms-auto"}`}
           >
+            {/* Before the gear: beside it while the sidebar is open, over it while folded.
+
+                Hidden while the settings are in front, whose parts are listed whole, as Compose
+                is, so somebody who opened the settings by key from it gets the focus back on it.
+                Hidden too while the window's recovery screen is up: a profile that will not open
+                takes no account, and the account screen would stand where that screen says what
+                to do. */}
+            <AddMenu
+              folded={drawnFolded}
+              hidden={settingsInFront || tree.recovering != null}
+              onAddAccount={onAddAccount}
+              onGroupAdded={() => setGroupsAdded((added) => added + 1)}
+            />
             {/* Gone while the settings are in front. The way out of a screen is the cross in its
                 corner, and a button that opened what is already open is a second answer to a
                 question nobody is asking. */}

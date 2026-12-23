@@ -256,13 +256,13 @@ export function ActivityLine({
 /**
  * The foot of the sidebar: what is happening now, and what needs saying.
  *
- * What needs saying stands beside the gear and wraps rather than being cut short. The foot costs
+ * What needs saying stands beside the foot's buttons and wraps rather than being cut short. The foot costs
  * height only while there is something to say, and what is said is read whole by everybody: a
  * sentence cut off at the column's edge would put its end -- a message that came back to the
  * drafts -- behind a hint that only a pointer ever finds.
  *
  * A round's words are cut short where the room runs out, so in the open foot a round is said
- * apart, on a line of its own: beside the gear they ran out with the foot's width to spare.
+ * apart, on a line of its own: beside the buttons they ran out with the foot's width to spare.
  */
 function Foot({
   round,

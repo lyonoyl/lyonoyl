@@ -107,6 +107,8 @@ vi.mock("@/shared/ipc/client", async () => {
     onMessageLink: vi.fn(),
     lookForAnUpdate: vi.fn(),
     signInOffered: vi.fn(),
+    listAccountGroups: vi.fn(),
+    createAccountGroup: vi.fn(),
   };
 });
 
@@ -173,6 +175,8 @@ const opening = vi.mocked(client.openingMessage);
 const paneWidths = vi.mocked(client.getPaneWidths);
 const keptFolded = vi.mocked(client.getSidebarFolded);
 const keepingFolded = vi.mocked(client.setSidebarFolded);
+const groupsRead = vi.mocked(client.listAccountGroups);
+const makingGroup = vi.mocked(client.createAccountGroup);
 const setAside = vi.mocked(client.setAsideLocalStorage);
 const restart = vi.mocked(client.restartAfterSettingAside);
 const syncing = vi.mocked(client.syncAccount);
@@ -261,7 +265,7 @@ function renderApp() {
   );
 }
 
-/** Opens the menu of the plus over the mailboxes, the way a pointer does. */
+/** Opens the menu of the plus at the sidebar's foot, the way a pointer does. */
 async function openThePlus() {
   fireEvent.pointerDown(
     await screen.findByRole("button", { name: "Add an account or a group" }),
@@ -323,6 +327,12 @@ beforeEach(() => {
   mailChanged.mockResolvedValue(() => {});
   copyOfSent.mockReset();
   copyOfSent.mockResolvedValue(null);
+  // Unanswered, as every call nobody gives an answer here is: the sidebar then draws every mailbox
+  // at its top, as it does before anybody has made a group.
+  groupsRead.mockReset();
+  groupsRead.mockRejectedValue(new TypeError("nothing answers in a test"));
+  makingGroup.mockReset();
+  makingGroup.mockResolvedValue("g1");
   // A build made without a provider to sign in to, as most of these tests are about the rest.
   vi.mocked(client.signInOffered).mockResolvedValue([]);
   menuOpens.mockReset();
@@ -1564,25 +1574,24 @@ describe("App, the side column", () => {
     );
   });
 
-  it("puts the settings button and the one that folds the sidebar side by side, beside the activity line", async () => {
+  it("puts the plus, the settings button and the one that folds the sidebar side by side, beside the activity line", async () => {
     // Rows at the foot of the column -- one saying how things are, the others holding a button
-    // each -- would be rows of height taken from the mailboxes. The line takes the width the two
+    // each -- would be rows of height taken from the mailboxes. The line takes the width the three
     // buttons leave it, and the foot is one button tall.
     howThings.mockResolvedValue({ ...QUIET, stoppedBy: "offline" });
     renderApp();
 
     const gear = await screen.findByRole("button", { name: "Settings" });
+    const plus = screen.getByRole("button", { name: "Add an account or a group" });
     const fold = screen.getByRole("button", { name: "Collapse the sidebar" });
     const line = (await screen.findByText(/no connection/i)).closest(
       "[role=status]",
     );
 
     expect(line, "the activity line is drawn").toBeTruthy();
-    // In one row: the gear, and the fold after it.
+    // In one row: the plus, the gear, and the fold after it.
     const buttons = gear.parentElement!;
-    expect(fold.parentElement).toBe(buttons);
-    expect(buttons.firstElementChild).toBe(gear);
-    expect(buttons.lastElementChild).toBe(fold);
+    expect([...buttons.children]).toEqual([plus, gear, fold]);
     expect(buttons.className.split(/\s+/)).not.toContain("flex-col");
     // After the line, so the two stand at the end of its row.
     expect(line!.parentElement).toBe(buttons.parentElement);
@@ -1623,6 +1632,25 @@ describe("App, the side column", () => {
     expect(order.indexOf(round)).toBeLessThan(order.indexOf(line));
   });
 
+  it("puts the line above the buttons where beside them it would be narrower than its words", async () => {
+    // Three buttons leave the narrowest column a strip a few pixels wide beside them. The line
+    // grows into what they leave, from a basis of six rem and never below its longest word, so
+    // where that does not fit beside them the foot wraps it onto a row of its own.
+    howThings.mockResolvedValue({ ...QUIET, stoppedBy: "offline" });
+    renderApp();
+
+    const line = (await screen.findByText(/no connection/i)).closest(
+      "[role=status]",
+    )!;
+    const classes = line.className.split(/\s+/);
+
+    expect(classes).toEqual(expect.arrayContaining(["grow", "basis-24"]));
+    // No minimum of nothing, which let the buttons press it into a strip of letters, and no row
+    // of its own where there is room beside them.
+    expect(classes).not.toContain("min-w-0");
+    expect(classes).not.toContain("basis-full");
+  });
+
   it("leaves nothing at the foot while the settings are in front and nothing is reported", async () => {
     // The gear goes with the settings in front, there is nothing to fold beside their parts, and the
     // line says nothing when all is well. A foot kept for none of them is a gap under the list.
@@ -1641,8 +1669,13 @@ describe("App, the side column", () => {
     expect(foot.isConnected, "the foot is the same element").toBe(true);
     expect([...foot.children]).toEqual([buttons]);
     expect(screen.queryByRole("button", { name: /the sidebar$/ })).toBeNull();
-    // Hidden rather than taken out, so the focus can come back to it.
-    expect(buttons.querySelector("button")!.hidden).toBe(true);
+    expect(
+      screen.queryByRole("button", { name: "Add an account or a group" }),
+    ).toBeNull();
+    // The plus and the fold hidden rather than taken out, so the focus can come back to them.
+    expect(
+      [...buttons.querySelectorAll("button")].map((button) => button.hidden),
+    ).toEqual([true, true]);
   });
 
   it("gives the focus back to the fold when the settings were opened from it by key", async () => {
@@ -1662,6 +1695,45 @@ describe("App, the side column", () => {
     fireEvent.keyDown(window, { key: "Escape" });
 
     await waitFor(() => expect(document.activeElement).toBe(fold));
+  });
+
+  it("gives the focus back to the plus when the settings were opened from it by key", async () => {
+    renderApp();
+
+    const plus = await screen.findByRole("button", {
+      name: "Add an account or a group",
+    });
+    // The window is out of reach until its settings say nobody is to be greeted.
+    await waitFor(() =>
+      expect(document.querySelector("[data-onboarding]")).toBeNull(),
+    );
+    plus.focus();
+
+    fireEvent.keyDown(window, { code: "Comma", metaKey: true });
+    await screen.findByRole("heading", { name: "Settings" });
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    await waitFor(() => expect(document.activeElement).toBe(plus));
+  });
+
+  it("shows a group the plus at the foot has added among the mailboxes", async () => {
+    renderApp();
+    await waitFor(() =>
+      expect(document.querySelector("[data-onboarding]")).toBeNull(),
+    );
+
+    await openThePlus();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Add group" }));
+    const field = await screen.findByRole("textbox", { name: "Group name" });
+    groupsRead.mockResolvedValue([
+      { id: "g1", name: "Work", place: 0, collapsed: false, sorting: "manual", accounts: [] },
+    ]);
+    fireEvent.change(field, { target: { value: "Work" } });
+    fireEvent.submit(field.closest("form")!);
+
+    const mailboxes = screen.getByRole("navigation", { name: "Mailboxes" });
+    expect(await within(mailboxes).findByText("Work")).toBeTruthy();
+    expect(makingGroup).toHaveBeenCalledExactlyOnceWith("Work");
   });
 
   it("keeps the activity line at the foot while the settings are in front", async () => {
@@ -1707,12 +1779,14 @@ describe("App, the sidebar folded into a rail", () => {
     await waitFor(() => expect(keptFolded).toHaveBeenCalled());
     const compose = await composeIsReady(/^compose$/i);
 
-    // Compose in words, the heading over the mailboxes, and the plus that adds one, or a group.
+    // Compose in words, the heading over the mailboxes, and the plus that adds one, or a group, at
+    // the foot before the gear rather than in the heading.
     expect(compose.querySelector("svg")).toBeNull();
-    expect(screen.getByText("Mailboxes")).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Add an account or a group" }),
-    ).toBeTruthy();
+    const plus = screen.getByRole("button", { name: "Add an account or a group" });
+    expect(screen.getByText("Mailboxes").parentElement!.contains(plus)).toBe(false);
+    expect(plus.nextElementSibling).toBe(
+      screen.getByRole("button", { name: "Settings" }),
+    );
     expect(screen.getByRole("separator", { name: "Resize Mailboxes" })).toBeTruthy();
   });
 
@@ -1726,12 +1800,12 @@ describe("App, the sidebar folded into a rail", () => {
     expect(keepingFolded).toHaveBeenCalledExactlyOnceWith(true);
     const rail = theSidebar();
     expect(rail.style.width).toBe("72px");
-    // The gear above, and the button that opens it again under the gear: the rail has no width for
-    // a row of them.
+    // The plus over the gear, and the button that opens it again under the gear: the rail has no
+    // width for a row of them.
+    const plus = within(rail).getByRole("button", { name: "Add an account or a group" });
     const gear = within(rail).getByRole("button", { name: "Settings" });
     const unfold = within(rail).getByRole("button", { name: "Expand the sidebar" });
-    expect(unfold.parentElement).toBe(gear.parentElement);
-    expect(gear.nextElementSibling).toBe(unfold);
+    expect([...gear.parentElement!.children]).toEqual([plus, gear, unfold]);
     expect(gear.parentElement!.className.split(/\s+/)).toContain("flex-col");
     // An edge that cannot be dragged has no handle to drag it by.
     expect(screen.queryByRole("separator", { name: "Resize Mailboxes" })).toBeNull();
@@ -1743,10 +1817,7 @@ describe("App, the sidebar folded into a rail", () => {
     const getMail = within(rail).getByRole("button", { name: "Get new mail" });
     expect(buttons.indexOf(getMail)).toBe(buttons.indexOf(compose) + 1);
 
-    // The plus goes, and the heading in words with it.
-    expect(
-      screen.queryByRole("button", { name: "Add an account or a group" }),
-    ).toBeNull();
+    // The heading in words goes.
     expect(screen.queryByText("Mailboxes")).toBeNull();
 
     // The mailboxes are icons.
@@ -1989,6 +2060,25 @@ describe("App, a key the system store would not hand over", () => {
     message: "The key this device keeps its mail under could not be read.",
     path: "/somewhere/profile.sqlite3",
   };
+
+  it("offers no plus while its screen is up, where no account could be added", async () => {
+    runningOn(MAC);
+    overview.mockRejectedValue(refused);
+    preferences.mockRejectedValue(refused);
+    tree.mockRejectedValue(refused);
+
+    renderApp();
+    await screen.findByRole("alert");
+
+    expect(
+      screen.queryByRole("button", { name: "Add an account or a group" }),
+    ).toBeNull();
+    // Kept, hidden, as the rest of what the foot holds back is.
+    const kept = screen.getByLabelText("Add an account or a group", {
+      selector: "button",
+    });
+    expect((kept as HTMLButtonElement).hidden).toBe(true);
+  });
 
   it("reads everything again when the key arrives after the window came up without it", async () => {
     // The keychain asks a person before it hands the key to a new build, and they can answer after
