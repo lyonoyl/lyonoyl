@@ -1,10 +1,26 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "@/shared/i18n";
 import type { HowThingsAreDto } from "@/shared/ipc/generated/HowThingsAreDto";
+import type { NotUpdatingDto } from "@/shared/ipc/generated/NotUpdatingDto";
 import { ActivityLine } from "./ActivityLine";
 import { WHEN_IDLE } from "./steady";
+
+/**
+ * Reading a mailbox again, as a plain function: a mock that keeps what each call answered takes
+ * every refusal itself, and a refusal the line left to nobody would go unseen.
+ */
+const readingAgain = vi.hoisted(() => ({
+  asked: [] as string[],
+  answer: (): Promise<unknown> => Promise.resolve(undefined),
+}));
 
 vi.mock("@/shared/ipc/client", async () => {
   const actual = await vi.importActual<typeof import("@/shared/ipc/client")>(
@@ -15,6 +31,10 @@ vi.mock("@/shared/ipc/client", async () => {
     howThingsAre: vi.fn(),
     onMailAsked: vi.fn(),
     onMailChanged: vi.fn(),
+    syncAccount: (accountId: string) => {
+      readingAgain.asked.push(accountId);
+      return readingAgain.answer();
+    },
     whatIsBeingRead: vi.fn(),
   };
 });
@@ -29,22 +49,43 @@ const beingRead = vi.mocked(whatIsBeingRead);
 const FINE: HowThingsAreDto = {
   lastSuccessAt: Math.round(Date.now() / 1000) - 120,
   stoppedBy: null,
-  accountsFailing: 0,
+  notUpdating: [],
   waiting: 0,
   stopped: 0,
   cameBack: 0,
   sending: 0,
 };
 
+/** Two mailboxes that are not updating: one whose server could not be reached, one signed out. */
+const KAPPA: NotUpdatingDto = {
+  accountId: "acc-kappa",
+  email: "kappa@example.net",
+  signsIn: "password",
+  why: "offline",
+  lastSuccessAt: Math.round(Date.now() / 1000) - 300,
+};
+const ZETA: NotUpdatingDto = {
+  accountId: "acc-zeta",
+  email: "zeta@example.com",
+  signsIn: "google",
+  why: "signIn",
+  lastSuccessAt: null,
+};
+
 function show(
   how: Partial<HowThingsAreDto> = {},
   className?: string,
   roundClassName?: string,
+  onSignInAgain?: (accountId: string) => void,
 ) {
   asking.mockResolvedValue({ ...FINE, ...how });
   render(
     <I18nProvider initial="en">
-      <ActivityLine className={className} roundClassName={roundClassName} />
+      <ActivityLine
+        className={className}
+        roundClassName={roundClassName}
+        onSignInAgain={onSignInAgain}
+      />
     </I18nProvider>,
   );
 }
@@ -53,6 +94,14 @@ beforeEach(() => {
   vi.clearAllMocks();
   changed.mockResolvedValue(() => {});
   askedOfTheQueue.mockResolvedValue(() => {});
+  readingAgain.asked = [];
+  readingAgain.answer = () =>
+    Promise.resolve({
+      folders: 1,
+      arrived: 0,
+      foldersIncomplete: 0,
+      foldersFailed: 0,
+    });
   beingRead.mockReset();
   beingRead.mockResolvedValue({ done: 0, asked: 0, through: 0, of: 0 });
 });
@@ -76,7 +125,7 @@ describe("ActivityLine", () => {
     const said = line.querySelector("p")!;
 
     // Every part of it is on the screen, the last one included.
-    expect(said.textContent).toContain("No connection");
+    expect(said.textContent).toContain("Connection failed");
     expect(said.textContent).toMatch(/drafts/i);
     // Nothing cuts it: no ellipsis, no single line, no clipping, and no hint standing in for
     // words that are not shown.
@@ -105,7 +154,7 @@ describe("ActivityLine", () => {
     show({ stoppedBy: "offline" }, "beside-the-gear", "a-line-of-its-own");
 
     const bar = await screen.findByRole("progressbar", {}, { timeout: 3000 });
-    await screen.findByText(/No connection/);
+    await screen.findByText(/Connection failed/);
     const said = screen.getAllByRole("status");
 
     expect(said).toHaveLength(2);
@@ -114,11 +163,11 @@ describe("ActivityLine", () => {
     expect(round!.contains(bar)).toBe(true);
     expect(round!.textContent).toContain("Checking mail");
     expect(round!.textContent).toContain("23 of 28");
-    expect(round!.textContent).not.toContain("No connection");
+    expect(round!.textContent).not.toContain("Connection failed");
     expect(round!.className.split(/\s+/)).toContain("a-line-of-its-own");
     expect(round!.className.split(/\s+/)).not.toContain("beside-the-gear");
     // What needs saying stays beside the gear, without the round.
-    expect(line!.textContent).toContain("No connection");
+    expect(line!.textContent).toContain("Connection failed");
     expect(line!.contains(bar)).toBe(false);
     expect(line!.className.split(/\s+/)).toContain("beside-the-gear");
   });
@@ -134,21 +183,21 @@ describe("ActivityLine", () => {
     expect(said.className.split(/\s+/)).not.toContain("beside-the-gear");
   });
 
-  it("says there is no connection, and how stale that leaves things", async () => {
+  it("says the connection failed, and how stale that leaves things", async () => {
     // Two facts, not one: "it is not working" and "you are looking at two minutes ago" lead to
     // different decisions about whether to trust what is on screen.
     show({ stoppedBy: "offline" });
 
     const line = await screen.findByRole("status");
-    expect(line.textContent).toContain("No connection");
+    expect(line.textContent).toContain("Connection failed");
     expect(line.textContent).toContain("minutes ago");
   });
 
-  it("asks a person to sign in again when that is what stopped it", async () => {
+  it("says the sign-in failed when that is what stopped it", async () => {
     show({ stoppedBy: "signIn" });
 
     expect((await screen.findByRole("status")).textContent).toContain(
-      "Sign in again",
+      "Sign-in failed",
     );
   });
 
@@ -156,52 +205,78 @@ describe("ActivityLine", () => {
     show({ stoppedBy: "offline", lastSuccessAt: null });
 
     expect((await screen.findByRole("status")).textContent).toContain(
-      "nothing has been checked yet",
+      "not updated yet",
     );
   });
 
-  it("says a sign-in is needed without a time when nothing was ever checked", async () => {
+  it("says the sign-in failed without a time when nothing was ever updated", async () => {
     show({ stoppedBy: "signIn", lastSuccessAt: null });
 
     const line = (await screen.findByRole("status")).textContent ?? "";
-    expect(line).toContain("Sign in again");
-    expect(line).toContain("nothing has been checked yet");
+    expect(line).toContain("Sign-in failed");
+    expect(line).toContain("not updated yet");
     expect(line).not.toContain("last updated");
   });
 
-  it("says something went wrong without a time when nothing was ever checked", async () => {
+  it("says something went wrong without a time when nothing was ever updated", async () => {
     show({ stoppedBy: "other", lastSuccessAt: null });
 
     const line = (await screen.findByRole("status")).textContent ?? "";
     expect(line).toContain("Something went wrong");
-    expect(line).toContain("nothing has been checked yet");
+    expect(line).toContain("not updated yet");
   });
 
-  it("names one account that is not updating as one", async () => {
-    show({ accountsFailing: 1 });
+  it("names the one mailbox that is not updating by its address", async () => {
+    // Counted as "one account", it left the person to work out which.
+    show({ notUpdating: [KAPPA] });
 
     expect((await screen.findByRole("status")).textContent).toContain(
-      "One account is not updating",
+      "kappa@example.net is not updating",
     );
+  });
+
+  it("gives the line naming a mailbox a row of its own above the buttons, where its address stays whole", async () => {
+    // Beside the foot's buttons the line is narrower than most addresses, and an address is one
+    // long word that breaks wherever it reaches the edge.
+    show({ notUpdating: [KAPPA] }, "grow basis-24");
+
+    const line = await screen.findByRole("status");
+    expect(line.textContent).toContain("kappa@example.net is not updating");
+    expect(line.className.split(/\s+/)).toContain("min-w-full");
+    // Where the address is longer than the column, it breaks inside the line rather than past its
+    // edge: right to left, WebKit sizes a button by an isolated address whole.
+    expect(
+      screen
+        .getByRole("button", { name: "kappa@example.net is not updating" })
+        .className.split(/\s+/),
+    ).toContain("max-w-full");
+  });
+
+  it("keeps a count beside the buttons, since it has no address to break", async () => {
+    show({ notUpdating: [KAPPA, ZETA] }, "grow basis-24");
+
+    const line = await screen.findByRole("status");
+    expect(line.textContent).toContain("2 mailboxes are not updating");
+    expect(line.className.split(/\s+/)).not.toContain("min-w-full");
   });
 
   it("does not say the same thing twice when everything has stopped", async () => {
     // When every account is failing, the reason is the sentence. Counting them as well is the same
     // news in two forms, and a line that repeats itself is a line people skim past.
-    show({ stoppedBy: "offline", accountsFailing: 2 });
+    show({ stoppedBy: "offline", notUpdating: [KAPPA, ZETA] });
 
     const line = await screen.findByRole("status");
-    expect(line.textContent).toContain("No connection");
+    expect(line.textContent).toContain("Connection failed");
     expect(line.textContent).not.toContain("not updating");
   });
 
   it("counts the accounts that are not updating without calling everything stopped", async () => {
     // One signed-out account among four does not make the mail on screen stale.
-    show({ accountsFailing: 2 });
+    show({ notUpdating: [KAPPA, ZETA] });
 
     const line = await screen.findByRole("status");
-    expect(line.textContent).toContain("2 accounts are not updating");
-    expect(line.textContent).not.toContain("No connection");
+    expect(line.textContent).toContain("2 mailboxes are not updating");
+    expect(line.textContent).not.toContain("Connection failed");
   });
 
   it("counts what has not reached the server apart from what needs a person", async () => {
@@ -259,15 +334,20 @@ describe("ActivityLine", () => {
     // on the slow tick, the line went on counting it for up to half a minute after the button had
     // finished, and a person pressing it again saw nothing change.
     beingRead.mockResolvedValue({ done: 0, asked: 1, through: 0, of: 1000 });
-    show({ accountsFailing: 1 });
-    expect(await screen.findByText("One account is not updating")).toBeTruthy();
+    show({ notUpdating: [KAPPA] });
+    expect(
+      await screen.findByText("kappa@example.net is not updating"),
+    ).toBeTruthy();
     await waitFor(() => expect(beingRead).toHaveBeenCalled());
 
     asking.mockResolvedValue(FINE);
     beingRead.mockResolvedValue({ done: 0, asked: 0, through: 0, of: 0 });
 
     await waitFor(
-      () => expect(screen.queryByText("One account is not updating")).toBeNull(),
+      () =>
+        expect(
+          screen.queryByText("kappa@example.net is not updating"),
+        ).toBeNull(),
       { timeout: 3000 },
     );
   });
@@ -541,6 +621,224 @@ function hidden(state: "hidden" | "visible") {
   document.dispatchEvent(new Event("visibilitychange"));
 }
 
+describe("ActivityLine, the mailboxes not updating", () => {
+  it("says which when the line is pressed, with why, when each last updated, and what helps", async () => {
+    // "2 mailboxes are not updating" said how many and never which.
+    show({ notUpdating: [KAPPA, ZETA] });
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "2 mailboxes are not updating",
+      }),
+    );
+
+    const panel = screen.getByRole("dialog", {
+      name: "Mailboxes not updating",
+    });
+    const kappa = within(panel).getByText("kappa@example.net").closest("li")!;
+    expect(kappa.textContent).toContain(
+      "Its server could not be reached or was busy",
+    );
+    expect(kappa.textContent).toContain("Last updated 5 minutes ago");
+    expect(
+      within(kappa).getByRole("button", { name: "Try again" }),
+    ).toBeTruthy();
+    const zeta = within(panel).getByText("zeta@example.com").closest("li")!;
+    expect(zeta.textContent).toContain("Sign-in failed");
+    expect(zeta.textContent).toContain("Not updated yet");
+    expect(
+      within(zeta).getByRole("button", { name: "Sign in again" }),
+    ).toBeTruthy();
+  });
+
+  it("reads a mailbox again from the panel, and puts the panel away", async () => {
+    show({ notUpdating: [KAPPA, ZETA] });
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "2 mailboxes are not updating",
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(readingAgain.asked).toEqual(["acc-kappa"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("says nothing of its own when reading again is refused, since the line will say how it ended", async () => {
+    // Another read the person asked for, already holding the mailbox, among the refusals: how that
+    // read ends is written down, and the line says it once it does.
+    readingAgain.answer = () =>
+      Promise.reject({ code: "alreadyReading", message: "", path: null });
+    show({ notUpdating: [KAPPA] });
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "kappa@example.net is not updating",
+      }),
+    );
+    const unanswered: unknown[] = [];
+    const note = (reason: unknown) => unanswered.push(reason);
+    process.on("unhandledRejection", note);
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    // A refusal nobody takes is reported once the work in hand is done.
+    await new Promise((settled) => setTimeout(settled, 0));
+    process.off("unhandledRejection", note);
+
+    expect(readingAgain.asked).toEqual(["acc-kappa"]);
+    expect(unanswered).toEqual([]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("signs a mailbox in again on the window's own screen for it, and puts the panel away", async () => {
+    const onSignInAgain = vi.fn();
+    show({ notUpdating: [KAPPA, ZETA] }, undefined, undefined, onSignInAgain);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "2 mailboxes are not updating",
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
+
+    expect(onSignInAgain).toHaveBeenCalledWith("acc-zeta");
+    expect(readingAgain.asked).toEqual([]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("opens from the line that says everything has stopped as well", async () => {
+    // The one mailbox there is, signed out: the line says to sign in again, and a press is where
+    // that is done.
+    show({
+      stoppedBy: "signIn",
+      notUpdating: [{ ...KAPPA, why: "signIn" }],
+    });
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /^Sign-in failed — last updated/,
+      }),
+    );
+
+    const panel = screen.getByRole("dialog", {
+      name: "Mailboxes not updating",
+    });
+    expect(
+      within(panel).getByRole("button", { name: "Enter the password again" }),
+    ).toBeTruthy();
+  });
+
+  it("opens from the line that says there was a problem storing mail on this device", async () => {
+    show({
+      stoppedBy: "storage",
+      notUpdating: [{ ...KAPPA, why: "storage" }],
+    });
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "There was a problem storing mail on this device",
+      }),
+    );
+
+    const panel = screen.getByRole("dialog", {
+      name: "Mailboxes not updating",
+    });
+    expect(panel.textContent).toContain(
+      "There was a problem storing its mail on this device",
+    );
+  });
+
+  it("keeps the panel as it was pressed while a mailbox in it starts updating again", async () => {
+    // An entry taken away moves the one below it under the pointer, its button where another
+    // mailbox's was.
+    let announce: null | (() => void) = null;
+    changed.mockImplementation((listener) => {
+      announce = () =>
+        listener({
+          accountId: "acc-kappa",
+          arrived: 1,
+          updated: 0,
+          removed: 0,
+        });
+      return Promise.resolve(() => {});
+    });
+    show({ notUpdating: [KAPPA, ZETA] });
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "2 mailboxes are not updating",
+      }),
+    );
+
+    asking.mockResolvedValue({ ...FINE, notUpdating: [ZETA] });
+    (announce as null | (() => void))?.();
+    await screen.findByRole("button", {
+      name: "zeta@example.com is not updating",
+      hidden: true,
+    });
+
+    const panel = screen.getByRole("dialog", {
+      name: "Mailboxes not updating",
+    });
+    expect(within(panel).getByText("kappa@example.net")).toBeTruthy();
+    expect(within(panel).getByText("zeta@example.com")).toBeTruthy();
+  });
+
+  it("stays up while every mailbox recovers under it, and goes when it is closed", async () => {
+    let announce: null | (() => void) = null;
+    changed.mockImplementation((listener) => {
+      announce = () =>
+        listener({
+          accountId: "acc-kappa",
+          arrived: 1,
+          updated: 0,
+          removed: 0,
+        });
+      return Promise.resolve(() => {});
+    });
+    show({ notUpdating: [KAPPA] });
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "kappa@example.net is not updating",
+      }),
+    );
+
+    asking.mockResolvedValue(FINE);
+    (announce as null | (() => void))?.();
+    await waitFor(() => expect(asking).toHaveBeenCalledTimes(2));
+
+    expect(
+      screen.getByRole("dialog", { name: "Mailboxes not updating" }),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("presses nothing in what the line says about the queue", async () => {
+    show({ waiting: 1, stopped: 1, cameBack: 1, sending: 1 });
+
+    await screen.findByRole("status");
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("presses only the sentence about the mailboxes among the rest of what the line says", async () => {
+    show({
+      notUpdating: [KAPPA],
+      waiting: 1,
+      stopped: 1,
+      cameBack: 1,
+      sending: 1,
+    });
+
+    await screen.findByRole("status");
+    expect(
+      screen.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["kappa@example.net is not updating"]);
+  });
+});
+
 describe("ActivityLine, in the folded sidebar", () => {
   function showFolded(how: Partial<HowThingsAreDto> = {}) {
     asking.mockResolvedValue({ ...FINE, ...how });
@@ -559,13 +857,13 @@ describe("ActivityLine, in the folded sidebar", () => {
     const said = await screen.findByRole("status");
     const mark = screen.getByRole("button");
     // Every part, the last one included, and no sentence drawn where there is no room for one.
-    expect(mark.textContent).toContain("No connection");
+    expect(mark.textContent).toContain("Connection failed");
     expect(mark.textContent).toMatch(/drafts/i);
     expect(said.querySelector("p")).toBeNull();
 
     fireEvent.focus(mark);
     const hint = await screen.findByRole("tooltip");
-    expect(hint.textContent).toContain("No connection");
+    expect(hint.textContent).toContain("Connection failed");
     expect(hint.textContent).toMatch(/drafts/i);
 
     fireEvent.click(mark);

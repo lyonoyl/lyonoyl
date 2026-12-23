@@ -9,7 +9,9 @@ import { useCovering } from "./useCovering";
  *
  * The typing starts in its field, and what had the focus before gets it back when the panel goes,
  * if it is still there to take it; if it is gone, the focus goes where the part of the window the
- * panel was opened from says. Keys stay inside: Escape leaves, and nothing typed reaches a row or
+ * panel was opened from says. A panel with no field takes the focus itself, rather than leave it on
+ * the control it was opened from, inert behind it and outside the panel, where Escape reaches
+ * nobody; and on none of its buttons, so that no key presses one the person did not choose. Keys stay inside: Escape leaves, and nothing typed reaches a row or
  * a list underneath that would move on a letter or an arrow. Everything else in the document is
  * inert while the panel is up, so Tab cannot carry the focus out to a window the panel covers,
  * where the window's own keys would act on mail out of sight; and the window counts the panel as
@@ -51,9 +53,13 @@ export function Panel({
     const field = form.current?.querySelector<
       HTMLInputElement | HTMLTextAreaElement
     >("input, textarea");
-    field?.focus({ preventScroll: true });
+    if (field === null || field === undefined) {
+      root.current?.focus({ preventScroll: true });
+      return;
+    }
+    field.focus({ preventScroll: true });
     if (field instanceof HTMLInputElement) field.select();
-    else field?.setSelectionRange(field.value.length, field.value.length);
+    else field.setSelectionRange(field.value.length, field.value.length);
   });
 
   return createPortal(

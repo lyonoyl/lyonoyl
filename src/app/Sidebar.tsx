@@ -247,6 +247,9 @@ export function Sidebar({
             roundClassName="basis-full"
             folded={drawnFolded}
             onUnfold={unfold}
+            // To the mailbox's screen, saying why, as the sidebar's own line about a lapsed sign-in
+            // opens it.
+            onSignInAgain={(accountId) => tree.onReconnect(accountId, true)}
           />
           <div
             className={`flex items-center gap-1 ${drawnFolded ? "flex-col" : "ms-auto"}`}

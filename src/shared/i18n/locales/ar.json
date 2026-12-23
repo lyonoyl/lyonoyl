@@ -120,13 +120,14 @@
   "account.title": "ربط حساب بريد",
   "account.username": "اسم المستخدم",
   "account.usernameHint": "عادةً عنوان بريدك، ما لم يطلب الخادم شيئًا آخر",
+  "activity.accountFailing": "الحساب {email} لا يتم تحديثه",
   "activity.accountsFailing": {
-    "zero": "لا يتعذر تحديث أي حساب",
-    "one": "يتعذر تحديث حساب واحد",
-    "two": "يتعذر تحديث حسابين",
-    "few": "يتعذر تحديث {count} حسابات",
-    "many": "يتعذر تحديث {count} حسابًا",
-    "other": "يتعذر تحديث {count} حساب"
+    "zero": "لا حسابات متوقفة عن التحديث",
+    "one": "حساب واحد لا يتم تحديثه",
+    "two": "حسابان لا يتم تحديثهما",
+    "few": "{count} حسابات لا يتم تحديثها",
+    "many": "{count} حسابًا لا يتم تحديثها",
+    "other": "{count} حساب لا يتم تحديثها"
   },
   "activity.cameBack": {
     "zero": "لا رسائل عادت إلى المسودات",
@@ -138,10 +139,22 @@
   },
   "activity.checkingMail": "جارٍ التحقق من البريد",
   "activity.checkingOne": "جارٍ التحقق من بريدك",
+  "activity.failingTitle": "حسابات لا يتم تحديثها",
+  "activity.failingOffline": "تعذر الوصول إلى خادمه أو كان الخادم مشغولًا",
+  "activity.failingSignIn": "تعذر تسجيل الدخول",
+  "activity.failingStorage": "حدثت مشكلة في تخزين بريده على هذا الجهاز",
+  "activity.failingOther": "حدث خطأ ما أثناء التحقق من بريده",
+  "activity.failingLate": "يستغرق التحقق من بريده وقتًا طويلًا",
+  "activity.failingLast": "آخر تحديث {when}",
+  "activity.failingNever": "لم يجرِ أي تحديث بعد",
+  "activity.failingTryAgain": "إعادة المحاولة",
+  "activity.failingSignInAgain": "تسجيل الدخول مجددًا",
+  "activity.failingPassword": "إدخال كلمة المرور مجددًا",
+  "activity.failingClose": "إغلاق",
   "activity.howFar": "{done} من {total}",
   "activity.howFarLabel": "يجري التحقق من البريد",
-  "activity.offline": "لا يوجد اتصال — آخر تحديث {when}",
-  "activity.offlineNever": "لا يوجد اتصال — لم يجرِ أي تحديث بعد",
+  "activity.offline": "تعذر الاتصال — آخر تحديث {when}",
+  "activity.offlineNever": "تعذر الاتصال — لم يجرِ أي تحديث بعد",
   "activity.other": "حدث خطأ ما — آخر تحديث {when}",
   "activity.otherNever": "حدث خطأ ما — لم يجرِ أي تحديث بعد",
   "activity.sending": {
@@ -152,8 +165,8 @@
     "many": "جارٍ إرسال {count} رسالة",
     "other": "جارٍ إرسال {count} رسالة"
   },
-  "activity.signIn": "يلزم تسجيل الدخول مجددًا — آخر تحديث {when}",
-  "activity.signInNever": "يلزم تسجيل الدخول مجددًا — لم يجرِ أي تحديث بعد",
+  "activity.signIn": "تعذر تسجيل الدخول — آخر تحديث {when}",
+  "activity.signInNever": "تعذر تسجيل الدخول — لم يجرِ أي تحديث بعد",
   "activity.stopped": {
     "zero": "لا تغييرات بحاجة إلى انتباهك",
     "one": "تغيير واحد بحاجة إلى انتباهك",
@@ -162,7 +175,7 @@
     "many": "{count} تغييرًا بحاجة إلى انتباهك",
     "other": "{count} تغيير بحاجة إلى انتباهك"
   },
-  "activity.storage": "تتعذر قراءة البيانات المحفوظة على هذا الجهاز",
+  "activity.storage": "حدثت مشكلة في تخزين البريد على هذا الجهاز",
   "activity.waiting": {
     "zero": "لا تغييرات بانتظار الخادم",
     "one": "تغيير واحد لم يصل إلى الخادم بعد",

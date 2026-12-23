@@ -116,9 +116,10 @@
   "account.title": "Connect a mailbox",
   "account.username": "User name",
   "account.usernameHint": "Usually your address, unless the server asks for something else",
+  "activity.accountFailing": "{email} is not updating",
   "activity.accountsFailing": {
-    "one": "One account is not updating",
-    "other": "{count} accounts are not updating"
+    "one": "One mailbox is not updating",
+    "other": "{count} mailboxes are not updating"
   },
   "activity.cameBack": {
     "one": "One message came back — it is in your drafts",
@@ -126,23 +127,35 @@
   },
   "activity.checkingMail": "Checking mail",
   "activity.checkingOne": "Checking your mail",
+  "activity.failingClose": "Close",
+  "activity.failingLast": "Last updated {when}",
+  "activity.failingLate": "It is taking a long time to check",
+  "activity.failingNever": "Not updated yet",
+  "activity.failingOffline": "Its server could not be reached or was busy",
+  "activity.failingOther": "Something went wrong while checking it",
+  "activity.failingPassword": "Enter the password again",
+  "activity.failingSignIn": "Sign-in failed",
+  "activity.failingSignInAgain": "Sign in again",
+  "activity.failingStorage": "There was a problem storing its mail on this device",
+  "activity.failingTitle": "Mailboxes not updating",
+  "activity.failingTryAgain": "Try again",
   "activity.howFar": "{done} of {total}",
   "activity.howFarLabel": "Mail is being checked",
-  "activity.offline": "No connection — last updated {when}",
-  "activity.offlineNever": "No connection — nothing has been checked yet",
+  "activity.offline": "Connection failed — last updated {when}",
+  "activity.offlineNever": "Connection failed — not updated yet",
   "activity.other": "Something went wrong — last updated {when}",
-  "activity.otherNever": "Something went wrong — nothing has been checked yet",
+  "activity.otherNever": "Something went wrong — not updated yet",
   "activity.sending": {
     "one": "One message is on its way",
     "other": "{count} messages are on their way"
   },
-  "activity.signIn": "Sign in again — last updated {when}",
-  "activity.signInNever": "Sign in again — nothing has been checked yet",
+  "activity.signIn": "Sign-in failed — last updated {when}",
+  "activity.signInNever": "Sign-in failed — not updated yet",
   "activity.stopped": {
     "one": "One change needs you",
     "other": "{count} changes need you"
   },
-  "activity.storage": "This device's storage cannot be read",
+  "activity.storage": "There was a problem storing mail on this device",
   "activity.waiting": {
     "one": "One change is not on the server yet",
     "other": "{count} changes are not on the server yet"

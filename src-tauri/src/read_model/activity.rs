@@ -3,12 +3,14 @@
 //! Read from both databases because the answer lives in both — when a pass last finished is in the
 //! profile, and nothing here writes to either.
 
+use lyonoyl_domain::sign_in::SignIn;
+
 use crate::infrastructure::sqlite::connection::SqlitePool;
 use crate::ports::activity::WhyItStopped;
 use crate::read_model::list::ReadModelError;
 
 /// What the interface shows in one line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct HowThingsAre {
     /// Unix seconds of the most recent pass that finished, across every account. `None` before any
     /// ever has.
@@ -20,9 +22,10 @@ pub struct HowThingsAre {
     /// least one is: one account signed out does not mean the mail on screen is stale. `None` too
     /// when none of them failed and they are only late, which says nothing about why.
     pub stopped_by: Option<WhyItStopped>,
-    /// How many accounts are not updating: their last pass failed, or none has finished since the
-    /// moment they are late from.
-    pub accounts_failing: u32,
+    /// The accounts not updating: their last pass failed, or none has finished since the moment
+    /// they are late from. Each named, because the line that counts them is pressed to say which,
+    /// and in the order of their addresses, so the list reads the same however often it is asked.
+    pub not_updating: Vec<NotUpdating>,
     /// Instructions a server has not taken yet, and is late taking: tried at least once, or asked
     /// for longer ago than a push and a round take.
     pub waiting: u32,
@@ -48,6 +51,21 @@ pub struct HowThingsAre {
     /// draft without the mark is not counted, even where the outbox holds the message it came from
     /// as stopped: nothing ties that draft to the message.
     pub came_back: u32,
+}
+
+/// An account that is not updating, and what the window needs to say about it and to put it right.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotUpdating {
+    pub account_id: String,
+    /// Its address, which is what the window names a mailbox by.
+    pub email: String,
+    /// How it signs in: what signing it in again asks of the person.
+    pub signs_in: SignIn,
+    /// Why its last pass did not finish. `None` when none failed and it is only late, which says
+    /// nothing about why.
+    pub why: Option<WhyItStopped>,
+    /// Unix seconds of its last pass that finished. `None` before one ever has.
+    pub last_success_at: Option<i64>,
 }
 
 /// How long a change may be on its way before the line says it is.
@@ -88,24 +106,62 @@ impl ActivityReadModel {
             .get()
             .map_err(|_| ReadModelError::Unavailable)?;
 
-        let (accounts, last_success_at, failing, reason): (i64, Option<i64>, i64, Option<String>) =
-            connection
-                .query_row(
-                    // Every account, the newest success anywhere, how many accounts are not
-                    // updating — failed, or late — and one reason of those that failed: one,
-                    // because a line that lists four reasons is a line nobody reads.
-                    "SELECT count(*),
-                            max(a.last_success_at),
-                            count(*) FILTER (WHERE a.last_error IS NOT NULL
-                                                OR (coalesce(a.last_success_at, 0) < ?1
-                                                    AND unixepoch(m.created_at) < ?1)),
-                            min(a.last_error)
-                     FROM mail_accounts m
-                     LEFT JOIN account_activity a ON a.account_id = m.id",
-                    [self.late_before],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-                )
-                .map_err(|_| ReadModelError::Unavailable)?;
+        // Every account, and the newest success anywhere.
+        let (accounts, last_success_at): (i64, Option<i64>) = connection
+            .query_row(
+                "SELECT count(*), max(a.last_success_at)
+                 FROM mail_accounts m
+                 LEFT JOIN account_activity a ON a.account_id = m.id",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(|_| ReadModelError::Unavailable)?;
+
+        // Every account not updating, failed or late, with what the window says about each.
+        let mut statement = connection
+            .prepare(
+                "SELECT m.id, m.email, m.provider, a.last_success_at, a.last_error
+                 FROM mail_accounts m
+                 LEFT JOIN account_activity a ON a.account_id = m.id
+                 WHERE a.last_error IS NOT NULL
+                    OR (coalesce(a.last_success_at, 0) < ?1 AND unixepoch(m.created_at) < ?1)
+                 ORDER BY lower(m.email), m.id",
+            )
+            .map_err(|_| ReadModelError::Unavailable)?;
+        let rows = statement
+            .query_map([self.late_before], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<i64>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                ))
+            })
+            .map_err(|_| ReadModelError::Unavailable)?;
+
+        let mut not_updating = Vec::new();
+        // One reason of those that failed, for the line said when none is updating: one, because a
+        // line that lists four reasons is a line nobody reads. The least of them as stored words,
+        // which is the order the line has always chosen in.
+        let mut reason: Option<String> = None;
+        for row in rows {
+            let (account_id, email, provider, last_success_at, last_error) =
+                row.map_err(|_| ReadModelError::Unavailable)?;
+            if let Some(error) = &last_error {
+                if reason.as_ref().is_none_or(|least| error < least) {
+                    reason = Some(error.clone());
+                }
+            }
+            not_updating.push(NotUpdating {
+                account_id,
+                email,
+                signs_in: SignIn::from_stored(&provider),
+                why: last_error.as_deref().map(WhyItStopped::parse),
+                last_success_at,
+            });
+        }
+        let failing = i64::try_from(not_updating.len()).unwrap_or(i64::MAX);
 
         // A change and a message on their way are news only once they are late: tried and not
         // taken, or older than a push and the round after it take together. Until then they are
@@ -150,7 +206,7 @@ impl ActivityReadModel {
                 true => reason.as_deref().map(WhyItStopped::parse),
                 false => None,
             },
-            accounts_failing: u32::try_from(failing).unwrap_or(u32::MAX),
+            not_updating,
             waiting: u32::try_from(waiting).unwrap_or(u32::MAX),
             sending: u32::try_from(sending).unwrap_or(u32::MAX),
             stopped: u32::try_from(stopped).unwrap_or(u32::MAX),
@@ -223,7 +279,7 @@ mod tests {
             .expect("readable");
 
         assert_eq!(how.stopped_by, None, "one account decided for all of them");
-        assert_eq!(how.accounts_failing, 1, "and it is still counted");
+        assert_eq!(how.not_updating.len(), 1, "and it is still counted");
     }
 
     #[test]
@@ -242,7 +298,80 @@ mod tests {
             .expect("readable");
 
         assert_eq!(how.stopped_by, Some(WhyItStopped::Offline));
-        assert_eq!(how.accounts_failing, 2);
+        assert_eq!(how.not_updating.len(), 2);
+    }
+
+    #[test]
+    fn each_account_not_updating_is_named_with_why_and_when_it_last_worked() {
+        // The line counts them, and pressed it says which: by address, why, and how stale each has
+        // become, with how it signs in, which decides what signing it in again asks of the person.
+        let profile = workspace(
+            "activity-which",
+            &[("acc-1", 1), ("acc-2", 2), ("acc-3", 3)],
+        );
+        profile.signed_in_with_google("acc-2");
+        let activity = SqliteAccountActivity::new(profile.pool.clone());
+        activity.finished("acc-1", 1_700_000_000).expect("written");
+        activity
+            .stopped("acc-1", WhyItStopped::Offline)
+            .expect("written");
+        activity
+            .stopped("acc-2", WhyItStopped::SignIn)
+            .expect("written");
+        activity.finished("acc-3", 1_700_000_500).expect("written");
+
+        let how = ActivityReadModel::new(profile.pool.clone())
+            .how_things_are()
+            .expect("readable");
+
+        assert_eq!(
+            how.not_updating,
+            vec![
+                NotUpdating {
+                    account_id: "acc-1".to_owned(),
+                    email: "acc-1@example.com".to_owned(),
+                    signs_in: SignIn::Password,
+                    why: Some(WhyItStopped::Offline),
+                    last_success_at: Some(1_700_000_000),
+                },
+                NotUpdating {
+                    account_id: "acc-2".to_owned(),
+                    email: "acc-2@example.com".to_owned(),
+                    signs_in: SignIn::Google,
+                    why: Some(WhyItStopped::SignIn),
+                    last_success_at: None,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn the_accounts_not_updating_come_in_the_order_of_their_addresses() {
+        // Not in the order they were added, nor with capitals ahead of everything else: a list that
+        // orders itself by anything but what it shows reads as no order at all.
+        let profile = SeededProfile::new("activity-which-order");
+        profile.add_account("acc-1", "sigma@example.org", 1);
+        profile.add_account("acc-2", "Zeta@example.com", 2);
+        profile.add_account("acc-3", "kappa@example.net", 3);
+        let activity = SqliteAccountActivity::new(profile.pool.clone());
+        for account in ["acc-1", "acc-2", "acc-3"] {
+            activity
+                .stopped(account, WhyItStopped::Other)
+                .expect("written");
+        }
+
+        let named: Vec<String> = ActivityReadModel::new(profile.pool.clone())
+            .how_things_are()
+            .expect("readable")
+            .not_updating
+            .into_iter()
+            .map(|account| account.email)
+            .collect();
+
+        assert_eq!(
+            named,
+            ["kappa@example.net", "sigma@example.org", "Zeta@example.com"]
+        );
     }
 
     #[test]
@@ -570,9 +699,13 @@ mod tests {
             .late_before(Some(A_DAY_AFTER))
             .how_things_are()
             .expect("readable");
-        assert_eq!(how.accounts_failing, 1);
+        assert_eq!(how.not_updating.len(), 1);
         // One of two, and late rather than failed: the line counts it and gives no reason.
         assert_eq!(how.stopped_by, None);
+        let late = &how.not_updating[0];
+        assert_eq!(late.account_id, "acc-1");
+        assert_eq!(late.why, None, "late, and nothing says why");
+        assert_eq!(late.last_success_at, Some(A_DAY_AFTER - 600));
         assert_eq!(how.last_success_at, Some(A_DAY_AFTER + 60));
 
         // Until the rounds have had their chances, nothing is late, however old its last pass.
@@ -580,7 +713,7 @@ mod tests {
             .late_before(None)
             .how_things_are()
             .expect("readable");
-        assert_eq!(how.accounts_failing, 0);
+        assert_eq!(how.not_updating.len(), 0);
     }
 
     #[test]
@@ -596,7 +729,7 @@ mod tests {
             .how_things_are()
             .expect("readable");
 
-        assert_eq!(how.accounts_failing, 1);
+        assert_eq!(how.not_updating.len(), 1);
         assert_eq!(how.last_success_at, None);
     }
 
@@ -619,7 +752,12 @@ mod tests {
             .how_things_are()
             .expect("readable");
 
-        assert_eq!(how.accounts_failing, 1);
+        assert_eq!(how.not_updating.len(), 1);
+        assert_eq!(
+            how.not_updating[0].why,
+            Some(WhyItStopped::Offline),
+            "named once, by why it failed"
+        );
         assert_eq!(how.stopped_by, None);
     }
 
@@ -641,7 +779,7 @@ mod tests {
                 .expect("readable")
         };
 
-        assert_eq!((read().accounts_failing, read().stopped_by), (2, None));
+        assert_eq!((read().not_updating.len(), read().stopped_by), (2, None));
 
         // One of them failed, and none is updating: its reason is the one the line gives, as it
         // is when every account failed.
@@ -649,7 +787,7 @@ mod tests {
             .stopped("acc-2", WhyItStopped::SignIn)
             .expect("written");
         assert_eq!(
-            (read().accounts_failing, read().stopped_by),
+            (read().not_updating.len(), read().stopped_by),
             (2, Some(WhyItStopped::SignIn))
         );
     }

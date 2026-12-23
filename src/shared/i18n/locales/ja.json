@@ -115,6 +115,7 @@
   "account.title": "アカウントの追加",
   "account.username": "ユーザー名",
   "account.usernameHint": "サーバーから別の指定がない限り、通常はメールアドレスです",
+  "activity.accountFailing": "{email} のメールを更新できていません",
   "activity.accountsFailing": {
     "other": "{count} 件のアカウントでメールを更新できていません"
   },
@@ -123,21 +124,33 @@
   },
   "activity.checkingMail": "メールを確認中",
   "activity.checkingOne": "メールを確認中",
+  "activity.failingTitle": "更新できていないアカウント",
+  "activity.failingOffline": "サーバーに接続できなかったか、サーバーが混み合っていました",
+  "activity.failingSignIn": "サインインできませんでした",
+  "activity.failingStorage": "このデバイスでメールの保存に問題が発生しました",
+  "activity.failingOther": "メールの確認中に問題が発生しました",
+  "activity.failingLate": "メールの確認に時間がかかっています",
+  "activity.failingLast": "最終更新：{when}",
+  "activity.failingNever": "まだ更新されていません",
+  "activity.failingTryAgain": "再試行",
+  "activity.failingSignInAgain": "再度サインイン",
+  "activity.failingPassword": "パスワードを再入力",
+  "activity.failingClose": "閉じる",
   "activity.howFar": "{done}/{total}",
   "activity.howFarLabel": "メール確認の進捗",
-  "activity.offline": "接続されていません（最終更新：{when}）",
-  "activity.offlineNever": "接続されていません（まだ一度も確認できていません）",
+  "activity.offline": "接続できませんでした（最終更新：{when}）",
+  "activity.offlineNever": "接続できませんでした（まだ更新されていません）",
   "activity.other": "問題が発生しました（最終更新：{when}）",
-  "activity.otherNever": "問題が発生しました（まだ一度も確認できていません）",
+  "activity.otherNever": "問題が発生しました（まだ更新されていません）",
   "activity.sending": {
     "other": "{count} 件のメッセージを送信中"
   },
-  "activity.signIn": "再度サインインしてください（最終更新：{when}）",
-  "activity.signInNever": "再度サインインしてください（まだ一度も確認できていません）",
+  "activity.signIn": "サインインできませんでした（最終更新：{when}）",
+  "activity.signInNever": "サインインできませんでした（まだ更新されていません）",
   "activity.stopped": {
     "other": "{count} 件の変更に対応が必要です"
   },
-  "activity.storage": "このデバイスのストレージを読み取れません",
+  "activity.storage": "このデバイスでメールの保存に問題が発生しました",
   "activity.waiting": {
     "other": "{count} 件の変更がまだサーバーに反映されていません"
   },

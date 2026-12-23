@@ -5,7 +5,9 @@ use tauri::State;
 use ts_rs::TS;
 
 use crate::commands::error::{CommandError, ErrorCode};
-use crate::read_model::activity::ActivityReadModel;
+use crate::commands::sign_in::SignInDto;
+use crate::ports::activity::WhyItStopped;
+use crate::read_model::activity::{ActivityReadModel, NotUpdating};
 use crate::AppState;
 
 /// Why passes are not finishing, in the terms a person can act on.
@@ -19,7 +21,46 @@ pub enum WhyItStoppedDto {
     Other,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, TS)]
+impl From<WhyItStopped> for WhyItStoppedDto {
+    fn from(why: WhyItStopped) -> Self {
+        match why {
+            WhyItStopped::Offline => Self::Offline,
+            WhyItStopped::SignIn => Self::SignIn,
+            WhyItStopped::Storage => Self::Storage,
+            WhyItStopped::Other => Self::Other,
+        }
+    }
+}
+
+/// An account that is not updating, as the line says which when it is pressed.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/shared/ipc/generated/")]
+pub struct NotUpdatingDto {
+    pub account_id: String,
+    pub email: String,
+    /// How it signs in: what signing it in again asks of the person.
+    pub signs_in: SignInDto,
+    /// Why its last pass did not finish. Absent when none failed and it is only late.
+    pub why: Option<WhyItStoppedDto>,
+    /// Unix seconds of its last pass that finished, absent before one ever has.
+    #[ts(type = "number | null")]
+    pub last_success_at: Option<i64>,
+}
+
+impl From<NotUpdating> for NotUpdatingDto {
+    fn from(account: NotUpdating) -> Self {
+        Self {
+            account_id: account.account_id,
+            email: account.email,
+            signs_in: account.signs_in.into(),
+            why: account.why.map(WhyItStoppedDto::from),
+            last_success_at: account.last_success_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/shared/ipc/generated/")]
 pub struct HowThingsAreDto {
@@ -30,7 +71,8 @@ pub struct HowThingsAreDto {
     /// Present only while no account is finishing a pass: one signed-out account among four does
     /// not make the mail on screen stale.
     pub stopped_by: Option<WhyItStoppedDto>,
-    pub accounts_failing: u32,
+    /// The accounts not updating, in the order of their addresses.
+    pub not_updating: Vec<NotUpdatingDto>,
     /// Instructions no server has taken yet, and late: tried at least once, or waiting longer than
     /// a push and a round take. One on its way as usual is not counted.
     pub waiting: u32,
@@ -109,16 +151,66 @@ pub async fn how_things_are(state: State<'_, AppState>) -> Result<HowThingsAreDt
 
     Ok(HowThingsAreDto {
         last_success_at: how.last_success_at,
-        stopped_by: how.stopped_by.map(|why| match why {
-            crate::ports::activity::WhyItStopped::Offline => WhyItStoppedDto::Offline,
-            crate::ports::activity::WhyItStopped::SignIn => WhyItStoppedDto::SignIn,
-            crate::ports::activity::WhyItStopped::Storage => WhyItStoppedDto::Storage,
-            crate::ports::activity::WhyItStopped::Other => WhyItStoppedDto::Other,
-        }),
-        accounts_failing: how.accounts_failing,
+        stopped_by: how.stopped_by.map(WhyItStoppedDto::from),
+        not_updating: how.not_updating.into_iter().map(Into::into).collect(),
         waiting: how.waiting,
         sending: how.sending,
         stopped: how.stopped,
         came_back: how.came_back,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use lyonoyl_domain::sign_in::SignIn;
+
+    use super::NotUpdatingDto;
+    use crate::ports::activity::WhyItStopped;
+    use crate::read_model::activity::NotUpdating;
+
+    #[test]
+    fn a_mailbox_not_updating_crosses_whole_under_the_names_the_window_reads() {
+        let crossed = NotUpdatingDto::from(NotUpdating {
+            account_id: "acc-1".to_owned(),
+            email: "zeta@example.com".to_owned(),
+            signs_in: SignIn::Google,
+            why: Some(WhyItStopped::SignIn),
+            last_success_at: Some(1_700_000_000),
+        });
+
+        assert_eq!(
+            serde_json::to_value(&crossed).expect("the answer is written as JSON"),
+            serde_json::json!({
+                "accountId": "acc-1",
+                "email": "zeta@example.com",
+                "signsIn": "google",
+                "why": "signIn",
+                "lastSuccessAt": 1_700_000_000,
+            })
+        );
+    }
+
+    #[test]
+    fn a_mailbox_only_late_crosses_with_no_reason_and_one_never_updated_with_no_time() {
+        // The window offers nothing to do for the first and says "not updated yet" for the second,
+        // so an absence must cross as one rather than as a reason or a time of its own.
+        let crossed = NotUpdatingDto::from(NotUpdating {
+            account_id: "acc-2".to_owned(),
+            email: "kappa@example.net".to_owned(),
+            signs_in: SignIn::Password,
+            why: None,
+            last_success_at: None,
+        });
+
+        assert_eq!(
+            serde_json::to_value(&crossed).expect("the answer is written as JSON"),
+            serde_json::json!({
+                "accountId": "acc-2",
+                "email": "kappa@example.net",
+                "signsIn": "password",
+                "why": null,
+                "lastSuccessAt": null,
+            })
+        );
+    }
 }

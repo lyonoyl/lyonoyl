@@ -115,6 +115,7 @@
   "account.title": "계정 연결",
   "account.username": "사용자 이름",
   "account.usernameHint": "서버에서 다른 값을 요구하지 않는 한 보통 이메일 주소입니다",
+  "activity.accountFailing": "{email} 계정이 업데이트되지 않고 있습니다",
   "activity.accountsFailing": {
     "other": "계정 {count}개가 업데이트되지 않고 있습니다"
   },
@@ -123,21 +124,33 @@
   },
   "activity.checkingMail": "메일 확인 중",
   "activity.checkingOne": "메일 확인 중",
+  "activity.failingTitle": "업데이트되지 않는 계정",
+  "activity.failingOffline": "서버에 연결하지 못했거나 서버가 혼잡했습니다",
+  "activity.failingSignIn": "로그인에 실패했습니다",
+  "activity.failingStorage": "이 계정의 메일을 이 기기에 저장하는 데 문제가 발생했습니다",
+  "activity.failingOther": "메일 확인 중 문제가 발생했습니다",
+  "activity.failingLate": "메일 확인이 오래 걸리고 있습니다",
+  "activity.failingLast": "마지막 업데이트: {when}",
+  "activity.failingNever": "아직 업데이트되지 않았습니다",
+  "activity.failingTryAgain": "다시 시도",
+  "activity.failingSignInAgain": "다시 로그인",
+  "activity.failingPassword": "비밀번호 다시 입력",
+  "activity.failingClose": "닫기",
   "activity.howFar": "{total}개 중 {done}개",
   "activity.howFarLabel": "메일 확인 진행률",
-  "activity.offline": "연결되어 있지 않습니다. 마지막 업데이트: {when}",
-  "activity.offlineNever": "연결되어 있지 않습니다. 아직 아무것도 확인하지 못했습니다",
+  "activity.offline": "연결에 실패했습니다. 마지막 업데이트: {when}",
+  "activity.offlineNever": "연결에 실패했습니다. 아직 업데이트되지 않았습니다",
   "activity.other": "문제가 발생했습니다. 마지막 업데이트: {when}",
-  "activity.otherNever": "문제가 발생했습니다. 아직 아무것도 확인하지 못했습니다",
+  "activity.otherNever": "문제가 발생했습니다. 아직 업데이트되지 않았습니다",
   "activity.sending": {
     "other": "메일 {count}개를 보내는 중입니다"
   },
-  "activity.signIn": "다시 로그인하세요. 마지막 업데이트: {when}",
-  "activity.signInNever": "다시 로그인하세요. 아직 아무것도 확인하지 못했습니다",
+  "activity.signIn": "로그인에 실패했습니다. 마지막 업데이트: {when}",
+  "activity.signInNever": "로그인에 실패했습니다. 아직 업데이트되지 않았습니다",
   "activity.stopped": {
     "other": "확인이 필요한 변경 사항이 {count}개 있습니다"
   },
-  "activity.storage": "이 기기의 저장소를 읽을 수 없습니다",
+  "activity.storage": "메일을 이 기기에 저장하는 데 문제가 발생했습니다",
   "activity.waiting": {
     "other": "변경 사항 {count}개가 아직 서버에 반영되지 않았습니다"
   },

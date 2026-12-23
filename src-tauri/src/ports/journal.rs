@@ -120,9 +120,9 @@ pub enum Word {
     TheSignInWasRefused,
     TheDatabaseWasUnavailable,
     TheDatabaseWasDamaged,
-    // The two doors behind that one sentence. Both are "this device's storage cannot be read" on
-    // screen and they are not the same afternoon: one is a file, the other is the system's own
-    // key store refusing a build it did not write.
+    // The two doors behind that one sentence. Both are "there was a problem storing mail on this
+    // device" on screen and they are not the same afternoon: one is a file, the other is the
+    // system's own key store refusing a build it did not write.
     TheIndexWouldNotOpen,
     TheMessageKeyWasRefused,
     SomethingNobodyExpected,

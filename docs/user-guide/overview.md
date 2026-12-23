@@ -44,6 +44,8 @@ For encryption, choose **TLS** or **STARTTLS**: **None** is accepted only for a 
 
 The sidebar lists your mailboxes and their folders, with **All inboxes** and your groups. **Get new mail** asks every server at once. Your mail is kept on this device, so what has arrived can be read offline.
 
+When a mailbox stops updating, a line at the bottom of the sidebar says what is wrong. Press that line to see which mailboxes are not updating, why, and when each was last updated. Some of them have a button underneath. **Try again** asks the mailbox's server once more, and **Sign in again** or **Enter the password again** opens the mailbox's screen so you can sign in on Google's page or enter the password. When the sidebar is collapsed, a warning icon above the + replaces that line; press the icon to expand the sidebar.
+
 Select a message in the list to read it. The reader offers **Reply**, **Reply to everybody**, **Forward**, **Forward as attachment**, **Archive**, **Move to trash**, and **Move to…**, and shows a message **As sent**, as **Text**, or as its **Source**. The arrow keys ← and → expand and collapse a conversation.
 
 - **Pictures from the web wait for you.** A message that points at pictures kept elsewhere says how many were not loaded, and **Show pictures** fetches them. Fetching one tells whoever keeps it that the message was opened just then.
