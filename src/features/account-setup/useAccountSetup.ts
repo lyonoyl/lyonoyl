@@ -5,6 +5,7 @@ import {
   changeAccount,
   defaultPortFor,
   isCommandError,
+  nameAccount,
   testAccountConnection,
 } from "@/shared/ipc/client";
 import type { AccountSettingsDto } from "@/shared/ipc/generated/AccountSettingsDto";
@@ -22,11 +23,18 @@ export type Outcome =
   | { status: "tested"; mailboxCount: number }
   | { status: "adding" }
   | { status: "added"; account: MailAccountSummaryDto }
-  | { status: "failed"; failure: Failure };
+  /**
+   * `names` is a failure to keep the names alone: nothing was asked of a server, so it is no
+   * failure to connect.
+   */
+  | { status: "failed"; failure: Failure; names?: true };
 
 export type Draft = {
   email: string;
+  /** What the person calls the mailbox here. Empty, the window shows the address. */
   displayName: string;
+  /** What the messages written from it are signed with, beside its address. Empty is none. */
+  senderName: string;
   imapHost: string;
   /** Held as text: an empty field and a zero are different things to the person typing. */
   imapPort: string;
@@ -49,6 +57,7 @@ export type Draft = {
 export const EMPTY_DRAFT: Draft = {
   email: "",
   displayName: "",
+  senderName: "",
   imapHost: "",
   imapPort: "993",
   imapEncryption: "tls",
@@ -83,6 +92,29 @@ export function withServers(draft: Draft, found: AccountSettingsDto): Draft {
     smtpEncryption: found.submission?.encryption ?? draft.smtpEncryption,
     smtpUsername: found.submission?.username ?? draft.smtpUsername,
   };
+}
+
+/**
+ * Whether anything a server is asked with changed in an account already here: its address or its
+ * servers, the draft as it was read against the draft now. Saving such a change asks the server
+ * with the password; saving the names alone asks nobody.
+ */
+export function changedBeyondNames(read: Draft, now: Draft): boolean {
+  const servers = serversOf(read);
+  return (
+    read.email !== now.email ||
+    (Object.keys(servers) as (keyof Servers)[]).some(
+      (field) => servers[field] !== now[field],
+    )
+  );
+}
+
+/** Whether either name of an account already here changed, as it would be kept: without spaces around. */
+export function renamed(read: Draft, now: Draft): boolean {
+  return (
+    read.displayName.trim() !== now.displayName.trim() ||
+    read.senderName.trim() !== now.senderName.trim()
+  );
 }
 
 /** The fields of a draft that say where its mail is read and sent: all of it but who it is. */
@@ -142,6 +174,7 @@ export function settingsOf(draft: Draft): AccountSettingsDto {
   return {
     email: draft.email.trim(),
     displayName: draft.displayName.trim(),
+    senderName: draft.senderName.trim(),
     imapHost: draft.imapHost.trim(),
     imapPort: Number.parseInt(draft.imapPort, 10) || 0,
     imapEncryption: draft.imapEncryption,
@@ -220,6 +253,31 @@ export function useAccountSetup(
   );
 
   /**
+   * Keeps the two names of an account already here and nothing else about it: no server is asked,
+   * so no password is sent. What comes back is told to the screen as an account stored, as it is
+   * after any other save here, and the screen is left as it is after one.
+   */
+  const name = useCallback(
+    (accountId: string, draft: Draft) => {
+      setOutcome({ status: "adding" });
+      nameAccount(accountId, draft.displayName.trim(), draft.senderName.trim())
+        .then((account) => {
+          // Nothing was connected to, so nothing says it was.
+          setOutcome({ status: "idle" });
+          onAdded(account);
+        })
+        .catch((reason: unknown) =>
+          setOutcome({
+            status: "failed",
+            failure: failureOf(reason),
+            names: true,
+          }),
+        );
+    },
+    [onAdded],
+  );
+
+  /**
    * The port that goes with an encryption, asked of the core rather than repeated here: two
    * places that both know the defaults eventually disagree.
    */
@@ -230,5 +288,5 @@ export function useAccountSetup(
 
   const reset = useCallback(() => setOutcome({ status: "idle" }), []);
 
-  return { outcome, busy, test, add, portFor, reset };
+  return { outcome, busy, test, add, name, portFor, reset };
 }

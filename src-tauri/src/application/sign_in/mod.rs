@@ -68,9 +68,26 @@ impl<R: AccountRepository, C: CredentialStore, F: ProviderFactory> SignInAccount
             .ok_or(UseCaseError::SignInNotOffered)?;
         let grant = self.signed_in(&*service, None, words, stop)?;
 
-        let id = already_here_without_its_secret(&self.accounts, &self.credentials, &grant.email)?
-            .unwrap_or(new_id);
-        let account = an_account(id, kind, &grant, service.servers())?;
+        let here =
+            already_here_without_its_secret(&self.accounts, &self.credentials, &grant.email)?;
+        let account = an_account(
+            here.clone().unwrap_or(new_id),
+            kind,
+            &grant,
+            service.servers(),
+        )?;
+        // An address already here keeps the names it was given: the one it is shown by and the one
+        // its mail is signed with are its owner's, and a sign-in that only gave back what it keeps
+        // changes neither.
+        let account = match here {
+            Some(id) => match self.accounts.find(&id)? {
+                Some(kept) => account
+                    .named(kept.summary().display_name())
+                    .signing_as(kept.summary().sender_name()),
+                None => account,
+            },
+            None => account,
+        };
         self.reaches_the_mail(&account, &grant)?;
 
         let reference = CredentialRef::new(
@@ -153,8 +170,10 @@ impl<R: AccountRepository, C: CredentialStore, F: ProviderFactory> SignInAccount
     }
 }
 
-/// The account a sign-in stands for: the address and the name the provider vouches for, and the
-/// servers it keeps the mail on, signed in to as that address.
+/// The account a sign-in stands for: the address the provider vouches for, signing its mail with the
+/// name the provider signs it with, and the servers it keeps the mail on, signed in to as that
+/// address. The name it is shown by here is its owner's to give: until then the window shows the
+/// address.
 fn an_account(
     id: String,
     kind: SignIn,
@@ -165,8 +184,9 @@ fn an_account(
     // use rather than anything the person typed.
     let unusable = |_| UseCaseError::SignInFailed;
 
-    let summary =
-        MailAccountSummary::new(id, &grant.email, &grant.name, kind.stored()).map_err(unusable)?;
+    let summary = MailAccountSummary::new(id, &grant.email, "", kind.stored())
+        .map_err(unusable)?
+        .with_sender_name(&grant.name);
     let reading = ServerSettings::new(
         servers.imap_host,
         servers.imap_port,

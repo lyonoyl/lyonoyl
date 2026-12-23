@@ -15,7 +15,12 @@ use lyonoyl_domain::account::MailAccountSummary;
 pub struct MailAccountSummaryDto {
     pub id: String,
     pub email: String,
+    /// What the person calls the mailbox here. It stays on this device.
     pub display_name: String,
+    /// What the messages written from it are signed with beside its address, when it has a name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub sender_name: Option<String>,
     /// How it signs in: what the window offers when the server refuses it.
     pub signs_in: SignInDto,
     /// Whether a message can be written from it. An account is worth having for reading alone, and
@@ -33,6 +38,8 @@ impl MailAccountSummaryDto {
             id: account.id().to_owned(),
             email: account.email().to_owned(),
             display_name: account.display_name().to_owned(),
+            sender_name: (!account.sender_name().is_empty())
+                .then(|| account.sender_name().to_owned()),
             signs_in: account.sign_in().into(),
             can_send,
             signature: (!account.signature().is_empty())
@@ -89,4 +96,29 @@ pub async fn get_workspace_overview(
     .map_err(|_| CommandError::new(ErrorCode::Internal, "A background task failed."))??;
 
     Ok(overview.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn work() -> MailAccountSummary {
+        MailAccountSummary::new("acc-1", "zeta@example.com", "Work", "imap").expect("a mailbox")
+    }
+
+    #[test]
+    fn a_mailbox_reaches_the_window_with_the_name_its_mail_is_signed_with_beside_the_one_it_is_shown_by(
+    ) {
+        let account = MailAccountSummaryDto::of(&work().with_sender_name("Zeta Quorin"), true);
+
+        assert_eq!(account.display_name, "Work");
+        assert_eq!(account.sender_name.as_deref(), Some("Zeta Quorin"));
+    }
+
+    #[test]
+    fn a_mailbox_with_no_name_to_send_with_reaches_the_window_without_one() {
+        let account = MailAccountSummaryDto::of(&work(), true);
+
+        assert_eq!(account.sender_name, None);
+    }
 }

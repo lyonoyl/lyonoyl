@@ -562,7 +562,9 @@ fn a_message_from_a_named_mailbox_arrives_and_is_filed_in_sent_under_that_name()
     // and a name a server has to carry encoded: the cast written in another script.
     let user = format!("{}@example.com", unique());
     let name = "Ζήτα Κουόριν";
-    let account = development_account("acc-named", &user).named(name);
+    let account = development_account("acc-named", &user)
+        .named("Zeta at Work")
+        .signing_as(name);
     let profile = Profile::new("named-live");
     SqliteAccountRepository::new(profile.pool.clone())
         .save(&account)

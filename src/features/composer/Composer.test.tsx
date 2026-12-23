@@ -334,10 +334,10 @@ describe("writing a message", () => {
     // A Gmail and a Google Workspace mailbox signed in through the browser both take the name their
     // owner sends as: by name alone, the menu would offer the same line twice.
     renderComposer([
-      { ...account("acc-2", "zeta@example.com", true), displayName: "Zeta Quorin" },
-      { ...account("acc-3", "zeta@first-domain.test", true), displayName: " Zeta Quorin " },
-      { ...account("acc-4", "work@example.com", true), displayName: "   " },
-      { ...account("acc-5", "home@example.com", true), displayName: "HOME@example.com" },
+      { ...account("acc-2", "zeta@example.com", true), senderName: "Zeta Quorin" },
+      { ...account("acc-3", "zeta@first-domain.test", true), senderName: " Zeta Quorin " },
+      { ...account("acc-4", "work@example.com", true), senderName: "   " },
+      { ...account("acc-5", "home@example.com", true), senderName: "HOME@example.com" },
     ]);
 
     expect(
@@ -353,6 +353,25 @@ describe("writing a message", () => {
       "work@example.com",
       "home@example.com",
     ]);
+  });
+
+  it("never offers the name a mailbox is shown by as the name it goes out under", () => {
+    // The name it is shown by is the person's own, for this device, and reaches nobody.
+    renderComposer([
+      {
+        ...account("acc-2", "zeta@example.com", true),
+        displayName: "Work",
+        senderName: "Zeta Quorin",
+      },
+      { ...account("acc-3", "home@example.com", true), displayName: "Home" },
+    ]);
+
+    expect(
+      Array.from(
+        (screen.getByLabelText(/^From$/) as HTMLSelectElement).options,
+        (option) => option.textContent,
+      ),
+    ).toEqual(["Zeta Quorin <zeta@example.com>", "home@example.com"]);
   });
 
   it("offers the people written to from the account chosen to send from, in every line of addresses", async () => {

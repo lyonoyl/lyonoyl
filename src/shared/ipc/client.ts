@@ -389,17 +389,19 @@ export function setSignature(
 }
 
 /**
- * Gives an account the name it is shown by and signs its mail with, and answers with the account as
- * kept. Nothing is asked of its servers, so an account signed in through the browser is named the
- * same way.
+ * Gives an account the name it is shown by here and the name its mail is signed with, and answers
+ * with the account as kept. Nothing is asked of its servers, so an account signed in through the
+ * browser is named the same way, and no password is asked for.
  */
 export function nameAccount(
   accountId: string,
   displayName: string,
+  senderName: string,
 ): Promise<MailAccountSummaryDto> {
   return invoke<MailAccountSummaryDto>("name_account", {
     accountId,
     displayName,
+    senderName,
   });
 }
 

@@ -8,7 +8,15 @@ import type { SubmissionDto } from "./SubmissionDto";
  * The password is a separate argument rather than a field here: it is never part of a structure
  * that could end up in a log line or in an error message alongside the settings.
  */
-export type AccountSettingsDto = { email: string, displayName: string, imapHost: string, imapPort: number, imapEncryption: EncryptionDto, 
+export type AccountSettingsDto = { email: string, 
+/**
+ * What the person calls the mailbox here. It stays on this device.
+ */
+displayName: string, 
+/**
+ * What the messages written from it are signed with, beside its address. Empty is none.
+ */
+senderName: string, imapHost: string, imapPort: number, imapEncryption: EncryptionDto, 
 /**
  * Usually the address, but some servers want a different one.
  */

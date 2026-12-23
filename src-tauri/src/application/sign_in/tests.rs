@@ -415,7 +415,16 @@ fn an_account_signed_in_on_the_page_is_added_on_its_providers_servers() {
 
     assert_eq!(account.summary().id(), "acc-new");
     assert_eq!(account.summary().email(), "zeta@example.com");
-    assert_eq!(account.summary().display_name(), "Zeta Quorin");
+    assert_eq!(
+        account.summary().sender_name(),
+        "Zeta Quorin",
+        "its mail is signed with the name its provider signs it with"
+    );
+    assert_eq!(
+        account.summary().display_name(),
+        "",
+        "it is shown by its address until its owner names it"
+    );
     assert_eq!(account.summary().sign_in(), SignIn::Google);
     assert_eq!(account.imap().host(), "imap.example.com");
     assert_eq!(account.imap_username(), "zeta@example.com");
@@ -545,6 +554,30 @@ fn an_address_here_that_lost_its_token_is_signed_in_under_the_identifier_it_had(
     assert_eq!(account.summary().id(), "acc-1");
     assert_eq!(world.accounts.ids(), ["acc-1"]);
     assert_eq!(world.secrets.kept(), [(the_token_of("acc-1"), 1)]);
+}
+
+#[test]
+fn an_address_here_that_lost_its_token_keeps_the_names_it_was_given() {
+    let world = World::default().holding(
+        an_account("acc-1", "google")
+            .named("Zeta at Work")
+            .signing_as("Ζήτα Κουόριν"),
+    );
+
+    let account = world.add().expect("added");
+
+    assert_eq!(account.summary().display_name(), "Zeta at Work");
+    assert_eq!(
+        account.summary().sender_name(),
+        "Ζήτα Κουόριν",
+        "the name the provider signs with took the place of the one its owner gave"
+    );
+    let kept = world
+        .accounts
+        .find("acc-1")
+        .expect("readable")
+        .expect("kept");
+    assert_eq!(kept, account);
 }
 
 #[test]

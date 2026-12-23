@@ -93,7 +93,7 @@ impl AccountRepository for SqliteAccountRepository {
 
         let mut statement = connection
             .prepare(
-                "SELECT id, email, display_name, provider, signature
+                "SELECT id, email, display_name, provider, signature, sender_name
                  FROM mail_accounts
                  ORDER BY created_at ASC, id ASC",
             )
@@ -109,16 +109,18 @@ impl AccountRepository for SqliteAccountRepository {
                     row.get::<_, String>(2)?,
                     row.get::<_, String>(3)?,
                     row.get::<_, String>(4)?,
+                    row.get::<_, String>(5)?,
                 ))
             })
             .map_err(|_| AccountRepositoryError::Unavailable)?;
 
         let mut accounts = Vec::new();
         for row in rows {
-            let (id, email, display_name, provider, signature) =
+            let (id, email, display_name, provider, signature, sender_name) =
                 row.map_err(|_| AccountRepositoryError::Unavailable)?;
             let account = MailAccountSummary::new(id, email, display_name, provider)
                 .map_err(|_| AccountRepositoryError::Corrupted)?
+                .with_sender_name(sender_name)
                 // A signature this build would not keep, written by another version that allowed
                 // a longer one, is read as none rather than costing the whole list of mailboxes.
                 .with_signature(Signature::new(&signature).unwrap_or_default());
@@ -169,11 +171,12 @@ impl AccountRepository for SqliteAccountRepository {
                      (id, email, display_name, provider,
                       imap_host, imap_port, imap_encryption, imap_username, index_id,
                       submission_host, submission_port, submission_encryption,
-                      submission_username, position_in_group)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                      submission_username, position_in_group, sender_name)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
                  ON CONFLICT(id) DO UPDATE SET
                      email           = excluded.email,
                      display_name    = excluded.display_name,
+                     sender_name     = excluded.sender_name,
                      provider        = excluded.provider,
                      imap_host       = excluded.imap_host,
                      imap_port       = excluded.imap_port,
@@ -202,6 +205,7 @@ impl AccountRepository for SqliteAccountRepository {
                         .map(|sending| sending.server().encryption().stored()),
                     account.submission().map(|sending| sending.username()),
                     place,
+                    summary.sender_name(),
                 ),
             )
             .map_err(|_| AccountRepositoryError::Unavailable)?;
@@ -316,7 +320,7 @@ impl SqliteAccountRepository {
                 "SELECT id, email, display_name, provider,
                         imap_host, imap_port, imap_encryption, imap_username,
                         submission_host, submission_port, submission_encryption,
-                        submission_username
+                        submission_username, sender_name
                  FROM mail_accounts WHERE id = ?1",
                 [id],
                 |row| {
@@ -333,6 +337,7 @@ impl SqliteAccountRepository {
                         row.get::<_, Option<i64>>(9)?,
                         row.get::<_, Option<i64>>(10)?,
                         row.get::<_, Option<String>>(11)?,
+                        row.get::<_, String>(12)?,
                     ))
                 },
             )
@@ -352,6 +357,7 @@ impl SqliteAccountRepository {
             sending_port,
             sending_encryption,
             sending_username,
+            sender_name,
         )) = row
         else {
             return Ok(None);
@@ -360,7 +366,8 @@ impl SqliteAccountRepository {
         // Rows are validated by the domain after reading: one written by an older version may
         // violate this build's invariants, and that is corruption rather than a missing store.
         let summary = MailAccountSummary::new(id, email, display_name, provider)
-            .map_err(|_| AccountRepositoryError::Corrupted)?;
+            .map_err(|_| AccountRepositoryError::Corrupted)?
+            .with_sender_name(sender_name);
         let settings = ServerSettings::new(
             host,
             u16::try_from(port).map_err(|_| AccountRepositoryError::Corrupted)?,
@@ -514,6 +521,43 @@ mod tests {
         let stored = repository.list().expect("listing succeeds");
         assert_eq!(stored.len(), 1, "upsert must not duplicate the row");
         assert_eq!(stored[0].email(), "second@example.com");
+    }
+
+    #[test]
+    fn a_mailbox_keeps_the_name_it_sends_with_apart_from_the_name_it_is_shown_by() {
+        let db = TempDatabase::new("two-names");
+        let repository = SqliteAccountRepository::new(db.pool.clone());
+        let both = account("acc-1", "zeta@example.com")
+            .named("Zeta at Work")
+            .signing_as("Zeta Quorin");
+
+        repository.save(&both).expect("saving succeeds");
+
+        let listed = repository.list().expect("listing succeeds");
+        assert_eq!(listed[0].display_name(), "Zeta at Work");
+        assert_eq!(listed[0].sender_name(), "Zeta Quorin");
+        let found = repository
+            .find("acc-1")
+            .expect("finding succeeds")
+            .expect("the mailbox is there");
+        assert_eq!(found.summary().display_name(), "Zeta at Work");
+        assert_eq!(found.summary().sender_name(), "Zeta Quorin");
+    }
+
+    #[test]
+    fn a_mailbox_saved_again_with_no_name_to_send_with_sends_with_none() {
+        let db = TempDatabase::new("sender-name-taken-away");
+        let repository = SqliteAccountRepository::new(db.pool.clone());
+        let named = account("acc-1", "zeta@example.com").signing_as("Zeta Quorin");
+        repository.save(&named).expect("first save");
+
+        repository.save(&named.signing_as("")).expect("second save");
+
+        let found = repository
+            .find("acc-1")
+            .expect("finding succeeds")
+            .expect("the mailbox is there");
+        assert_eq!(found.summary().sender_name(), "");
     }
 
     #[test]

@@ -222,6 +222,7 @@ beforeEach(() => {
   settingsOf.mockResolvedValue({
     email: "zeta@example.com",
     displayName: "Zeta Quorin",
+    senderName: "",
     imapHost: "imap.example.com",
     imapPort: 993,
     imapEncryption: "tls",
@@ -388,6 +389,7 @@ describe("Adding an account, where the mail is", () => {
       settings: {
         email: "zeta@example.com",
         displayName: "",
+        senderName: "",
         imapHost: "imap.example.com",
         imapPort: 993,
         imapEncryption: "tls",
@@ -618,7 +620,9 @@ describe("An account signed in through the browser, on its own screen", () => {
     const name = screen.getByLabelText("Display name") as HTMLInputElement;
     await waitFor(() => expect(name.value).toBe("Zeta Quorin"));
 
-    expect(name.maxLength).toBe(LONGEST_SENDER_NAME);
+    expect(
+      (screen.getByLabelText("Sender name") as HTMLInputElement).maxLength,
+    ).toBe(LONGEST_SENDER_NAME);
   });
 
   it("saves the name typed and stays, with nothing left to save", async () => {
@@ -631,7 +635,7 @@ describe("An account signed in through the browser, on its own screen", () => {
     fireEvent.change(name, { target: { value: "Kappa Vandel" } });
     fireEvent.click(button("Save"));
 
-    expect(naming).toHaveBeenCalledWith("acc-7", "Kappa Vandel");
+    expect(naming).toHaveBeenCalledWith("acc-7", "Kappa Vandel", "");
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(named));
     // Still this account's screen, holding the name as kept, with Save greyed out until it changes.
     expect(onAdded).not.toHaveBeenCalled();
@@ -655,6 +659,56 @@ describe("An account signed in through the browser, on its own screen", () => {
     fireEvent.submit(button("Save").closest("form") as HTMLFormElement);
 
     expect(naming).not.toHaveBeenCalled();
+  });
+
+  it("saves the name its mail is signed with beside the name it is shown by, and stays", async () => {
+    const named = { ...SIGNED_IN, senderName: "Ζήτα Κουόριν" };
+    naming.mockResolvedValue(named);
+    const { onSaved } = renderSignedIn();
+    const name = screen.getByLabelText("Display name") as HTMLInputElement;
+    await waitFor(() => expect(name.value).toBe("Zeta Quorin"));
+    const sender = screen.getByLabelText("Sender name") as HTMLInputElement;
+
+    fireEvent.change(sender, { target: { value: " Ζήτα Κουόριν " } });
+    fireEvent.click(button("Save"));
+
+    // Without the spaces around it, and the name it is shown by goes along as it was.
+    expect(naming).toHaveBeenCalledWith("acc-7", "Zeta Quorin", "Ζήτα Κουόριν");
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(named));
+    expect(sender.value).toBe("Ζήτα Κουόριν");
+    expect(button("Save").disabled).toBe(true);
+  });
+
+  it("has nothing to save while the name its mail is signed with is only spaces", async () => {
+    renderSignedIn();
+    const name = screen.getByLabelText("Display name") as HTMLInputElement;
+    await waitFor(() => expect(name.value).toBe("Zeta Quorin"));
+    const sender = screen.getByLabelText("Sender name") as HTMLInputElement;
+
+    fireEvent.change(sender, { target: { value: "Kappa" } });
+    expect(button("Save").disabled).toBe(false);
+    fireEvent.change(sender, { target: { value: "   " } });
+    expect(button("Save").disabled).toBe(true);
+  });
+
+  it("shows the address in the display name field while the mailbox has no name of its own", async () => {
+    settingsOf.mockResolvedValue({
+      email: "zeta@example.com",
+      displayName: "",
+      senderName: "Zeta Quorin",
+      imapHost: "imap.example.com",
+      imapPort: 993,
+      imapEncryption: "tls",
+      imapUsername: "zeta@example.com",
+      submission: null,
+    });
+    renderSignedIn();
+    const sender = screen.getByLabelText("Sender name") as HTMLInputElement;
+    await waitFor(() => expect(sender.value).toBe("Zeta Quorin"));
+
+    const name = screen.getByLabelText("Display name") as HTMLInputElement;
+    expect(name.value).toBe("");
+    expect(name.placeholder).toBe("zeta@example.com");
   });
 
   it("offers signing in again only on the screen opened for it", async () => {

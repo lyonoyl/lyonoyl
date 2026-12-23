@@ -60,7 +60,10 @@ impl From<EncryptionDto> for Encryption {
 #[ts(export, export_to = "../../src/shared/ipc/generated/")]
 pub struct AccountSettingsDto {
     pub email: String,
+    /// What the person calls the mailbox here. It stays on this device.
     pub display_name: String,
+    /// What the messages written from it are signed with, beside its address. Empty is none.
+    pub sender_name: String,
     pub imap_host: String,
     pub imap_port: u16,
     pub imap_encryption: EncryptionDto,
@@ -118,9 +121,15 @@ pub async fn get_account_settings(
                 )
             })?;
 
-    Ok(AccountSettingsDto {
+    Ok(form_of(&account))
+}
+
+/// An account in the form's own shape: what the form shows when it opens on the account.
+fn form_of(account: &MailAccount) -> AccountSettingsDto {
+    AccountSettingsDto {
         email: account.summary().email().to_owned(),
         display_name: account.summary().display_name().to_owned(),
+        sender_name: account.summary().sender_name().to_owned(),
         imap_host: account.imap().host().to_owned(),
         imap_port: account.imap().port(),
         imap_encryption: match account.imap().encryption() {
@@ -139,7 +148,7 @@ pub async fn get_account_settings(
             },
             username: sending.username().to_owned(),
         }),
-    })
+    }
 }
 
 /// The port a provider is expected on, so the form can offer it when the encryption changes.
@@ -319,8 +328,8 @@ pub async fn change_account(
 }
 
 #[tauri::command]
-/// Gives an account the name it is shown by and signs its mail with, and answers with the account
-/// as kept.
+/// Gives an account the name it is shown by here and the name its mail is signed with, and answers
+/// with the account as kept.
 ///
 /// Apart from [`change_account`], which asks the server with a password before it keeps anything:
 /// a name is nothing a server is asked about, and an account that signs in through the browser has
@@ -328,13 +337,17 @@ pub async fn change_account(
 pub async fn name_account(
     account_id: String,
     display_name: String,
+    sender_name: String,
     state: State<'_, AppState>,
 ) -> Result<MailAccountSummaryDto, CommandError> {
     let pool = state.storage.profile()?;
 
     let named = tauri::async_runtime::spawn_blocking(move || {
-        crate::application::name_account::NameAccount::new(adapters::accounts(pool))
-            .execute(&account_id, &display_name)
+        crate::application::name_account::NameAccount::new(adapters::accounts(pool)).execute(
+            &account_id,
+            &display_name,
+            &sender_name,
+        )
     })
     .await
     .map_err(background_task_failed)??;
@@ -378,7 +391,8 @@ fn build_account(id: String, settings: AccountSettingsDto) -> Result<MailAccount
         // The field names the provider, and `imap` is the only one (AGENTS.md section 6).
         "imap",
     )
-    .map_err(invalid_settings)?;
+    .map_err(invalid_settings)?
+    .with_sender_name(settings.sender_name);
 
     let server = ServerSettings::new(
         settings.imap_host,
@@ -438,6 +452,7 @@ mod tests {
         AccountSettingsDto {
             email: "user@example.com".to_owned(),
             display_name: "User".to_owned(),
+            sender_name: String::new(),
             imap_host: "imap.example.com".to_owned(),
             imap_port: 993,
             imap_encryption: EncryptionDto::Tls,
@@ -543,6 +558,40 @@ mod tests {
         assert_eq!(where_to.server().host(), "smtp.example.com");
         assert_eq!(where_to.server().port(), 587);
         assert_eq!(where_to.username(), "user@example.com");
+    }
+
+    #[test]
+    fn a_form_keeps_the_name_shown_here_apart_from_the_name_messages_are_signed_with() {
+        let account = build_account(
+            "acc-1".to_owned(),
+            AccountSettingsDto {
+                display_name: "Zeta at Work".to_owned(),
+                sender_name: "Zeta Quorin".to_owned(),
+                ..settings()
+            },
+        )
+        .expect("the settings are valid");
+
+        assert_eq!(account.summary().display_name(), "Zeta at Work");
+        assert_eq!(account.summary().sender_name(), "Zeta Quorin");
+    }
+
+    #[test]
+    fn a_form_opened_on_an_account_shows_both_its_names() {
+        let account = build_account(
+            "acc-1".to_owned(),
+            AccountSettingsDto {
+                display_name: "Zeta at Work".to_owned(),
+                sender_name: "Zeta Quorin".to_owned(),
+                ..settings()
+            },
+        )
+        .expect("the settings are valid");
+
+        let form = form_of(&account);
+
+        assert_eq!(form.display_name, "Zeta at Work");
+        assert_eq!(form.sender_name, "Zeta Quorin");
     }
 
     #[test]
@@ -975,6 +1024,7 @@ fn settings_for(
     AccountSettingsDto {
         email: email.to_owned(),
         display_name: String::new(),
+        sender_name: String::new(),
         imap_host: servers.imap_host,
         imap_port: servers.imap_port,
         imap_encryption: servers.imap_encryption.into(),

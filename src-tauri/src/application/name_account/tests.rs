@@ -105,19 +105,22 @@ fn zetas(signs_in: SignIn) -> MailAccount {
 }
 
 #[test]
-fn the_name_typed_is_kept_without_the_spaces_around_it() {
+fn the_names_typed_are_kept_without_the_spaces_around_them() {
     let accounts = Accounts::holding(zetas(SignIn::Password));
 
     let named = NameAccount::new(&accounts)
-        .execute("acc-0", "  Kappa Vandel \t")
+        .execute("acc-0", "  Zeta at Work \t", " Kappa Vandel ")
         .expect("named");
 
-    assert_eq!(named.summary().display_name(), "Kappa Vandel");
-    // Kept as answered, and nothing but the name changed.
+    assert_eq!(named.summary().display_name(), "Zeta at Work");
+    assert_eq!(named.summary().sender_name(), "Kappa Vandel");
+    // Kept as answered, and nothing but the names changed.
     assert_eq!(accounts.kept(), vec![named]);
     assert_eq!(
         accounts.kept(),
-        vec![zetas(SignIn::Password).named("Kappa Vandel")]
+        vec![zetas(SignIn::Password)
+            .named("Zeta at Work")
+            .signing_as("Kappa Vandel")]
     );
 }
 
@@ -126,11 +129,29 @@ fn a_name_of_nothing_but_spaces_is_none() {
     let accounts = Accounts::holding(zetas(SignIn::Password));
 
     let named = NameAccount::new(&accounts)
-        .execute("acc-0", " \t ")
+        .execute("acc-0", " \t ", " \t ")
         .expect("named");
 
     assert_eq!(named.summary().display_name(), "");
+    assert_eq!(named.summary().sender_name(), "");
     assert_eq!(accounts.kept()[0].summary().display_name(), "");
+    assert_eq!(accounts.kept()[0].summary().sender_name(), "");
+}
+
+#[test]
+fn the_name_a_mailbox_is_shown_by_never_becomes_the_one_its_mail_is_signed_with() {
+    let accounts = Accounts::holding(zetas(SignIn::Password).signing_as("Zeta Quorin"));
+
+    let named = NameAccount::new(&accounts)
+        .execute("acc-0", "Zeta at Work", "")
+        .expect("named");
+
+    assert_eq!(named.summary().display_name(), "Zeta at Work");
+    assert_eq!(
+        named.summary().sender_name(),
+        "",
+        "the name it is shown by went out with its mail"
+    );
 }
 
 #[test]
@@ -139,14 +160,17 @@ fn an_account_signed_in_through_the_browser_is_named_like_any_other() {
     let accounts = Accounts::holding(zetas(SignIn::Google));
 
     let named = NameAccount::new(&accounts)
-        .execute("acc-0", "Kappa Vandel")
+        .execute("acc-0", "Zeta at Work", "Kappa Vandel")
         .expect("named");
 
-    assert_eq!(named.summary().display_name(), "Kappa Vandel");
+    assert_eq!(named.summary().display_name(), "Zeta at Work");
+    assert_eq!(named.summary().sender_name(), "Kappa Vandel");
     assert_eq!(named.summary().sign_in(), SignIn::Google);
     assert_eq!(
         accounts.kept(),
-        vec![zetas(SignIn::Google).named("Kappa Vandel")]
+        vec![zetas(SignIn::Google)
+            .named("Zeta at Work")
+            .signing_as("Kappa Vandel")]
     );
 }
 
@@ -154,17 +178,17 @@ fn an_account_signed_in_through_the_browser_is_named_like_any_other() {
 fn an_account_that_is_not_here_is_not_named() {
     let accounts = Accounts::holding(zetas(SignIn::Password));
 
-    let named = NameAccount::new(&accounts).execute("acc-9", "Kappa Vandel");
+    let named = NameAccount::new(&accounts).execute("acc-9", "Zeta at Work", "Kappa Vandel");
 
     assert!(matches!(named, Err(UseCaseError::UnknownAccount)));
     assert_eq!(accounts.kept(), vec![zetas(SignIn::Password)]);
 }
 
 #[test]
-fn a_name_that_cannot_be_kept_is_said_so_and_the_old_one_stays() {
+fn names_that_cannot_be_kept_are_said_so_and_the_old_ones_stay() {
     let accounts = Accounts::refusing(zetas(SignIn::Password));
 
-    let named = NameAccount::new(&accounts).execute("acc-0", "Kappa Vandel");
+    let named = NameAccount::new(&accounts).execute("acc-0", "Zeta at Work", "Kappa Vandel");
 
     assert!(matches!(named, Err(UseCaseError::StorageUnavailable)));
     assert_eq!(accounts.kept(), vec![zetas(SignIn::Password)]);

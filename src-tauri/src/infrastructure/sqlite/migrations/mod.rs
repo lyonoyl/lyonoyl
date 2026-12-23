@@ -800,6 +800,11 @@ fn profile_migrations() -> Migrations {
         // whenever each is written. None is none, which is what every message had before.
         Migration::up("ALTER TABLE outbox ADD COLUMN sender_name TEXT;")
             .down("ALTER TABLE outbox DROP COLUMN sender_name;"),
+        // 033: the name a mailbox signs its messages with, apart from the name it is shown by here.
+        // Empty for every mailbox already here: the name it is shown by is one its owner gave it for
+        // this device, and copying that name here would send it with every message from then on.
+        Migration::up("ALTER TABLE mail_accounts ADD COLUMN sender_name TEXT NOT NULL DEFAULT '';")
+            .down("ALTER TABLE mail_accounts DROP COLUMN sender_name;"),
     ])
 }
 

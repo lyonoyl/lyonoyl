@@ -800,7 +800,7 @@ export function Composer({
             {sending.map((account) => (
               <option key={account.id} value={account.id} dir="auto">
                 {writerLine({
-                  sender: account.displayName,
+                  sender: account.senderName ?? "",
                   senderAddress: account.email,
                 })}
               </option>

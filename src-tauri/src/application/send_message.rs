@@ -64,7 +64,7 @@ impl<O: Outbox, A: AccountRepository> SendMessage<O, A> {
         if sending.summary().email() != message.from.as_str() {
             return Err(UseCaseError::NotThisAccountsAddress);
         }
-        message.from_name = SenderName::of(sending.summary().display_name());
+        message.from_name = SenderName::of(sending.summary().sender_name());
 
         let message_id = message_id_for(&message.from, unique);
         self.outbox.queue(account_id, &message_id, message)?;
@@ -165,7 +165,9 @@ mod tests {
     /// The accounts on this device, as this test has them.
     struct TheirAccounts {
         here: Vec<(String, String)>,
-        /// The names they go by, where they have one.
+        /// The names they are shown by here, where they have one.
+        shown: Vec<(String, String)>,
+        /// The names their mail is signed with, where they have one.
         names: Vec<(String, String)>,
     }
 
@@ -176,13 +178,20 @@ mod tests {
                     .iter()
                     .map(|(id, email)| ((*id).to_owned(), (*email).to_owned()))
                     .collect(),
+                shown: Vec::new(),
                 names: Vec::new(),
             }
         }
 
-        /// The same accounts, the one given going by this name.
-        fn naming(mut self, account_id: &str, name: &str) -> Self {
+        /// The same accounts, the one given signing its mail with this name.
+        fn sending_as(mut self, account_id: &str, name: &str) -> Self {
             self.names.push((account_id.to_owned(), name.to_owned()));
+            self
+        }
+
+        /// The same accounts, the one given shown by this name here.
+        fn shown_as(mut self, account_id: &str, name: &str) -> Self {
+            self.shown.push((account_id.to_owned(), name.to_owned()));
             self
         }
     }
@@ -201,13 +210,15 @@ mod tests {
                 return Ok(None);
             };
 
-            let name = self
-                .names
-                .iter()
-                .find(|(named, _)| named == account_id)
-                .map_or("", |(_, name)| name.as_str());
-            let summary = MailAccountSummary::new(id, email, name, "imap")
-                .map_err(|_| AccountRepositoryError::Corrupted)?;
+            let of = |names: &[(String, String)]| {
+                names
+                    .iter()
+                    .find(|(named, _)| named == account_id)
+                    .map_or(String::new(), |(_, name)| name.clone())
+            };
+            let summary = MailAccountSummary::new(id, email, of(&self.shown), "imap")
+                .map_err(|_| AccountRepositoryError::Corrupted)?
+                .with_sender_name(of(&self.names));
             MailAccount::new(
                 summary,
                 ServerSettings::new("imap.example.com", 993, Encryption::Tls)
@@ -284,7 +295,7 @@ mod tests {
         let mut message = written_by("zeta@example.com");
         message.to.push(address("kappa@example.net"));
 
-        SendMessage::new(&outbox, zeta().naming("acc-1", "  Zeta Quorin  "))
+        SendMessage::new(&outbox, zeta().sending_as("acc-1", "  Zeta Quorin  "))
             .execute("acc-1", &mut message, "abc123")
             .expect("it is written down");
 
@@ -302,7 +313,7 @@ mod tests {
         let mut message = written_by("zeta@example.com");
         message.to.push(address("kappa@example.net"));
 
-        SendMessage::new(&outbox, zeta().naming("acc-1", "   "))
+        SendMessage::new(&outbox, zeta().sending_as("acc-1", "   "))
             .execute("acc-1", &mut message, "abc123")
             .expect("it is written down");
 
@@ -319,11 +330,31 @@ mod tests {
             message.to.push(address("kappa@example.net"));
             message.from_name = SenderName::of("Kappa Vandel");
 
-            SendMessage::new(&outbox, zeta().naming("acc-1", named))
+            SendMessage::new(&outbox, zeta().sending_as("acc-1", named))
                 .execute("acc-1", &mut message, "abc123")
                 .expect("it is written down");
 
             assert_eq!(signed_as(&outbox), signed, "{named:?}");
+        }
+    }
+
+    #[test]
+    fn a_message_is_never_signed_with_the_name_its_mailbox_is_shown_by() {
+        // The name a mailbox is shown by is the person's own, for this device: it may be anything,
+        // and it reaches nobody. Only the name given to send with goes out.
+        for (sending, signed) in [("", None), ("Zeta Quorin", SenderName::of("Zeta Quorin"))] {
+            let outbox = Written::default();
+            let mut message = written_by("zeta@example.com");
+            message.to.push(address("kappa@example.net"));
+            let accounts = zeta()
+                .shown_as("acc-1", "Zeta at Work")
+                .sending_as("acc-1", sending);
+
+            SendMessage::new(&outbox, accounts)
+                .execute("acc-1", &mut message, "abc123")
+                .expect("it is written down");
+
+            assert_eq!(signed_as(&outbox), signed, "{sending:?}");
         }
     }
 
@@ -333,8 +364,8 @@ mod tests {
         let mut message = written_by("zeta@first-domain.test");
         message.to.push(address("kappa@example.net"));
         let accounts = zeta()
-            .naming("acc-1", "Zeta at Home")
-            .naming("acc-2", "Zeta at Work");
+            .sending_as("acc-1", "Zeta at Home")
+            .sending_as("acc-2", "Zeta at Work");
 
         SendMessage::new(&outbox, accounts)
             .execute("acc-2", &mut message, "abc123")
