@@ -289,11 +289,17 @@ pub(crate) fn written(message_id: &str, message: &Outgoing, written_at: i64) -> 
         list.iter().map(|address| address.as_str()).collect()
     };
 
-    let mut builder = MessageBuilder::new()
+    let builder = MessageBuilder::new()
         .date(written_at)
-        .message_id(message_id.trim_start_matches('<').trim_end_matches('>'))
-        .from(message.from.as_str())
-        .subject(message.subject.as_str());
+        .message_id(message_id.trim_start_matches('<').trim_end_matches('>'));
+    // The name beside the address, written as mail writes one: quoted, its quotes and backslashes
+    // escaped, or encoded where it is not plain ASCII, so that no name can close the phrase it
+    // stands in and add an address of its own.
+    let mut builder = match &message.from_name {
+        Some(name) => builder.from((name.as_str().to_owned(), message.from.as_str())),
+        None => builder.from(message.from.as_str()),
+    }
+    .subject(message.subject.as_str());
 
     if !message.to.is_empty() {
         builder = builder.to(addresses(&message.to));
@@ -443,6 +449,7 @@ mod tests {
         Outgoing {
             files: Vec::new(),
             from: EmailAddress::parse("zeta@example.com").expect("valid"),
+            from_name: None,
             to: vec![EmailAddress::parse("kappa@example.net").expect("valid")],
             cc: Vec::new(),
             bcc: vec![EmailAddress::parse("sigma@example.org").expect("valid")],
@@ -1412,6 +1419,160 @@ mod tests {
 
         assert!(!written.contains("In-Reply-To:"), "{written}");
         assert!(!written.contains("References:"), "{written}");
+    }
+}
+
+#[cfg(test)]
+mod the_name_beside_the_address {
+    use super::tests::{message, WHEN};
+    use super::*;
+    use lyonoyl_domain::outgoing::{
+        EmailAddress, SenderName, LONGEST_ADDRESS, LONGEST_SENDER_NAME,
+    };
+
+    fn signed(name: &str) -> Outgoing {
+        Outgoing {
+            from_name: SenderName::of(name),
+            ..message()
+        }
+    }
+
+    /// The `From:` header as written, folded lines and all.
+    fn from_header(wire: &str) -> Vec<&str> {
+        let mut lines = wire
+            .split("\r\n")
+            .skip_while(|line| !line.starts_with("From: "));
+        let mut header = vec![lines.next().expect("a message says who it is from")];
+        header.extend(lines.take_while(|line| line.starts_with([' ', '\t'])));
+        header
+    }
+
+    /// Who the message says it is from, as a mail program reads it back.
+    fn read_back(wire: &str) -> Vec<(Option<String>, Option<String>)> {
+        let parsed = mail_parser::MessageParser::default()
+            .parse(wire.as_bytes())
+            .expect("a message");
+        parsed
+            .from()
+            .map(|from| {
+                from.iter()
+                    .map(|one| {
+                        (
+                            one.name().map(str::to_owned),
+                            one.address().map(str::to_owned),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_message_goes_out_with_its_mailbox_name_beside_its_address() {
+        let wire = written("<one@example.com>", &signed("Zeta Quorin"), WHEN);
+
+        assert_eq!(
+            from_header(&wire),
+            vec![r#"From: "Zeta Quorin" <zeta@example.com>"#]
+        );
+        assert_eq!(
+            read_back(&wire),
+            vec![(
+                Some("Zeta Quorin".to_owned()),
+                Some("zeta@example.com".to_owned())
+            )]
+        );
+    }
+
+    #[test]
+    fn a_message_from_a_mailbox_with_no_name_goes_out_under_its_address_alone() {
+        let wire = written("<one@example.com>", &message(), WHEN);
+
+        assert_eq!(from_header(&wire), vec!["From: <zeta@example.com>"]);
+        assert_eq!(
+            read_back(&wire),
+            vec![(None, Some("zeta@example.com".to_owned()))]
+        );
+    }
+
+    #[test]
+    fn a_name_in_another_script_is_encoded_and_reads_back_whole() {
+        // A header is ASCII on the wire. Written raw, the name is whatever the server and every
+        // client after it decide the bytes mean.
+        let wire = written("<one@example.com>", &signed("Ζήτα Κουόριν"), WHEN);
+
+        assert!(
+            from_header(&wire).iter().all(|line| line.is_ascii()),
+            "the name went out unencoded: {:?}",
+            from_header(&wire)
+        );
+        assert_eq!(
+            read_back(&wire),
+            vec![(
+                Some("Ζήτα Κουόριν".to_owned()),
+                Some("zeta@example.com".to_owned())
+            )]
+        );
+    }
+
+    #[test]
+    fn a_name_cannot_close_its_quotes_and_add_an_address_of_its_own() {
+        // A name is quoted when it is written. One that ends the quotation itself, names another
+        // address and opens a new one would, written raw, send everybody a message from two
+        // people; escaped, it is one odd name in front of the one address.
+        for name in [
+            r#"Zeta" <sigma@example.org>, "Kappa"#,
+            r#"Zeta\" <sigma@example.org>"#,
+            "Zeta <sigma@example.org>",
+            "Zeta, Sigma Ordrin <sigma@example.org>",
+        ] {
+            let wire = written("<one@example.com>", &signed(name), WHEN);
+
+            assert_eq!(
+                read_back(&wire),
+                vec![(Some(name.to_owned()), Some("zeta@example.com".to_owned()))],
+                "{name}: {:?}",
+                from_header(&wire)
+            );
+        }
+    }
+
+    #[test]
+    fn a_name_with_a_line_break_starts_no_header_of_its_own() {
+        let wire = written(
+            "<one@example.com>",
+            &signed("Zeta\r\nBcc: kappa@example.net"),
+            WHEN,
+        );
+
+        assert!(
+            !wire.split("\r\n").any(|line| line.starts_with("Bcc:")),
+            "a name wrote a header: {wire}"
+        );
+        assert_eq!(read_back(&wire).len(), 1);
+    }
+
+    #[test]
+    fn the_longest_name_beside_the_longest_address_fits_on_lines_mail_allows() {
+        // Four bytes a character, the most any script takes, and each one encoded.
+        let name = "\u{1d4b5}".repeat(LONGEST_SENDER_NAME);
+        let address = format!(
+            "{}@example.com",
+            "z".repeat(LONGEST_ADDRESS - "@example.com".len())
+        );
+        let longest = Outgoing {
+            from: EmailAddress::parse(&address).expect("the longest address"),
+            from_name: SenderName::of(&name),
+            ..message()
+        };
+        let wire = written("<one@example.com>", &longest, WHEN);
+
+        assert!(
+            from_header(&wire).iter().all(|line| line.len() <= 998),
+            "a line past what mail allows: {:?}",
+            from_header(&wire)
+        );
+        assert_eq!(read_back(&wire), vec![(Some(name), Some(address))]);
     }
 }
 

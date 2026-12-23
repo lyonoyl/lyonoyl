@@ -250,6 +250,7 @@ const ACCOUNT = {
 const USER_SETTINGS = {
   email: "user@example.com",
   displayName: "User",
+  senderName: "",
   imapHost: "imap.example.com",
   imapPort: 993,
   imapEncryption: "tls" as const,
@@ -623,6 +624,7 @@ describe("application shell", () => {
     vi.mocked(client.getAccountSettings).mockResolvedValue({
       email: "user@example.com",
       displayName: "User",
+      senderName: "",
       imapHost: "imap.example.com",
       imapPort: 993,
       imapEncryption: "tls",
@@ -1387,6 +1389,7 @@ describe("application shell", () => {
       ...USER_SETTINGS,
       email: "zeta@example.com",
       displayName: "Zeta Quorin",
+      senderName: "",
       imapUsername: "zeta@example.com",
     });
     renderApp();
@@ -1443,6 +1446,7 @@ describe("application shell", () => {
       ...USER_SETTINGS,
       email: "zeta@example.com",
       displayName: "Zeta Quorin",
+      senderName: "",
       imapUsername: "zeta@example.com",
     });
     renderApp();
@@ -1469,6 +1473,7 @@ describe("application shell", () => {
       ...USER_SETTINGS,
       email: "zeta@example.com",
       displayName: "Zeta Quorin",
+      senderName: "",
       imapUsername: "zeta@example.com",
     });
     vi.mocked(client.nameAccount).mockResolvedValue({ ...google, displayName: "Work" });
@@ -1486,7 +1491,7 @@ describe("application shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
-      expect(client.nameAccount).toHaveBeenCalledWith("acc-2", "Work"),
+      expect(client.nameAccount).toHaveBeenCalledWith("acc-2", "Work", ""),
     );
     // The sidebar reads itself again, and calls the account by its new name.
     await waitFor(() => expect(tree.mock.calls.length).toBeGreaterThan(readBefore));
@@ -2628,6 +2633,7 @@ describe("App, the keys a list or a question keeps to itself", () => {
             ...USER_SETTINGS,
             email: "zeta@example.com",
             displayName: "Zeta Quorin",
+            senderName: "",
             imapUsername: "zeta@example.com",
           }
         : USER_SETTINGS,
@@ -2751,6 +2757,7 @@ describe("App, the folder for sent mail", () => {
   const FROM_HERE = {
     id: 4,
     sender: "user@example.com",
+    senderName: null,
     to: ["kappa@example.net"],
     cc: [],
     bcc: ["sigma@example.org"],

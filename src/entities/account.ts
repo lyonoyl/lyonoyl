@@ -2,6 +2,14 @@ import type { MailAccountSummaryDto } from "@/shared/ipc/generated/MailAccountSu
 import type { SignInDto } from "@/shared/ipc/generated/SignInDto";
 import type { WorkspaceOverviewDto } from "@/shared/ipc/generated/WorkspaceOverviewDto";
 
+/**
+ * The longest name a mailbox goes by that the messages it sends carry whole, in characters: the core
+ * signs a message with no more of a name than this. The fields a mailbox's name is typed into take
+ * no more, and count a character beyond the first plane as two, so what they let through is never
+ * longer than that.
+ */
+export const LONGEST_SENDER_NAME = 128;
+
 /** A way of signing in on a provider's own page, in the person's browser, rather than with a password. */
 export type ThroughTheBrowser = Exclude<SignInDto, "password">;
 

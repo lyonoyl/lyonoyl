@@ -8,7 +8,11 @@ import {
   type FormEvent,
 } from "react";
 
-import { throughTheBrowser, type ThroughTheBrowser } from "@/entities/account";
+import {
+  LONGEST_SENDER_NAME,
+  throughTheBrowser,
+  type ThroughTheBrowser,
+} from "@/entities/account";
 import { groupOf } from "@/entities/group";
 import type { Mailbox } from "@/entities/mailbox";
 
@@ -45,7 +49,9 @@ import { typedDirection } from "@/shared/ui/direction";
 
 import {
   EMPTY_DRAFT,
+  changedBeyondNames,
   holdsServers,
+  renamed,
   serversOf,
   useAccountSetup,
   withServers,
@@ -161,6 +167,12 @@ export function AccountSetup({
 }) {
   const t = useTranslation();
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
+  /**
+   * The account here as it was read, `null` until it is: what the draft is held against to tell a
+   * change of names alone, which saves without the password, from a change that has to ask the
+   * server with it.
+   */
+  const [read, setRead] = useState<Draft | null>(null);
 
   // The settings are already known; what is missing is the password, and that is the only thing
   // the person should have to find.
@@ -171,11 +183,13 @@ export function AccountSetup({
     getAccountSettings(reconnecting)
       .then((settings) => {
         if (!active) return;
-        setDraft((current) => ({
-          ...current,
-          email: settings.email,
-          displayName: settings.displayName,
-          imapHost: settings.imapHost,
+        setDraft((current) => {
+          const filled = {
+            ...current,
+            email: settings.email,
+            displayName: settings.displayName,
+            senderName: settings.senderName,
+            imapHost: settings.imapHost,
           imapPort: String(settings.imapPort),
           imapEncryption: settings.imapEncryption,
           imapUsername: settings.imapUsername,
@@ -183,10 +197,13 @@ export function AccountSetup({
           smtpPort: settings.submission
             ? String(settings.submission.port)
             : current.smtpPort,
-          smtpEncryption:
-            settings.submission?.encryption ?? current.smtpEncryption,
-          smtpUsername: settings.submission?.username ?? "",
-        }));
+            smtpEncryption:
+              settings.submission?.encryption ?? current.smtpEncryption,
+            smtpUsername: settings.submission?.username ?? "",
+          };
+          setRead({ ...filled, password: "" });
+          return filled;
+        });
         setPortEdited(true);
       })
       .catch(() => {
@@ -266,7 +283,7 @@ export function AccountSetup({
     },
     [onAdded, reconnecting],
   );
-  const { outcome, busy, test, add, portFor, reset } =
+  const { outcome, busy, test, add, name, portFor, reset } =
     useAccountSetup(addedInItsGroup);
   const signIn = useSignIn(t("account.signInPage"), addedInItsGroup);
 
@@ -480,6 +497,10 @@ export function AccountSetup({
     // correction rather than an addition. A person who came here because something was wrong can
     // fix the host and the port in the same breath as the password, which until now was only
     // possible by removing the account -- and removing an account takes its mail with it.
+    if (reconnecting !== undefined && namesOnly) {
+      name(reconnecting, draft);
+      return;
+    }
     add(draft, reconnecting);
   };
 
@@ -491,10 +512,27 @@ export function AccountSetup({
    */
   const editing = reconnecting !== undefined;
 
+  /** Everything a server is asked with, the password included: what Test and adding need. */
   const complete =
     draft.email.trim() !== "" &&
     draft.imapHost.trim() !== "" &&
     draft.password !== "";
+  /** The address or a server of the account here changed: what is saved only with the password. */
+  const beyondNames =
+    editing && read !== null && changedBeyondNames(read, draft);
+  /**
+   * Only the names of the account here changed, and no password was typed: saved as they are,
+   * without asking the server, so a person renaming a mailbox is not asked for a password this
+   * screen never shows. A password typed again saves everything, the names with it.
+   */
+  const namesOnly =
+    editing &&
+    read !== null &&
+    draft.password === "" &&
+    !beyondNames &&
+    renamed(read, draft);
+  /** What keeps Save grey and the line under it says: a change a server is asked about, and no password. */
+  const needsPassword = beyondNames && draft.password === "";
 
   if (step === "choose") {
     return (
@@ -606,13 +644,30 @@ export function AccountSetup({
           label={t("account.displayName")}
           hint={t("account.displayNameHint")}
         >
+          {/* Left empty, the mailbox is shown by its address, and the field shows it there. */}
           <Input
             id="account-display-name"
             dir={typedDirection(draft.displayName)}
             aria-describedby="account-display-name-hint"
-            autoComplete="name"
+            placeholder={draft.email.trim()}
             value={draft.displayName}
             onChange={(event) => edit("displayName")(event.target.value)}
+          />
+        </Field>
+
+        <Field
+          id="account-sender-name"
+          label={t("account.senderName")}
+          hint={t("account.senderNameHint")}
+        >
+          <Input
+            id="account-sender-name"
+            dir={typedDirection(draft.senderName)}
+            aria-describedby="account-sender-name-hint"
+            autoComplete="name"
+            maxLength={LONGEST_SENDER_NAME}
+            value={draft.senderName}
+            onChange={(event) => edit("senderName")(event.target.value)}
           />
         </Field>
       </fieldset>
@@ -820,12 +875,15 @@ export function AccountSetup({
               ? t("account.passwordHintFile")
               : t("account.passwordHint", { store: t(secretStoreName()) })
           }
-          required
+          // Needed to add an account, and to save a change to an account here that a server is
+          // asked about, where the line under Save asks for it. Names alone are saved without it,
+          // and a field the browser holds required would stop that form being sent at all.
+          required={!editing}
         >
           <Input
             id="account-password"
             dir="ltr"
-            required
+            required={!editing}
             aria-describedby="account-password-hint"
             type="password"
             autoComplete="current-password"
@@ -849,7 +907,7 @@ export function AccountSetup({
         />
 
         <div className="flex items-center gap-2">
-          <Button type="submit" disabled={busy || !complete}>
+          <Button type="submit" disabled={busy || !(complete || namesOnly)}>
             {editing
               ? outcome.status === "adding"
                 ? t("account.saving")
@@ -872,9 +930,10 @@ export function AccountSetup({
 
         {/* Why it will not press. The screen fills every other field from what is stored and
             deliberately does not fill this one -- the password lives in this device's secret store and
-            this window never reads it back -- so a person opening their settings meets a Save that
-            is grey for a reason nothing on the screen gives. */}
-        {editing && draft.password === "" && (
+            this window never reads it back -- so a person who changed a server meets a Save that is
+            grey for a reason nothing on the screen gives. Names alone save without it, so the line
+            stands only once something a server is asked about has changed. */}
+        {needsPassword && (
           <p className="text-xs text-muted-foreground">
             {secretsInAFile
               ? t("account.saveNeedsPasswordFile")
@@ -989,7 +1048,9 @@ function Result({
           className="mt-0.5 size-4 shrink-0 text-destructive"
         />
         <span className="flex flex-col">
-          <span className="text-destructive">{t("account.notConnected")}</span>
+          <span className="text-destructive">
+            {outcome.names ? t("account.couldNotSave") : t("account.notConnected")}
+          </span>
           <span className="text-xs text-muted-foreground">{reason}</span>
         </span>
       </div>

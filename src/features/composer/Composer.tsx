@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { NOTHING_TO_ANSWER, type Answer } from "@/entities/message";
+import { NOTHING_TO_ANSWER, writerLine, type Answer } from "@/entities/message";
 import type { MailAccountSummaryDto } from "@/shared/ipc/generated/MailAccountSummaryDto";
 import {
   discardDraft,
@@ -796,9 +796,13 @@ export function Composer({
             }}
             className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
           >
+            {/* What it goes out as: two mailboxes of one name told apart by their addresses. */}
             {sending.map((account) => (
               <option key={account.id} value={account.id} dir="auto">
-                {account.displayName.trim() || account.email}
+                {writerLine({
+                  sender: account.senderName ?? "",
+                  senderAddress: account.email,
+                })}
               </option>
             ))}
           </select>

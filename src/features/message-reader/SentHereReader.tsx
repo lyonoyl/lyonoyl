@@ -6,6 +6,7 @@ import { askAboutAWrittenLink, writeFromLink } from "@/shared/ipc/client";
 import type { SentHereDto } from "@/shared/ipc/generated/SentHereDto";
 import { linksIn } from "@/shared/ui/links";
 import { LinkConfirmation, type Asked } from "@/shared/ui/LinkConfirmation";
+import { Sender } from "./Sender";
 
 /**
  * A message sent from this device whose account has not been read back with it yet, as the reader
@@ -69,8 +70,14 @@ export function SentHereReader({
         </h1>
 
         <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          {/* As its copy's From line draws it once that takes this one's place: the name it went
+              out with, then the address. */}
           <dt className="text-muted-foreground">{t("reading.from")}</dt>
-          <dd dir="auto">{sent.sender}</dd>
+          <dd className="min-w-0 [overflow-wrap:anywhere]">
+            <Sender
+              message={{ sender: sent.senderName, senderAddress: sent.sender }}
+            />
+          </dd>
 
           {addressed.map(({ field, label, addresses }) => (
             <div key={field} className="contents">

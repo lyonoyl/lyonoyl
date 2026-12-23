@@ -98,7 +98,10 @@ pub fn default_imap_port(encryption: Encryption) -> u16 {
 pub struct MailAccountSummary {
     id: String,
     email: String,
+    /// What the person calls the mailbox here. It stays on this device: no message carries it.
     display_name: String,
+    /// What the messages written from it are signed with, beside its address. Empty is none.
+    sender_name: String,
     provider: String,
     signature: Signature,
 }
@@ -136,9 +139,19 @@ impl MailAccountSummary {
             id,
             email: trimmed.to_owned(),
             display_name,
+            sender_name: String::new(),
             provider,
             signature: Signature::default(),
         })
+    }
+
+    /// The same account, signing the messages written from it with this name. An empty name is
+    /// none, as it is for an account given no name to send with.
+    pub fn with_sender_name(self, sender_name: impl Into<String>) -> Self {
+        Self {
+            sender_name: sender_name.into(),
+            ..self
+        }
     }
 
     /// The same account, with what its mailbox puts at the foot of the messages written from it.
@@ -156,6 +169,10 @@ impl MailAccountSummary {
 
     pub fn display_name(&self) -> &str {
         &self.display_name
+    }
+
+    pub fn sender_name(&self) -> &str {
+        &self.sender_name
     }
 
     pub fn provider(&self) -> &str {
@@ -262,7 +279,8 @@ impl MailAccount {
             self.summary.email,
             self.summary.display_name,
             self.summary.provider,
-        )?;
+        )?
+        .with_sender_name(self.summary.sender_name);
 
         Ok(Self {
             summary,
@@ -272,14 +290,23 @@ impl MailAccount {
         })
     }
 
-    /// The same account, shown by another name and signing its mail with it. An empty name is
-    /// none, as it is for an account added without one.
+    /// The same account, shown here by another name. An empty name is none, as it is for an account
+    /// added without one: the window shows the address instead.
     pub fn named(self, display_name: impl Into<String>) -> Self {
         Self {
             summary: MailAccountSummary {
                 display_name: display_name.into(),
                 ..self.summary
             },
+            ..self
+        }
+    }
+
+    /// The same account, signing the messages written from it with another name. An empty name is
+    /// none: they go out under the address alone.
+    pub fn signing_as(self, sender_name: impl Into<String>) -> Self {
+        Self {
+            summary: self.summary.with_sender_name(sender_name),
             ..self
         }
     }
@@ -530,7 +557,60 @@ mod tests {
         let named = account.clone().named("Kappa Vandel");
 
         assert_eq!(named.summary().display_name(), "Kappa Vandel");
+        assert_eq!(
+            named.summary().sender_name(),
+            "",
+            "the name it sends with is another name"
+        );
         // Given its name back, it is the account it was: nothing else was touched.
         assert_eq!(named.named("Zeta Quorin"), account);
+    }
+
+    #[test]
+    fn an_account_is_given_no_name_to_send_with_until_somebody_gives_it_one() {
+        let account = MailAccountSummary::new("acc-1", "zeta@example.com", "Zeta at Work", "imap")
+            .expect("a valid account");
+
+        assert_eq!(account.sender_name(), "");
+        assert_eq!(
+            account.with_sender_name("Zeta Quorin").sender_name(),
+            "Zeta Quorin"
+        );
+    }
+
+    #[test]
+    fn giving_an_account_a_name_to_send_with_leaves_the_name_it_is_shown_by() {
+        let summary = MailAccountSummary::new("acc-1", "zeta@example.com", "Zeta at Work", "imap")
+            .expect("a valid account")
+            .with_signature(Signature::new("Zeta").expect("a signature"));
+        let reading =
+            ServerSettings::new("imap.example.com", 993, Encryption::Tls).expect("a server");
+        let account =
+            MailAccount::new(summary, reading, "zeta@example.com").expect("a valid account");
+
+        let signing = account.clone().signing_as("Zeta Quorin");
+
+        assert_eq!(signing.summary().sender_name(), "Zeta Quorin");
+        assert_eq!(signing.summary().display_name(), "Zeta at Work");
+        // Given no name to send with again, it is the account it was.
+        assert_eq!(signing.signing_as(""), account);
+    }
+
+    #[test]
+    fn an_account_stored_again_under_the_identifier_it_has_keeps_the_name_it_sends_with() {
+        let summary =
+            MailAccountSummary::new("acc-new", "zeta@example.com", "Zeta at Work", "imap")
+                .expect("a valid account")
+                .with_sender_name("Zeta Quorin");
+        let reading =
+            ServerSettings::new("imap.example.com", 993, Encryption::Tls).expect("a server");
+        let account =
+            MailAccount::new(summary, reading, "zeta@example.com").expect("a valid account");
+
+        let kept = account.renamed_to("acc-1").expect("a valid identifier");
+
+        assert_eq!(kept.summary().id(), "acc-1");
+        assert_eq!(kept.summary().sender_name(), "Zeta Quorin");
+        assert_eq!(kept.summary().display_name(), "Zeta at Work");
     }
 }

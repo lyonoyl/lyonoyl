@@ -1,6 +1,7 @@
 import { Eye, Loader2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
+import { LONGEST_SENDER_NAME } from "@/entities/account";
 import { inOrderOfNames } from "@/entities/group";
 import { accountHint } from "@/shared/ipc/client";
 import { keyTheCoreSent, useI18n, type TranslationKey } from "@/shared/i18n";
@@ -105,16 +106,18 @@ export function AddAccount({
         <legend className="sr-only">{t("account.identity")}</legend>
 
         <Field
-          id="start-display-name"
-          label={t("account.displayName")}
-          hint={t("account.displayNameHint")}
+          id="start-sender-name"
+          label={t("account.senderName")}
+          hint={t("account.senderNameHint")}
         >
           <Input
-            id="start-display-name"
-            dir={typedDirection(draft.displayName)}
-            aria-describedby="start-display-name-hint"
-            value={draft.displayName}
-            onChange={(event) => onEdit("displayName", event.target.value)}
+            id="start-sender-name"
+            dir={typedDirection(draft.senderName)}
+            aria-describedby="start-sender-name-hint"
+            autoComplete="name"
+            maxLength={LONGEST_SENDER_NAME}
+            value={draft.senderName}
+            onChange={(event) => onEdit("senderName", event.target.value)}
           />
         </Field>
 

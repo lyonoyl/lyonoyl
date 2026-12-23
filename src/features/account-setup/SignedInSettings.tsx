@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 
+import { LONGEST_SENDER_NAME } from "@/entities/account";
 import { useTranslation } from "@/shared/i18n";
 import {
   getAccountSettings,
@@ -18,12 +19,12 @@ import { SignInFailure, SigningIn } from "./SigningIn";
 import type { SignInState } from "./useSignIn";
 
 /**
- * The screen of an account that signs in through the browser: its address, the name it goes by, and
- * the way to remove it -- and, once its provider stops letting this application in, the way to sign
- * it in again.
+ * The screen of an account that signs in through the browser: its address, the name it is shown by
+ * here and the name its mail is signed with, and the way to remove it -- and, once its provider
+ * stops letting this application in, the way to sign it in again.
  *
- * The name is the one thing typed, and saving it leaves the screen where it is: a name is changed
- * and looked at, not a step on the way somewhere. The address is the account itself and its servers
+ * The names are the one thing typed, and saving them leaves the screen where it is: a name is
+ * changed and looked at, not a step on the way somewhere. The address is the account itself and its servers
  * are its provider's, so neither is offered for changing. Signing in again is offered only on the
  * screen opened for it -- the access lapsed, or was taken back -- since signing in an account that
  * works changes nothing. It brings the same account back, as the same address or not at all.
@@ -47,16 +48,19 @@ export function SignedInSettings({
   offersSignIn: boolean;
   onSignIn: () => void;
   onStop: () => void;
-  /** The account as kept once its name is saved. The screen stays. */
+  /** The account as kept once its names are saved. The screen stays. */
   onSaved: (account: MailAccountSummaryDto) => void;
   onRemoved?: (accountId: string) => void;
   /** Where a refusal about the secrets has to say they are. */
   secretsInAFile: boolean;
 }) {
   const t = useTranslation();
-  /** The name as it is kept, `null` until it is read: nothing is saved over a name not yet seen. */
-  const [kept, setKept] = useState<string | null>(null);
+  /** The names as they are kept, `null` until they are read: nothing is saved over names not yet seen. */
+  const [kept, setKept] = useState<{ shown: string; sending: string } | null>(
+    null,
+  );
   const [name, setName] = useState("");
+  const [senderName, setSenderName] = useState("");
   const [saving, setSaving] = useState(false);
   /** Why the name was not saved: a code from the core, or the bridge not answering at all. */
   const [failure, setFailure] = useState<CommandError | "bridge" | null>(
@@ -66,15 +70,19 @@ export function SignedInSettings({
   const busy = signingIn || saving;
   const known = address !== undefined && address.trim() !== "";
   /** Nothing typed that is not kept already, so nothing for Save to do. */
-  const unchanged = kept !== null && name.trim() === kept;
+  const unchanged =
+    kept !== null &&
+    name.trim() === kept.shown &&
+    senderName.trim() === kept.sending;
 
   useEffect(() => {
     let active = true;
     getAccountSettings(accountId)
       .then((settings) => {
         if (!active) return;
-        setKept(settings.displayName);
+        setKept({ shown: settings.displayName, sending: settings.senderName });
         setName(settings.displayName);
+        setSenderName(settings.senderName);
       })
       .catch(() => {
         // Left unread, and so not offered for saving: the account still signs in and is removed
@@ -91,13 +99,15 @@ export function SignedInSettings({
     setSaving(true);
     setFailure(null);
 
-    nameAccount(accountId, name)
+    nameAccount(accountId, name.trim(), senderName.trim())
       .then((account) => {
         setSaving(false);
-        // What is kept now, so Save greys out until the name changes again: the sign that it was
+        // What is kept now, so Save greys out until a name changes again: the sign that they were
         // saved, on a screen that stays.
-        setKept(account.displayName);
+        const sending = account.senderName ?? "";
+        setKept({ shown: account.displayName, sending });
         setName(account.displayName);
+        setSenderName(sending);
         onSaved(account);
       })
       .catch((reason: unknown) => {
@@ -143,15 +153,36 @@ export function SignedInSettings({
           label={t("account.displayName")}
           hint={t("account.displayNameHint")}
         >
+          {/* Left empty, the mailbox is shown by its address, and the field shows it there. */}
           <Input
             id="account-display-name"
             dir={typedDirection(name)}
             aria-describedby="account-display-name-hint"
-            autoComplete="name"
+            placeholder={address?.trim()}
             disabled={kept === null}
             value={name}
             onChange={(event) => {
               setName(event.target.value);
+              setFailure(null);
+            }}
+          />
+        </Field>
+
+        <Field
+          id="account-sender-name"
+          label={t("account.senderName")}
+          hint={t("account.senderNameHint")}
+        >
+          <Input
+            id="account-sender-name"
+            dir={typedDirection(senderName)}
+            aria-describedby="account-sender-name-hint"
+            autoComplete="name"
+            maxLength={LONGEST_SENDER_NAME}
+            disabled={kept === null}
+            value={senderName}
+            onChange={(event) => {
+              setSenderName(event.target.value);
               setFailure(null);
             }}
           />

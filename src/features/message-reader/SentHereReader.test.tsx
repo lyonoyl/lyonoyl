@@ -41,6 +41,7 @@ const SENT: SentHereDto = {
   id: 4,
   sentAs: "<4@example.com>",
   sender: "zeta@example.com",
+  senderName: null,
   to: ["kappa@example.net", "sigma@example.org"],
   cc: ["records@example.com"],
   bcc: ["archive@example.com"],
@@ -97,6 +98,23 @@ describe("a message sent from here, in the reader", () => {
     ).toEqual(["agenda.pdf", "notes.txt"]);
   });
 
+  it("shows the name it went out with and then its address, as its copy's From line will", () => {
+    const article = show({ ...SENT, senderName: "Zeta\u202E Quorin" });
+
+    expect(header(article)[0]).toEqual([
+      "From",
+      "Zeta\u202E Quorin <zeta@example.com>",
+    ]);
+    // Each set apart, so a name that turns text around cannot turn the address with it.
+    const [name, address, ...more] = Array.from(
+      article.querySelector("dd")!.querySelectorAll("bdi"),
+    );
+    expect(more).toEqual([]);
+    expect(name.textContent).toBe("Zeta\u202E Quorin");
+    expect(address.textContent).toBe("<zeta@example.com>");
+    expect(name.contains(address)).toBe(false);
+  });
+
   it("leaves out a field nobody was put in, and the files when there are none", () => {
     const article = show({ ...SENT, cc: [], bcc: [], files: [] });
 
@@ -139,7 +157,13 @@ describe("a message sent from here, in the reader", () => {
     expect(
       within(article).getByRole("heading", { level: 1 }).getAttribute("dir"),
     ).toBe("auto");
-    for (const description of article.querySelectorAll("dd")) {
+    // Who it is from is set apart piece by piece, as its copy's From line is, and the rest each
+    // run their own way.
+    const [from, ...rest] = Array.from(article.querySelectorAll("dd"));
+    expect(
+      Array.from(from.querySelectorAll("bdi"), (piece) => piece.textContent),
+    ).toEqual(["zeta@example.com"]);
+    for (const description of rest) {
       expect(description.getAttribute("dir")).toBe("auto");
     }
     for (const file of within(article).getAllByRole("listitem")) {

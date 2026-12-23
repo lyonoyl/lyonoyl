@@ -330,6 +330,50 @@ describe("writing a message", () => {
     ).toEqual(["auto", "auto"]);
   });
 
+  it("names each account it can send from as its messages go out, so two of one name are told apart", () => {
+    // A Gmail and a Google Workspace mailbox signed in through the browser both take the name their
+    // owner sends as: by name alone, the menu would offer the same line twice.
+    renderComposer([
+      { ...account("acc-2", "zeta@example.com", true), senderName: "Zeta Quorin" },
+      { ...account("acc-3", "zeta@first-domain.test", true), senderName: " Zeta Quorin " },
+      { ...account("acc-4", "work@example.com", true), senderName: "   " },
+      { ...account("acc-5", "home@example.com", true), senderName: "HOME@example.com" },
+    ]);
+
+    expect(
+      Array.from(
+        (screen.getByLabelText(/^From$/) as HTMLSelectElement).options,
+        (option) => option.textContent,
+      ),
+    ).toEqual([
+      "Zeta Quorin <zeta@example.com>",
+      "Zeta Quorin <zeta@first-domain.test>",
+      // A mailbox with no name goes out under its address alone, and one named by its own address
+      // says it once.
+      "work@example.com",
+      "home@example.com",
+    ]);
+  });
+
+  it("never offers the name a mailbox is shown by as the name it goes out under", () => {
+    // The name it is shown by is the person's own, for this device, and reaches nobody.
+    renderComposer([
+      {
+        ...account("acc-2", "zeta@example.com", true),
+        displayName: "Work",
+        senderName: "Zeta Quorin",
+      },
+      { ...account("acc-3", "home@example.com", true), displayName: "Home" },
+    ]);
+
+    expect(
+      Array.from(
+        (screen.getByLabelText(/^From$/) as HTMLSelectElement).options,
+        (option) => option.textContent,
+      ),
+    ).toEqual(["Zeta Quorin <zeta@example.com>", "home@example.com"]);
+  });
+
   it("offers the people written to from the account chosen to send from, in every line of addresses", async () => {
     offering.mockResolvedValue([
       { address: "kappa@example.net", name: "Kappa Vandel" },

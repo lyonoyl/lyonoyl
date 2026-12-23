@@ -13,7 +13,7 @@
 use crate::application::error::UseCaseError;
 use crate::ports::account_repository::AccountRepository;
 use crate::ports::outbox::Outbox;
-use lyonoyl_domain::outgoing::{message_id_for, Outgoing};
+use lyonoyl_domain::outgoing::{message_id_for, Outgoing, SenderName};
 
 pub struct SendMessage<O: Outbox, A: AccountRepository> {
     outbox: O,
@@ -25,14 +25,20 @@ impl<O: Outbox, A: AccountRepository> SendMessage<O, A> {
         Self { outbox, accounts }
     }
 
-    /// Writes the message down and answers with the name it will carry.
+    /// Signs the message with the name its mailbox goes by, writes it down, and answers with the
+    /// name it will carry.
+    ///
+    /// The name it is signed with is the mailbox's, and nothing a caller put on the message: the
+    /// person named their mailbox and was told that name goes with every message from it. Signed
+    /// here rather than when it goes, so the message and its copy in Sent carry the name it had when
+    /// it was sent, whenever each is written.
     ///
     /// `unique` is the part of that name nothing can derive: supplied from outside so this stays a
     /// rule rather than a thing that behaves differently every time it is asked.
     pub fn execute(
         &self,
         account_id: &str,
-        message: &Outgoing,
+        message: &mut Outgoing,
         unique: &str,
     ) -> Result<String, UseCaseError> {
         // A message with nothing written in it is a message somebody meant to send; a message with
@@ -58,6 +64,7 @@ impl<O: Outbox, A: AccountRepository> SendMessage<O, A> {
         if sending.summary().email() != message.from.as_str() {
             return Err(UseCaseError::NotThisAccountsAddress);
         }
+        message.from_name = SenderName::of(sending.summary().sender_name());
 
         let message_id = message_id_for(&message.from, unique);
         self.outbox.queue(account_id, &message_id, message)?;
@@ -72,7 +79,7 @@ mod tests {
     use crate::ports::account_repository::AccountRepositoryError;
     use crate::ports::outbox::{Held, OutboxError, WhyHeld};
     use lyonoyl_domain::account::{Encryption, MailAccount, MailAccountSummary, ServerSettings};
-    use lyonoyl_domain::outgoing::{EmailAddress, Subject};
+    use lyonoyl_domain::outgoing::{EmailAddress, SenderName, Subject};
     use std::sync::Mutex;
 
     #[derive(Default)]
@@ -158,6 +165,10 @@ mod tests {
     /// The accounts on this device, as this test has them.
     struct TheirAccounts {
         here: Vec<(String, String)>,
+        /// The names they are shown by here, where they have one.
+        shown: Vec<(String, String)>,
+        /// The names their mail is signed with, where they have one.
+        names: Vec<(String, String)>,
     }
 
     impl TheirAccounts {
@@ -167,7 +178,21 @@ mod tests {
                     .iter()
                     .map(|(id, email)| ((*id).to_owned(), (*email).to_owned()))
                     .collect(),
+                shown: Vec::new(),
+                names: Vec::new(),
             }
+        }
+
+        /// The same accounts, the one given signing its mail with this name.
+        fn sending_as(mut self, account_id: &str, name: &str) -> Self {
+            self.names.push((account_id.to_owned(), name.to_owned()));
+            self
+        }
+
+        /// The same accounts, the one given shown by this name here.
+        fn shown_as(mut self, account_id: &str, name: &str) -> Self {
+            self.shown.push((account_id.to_owned(), name.to_owned()));
+            self
         }
     }
 
@@ -185,8 +210,15 @@ mod tests {
                 return Ok(None);
             };
 
-            let summary = MailAccountSummary::new(id, email, "", "imap")
-                .map_err(|_| AccountRepositoryError::Corrupted)?;
+            let of = |names: &[(String, String)]| {
+                names
+                    .iter()
+                    .find(|(named, _)| named == account_id)
+                    .map_or(String::new(), |(_, name)| name.clone())
+            };
+            let summary = MailAccountSummary::new(id, email, of(&self.shown), "imap")
+                .map_err(|_| AccountRepositoryError::Corrupted)?
+                .with_sender_name(of(&self.names));
             MailAccount::new(
                 summary,
                 ServerSettings::new("imap.example.com", 993, Encryption::Tls)
@@ -238,6 +270,7 @@ mod tests {
         Outgoing {
             files: Vec::new(),
             from: address(who),
+            from_name: None,
             to: Vec::new(),
             cc: Vec::new(),
             bcc: Vec::new(),
@@ -248,6 +281,99 @@ mod tests {
         }
     }
 
+    /// What the outbox was handed to write down, signed as it was.
+    fn signed_as(outbox: &Written) -> Option<SenderName> {
+        outbox.queued.lock().expect("test lock")[0]
+            .2
+            .from_name
+            .clone()
+    }
+
+    #[test]
+    fn a_message_is_signed_with_the_name_its_mailbox_goes_by() {
+        let outbox = Written::default();
+        let mut message = written_by("zeta@example.com");
+        message.to.push(address("kappa@example.net"));
+
+        SendMessage::new(&outbox, zeta().sending_as("acc-1", "  Zeta Quorin  "))
+            .execute("acc-1", &mut message, "abc123")
+            .expect("it is written down");
+
+        assert_eq!(signed_as(&outbox), SenderName::of("Zeta Quorin"));
+        assert_eq!(
+            message.from_name,
+            SenderName::of("Zeta Quorin"),
+            "the caller holds a message signed differently from the one written down"
+        );
+    }
+
+    #[test]
+    fn a_message_from_a_mailbox_with_no_name_is_signed_with_none() {
+        let outbox = Written::default();
+        let mut message = written_by("zeta@example.com");
+        message.to.push(address("kappa@example.net"));
+
+        SendMessage::new(&outbox, zeta().sending_as("acc-1", "   "))
+            .execute("acc-1", &mut message, "abc123")
+            .expect("it is written down");
+
+        assert_eq!(signed_as(&outbox), None);
+    }
+
+    #[test]
+    fn a_message_is_signed_by_its_mailbox_and_never_by_the_name_a_caller_put_on_it() {
+        // The person named the mailbox and was told that name goes with everything from it. A
+        // name the window sends along is not a name anybody chose for it.
+        for (named, signed) in [("Zeta Quorin", SenderName::of("Zeta Quorin")), ("", None)] {
+            let outbox = Written::default();
+            let mut message = written_by("zeta@example.com");
+            message.to.push(address("kappa@example.net"));
+            message.from_name = SenderName::of("Kappa Vandel");
+
+            SendMessage::new(&outbox, zeta().sending_as("acc-1", named))
+                .execute("acc-1", &mut message, "abc123")
+                .expect("it is written down");
+
+            assert_eq!(signed_as(&outbox), signed, "{named:?}");
+        }
+    }
+
+    #[test]
+    fn a_message_is_never_signed_with_the_name_its_mailbox_is_shown_by() {
+        // The name a mailbox is shown by is the person's own, for this device: it may be anything,
+        // and it reaches nobody. Only the name given to send with goes out.
+        for (sending, signed) in [("", None), ("Zeta Quorin", SenderName::of("Zeta Quorin"))] {
+            let outbox = Written::default();
+            let mut message = written_by("zeta@example.com");
+            message.to.push(address("kappa@example.net"));
+            let accounts = zeta()
+                .shown_as("acc-1", "Zeta at Work")
+                .sending_as("acc-1", sending);
+
+            SendMessage::new(&outbox, accounts)
+                .execute("acc-1", &mut message, "abc123")
+                .expect("it is written down");
+
+            assert_eq!(signed_as(&outbox), signed, "{sending:?}");
+        }
+    }
+
+    #[test]
+    fn a_message_is_signed_by_the_mailbox_it_goes_from_and_not_another() {
+        let outbox = Written::default();
+        let mut message = written_by("zeta@first-domain.test");
+        message.to.push(address("kappa@example.net"));
+        let accounts = zeta()
+            .sending_as("acc-1", "Zeta at Home")
+            .sending_as("acc-2", "Zeta at Work");
+
+        SendMessage::new(&outbox, accounts)
+            .execute("acc-2", &mut message, "abc123")
+            .expect("it is written down");
+
+        assert_eq!(signed_as(&outbox), SenderName::of("Zeta at Work"));
+    }
+
     #[test]
     fn a_message_is_written_down_under_the_name_it_will_keep() {
         let outbox = Written::default();
@@ -255,7 +381,7 @@ mod tests {
         message.to.push(address("kappa@example.net"));
 
         let named = SendMessage::new(&outbox, zeta())
-            .execute("acc-1", &message, "abc123")
+            .execute("acc-1", &mut message, "abc123")
             .expect("it is written down");
 
         assert_eq!(named, "<abc123@example.com>");
@@ -277,7 +403,7 @@ mod tests {
         message.to.push(address("kappa@example.net"));
 
         let named = SendMessage::new(&outbox, zeta())
-            .execute("acc-2", &message, "abc123")
+            .execute("acc-2", &mut message, "abc123")
             .expect("it is written down");
 
         assert!(
@@ -296,7 +422,7 @@ mod tests {
         message.to.push(address("kappa@example.net"));
 
         assert!(matches!(
-            SendMessage::new(&outbox, zeta()).execute("acc-1", &message, "abc123"),
+            SendMessage::new(&outbox, zeta()).execute("acc-1", &mut message, "abc123"),
             Err(UseCaseError::NotThisAccountsAddress)
         ));
         assert!(
@@ -314,7 +440,7 @@ mod tests {
         message.to.push(address("kappa@example.net"));
 
         assert!(matches!(
-            SendMessage::new(&outbox, zeta()).execute("acc-1", &message, "abc123"),
+            SendMessage::new(&outbox, zeta()).execute("acc-1", &mut message, "abc123"),
             Err(UseCaseError::NotThisAccountsAddress)
         ));
     }
@@ -326,7 +452,7 @@ mod tests {
         message.to.push(address("kappa@example.net"));
 
         assert!(matches!(
-            SendMessage::new(&outbox, zeta()).execute("acc-gone", &message, "abc123"),
+            SendMessage::new(&outbox, zeta()).execute("acc-gone", &mut message, "abc123"),
             Err(UseCaseError::UnknownAccount)
         ));
         assert!(outbox.queued.lock().expect("test lock").is_empty());
@@ -343,7 +469,7 @@ mod tests {
         message.body = "a".repeat(16 * 1024 * 1024 + 1);
 
         assert!(matches!(
-            SendMessage::new(&outbox, zeta()).execute("acc-1", &message, "abc123"),
+            SendMessage::new(&outbox, zeta()).execute("acc-1", &mut message, "abc123"),
             Err(UseCaseError::MessageIsTooLarge)
         ));
         assert!(outbox.queued.lock().expect("test lock").is_empty());
@@ -359,7 +485,7 @@ mod tests {
         }
 
         assert!(matches!(
-            SendMessage::new(&outbox, zeta()).execute("acc-1", &message, "abc123"),
+            SendMessage::new(&outbox, zeta()).execute("acc-1", &mut message, "abc123"),
             Err(UseCaseError::MessageIsTooLarge)
         ));
         assert!(outbox.queued.lock().expect("test lock").is_empty());
@@ -376,17 +502,17 @@ mod tests {
         message.body = "a".repeat(1024 * 1024);
 
         assert!(SendMessage::new(&outbox, zeta())
-            .execute("acc-1", &message, "abc123")
+            .execute("acc-1", &mut message, "abc123")
             .is_ok());
     }
 
     #[test]
     fn a_message_with_nobody_to_send_it_to_is_refused_and_not_written() {
         let outbox = Written::default();
-        let message = written_by("zeta@example.com");
+        let mut message = written_by("zeta@example.com");
 
         assert!(matches!(
-            SendMessage::new(&outbox, zeta()).execute("acc-1", &message, "abc123"),
+            SendMessage::new(&outbox, zeta()).execute("acc-1", &mut message, "abc123"),
             Err(UseCaseError::MessageHasNoRecipients)
         ));
         assert!(outbox.queued.lock().expect("test lock").is_empty());
@@ -399,7 +525,7 @@ mod tests {
         message.bcc.push(address("kappa@example.net"));
 
         SendMessage::new(&outbox, zeta())
-            .execute("acc-1", &message, "abc123")
+            .execute("acc-1", &mut message, "abc123")
             .expect("somebody is going to receive it");
 
         assert_eq!(outbox.queued.lock().expect("test lock").len(), 1);
@@ -413,7 +539,7 @@ mod tests {
         message.to.push(address("kappa@example.net"));
 
         SendMessage::new(&outbox, zeta())
-            .execute("acc-1", &message, "abc123")
+            .execute("acc-1", &mut message, "abc123")
             .expect("an empty message is a message");
     }
 
@@ -427,7 +553,7 @@ mod tests {
         message.to.push(address("kappa@example.net"));
 
         assert!(matches!(
-            SendMessage::new(&outbox, zeta()).execute("acc-1", &message, "abc123"),
+            SendMessage::new(&outbox, zeta()).execute("acc-1", &mut message, "abc123"),
             Err(UseCaseError::MessageAlreadyWaiting)
         ));
     }
@@ -442,7 +568,7 @@ mod tests {
         message.to.push(address("kappa@example.net"));
 
         assert!(matches!(
-            SendMessage::new(&outbox, zeta()).execute("acc-1", &message, "abc123"),
+            SendMessage::new(&outbox, zeta()).execute("acc-1", &mut message, "abc123"),
             Err(UseCaseError::StorageUnavailable)
         ));
     }

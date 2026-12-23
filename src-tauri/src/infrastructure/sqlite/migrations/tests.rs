@@ -1160,7 +1160,7 @@ fn records_the_schema_version_in_user_version() {
     // seen, so a migration quietly dropped from the list would leave older installations
     // reading a schema this build no longer writes. Adding one: bump this by one.
     assert_eq!(
-        version, 31,
+        version, 33,
         "the applied migration count is tracked in user_version"
     );
 }
@@ -3708,4 +3708,131 @@ fn mailboxes_kept_before_signatures_existed_have_none() {
         )
         .expect("the column exists");
     assert_eq!(signature, "");
+}
+
+/// The version the profile was at while no message in the outbox carried a name beside its address.
+const WHILE_NO_MESSAGE_CARRIED_A_NAME: usize = 31;
+
+/// A message the previous version wrote down comes through the upgrade with no name beside its
+/// address: that version sends it so, and a name it was never given is not invented for it.
+#[test]
+fn a_message_written_down_before_names_went_with_it_carries_none() {
+    let mut connection = Connection::open_in_memory().expect("in-memory database opens");
+    profile_migrations()
+        .to_version(&mut connection, WHILE_NO_MESSAGE_CARRIED_A_NAME)
+        .expect("the previous schema applies");
+    an_account(&connection);
+    sent_an_hour_ago(&connection);
+
+    migrate_profile(&mut connection, ":memory:").expect("upgrade applies");
+
+    let (sender, name): (String, Option<String>) = connection
+        .query_row(
+            "SELECT sender, sender_name FROM outbox WHERE id = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("the message survives the upgrade");
+    assert_eq!(sender, "user@example.com");
+    assert_eq!(name, None, "a name nobody gave the message was invented");
+}
+
+#[test]
+fn the_upgrade_that_signs_messages_with_a_name_can_be_rolled_back() {
+    let mut connection = Connection::open_in_memory().expect("in-memory database opens");
+    migrate_profile(&mut connection, ":memory:").expect("schema applies");
+    an_account(&connection);
+    sent_an_hour_ago(&connection);
+    connection
+        .execute(
+            "UPDATE outbox SET sender_name = 'Zeta Quorin' WHERE id = 1",
+            [],
+        )
+        .expect("a message signed with a name");
+
+    profile_migrations()
+        .to_version(&mut connection, WHILE_NO_MESSAGE_CARRIED_A_NAME)
+        .expect("the down migration runs");
+
+    let columns: i64 = connection
+        .query_row(
+            "SELECT count(*) FROM pragma_table_info('outbox') WHERE name = 'sender_name'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("readable");
+    assert_eq!(columns, 0);
+    let rows: i64 = connection
+        .query_row("SELECT count(*) FROM outbox", [], |row| row.get(0))
+        .expect("readable");
+    assert_eq!(rows, 1, "the message itself survives the rollback");
+}
+
+/// The schema while a mailbox had a single name, the one it is shown by here.
+const WHILE_A_MAILBOX_HAD_ONE_NAME: usize = 32;
+
+/// A mailbox kept on the schema before comes through the upgrade with the name it is shown by, and
+/// with no name to send with, so the name it is shown by does not start going out with its mail.
+#[test]
+fn a_mailbox_kept_before_it_had_a_name_to_send_with_sends_with_none() {
+    let mut connection = Connection::open_in_memory().expect("in-memory database opens");
+    profile_migrations()
+        .to_version(&mut connection, WHILE_A_MAILBOX_HAD_ONE_NAME)
+        .expect("the previous schema applies");
+    connection
+        .execute(
+            "INSERT INTO mail_accounts (id, email, display_name, provider)
+                 VALUES ('acc-1', 'zeta@example.com', 'Zeta at Work', 'imap')",
+            [],
+        )
+        .expect("a row written by the previous version");
+
+    migrate_profile(&mut connection, ":memory:").expect("upgrade applies");
+
+    let (shown, sent): (String, String) = connection
+        .query_row(
+            "SELECT display_name, sender_name FROM mail_accounts WHERE id = 'acc-1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("the mailbox survives the upgrade");
+    assert_eq!(shown, "Zeta at Work", "the name it is shown by stays");
+    assert_eq!(
+        sent, "",
+        "the name it was shown by became one it sends with"
+    );
+}
+
+#[test]
+fn the_upgrade_that_gives_a_mailbox_a_name_to_send_with_can_be_rolled_back() {
+    let mut connection = Connection::open_in_memory().expect("in-memory database opens");
+    migrate_profile(&mut connection, ":memory:").expect("schema applies");
+    connection
+        .execute(
+            "INSERT INTO mail_accounts (id, email, display_name, provider, sender_name)
+                 VALUES ('acc-1', 'zeta@example.com', 'Zeta at Work', 'imap', 'Zeta Quorin')",
+            [],
+        )
+        .expect("a mailbox with both names");
+
+    profile_migrations()
+        .to_version(&mut connection, WHILE_A_MAILBOX_HAD_ONE_NAME)
+        .expect("the down migration runs");
+
+    let columns: i64 = connection
+        .query_row(
+            "SELECT count(*) FROM pragma_table_info('mail_accounts') WHERE name = 'sender_name'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("readable");
+    assert_eq!(columns, 0);
+    let shown: String = connection
+        .query_row(
+            "SELECT display_name FROM mail_accounts WHERE id = 'acc-1'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("the mailbox itself survives the rollback");
+    assert_eq!(shown, "Zeta at Work");
 }

@@ -19,9 +19,11 @@ const PREVIEW_CHARS: usize = 320;
 pub struct SentHere {
     /// Its row in the outbox.
     pub id: i64,
-    /// The address it is from. It goes out with no name beside the address, so this is also what
-    /// the list shows for its copy once the account has been read back.
+    /// The address it is from.
     pub sender: String,
+    /// The name it went out with beside that address: what the list shows for it, as it shows for
+    /// its copy once the account has been read back. Nothing for a mailbox with no name.
+    pub sender_name: Option<String>,
     pub to: Vec<String>,
     pub cc: Vec<String>,
     pub bcc: Vec<String>,
@@ -57,7 +59,7 @@ pub fn of(
     let rows = {
         let mut statement = profile
             .prepare(
-                "SELECT id, message_id, sender, subject, body, written_at, state
+                "SELECT id, message_id, sender, sender_name, subject, body, written_at, state
                  FROM outbox
                  WHERE account_id = ?1
                    AND came_back_as IS NULL
@@ -71,10 +73,11 @@ pub fn of(
                     row.get::<_, i64>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
+                    row.get::<_, Option<String>>(3)?,
                     row.get::<_, String>(4)?,
-                    row.get::<_, i64>(5)?,
-                    row.get::<_, String>(6)?,
+                    row.get::<_, String>(5)?,
+                    row.get::<_, i64>(6)?,
+                    row.get::<_, String>(7)?,
                 ))
             })
             .map_err(|_| ReadModelError::Unavailable)?
@@ -88,7 +91,7 @@ pub fn of(
 
     let index = index.get().map_err(|_| ReadModelError::Unavailable)?;
     let mut sent = Vec::new();
-    for (id, message_id, sender, subject, body, written_at, state) in rows {
+    for (id, message_id, sender, sender_name, subject, body, written_at, state) in rows {
         if copy_in_sent(&index, number, &message_id)?.is_some() {
             continue;
         }
@@ -96,6 +99,7 @@ pub fn of(
         sent.push(SentHere {
             id,
             sender,
+            sender_name,
             to: recipients(&profile, id, "to")?,
             cc: recipients(&profile, id, "cc")?,
             bcc: recipients(&profile, id, "bcc")?,

@@ -7,6 +7,7 @@ import { ScreenPane } from "@/app/ScreenPane";
 import { I18nProvider, LANGUAGES } from "@/shared/i18n";
 import { secretStoreName } from "@/shared/platform";
 import type { CommandError } from "@/shared/ipc/generated/CommandError";
+import { LONGEST_SENDER_NAME } from "@/entities/account";
 import { AccountSetup } from "./AccountSetup";
 import type { AccountStep } from "./useAccountSteps";
 
@@ -18,6 +19,7 @@ vi.mock("@/shared/ipc/client", async () => {
     ...actual,
     addAccount: vi.fn(),
     changeAccount: vi.fn(),
+    nameAccount: vi.fn(),
     testAccountConnection: vi.fn(),
     defaultPortFor: vi.fn(),
     removeAccount: vi.fn(),
@@ -33,6 +35,7 @@ vi.mock("@/shared/ipc/client", async () => {
 const {
   addAccount,
   changeAccount,
+  nameAccount,
   testAccountConnection,
   defaultPortFor,
   removeAccount,
@@ -45,6 +48,7 @@ const {
 } = await import("@/shared/ipc/client");
 const add = vi.mocked(addAccount);
 const change = vi.mocked(changeAccount);
+const naming = vi.mocked(nameAccount);
 const check = vi.mocked(testAccountConnection);
 const port = vi.mocked(defaultPortFor);
 const remove = vi.mocked(removeAccount);
@@ -62,6 +66,8 @@ const ACCOUNT = {
   signsIn: "password" as const,
   canSend: false,
 };
+/** The same account, as kept once only its name was changed. */
+const RENAMED = { ...ACCOUNT, displayName: "123" };
 
 function commandError(
   code: CommandError["code"],
@@ -204,6 +210,8 @@ beforeEach(() => {
   // with nothing to chain onto.
   change.mockReset();
   change.mockResolvedValue(undefined as never);
+  naming.mockReset();
+  naming.mockResolvedValue(RENAMED);
   check.mockReset();
   port.mockReset();
   port.mockResolvedValue(993);
@@ -215,6 +223,7 @@ beforeEach(() => {
   settingsOf.mockResolvedValue({
     email: "user@example.com",
     displayName: "User",
+    senderName: "",
     imapHost: "imap.example.com",
     imapPort: 993,
     imapEncryption: "tls",
@@ -257,21 +266,166 @@ describe("AccountSetup", () => {
     expect(pinned?.className).toContain("bottom-0");
   });
 
-  it("says why Save will not press", async () => {
+  it("offers no Save and says nothing of the password while nothing has changed", async () => {
+    renderEdit();
+    await screen.findByDisplayValue("imap.example.com");
+
+    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(screen.queryByText(/Type the password again to save/)).toBeNull();
+  });
+
+  it("says why Save will not press once a server changes", async () => {
     // Every other field is filled from what is stored and this one deliberately is not: the
     // password lives in this device's secret store and this window never reads it back. Without the
     // line, Save is grey for a reason nothing on the screen gives.
     renderEdit();
+    await screen.findByDisplayValue("imap.example.com");
 
-    const save = await screen.findByRole("button", { name: "Save" });
-    expect(save).toHaveProperty("disabled", true);
+    fireEvent.change(screen.getByLabelText(/^Server address$/), {
+      target: { value: "mail.example.com" },
+    });
+
+    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty(
+      "disabled",
+      true,
+    );
     expect(screen.getByText(/Type the password again to save/)).toBeTruthy();
+  });
+
+  it("saves a display name changed alone, without the password", async () => {
+    // Renamed and nothing else: Save presses without the password, which this form never shows.
+    const { onAdded } = renderEdit();
+    await screen.findByDisplayValue("imap.example.com");
+
+    type(/^Display name$/, "123");
+    expect(screen.queryByText(/Type the password again to save/)).toBeNull();
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toHaveProperty("disabled", false);
+    fireEvent.click(save);
+
+    await waitFor(() =>
+      expect(naming).toHaveBeenCalledWith("acc-1", "123", ""),
+    );
+    expect(change).not.toHaveBeenCalled();
+    await waitFor(() => expect(onAdded).toHaveBeenCalledWith(RENAMED));
+  });
+
+  it("saves the name its mail is signed with, changed alone, without the password", async () => {
+    renderEdit();
+    await screen.findByDisplayValue("imap.example.com");
+
+    type(/^Sender name$/, "  Zeta Quorin ");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    // Without the spaces around it, as the core keeps it, beside the name it is shown by.
+    await waitFor(() =>
+      expect(naming).toHaveBeenCalledWith("acc-1", "User", "Zeta Quorin"),
+    );
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it("asks for the password when a server changed along with a name", async () => {
+    renderEdit();
+    await screen.findByDisplayValue("imap.example.com");
+
+    type(/^Display name$/, "123");
+    fireEvent.change(screen.getByLabelText(/^Server address$/), {
+      target: { value: "mail.example.com" },
+    });
+
+    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(screen.getByText(/Type the password again to save/)).toBeTruthy();
+  });
+
+  it("saves the names with everything else once the password is typed again", async () => {
+    change.mockResolvedValue(ACCOUNT);
+    const { onAdded } = renderEdit();
+    await screen.findByDisplayValue("imap.example.com");
+
+    type(/^Sender name$/, "Zeta Quorin");
+    type(/^Password$/, "secret");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(onAdded).toHaveBeenCalledWith(ACCOUNT));
+    expect(change.mock.calls[0][1]).toMatchObject({
+      displayName: "User",
+      senderName: "Zeta Quorin",
+    });
+    expect(naming).not.toHaveBeenCalled();
+  });
+
+  it("takes a name changed only by the spaces around it for no change", async () => {
+    renderEdit();
+    await screen.findByDisplayValue("imap.example.com");
+
+    type(/^Display name$/, " User  ");
+
+    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+  });
+
+  it("saves no names over ones it has not read yet", () => {
+    settingsOf.mockReturnValue(new Promise(() => {}));
+    renderEdit();
+
+    type(/^Display name$/, "123");
+
+    expect(screen.getByRole("button", { name: "Save" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+  });
+
+  it("says the names could not be saved rather than that it could not connect", async () => {
+    naming.mockRejectedValue(commandError("storageUnavailable"));
+    const { onAdded } = renderEdit();
+    await screen.findByDisplayValue("imap.example.com");
+
+    type(/^Display name$/, "123");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not save");
+    expect(alert.textContent).toContain("The local database could not be opened");
+    expect(alert.textContent).not.toContain("Could not connect");
+    expect(onAdded).not.toHaveBeenCalled();
+  });
+
+  it("shows the address in the display name field while the mailbox has no name of its own", async () => {
+    // Left empty, the mailbox is shown by its address: the field says so where the name would be.
+    settingsOf.mockResolvedValue({
+      email: "user@example.com",
+      displayName: "",
+      senderName: "",
+      imapHost: "imap.example.com",
+      imapPort: 993,
+      imapEncryption: "tls",
+      imapUsername: "user@example.com",
+      submission: null,
+    });
+    renderEdit();
+    await screen.findByDisplayValue("imap.example.com");
+
+    expect(field(/^Display name$/).value).toBe("");
+    expect(field(/^Display name$/).placeholder).toBe("user@example.com");
   });
 
   it("takes the line away once the password is typed", async () => {
     renderEdit();
+    await screen.findByDisplayValue("imap.example.com");
+    fireEvent.change(screen.getByLabelText(/^Server address$/), {
+      target: { value: "mail.example.com" },
+    });
+    expect(screen.getByText(/Type the password again to save/)).toBeTruthy();
 
-    await screen.findByRole("button", { name: "Save" });
     fireEvent.change(screen.getByLabelText(/Password/), {
       target: { value: "secret" },
     });
@@ -327,6 +481,14 @@ describe("AccountSetup", () => {
     expect(onCancel).toHaveBeenCalled();
   });
 
+  it("takes no longer a name than the messages the mailbox sends carry whole", () => {
+    renderForm();
+
+    expect(
+      (screen.getByLabelText(/^Sender name$/) as HTMLInputElement).maxLength,
+    ).toBe(LONGEST_SENDER_NAME);
+  });
+
   it("sends what was typed and reports the account that came back", async () => {
     add.mockResolvedValue(ACCOUNT);
     const { onAdded } = renderForm();
@@ -340,6 +502,7 @@ describe("AccountSetup", () => {
       {
         email: "user@example.com",
         displayName: "User",
+        senderName: "",
         imapHost: "imap.example.com",
         imapPort: 993,
         imapEncryption: "tls",
@@ -351,6 +514,22 @@ describe("AccountSetup", () => {
       "correct horse",
     );
     await waitFor(() => expect(onAdded).toHaveBeenCalledWith(ACCOUNT));
+  });
+
+  it("sends the name its mail is signed with apart from the name it is shown by", async () => {
+    add.mockResolvedValue(ACCOUNT);
+    renderForm();
+
+    fillRequired();
+    type(/^Display name$/, "Work");
+    type(/^Sender name$/, "Zeta Quorin");
+    fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+
+    await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
+    expect(add.mock.calls[0][0]).toMatchObject({
+      displayName: "Work",
+      senderName: "Zeta Quorin",
+    });
   });
 
   it("keeps the password out of the settings object", async () => {
@@ -1076,16 +1255,26 @@ describe("AccountSetup, the two screens of adding one", () => {
     expect(screen.queryByText(new RegExp(named, "i"))).toBeNull();
   });
 
+  it("takes no longer a name than the messages the mailbox sends carry whole", () => {
+    renderFlow();
+
+    expect(
+      (screen.getByLabelText(/^Sender name$/) as HTMLInputElement).maxLength,
+    ).toBe(LONGEST_SENDER_NAME);
+  });
+
   it("asks for three things and nothing else", () => {
     // A person who has to answer twelve questions to read their mail closes the window at the
     // fourth. The other nine are behind this screen, for the mailbox nobody can answer for.
     renderFlow();
 
-    expect(screen.getByLabelText(/^Display name$/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Sender name$/)).toBeTruthy();
     // A name runs the window's way until a letter decides it.
-    expect(screen.getByLabelText(/^Display name$/).getAttribute("dir")).toBeNull();
-    type(/^Display name$/, "Zeta Q.");
-    expect(screen.getByLabelText(/^Display name$/).getAttribute("dir")).toBe("auto");
+    expect(screen.getByLabelText(/^Sender name$/).getAttribute("dir")).toBeNull();
+    type(/^Sender name$/, "Zeta Q.");
+    expect(screen.getByLabelText(/^Sender name$/).getAttribute("dir")).toBe("auto");
+    // The name it is shown by is not asked for here: left empty, the address stands for it.
+    expect(screen.queryByLabelText(/^Display name$/)).toBeNull();
     expect(screen.getByLabelText(/^Email address$/)).toBeTruthy();
     expect(screen.getByLabelText(/^Password$/)).toBeTruthy();
     expect(screen.queryByLabelText(/^Server address$/)).toBeNull();
@@ -1126,6 +1315,7 @@ describe("AccountSetup, the two screens of adding one", () => {
       settings: {
         email: "user@example.com",
         displayName: "",
+        senderName: "",
         imapHost: "imap.example.com",
         imapPort: 993,
         imapEncryption: "tls",
@@ -1156,6 +1346,7 @@ describe("AccountSetup, the two screens of adding one", () => {
     settings: {
       email: "kappa@example.com",
       displayName: "",
+      senderName: "",
       imapHost: "imap.example.net",
       imapPort: 143,
       imapEncryption: "startTls" as const,
@@ -1188,6 +1379,7 @@ describe("AccountSetup, the two screens of adding one", () => {
       {
         email: "kappa@example.com",
         displayName: "",
+        senderName: "",
         imapHost: "imap.example.net",
         imapPort: 143,
         imapEncryption: "startTls",
@@ -1318,6 +1510,10 @@ describe("AccountSetup, the two screens of adding one", () => {
         /is not in the file your master password opens any more/i,
       ),
     ).toBeTruthy();
+    // The line under Save stands once something a server is asked about changes.
+    fireEvent.change(screen.getByLabelText(/^Server address$/), {
+      target: { value: "mail.example.com" },
+    });
     expect(
       screen.getByText(/the one kept in the file your master password opens/i),
     ).toBeTruthy();
@@ -1353,7 +1549,7 @@ describe("AccountSetup, the two screens of adding one", () => {
     looking.mockResolvedValue({ settings: null });
 
     renderFlow();
-    type(/^Display name$/, "Work");
+    type(/^Sender name$/, "Zeta Quorin");
     type(/^Email address$/, "someone@nowhere.test");
     type(/^Password$/, "correct horse");
 
@@ -1365,9 +1561,10 @@ describe("AccountSetup, the two screens of adding one", () => {
     expect(
       (screen.getByLabelText(/^Email address$/) as HTMLInputElement).value,
     ).toBe("someone@nowhere.test");
-    expect(
-      (screen.getByLabelText(/^Display name$/) as HTMLInputElement).value,
-    ).toBe("Work");
+    expect(field(/^Sender name$/).value).toBe("Zeta Quorin");
+    // Not asked for on the first screen, and the address stands in its place.
+    expect(field(/^Display name$/).value).toBe("");
+    expect(field(/^Display name$/).placeholder).toBe("someone@nowhere.test");
     expect(add).not.toHaveBeenCalled();
   });
 
@@ -1378,6 +1575,7 @@ describe("AccountSetup, the two screens of adding one", () => {
       settings: {
         email: "user@example.com",
         displayName: "",
+        senderName: "",
         imapHost: "imap.example.com",
         imapPort: 993,
         imapEncryption: "tls",
@@ -1531,6 +1729,7 @@ describe("AccountSetup, the group a new mailbox goes into", () => {
       settings: {
         email: "zeta@example.com",
         displayName: "",
+        senderName: "",
         imapHost: "imap.example.com",
         imapPort: 993,
         imapEncryption: "tls",
@@ -1558,6 +1757,7 @@ describe("AccountSetup, the group a new mailbox goes into", () => {
       settings: {
         email: "zeta@example.com",
         displayName: "",
+        senderName: "",
         imapHost: "imap.example.com",
         imapPort: 993,
         imapEncryption: "tls",
@@ -1624,6 +1824,7 @@ describe("AccountSetup, the group a new mailbox goes into", () => {
       settings: {
         email: "zeta@example.com",
         displayName: "",
+        senderName: "",
         imapHost: "imap.example.com",
         imapPort: 993,
         imapEncryption: "tls",
@@ -1684,6 +1885,7 @@ describe("AccountSetup, servers already here", () => {
     settings: {
       email: "user@example.com",
       displayName: "",
+      senderName: "",
       imapHost: "mail.example.net",
       imapPort: 993,
       imapEncryption: "tls" as const,

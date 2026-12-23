@@ -24,7 +24,7 @@ Press **Connect an email account** on the first screen. For another mailbox, pre
 
 ### With Google
 
-Google's page opens in your browser. Sign in there and allow Lyonoyl Mail access to your mail: the mailbox is added once you have allowed it, and Lyonoyl Mail never sees your Google password. **Cancel**, beside **Continue**, stops waiting for the browser. The mailbox's **Display name** is the name Gmail sends your mail under, or empty when Gmail has none; change it on the mailbox's screen in the settings and press **Save**. Its address is your Google account's, and stays as it is.
+Google's page opens in your browser. Sign in there and allow Lyonoyl Mail access to your mail: the mailbox is added once you have allowed it, and Lyonoyl Mail never sees your Google password. **Cancel**, beside **Continue**, stops waiting for the browser. The mailbox's **Sender name** is the name Gmail sends your mail under, or empty when Gmail has none, and its **Display name** is empty, so the sidebar shows its address; change either on the mailbox's screen in the settings and press **Save**. Its address is your Google account's, and stays as it is.
 
 Changing your Google password signs the mailbox out, and so does taking Lyonoyl Mail's access back in your Google Account. Lyonoyl Mail then asks you to sign in again: press **Sign in again** and sign in on Google's page with the same Google account.
 
@@ -32,7 +32,7 @@ The release signs in to Google. A copy built from source does so only when it is
 
 ### With another mail server
 
-1. Type your **Email address** and **Password**. **Display name** is optional: Lyonoyl Mail shows it in place of the address wherever it lists the mailbox.
+1. Type your **Email address** and **Password**. **Sender name** is optional: Lyonoyl Mail puts it next to your address on every message you send from this mailbox.
 2. Press **Continue**. Lyonoyl Mail looks up the server settings: it knows those of common providers, and for any other address it asks the domain in the address, at the two places a domain may publish them, and nobody else. When it finds them, it connects and adds the mailbox.
 3. When it cannot find them, it shows **Connection details**. Fill in **Incoming mail (IMAP)** and **Outgoing mail (SMTP)** from your provider's help pages, then press **Check connection** and **Add account**. **Same servers as** copies the servers of a mailbox you already added, and a blank sending server adds the mailbox for reading only.
 
@@ -115,7 +115,7 @@ Every choice in the settings takes effect at once and is kept.
 - **Language**: the language of the application itself. Mail is shown in the language it was written in.
 - **Reading**: whether pictures a message keeps elsewhere wait for **Show pictures** or load as you read.
 - **Notifications**: whether new mail is announced, and whether a notification shows who it is from, what it is about, and how it begins.
-- **Mailboxes**: each mailbox's connection, signature, and group, and **Remove this account**, which takes its mail, its password, its drafts, and anything waiting to be sent off this device and leaves the mail on the server. For a mailbox signed in with Google, it also asks Google to take back the access you gave Lyonoyl Mail, which then signs that mailbox out of Lyonoyl Mail on every device.
+- **Mailboxes**: each mailbox's **Display name**, which only you see and which the sidebar shows in place of its address, its **Sender name**, connection, signature, and group, and **Remove this account**, which takes its mail, its password, its drafts, and anything waiting to be sent off this device and leaves the mail on the server. For a mailbox signed in with Google, it also asks Google to take back the access you gave Lyonoyl Mail, which then signs that mailbox out of Lyonoyl Mail on every device. A change to the names alone is saved without the password.
 - **Storage**: how much the mail on this device takes. Nothing is cleared on its own.
 - **Updates**: the update check, the version you run, and **About Lyonoyl Mail**.
 - **Problems and questions**: **Write a report**, and **Show the log folder**.

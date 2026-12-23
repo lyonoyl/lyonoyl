@@ -767,6 +767,7 @@ fn what_a_person_does_is_taken_and_goes_nowhere() {
     let address = |text: &str| EmailAddress::parse(text).expect("an address");
     let written = Outgoing {
         from: address("zeta@example.com"),
+        from_name: None,
         to: vec![address("kappa@example.net")],
         cc: Vec::new(),
         bcc: Vec::new(),
