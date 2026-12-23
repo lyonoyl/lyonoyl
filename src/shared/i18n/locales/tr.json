@@ -116,6 +116,7 @@
   "account.title": "Bir hesap bağlayın",
   "account.username": "Kullanıcı adı",
   "account.usernameHint": "Sunucu başka bir şey istemiyorsa genellikle e-posta adresinizdir",
+  "activity.accountFailing": "{email} hesabı güncellenmiyor",
   "activity.accountsFailing": {
     "one": "Bir hesap güncellenmiyor",
     "other": "{count} hesap güncellenmiyor"
@@ -126,23 +127,35 @@
   },
   "activity.checkingMail": "Posta denetleniyor",
   "activity.checkingOne": "Postanız denetleniyor",
+  "activity.failingTitle": "Güncellenmeyen hesaplar",
+  "activity.failingOffline": "Sunucusuna ulaşılamadı ya da sunucu meşguldü",
+  "activity.failingSignIn": "Oturum açılamadı",
+  "activity.failingStorage": "Postalarının bu cihazda saklanmasında bir sorun oluştu",
+  "activity.failingOther": "Denetlenirken bir sorun oluştu",
+  "activity.failingLate": "Denetlenmesi uzun sürüyor",
+  "activity.failingLast": "Son güncelleme: {when}",
+  "activity.failingNever": "Henüz güncellenmedi",
+  "activity.failingTryAgain": "Yeniden dene",
+  "activity.failingSignInAgain": "Yeniden oturum aç",
+  "activity.failingPassword": "Parolayı yeniden gir",
+  "activity.failingClose": "Kapat",
   "activity.howFar": "{done} / {total}",
   "activity.howFarLabel": "Posta denetleniyor",
-  "activity.offline": "Bağlantı yok — son güncelleme: {when}",
-  "activity.offlineNever": "Bağlantı yok — henüz hiçbir şey denetlenmedi",
+  "activity.offline": "Bağlantı kurulamadı — son güncelleme: {when}",
+  "activity.offlineNever": "Bağlantı kurulamadı — henüz güncellenmedi",
   "activity.other": "Bir sorun oluştu — son güncelleme: {when}",
-  "activity.otherNever": "Bir sorun oluştu — henüz hiçbir şey denetlenmedi",
+  "activity.otherNever": "Bir sorun oluştu — henüz güncellenmedi",
   "activity.sending": {
     "one": "Bir ileti gönderiliyor",
     "other": "{count} ileti gönderiliyor"
   },
-  "activity.signIn": "Yeniden oturum açın — son güncelleme: {when}",
-  "activity.signInNever": "Yeniden oturum açın — henüz hiçbir şey denetlenmedi",
+  "activity.signIn": "Oturum açılamadı — son güncelleme: {when}",
+  "activity.signInNever": "Oturum açılamadı — henüz güncellenmedi",
   "activity.stopped": {
     "one": "Bir değişiklik sizi bekliyor",
     "other": "{count} değişiklik sizi bekliyor"
   },
-  "activity.storage": "Bu cihazdaki depolama alanı okunamıyor",
+  "activity.storage": "Postalar bu cihazda saklanırken bir sorun oluştu",
   "activity.waiting": {
     "one": "Bir değişiklik henüz sunucuya ulaşmadı",
     "other": "{count} değişiklik henüz sunucuya ulaşmadı"

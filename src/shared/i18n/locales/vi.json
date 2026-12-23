@@ -115,6 +115,7 @@
   "account.title": "Kết nối tài khoản email",
   "account.username": "Tên người dùng",
   "account.usernameHint": "Thường là địa chỉ email của bạn, trừ khi máy chủ yêu cầu khác",
+  "activity.accountFailing": "Tài khoản {email} không cập nhật được",
   "activity.accountsFailing": {
     "other": "{count} tài khoản không cập nhật được"
   },
@@ -123,21 +124,33 @@
   },
   "activity.checkingMail": "Đang kiểm tra thư",
   "activity.checkingOne": "Đang kiểm tra thư của bạn",
+  "activity.failingTitle": "Tài khoản không cập nhật được",
+  "activity.failingOffline": "Không kết nối được tới máy chủ hoặc máy chủ đang bận",
+  "activity.failingSignIn": "Đăng nhập không thành công",
+  "activity.failingStorage": "Đã xảy ra sự cố khi lưu thư của tài khoản này trên thiết bị này",
+  "activity.failingOther": "Đã xảy ra sự cố khi kiểm tra thư của tài khoản này",
+  "activity.failingLate": "Việc kiểm tra thư của tài khoản này đang mất nhiều thời gian",
+  "activity.failingLast": "Cập nhật lần cuối {when}",
+  "activity.failingNever": "Chưa được cập nhật",
+  "activity.failingTryAgain": "Thử lại",
+  "activity.failingSignInAgain": "Đăng nhập lại",
+  "activity.failingPassword": "Nhập lại mật khẩu",
+  "activity.failingClose": "Đóng",
   "activity.howFar": "{done} trên {total}",
   "activity.howFarLabel": "Tiến độ kiểm tra thư",
-  "activity.offline": "Không có kết nối — cập nhật lần cuối {when}",
-  "activity.offlineNever": "Không có kết nối — chưa kiểm tra được gì",
+  "activity.offline": "Kết nối không thành công — cập nhật lần cuối {when}",
+  "activity.offlineNever": "Kết nối không thành công — chưa được cập nhật",
   "activity.other": "Đã xảy ra sự cố — cập nhật lần cuối {when}",
-  "activity.otherNever": "Đã xảy ra sự cố — chưa kiểm tra được gì",
+  "activity.otherNever": "Đã xảy ra sự cố — chưa được cập nhật",
   "activity.sending": {
     "other": "{count} thư đang được gửi đi"
   },
-  "activity.signIn": "Cần đăng nhập lại — cập nhật lần cuối {when}",
-  "activity.signInNever": "Cần đăng nhập lại — chưa kiểm tra được gì",
+  "activity.signIn": "Đăng nhập không thành công — cập nhật lần cuối {when}",
+  "activity.signInNever": "Đăng nhập không thành công — chưa được cập nhật",
   "activity.stopped": {
     "other": "{count} thay đổi cần bạn xử lý"
   },
-  "activity.storage": "Không đọc được dữ liệu trên thiết bị này",
+  "activity.storage": "Đã xảy ra sự cố khi lưu thư trên thiết bị này",
   "activity.waiting": {
     "other": "{count} thay đổi chưa được áp dụng trên máy chủ"
   },

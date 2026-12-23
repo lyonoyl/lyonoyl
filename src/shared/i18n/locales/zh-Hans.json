@@ -115,6 +115,7 @@
   "account.title": "添加邮箱",
   "account.username": "用户名",
   "account.usernameHint": "通常就是你的邮箱地址，除非服务器另有要求",
+  "activity.accountFailing": "{email} 无法更新",
   "activity.accountsFailing": {
     "other": "{count} 个邮箱无法更新"
   },
@@ -123,21 +124,33 @@
   },
   "activity.checkingMail": "正在检查邮件",
   "activity.checkingOne": "正在检查你的邮件",
+  "activity.failingTitle": "无法更新的邮箱",
+  "activity.failingOffline": "无法连接到该邮箱的服务器，或服务器繁忙",
+  "activity.failingSignIn": "登录失败",
+  "activity.failingStorage": "在此设备上存储该邮箱的邮件时出现问题",
+  "activity.failingOther": "检查该邮箱时出了点问题",
+  "activity.failingLate": "检查该邮箱耗时较长",
+  "activity.failingLast": "上次更新：{when}",
+  "activity.failingNever": "尚未更新",
+  "activity.failingTryAgain": "重试",
+  "activity.failingSignInAgain": "重新登录",
+  "activity.failingPassword": "重新输入密码",
+  "activity.failingClose": "关闭",
   "activity.howFar": "{done} / {total}",
   "activity.howFarLabel": "邮件检查进度",
-  "activity.offline": "无法连接到服务器，上次更新：{when}",
-  "activity.offlineNever": "无法连接到服务器，尚未检查过邮件",
+  "activity.offline": "连接失败，上次更新：{when}",
+  "activity.offlineNever": "连接失败，尚未更新",
   "activity.other": "出了点问题，上次更新：{when}",
-  "activity.otherNever": "出了点问题，尚未检查过邮件",
+  "activity.otherNever": "出了点问题，尚未更新",
   "activity.sending": {
     "other": "正在发送 {count} 封邮件"
   },
-  "activity.signIn": "需要重新登录，上次更新：{when}",
-  "activity.signInNever": "需要重新登录，尚未检查过邮件",
+  "activity.signIn": "登录失败，上次更新：{when}",
+  "activity.signInNever": "登录失败，尚未更新",
   "activity.stopped": {
     "other": "{count} 项更改需要你处理"
   },
-  "activity.storage": "无法读取此设备上的本地存储",
+  "activity.storage": "在此设备上存储邮件时出现问题",
   "activity.waiting": {
     "other": "{count} 项更改尚未同步到服务器"
   },

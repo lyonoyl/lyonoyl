@@ -116,6 +116,7 @@
   "account.title": "অ্যাকাউন্ট যুক্ত করুন",
   "account.username": "ব্যবহারকারীর নাম",
   "account.usernameHint": "সাধারণত আপনার ইমেল ঠিকানাই, যদি না সার্ভার অন্য কিছু চায়",
+  "activity.accountFailing": "{email} আপডেট হচ্ছে না",
   "activity.accountsFailing": {
     "one": "{count}টি অ্যাকাউন্ট আপডেট হচ্ছে না",
     "other": "{count}টি অ্যাকাউন্ট আপডেট হচ্ছে না"
@@ -126,23 +127,35 @@
   },
   "activity.checkingMail": "মেল চেক করা হচ্ছে",
   "activity.checkingOne": "আপনার মেল চেক করা হচ্ছে",
+  "activity.failingTitle": "যেসব অ্যাকাউন্ট আপডেট হচ্ছে না",
+  "activity.failingOffline": "অ্যাকাউন্টটির সার্ভারে পৌঁছানো যায়নি বা সার্ভারটি ব্যস্ত ছিল",
+  "activity.failingSignIn": "সাইন-ইন করা যায়নি",
+  "activity.failingStorage": "অ্যাকাউন্টটির মেল এই ডিভাইসে সংরক্ষণে সমস্যা হয়েছে",
+  "activity.failingOther": "অ্যাকাউন্টটি চেক করার সময় কোনো সমস্যা হয়েছে",
+  "activity.failingLate": "অ্যাকাউন্টটি চেক করতে অনেক সময় লাগছে",
+  "activity.failingLast": "শেষ আপডেট হয়েছে {when}",
+  "activity.failingNever": "এখনো আপডেট হয়নি",
+  "activity.failingTryAgain": "আবার চেষ্টা করুন",
+  "activity.failingSignInAgain": "আবার সাইন-ইন করুন",
+  "activity.failingPassword": "আবার পাসওয়ার্ড লিখুন",
+  "activity.failingClose": "বন্ধ করুন",
   "activity.howFar": "{total}টির মধ্যে {done}টি",
   "activity.howFarLabel": "মেল চেক করা হচ্ছে",
-  "activity.offline": "সংযোগ নেই — শেষ আপডেট হয়েছে {when}",
-  "activity.offlineNever": "সংযোগ নেই — এখনো কিছুই চেক করা হয়নি",
+  "activity.offline": "সংযোগ করা যায়নি — শেষ আপডেট হয়েছে {when}",
+  "activity.offlineNever": "সংযোগ করা যায়নি — এখনো আপডেট হয়নি",
   "activity.other": "কোনো সমস্যা হয়েছে — শেষ আপডেট হয়েছে {when}",
-  "activity.otherNever": "কোনো সমস্যা হয়েছে — এখনো কিছুই চেক করা হয়নি",
+  "activity.otherNever": "কোনো সমস্যা হয়েছে — এখনো আপডেট হয়নি",
   "activity.sending": {
     "one": "{count}টি বার্তা পাঠানো হচ্ছে",
     "other": "{count}টি বার্তা পাঠানো হচ্ছে"
   },
-  "activity.signIn": "আবার সাইন-ইন করুন — শেষ আপডেট হয়েছে {when}",
-  "activity.signInNever": "আবার সাইন-ইন করুন — এখনো কিছুই চেক করা হয়নি",
+  "activity.signIn": "সাইন-ইন করা যায়নি — শেষ আপডেট হয়েছে {when}",
+  "activity.signInNever": "সাইন-ইন করা যায়নি — এখনো আপডেট হয়নি",
   "activity.stopped": {
     "one": "{count}টি পরিবর্তনে আপনার মনোযোগ দরকার",
     "other": "{count}টি পরিবর্তনে আপনার মনোযোগ দরকার"
   },
-  "activity.storage": "এই ডিভাইসের স্টোরেজ পড়া যাচ্ছে না",
+  "activity.storage": "এই ডিভাইসে মেল সংরক্ষণে সমস্যা হয়েছে",
   "activity.waiting": {
     "one": "{count}টি পরিবর্তন এখনো সার্ভারে পৌঁছায়নি",
     "other": "{count}টি পরিবর্তন এখনো সার্ভারে পৌঁছায়নি"

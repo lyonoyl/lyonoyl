@@ -116,6 +116,7 @@
   "account.title": "ईमेल खाता जोड़ें",
   "account.username": "उपयोगकर्ता नाम",
   "account.usernameHint": "आमतौर पर आपका ईमेल पता, जब तक सर्वर कुछ और न माँगे",
+  "activity.accountFailing": "{email} अपडेट नहीं हो रहा है",
   "activity.accountsFailing": {
     "one": "{count} खाता अपडेट नहीं हो रहा है",
     "other": "{count} खाते अपडेट नहीं हो रहे हैं"
@@ -126,23 +127,35 @@
   },
   "activity.checkingMail": "मेल की जाँच हो रही है",
   "activity.checkingOne": "आपके मेल की जाँच हो रही है",
+  "activity.failingTitle": "अपडेट नहीं हो रहे खाते",
+  "activity.failingOffline": "इसके सर्वर तक नहीं पहुँचा जा सका या वह व्यस्त था",
+  "activity.failingSignIn": "साइन इन नहीं हो सका",
+  "activity.failingStorage": "इस डिवाइस पर इसका मेल सहेजने में समस्या हुई",
+  "activity.failingOther": "इसे जाँचते समय कुछ गड़बड़ हो गई",
+  "activity.failingLate": "इसे जाँचने में बहुत समय लग रहा है",
+  "activity.failingLast": "आखिरी अपडेट {when}",
+  "activity.failingNever": "अभी तक अपडेट नहीं हुआ",
+  "activity.failingTryAgain": "फिर से कोशिश करें",
+  "activity.failingSignInAgain": "फिर से साइन इन करें",
+  "activity.failingPassword": "पासवर्ड फिर से डालें",
+  "activity.failingClose": "बंद करें",
   "activity.howFar": "{total} में से {done}",
   "activity.howFarLabel": "मेल की जाँच जारी है",
-  "activity.offline": "कनेक्शन नहीं है — आखिरी अपडेट {when}",
-  "activity.offlineNever": "कनेक्शन नहीं है — अभी तक कुछ भी जाँचा नहीं गया",
+  "activity.offline": "कनेक्शन नहीं हो सका — आखिरी अपडेट {when}",
+  "activity.offlineNever": "कनेक्शन नहीं हो सका — अभी तक अपडेट नहीं हुआ",
   "activity.other": "कुछ गड़बड़ हो गई — आखिरी अपडेट {when}",
-  "activity.otherNever": "कुछ गड़बड़ हो गई — अभी तक कुछ भी जाँचा नहीं गया",
+  "activity.otherNever": "कुछ गड़बड़ हो गई — अभी तक अपडेट नहीं हुआ",
   "activity.sending": {
     "one": "{count} संदेश भेजा जा रहा है",
     "other": "{count} संदेश भेजे जा रहे हैं"
   },
-  "activity.signIn": "फिर से साइन इन करें — आखिरी अपडेट {when}",
-  "activity.signInNever": "फिर से साइन इन करें — अभी तक कुछ भी जाँचा नहीं गया",
+  "activity.signIn": "साइन इन नहीं हो सका — आखिरी अपडेट {when}",
+  "activity.signInNever": "साइन इन नहीं हो सका — अभी तक अपडेट नहीं हुआ",
   "activity.stopped": {
     "one": "{count} बदलाव पर आपका ध्यान चाहिए",
     "other": "{count} बदलावों पर आपका ध्यान चाहिए"
   },
-  "activity.storage": "इस डिवाइस का स्टोरेज पढ़ा नहीं जा सकता",
+  "activity.storage": "इस डिवाइस पर मेल सहेजने में समस्या हुई",
   "activity.waiting": {
     "one": "{count} बदलाव अभी सर्वर तक नहीं पहुँचा है",
     "other": "{count} बदलाव अभी सर्वर तक नहीं पहुँचे हैं"

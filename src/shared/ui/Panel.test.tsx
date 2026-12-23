@@ -285,4 +285,42 @@ describe("a panel over the window", () => {
     expect(fallback).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(opener);
   });
+
+  it("takes the focus itself where it holds no field, on none of its buttons, and keeps Escape", () => {
+    // Left on the control it was opened from, the focus stayed outside the panel, inert behind
+    // it, where Escape reached nobody; and on a button, a key would press what nobody chose.
+    function Buttons({ onCancel }: { onCancel: () => void }) {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Opener
+          </button>
+          {open && (
+            <Panel
+              title="Not updating"
+              onCancel={() => {
+                onCancel();
+                setOpen(false);
+              }}
+              onSubmit={() => {}}
+            >
+              <button type="button">Try again</button>
+              <button type="submit">Close</button>
+            </Panel>
+          )}
+        </>
+      );
+    }
+    const onCancel = vi.fn();
+    const { opener } = open(<Buttons onCancel={onCancel} />);
+
+    const panel = screen.getByRole("dialog").parentElement;
+    expect(document.activeElement).toBe(panel);
+    fireEvent.keyDown(panel!, { key: "Escape" });
+
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
 });

@@ -115,29 +115,42 @@
   "account.title": "Hubungkan akun email",
   "account.username": "Nama pengguna",
   "account.usernameHint": "Biasanya alamat email Anda, kecuali server meminta yang lain",
+  "activity.accountFailing": "{email} tidak diperbarui",
   "activity.accountsFailing": {
-    "other": "{count} akun tidak dapat diperbarui"
+    "other": "{count} akun tidak diperbarui"
   },
   "activity.cameBack": {
     "other": "{count} pesan dikembalikan — sekarang ada di draf Anda"
   },
   "activity.checkingMail": "Memeriksa email",
   "activity.checkingOne": "Memeriksa email Anda",
+  "activity.failingTitle": "Akun yang tidak diperbarui",
+  "activity.failingOffline": "Servernya tidak dapat dihubungi atau sedang sibuk",
+  "activity.failingSignIn": "Login gagal",
+  "activity.failingStorage": "Terjadi masalah saat menyimpan emailnya di perangkat ini",
+  "activity.failingOther": "Terjadi masalah saat memeriksanya",
+  "activity.failingLate": "Pemeriksaannya memakan waktu lama",
+  "activity.failingLast": "Terakhir diperbarui {when}",
+  "activity.failingNever": "Belum diperbarui",
+  "activity.failingTryAgain": "Coba lagi",
+  "activity.failingSignInAgain": "Login ulang",
+  "activity.failingPassword": "Masukkan kata sandi lagi",
+  "activity.failingClose": "Tutup",
   "activity.howFar": "{done} dari {total}",
   "activity.howFarLabel": "Email sedang diperiksa",
-  "activity.offline": "Tidak ada koneksi — terakhir diperbarui {when}",
-  "activity.offlineNever": "Tidak ada koneksi — belum ada yang diperiksa",
+  "activity.offline": "Koneksi gagal — terakhir diperbarui {when}",
+  "activity.offlineNever": "Koneksi gagal — belum diperbarui",
   "activity.other": "Terjadi masalah — terakhir diperbarui {when}",
-  "activity.otherNever": "Terjadi masalah — belum ada yang diperiksa",
+  "activity.otherNever": "Terjadi masalah — belum diperbarui",
   "activity.sending": {
     "other": "{count} pesan sedang dikirim"
   },
-  "activity.signIn": "Perlu login ulang — terakhir diperbarui {when}",
-  "activity.signInNever": "Perlu login ulang — belum ada yang diperiksa",
+  "activity.signIn": "Login gagal — terakhir diperbarui {when}",
+  "activity.signInNever": "Login gagal — belum diperbarui",
   "activity.stopped": {
     "other": "{count} perubahan perlu perhatian Anda"
   },
-  "activity.storage": "Penyimpanan di perangkat ini tidak dapat dibaca",
+  "activity.storage": "Terjadi masalah saat menyimpan email di perangkat ini",
   "activity.waiting": {
     "other": "{count} perubahan belum sampai ke server"
   },

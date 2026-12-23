@@ -202,7 +202,7 @@ const startingAgain = vi.mocked(
 const QUIET = {
   lastSuccessAt: Math.round(Date.now() / 1000) - 120,
   stoppedBy: null,
-  accountsFailing: 0,
+  notUpdating: [],
   waiting: 0,
   stopped: 0,
   cameBack: 0,
@@ -1459,6 +1459,79 @@ describe("application shell", () => {
     expect(within(form).getByRole("button", { name: "Sign in again" })).toBeTruthy();
   });
 
+  it("opens a mailbox the line at the foot says is signed out on its own screen, offering to sign it in again", async () => {
+    // The sidebar has nothing to say about it: the line is what says which mailbox stopped.
+    vi.mocked(client.signInOffered).mockResolvedValue(["google"]);
+    overview.mockResolvedValue({
+      ...ONE_ACCOUNT,
+      accounts: [
+        {
+          id: "acc-2",
+          email: "zeta@example.com",
+          displayName: "Zeta Quorin",
+          signsIn: "google" as const,
+          canSend: true,
+        },
+      ],
+    });
+    tree.mockResolvedValue(
+      sidebar([
+        {
+          accountId: "acc-2",
+          email: "zeta@example.com",
+          displayName: "Zeta Quorin",
+          collapsed: false,
+          place: 0,
+          unread: 0,
+          signsIn: "google" as const,
+          answered: true,
+          folders: [],
+        },
+      ]),
+    );
+    howThings.mockResolvedValue({
+      ...QUIET,
+      stoppedBy: "signIn",
+      notUpdating: [
+        {
+          accountId: "acc-2",
+          email: "zeta@example.com",
+          signsIn: "google",
+          why: "signIn",
+          lastSuccessAt: null,
+        },
+      ],
+    });
+    vi.mocked(client.getAccountSettings).mockResolvedValue({
+      ...USER_SETTINGS,
+      email: "zeta@example.com",
+      displayName: "Zeta Quorin",
+      senderName: "",
+      imapUsername: "zeta@example.com",
+    });
+    renderApp();
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /^Sign-in failed — last updated/,
+      }),
+    );
+    const panel = screen.getByRole("dialog", {
+      name: "Mailboxes not updating",
+    });
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "Sign in again" }),
+    );
+
+    const form = await screen.findByRole("form", { name: "This account" });
+    expect(
+      within(form).getByRole("button", { name: "Sign in again" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("dialog", { name: "Mailboxes not updating" }),
+    ).toBeNull();
+  });
+
   it("keeps a Google account's screen open once its name is saved, and reads the sidebar again", async () => {
     vi.mocked(client.signInOffered).mockResolvedValue(["google"]);
     const google = {
@@ -1589,7 +1662,7 @@ describe("App, the side column", () => {
     const gear = await screen.findByRole("button", { name: "Settings" });
     const plus = screen.getByRole("button", { name: "Add an account or a group" });
     const fold = screen.getByRole("button", { name: "Collapse the sidebar" });
-    const line = (await screen.findByText(/no connection/i)).closest(
+    const line = (await screen.findByText(/connection failed/i)).closest(
       "[role=status]",
     );
 
@@ -1620,7 +1693,7 @@ describe("App, the side column", () => {
       { name: "Mail is being checked" },
       { timeout: 3000 },
     );
-    const line = (await screen.findByText(/no connection/i)).closest(
+    const line = (await screen.findByText(/connection failed/i)).closest(
       "[role=status]",
     )!;
     const round = bar.closest("[role=status]")!;
@@ -1644,7 +1717,7 @@ describe("App, the side column", () => {
     howThings.mockResolvedValue({ ...QUIET, stoppedBy: "offline" });
     renderApp();
 
-    const line = (await screen.findByText(/no connection/i)).closest(
+    const line = (await screen.findByText(/connection failed/i)).closest(
       "[role=status]",
     )!;
     const classes = line.className.split(/\s+/);
@@ -1750,7 +1823,7 @@ describe("App, the side column", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     await screen.findByRole("heading", { name: "Settings" });
 
-    const line = (await screen.findByText(/no connection/i)).closest(
+    const line = (await screen.findByText(/connection failed/i)).closest(
       "[role=status]",
     )!;
     expect(line.parentElement!.className).toContain("mt-auto");
@@ -2046,12 +2119,14 @@ describe("App, the sidebar folded into a rail", () => {
     keptFolded.mockResolvedValue(true);
     renderApp();
 
-    const mark = await screen.findByRole("button", { name: /no connection/i });
+    const mark = await screen.findByRole("button", {
+      name: /connection failed/i,
+    });
     fireEvent.click(mark);
 
     expect(keepingFolded).toHaveBeenCalledExactlyOnceWith(false);
     expect(
-      (await screen.findByText(/no connection/i)).closest("p"),
+      (await screen.findByText(/connection failed/i)).closest("p"),
       "said in words in the open foot",
     ).toBeTruthy();
   });

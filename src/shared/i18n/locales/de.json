@@ -116,6 +116,7 @@
   "account.title": "Postfach einrichten",
   "account.username": "Benutzername",
   "account.usernameHint": "Meist Ihre E-Mail-Adresse, sofern der Server nichts anderes verlangt",
+  "activity.accountFailing": "{email} wird nicht aktualisiert",
   "activity.accountsFailing": {
     "one": "Ein Postfach wird nicht aktualisiert",
     "other": "{count} Postfächer werden nicht aktualisiert"
@@ -126,23 +127,35 @@
   },
   "activity.checkingMail": "E-Mails werden abgerufen",
   "activity.checkingOne": "Ihre E-Mails werden abgerufen",
+  "activity.failingTitle": "Nicht aktualisierte Postfächer",
+  "activity.failingOffline": "Der Server war nicht erreichbar oder ausgelastet",
+  "activity.failingSignIn": "Die Anmeldung ist fehlgeschlagen",
+  "activity.failingStorage": "Beim Speichern der E-Mails auf diesem Gerät ist ein Problem aufgetreten",
+  "activity.failingOther": "Beim Abrufen der E-Mails ist etwas schiefgelaufen",
+  "activity.failingLate": "Der Abruf der E-Mails dauert lange",
+  "activity.failingLast": "Zuletzt aktualisiert {when}",
+  "activity.failingNever": "Noch nicht aktualisiert",
+  "activity.failingTryAgain": "Erneut versuchen",
+  "activity.failingSignInAgain": "Erneut anmelden",
+  "activity.failingPassword": "Passwort erneut eingeben",
+  "activity.failingClose": "Schließen",
   "activity.howFar": "{done} von {total}",
   "activity.howFarLabel": "Abruf der E-Mails",
-  "activity.offline": "Keine Verbindung – zuletzt aktualisiert {when}",
-  "activity.offlineNever": "Keine Verbindung – noch nichts abgerufen",
+  "activity.offline": "Die Verbindung ist fehlgeschlagen – zuletzt aktualisiert {when}",
+  "activity.offlineNever": "Die Verbindung ist fehlgeschlagen – noch nicht aktualisiert",
   "activity.other": "Etwas ist schiefgelaufen – zuletzt aktualisiert {when}",
-  "activity.otherNever": "Etwas ist schiefgelaufen – noch nichts abgerufen",
+  "activity.otherNever": "Etwas ist schiefgelaufen – noch nicht aktualisiert",
   "activity.sending": {
     "one": "Eine Nachricht ist unterwegs",
     "other": "{count} Nachrichten sind unterwegs"
   },
-  "activity.signIn": "Erneute Anmeldung nötig – zuletzt aktualisiert {when}",
-  "activity.signInNever": "Erneute Anmeldung nötig – noch nichts abgerufen",
+  "activity.signIn": "Die Anmeldung ist fehlgeschlagen – zuletzt aktualisiert {when}",
+  "activity.signInNever": "Die Anmeldung ist fehlgeschlagen – noch nicht aktualisiert",
   "activity.stopped": {
     "one": "Eine Änderung wartet auf Sie",
     "other": "{count} Änderungen warten auf Sie"
   },
-  "activity.storage": "Der lokale Speicher lässt sich nicht lesen",
+  "activity.storage": "Beim Speichern von E-Mails auf diesem Gerät ist ein Problem aufgetreten",
   "activity.waiting": {
     "one": "Eine Änderung ist noch nicht auf dem Server",
     "other": "{count} Änderungen sind noch nicht auf dem Server"

@@ -1,5 +1,5 @@
 import { CircleAlert } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useI18n, type Translator } from "@/shared/i18n";
@@ -7,12 +7,24 @@ import {
   howThingsAre,
   onMailAsked,
   onMailChanged,
+  syncAccount,
   whatIsBeingRead,
 } from "@/shared/ipc/client";
 import type { BeingReadDto } from "@/shared/ipc/generated/BeingReadDto";
+import type { NotUpdatingDto } from "@/shared/ipc/generated/NotUpdatingDto";
 import { RailButton } from "@/shared/ui/RailButton";
+import { howLongAgo } from "./howLongAgo";
+import { NotUpdating } from "./NotUpdating";
 import { WHEN_IDLE, WHILE_READING, asFarAsMailboxes, worthSaying } from "./steady";
 import type { HowThingsAreDto } from "@/shared/ipc/generated/HowThingsAreDto";
+
+/**
+ * A sentence the line says, and what pressing it opens, where it opens anything: the one about
+ * mailboxes not updating opens the panel that says which, why, and what helps. One that names a
+ * mailbox by its address says so, since an address is one long word that the line breaks wherever
+ * it reaches the edge.
+ */
+type Said = { text: string; opens?: () => void; address?: true };
 
 /**
  * The one place that answers two questions: is this mail current, and did what I asked for land.
@@ -26,6 +38,7 @@ export function ActivityLine({
   roundClassName = "",
   folded = false,
   onUnfold,
+  onSignInAgain,
 }: {
   /** Where it stands in the foot, which the foot decides: beside the gear, taking what is left. */
   className?: string;
@@ -38,9 +51,13 @@ export function ActivityLine({
    */
   folded?: boolean;
   onUnfold?: () => void;
+  /** Opens a mailbox's screen to sign it in again, for the panel that says which are not updating. */
+  onSignInAgain?: (accountId: string) => void;
 }) {
   const { t, language } = useI18n();
   const [how, setHow] = useState<HowThingsAreDto | null>(null);
+  /** The mailboxes the panel lists, as the line held them when it was pressed; `null` while it is down. */
+  const [listing, setListing] = useState<NotUpdatingDto[] | null>(null);
   /**
    * The last answer worth showing, and whether it is still worth showing.
    *
@@ -190,65 +207,104 @@ export function ActivityLine({
   // for a connection to the profile that nine passes are already using.
   const round = showing === null ? null : readingNow(showing, t, folded);
 
-  const lines: string[] = [];
-  const foot = () => (
-    <Foot
-      round={round}
-      lines={lines}
-      className={className}
-      roundClassName={roundClassName}
-      folded={folded}
-      onUnfold={onUnfold}
+  // Drawn beside whatever the line says, and whether or not it says anything: the panel is the
+  // list as it was pressed, and a mailbox updating again while it is up empties the line under it.
+  const panel = listing !== null && (
+    <NotUpdating
+      accounts={listing}
+      onTryAgain={(accountId) => {
+        setListing(null);
+        // How the pass ends is written down whichever read asked for it, and the line asks again
+        // once the reading ends. A refusal, another read the person asked for already holding the
+        // mailbox among them, leaves that read to say how it went.
+        syncAccount(accountId).catch(() => {});
+      }}
+      onSignInAgain={(accountId) => {
+        setListing(null);
+        onSignInAgain?.(accountId);
+      }}
+      onClose={() => setListing(null)}
     />
   );
-  if (how === null) return round === null ? null : foot();
+
+  const lines: Said[] = [];
+  const foot = () => (
+    <>
+      <Foot
+        round={round}
+        lines={lines}
+        className={className}
+        roundClassName={roundClassName}
+        folded={folded}
+        onUnfold={onUnfold}
+      />
+      {panel}
+    </>
+  );
+  if (how === null) return round === null && panel === false ? null : foot();
+
+  // Pressed, the sentence about the mailboxes not updating says which, however it says it.
+  const failing = how.notUpdating;
+  const opens = failing.length > 0 ? () => setListing(failing) : undefined;
 
   if (how.stoppedBy === "storage") {
-    lines.push(t("activity.storage"));
+    lines.push({ text: t("activity.storage"), opens });
   } else if (how.stoppedBy !== null) {
     // Said with how long ago the mail was last current, and without it where it never was: a
     // sentence with "not yet checked" put where a time goes reads as a broken one.
-    lines.push(
-      how.lastSuccessAt === null
-        ? t(
-            how.stoppedBy === "offline"
-              ? "activity.offlineNever"
-              : how.stoppedBy === "signIn"
-                ? "activity.signInNever"
-                : "activity.otherNever",
-          )
-        : t(
-            how.stoppedBy === "offline"
-              ? "activity.offline"
-              : how.stoppedBy === "signIn"
-                ? "activity.signIn"
-                : "activity.other",
-            { when: howLongAgo(how.lastSuccessAt, language) },
-          ),
-    );
-  } else if (how.accountsFailing > 0) {
-    lines.push(t("activity.accountsFailing", { count: how.accountsFailing }));
+    lines.push({
+      text:
+        how.lastSuccessAt === null
+          ? t(
+              how.stoppedBy === "offline"
+                ? "activity.offlineNever"
+                : how.stoppedBy === "signIn"
+                  ? "activity.signInNever"
+                  : "activity.otherNever",
+            )
+          : t(
+              how.stoppedBy === "offline"
+                ? "activity.offline"
+                : how.stoppedBy === "signIn"
+                  ? "activity.signIn"
+                  : "activity.other",
+              { when: howLongAgo(how.lastSuccessAt, language) },
+            ),
+      opens,
+    });
+  } else if (failing.length === 1) {
+    // One is named by its address, as the sidebar's line about a failed refresh names it.
+    lines.push({
+      text: t("activity.accountFailing", { email: failing[0]?.email ?? "" }),
+      opens,
+      address: true,
+    });
+  } else if (failing.length > 1) {
+    lines.push({
+      text: t("activity.accountsFailing", { count: failing.length }),
+      opens,
+    });
   }
 
   // First, because it is about something a person wrote that did not go. A message the outbox will
   // not try again is back in the drafts, and the composer it was written in closed when it was
   // queued, so this line is the only thing that says so.
   if (how.cameBack > 0)
-    lines.push(t("activity.cameBack", { count: how.cameBack }));
+    lines.push({ text: t("activity.cameBack", { count: how.cameBack }) });
 
   // A message on its way, said once it is late: tried and not taken, or still waiting after a push
   // and a round. Until a server takes it, it is in no folder, so without this line nothing anywhere
   // would say it exists.
   if (how.sending > 0)
-    lines.push(t("activity.sending", { count: how.sending }));
+    lines.push({ text: t("activity.sending", { count: how.sending }) });
   if (how.waiting > 0)
-    lines.push(t("activity.waiting", { count: how.waiting }));
+    lines.push({ text: t("activity.waiting", { count: how.waiting }) });
   if (how.stopped > 0)
-    lines.push(t("activity.stopped", { count: how.stopped }));
+    lines.push({ text: t("activity.stopped", { count: how.stopped }) });
 
 
   // Quiet when everything is as it should be, and specific when it is not.
-  if (lines.length === 0 && round === null) return null;
+  if (lines.length === 0 && round === null && panel === false) return null;
 
   return foot();
 }
@@ -273,14 +329,19 @@ function Foot({
   onUnfold,
 }: {
   round: ReactNode | null;
-  lines: string[];
+  lines: Said[];
   className: string;
   roundClassName: string;
   folded: boolean;
   onUnfold: (() => void) | undefined;
 }) {
   const voice = "text-xs leading-snug text-muted-foreground";
+  // A sentence naming an address takes a row of its own above the buttons, as wide as the column,
+  // where the address stays whole unless it is wider than that: beside them, at the column's usual
+  // width, the line has about a hundred pixels, fewer than most addresses take.
+  const ownRow = lines.some((line) => line.address === true);
 
+  // Folded, the mark opens the sidebar, where the line is there to be pressed.
   if (folded)
     return (
       <div
@@ -290,8 +351,8 @@ function Foot({
         {round}
         {lines.length > 0 && (
           <RailButton
-            label={lines[0] ?? ""}
-            hints={lines.slice(1)}
+            label={lines[0]?.text ?? ""}
+            hints={lines.slice(1).map((line) => line.text)}
             onClick={() => onUnfold?.()}
           >
             <CircleAlert />
@@ -308,8 +369,32 @@ function Foot({
         </div>
       )}
       {lines.length > 0 && (
-        <div role="status" className={`${voice} ${className}`}>
-          <p className="px-1">{lines.join(" · ")}</p>
+        <div
+          role="status"
+          className={`${voice} ${className}${ownRow ? " min-w-full" : ""}`}
+        >
+          <p className="px-1">
+            {lines.map((line, at) => (
+              <Fragment key={at}>
+                {at > 0 && " · "}
+                {line.opens === undefined ? (
+                  line.text
+                ) : (
+                  // A sentence in the line rather than a button beside it, lit up under the
+                  // pointer as a control is, and breaking where the line does: an address is one
+                  // long word. No wider than the line, since right to left WebKit sizes a button
+                  // by an isolated address whole, whatever lets the address break.
+                  <button
+                    type="button"
+                    onClick={line.opens}
+                    className="max-w-full rounded-sm text-start align-baseline whitespace-normal [overflow-wrap:anywhere] underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+                  >
+                    {line.text}
+                  </button>
+                )}
+              </Fragment>
+            ))}
+          </p>
         </div>
       )}
     </>
@@ -383,23 +468,4 @@ function readingNow(
       </div>
     </div>
   );
-}
-
-/**
- * When the mail was last current, said the way a person would say it.
- *
- * Rounded on purpose: nobody needs "updated 4 minutes and 12 seconds ago", and a line that changes
- * every second is a line that draws the eye for nothing.
- */
-function howLongAgo(at: number, language: string): string {
-  const seconds = Math.max(0, Math.round(Date.now() / 1000 - at));
-  const relative = new Intl.RelativeTimeFormat(language, { numeric: "auto" });
-
-  if (seconds < 60) return relative.format(-seconds, "second");
-  if (seconds < 3600)
-    return relative.format(-Math.round(seconds / 60), "minute");
-  if (seconds < 86_400)
-    return relative.format(-Math.round(seconds / 3600), "hour");
-
-  return relative.format(-Math.round(seconds / 86_400), "day");
 }

@@ -116,6 +116,7 @@
   "account.title": "میل اکاؤنٹ جوڑیں",
   "account.username": "صارف نام",
   "account.usernameHint": "عموماً آپ کا پتہ، جب تک سرور کچھ اور نہ مانگے",
+  "activity.accountFailing": "{email} اپ ڈیٹ نہیں ہو رہا",
   "activity.accountsFailing": {
     "one": "ایک اکاؤنٹ اپ ڈیٹ نہیں ہو رہا",
     "other": "{count} اکاؤنٹس اپ ڈیٹ نہیں ہو رہے"
@@ -126,23 +127,35 @@
   },
   "activity.checkingMail": "میل کی جانچ ہو رہی ہے",
   "activity.checkingOne": "آپ کی میل کی جانچ ہو رہی ہے",
+  "activity.failingTitle": "اپ ڈیٹ نہ ہونے والے اکاؤنٹس",
+  "activity.failingOffline": "اس کے سرور تک رسائی نہیں ہو سکی یا سرور مصروف تھا",
+  "activity.failingSignIn": "سائن ان ناکام ہو گیا",
+  "activity.failingStorage": "اس کی میل اس آلے پر محفوظ کرنے میں مسئلہ پیش آیا",
+  "activity.failingOther": "اس کی جانچ کے دوران کچھ غلط ہو گیا",
+  "activity.failingLate": "اس کی جانچ میں کافی وقت لگ رہا ہے",
+  "activity.failingLast": "آخری اپ ڈیٹ {when}",
+  "activity.failingNever": "ابھی تک اپ ڈیٹ نہیں ہوا",
+  "activity.failingTryAgain": "دوبارہ کوشش کریں",
+  "activity.failingSignInAgain": "دوبارہ سائن ان کریں",
+  "activity.failingPassword": "پاس ورڈ دوبارہ درج کریں",
+  "activity.failingClose": "بند کریں",
   "activity.howFar": "{total} میں سے {done}",
   "activity.howFarLabel": "میل کی جانچ جاری ہے",
-  "activity.offline": "کوئی کنکشن نہیں — آخری اپ ڈیٹ {when}",
-  "activity.offlineNever": "کوئی کنکشن نہیں — ابھی تک کچھ نہیں جانچا گیا",
+  "activity.offline": "کنکشن ناکام ہو گیا — آخری اپ ڈیٹ {when}",
+  "activity.offlineNever": "کنکشن ناکام ہو گیا — ابھی تک اپ ڈیٹ نہیں ہوا",
   "activity.other": "کچھ غلط ہو گیا — آخری اپ ڈیٹ {when}",
-  "activity.otherNever": "کچھ غلط ہو گیا — ابھی تک کچھ نہیں جانچا گیا",
+  "activity.otherNever": "کچھ غلط ہو گیا — ابھی تک اپ ڈیٹ نہیں ہوا",
   "activity.sending": {
     "one": "ایک پیغام بھیجا جا رہا ہے",
     "other": "{count} پیغامات بھیجے جا رہے ہیں"
   },
-  "activity.signIn": "دوبارہ سائن ان کریں — آخری اپ ڈیٹ {when}",
-  "activity.signInNever": "دوبارہ سائن ان کریں — ابھی تک کچھ نہیں جانچا گیا",
+  "activity.signIn": "سائن ان ناکام ہو گیا — آخری اپ ڈیٹ {when}",
+  "activity.signInNever": "سائن ان ناکام ہو گیا — ابھی تک اپ ڈیٹ نہیں ہوا",
   "activity.stopped": {
     "one": "ایک تبدیلی پر آپ کی توجہ درکار ہے",
     "other": "{count} تبدیلیوں پر آپ کی توجہ درکار ہے"
   },
-  "activity.storage": "اس آلے کا اسٹوریج پڑھا نہیں جا سکتا",
+  "activity.storage": "میل اس آلے پر محفوظ کرنے میں مسئلہ پیش آیا",
   "activity.waiting": {
     "one": "ایک تبدیلی ابھی سرور تک نہیں پہنچی",
     "other": "{count} تبدیلیاں ابھی سرور تک نہیں پہنچیں"

@@ -115,29 +115,42 @@
   "account.title": "เชื่อมต่อบัญชีอีเมล",
   "account.username": "ชื่อผู้ใช้",
   "account.usernameHint": "ปกติคือที่อยู่อีเมลของคุณ เว้นแต่เซิร์ฟเวอร์จะกำหนดเป็นอย่างอื่น",
+  "activity.accountFailing": "{email} ไม่อัปเดต",
   "activity.accountsFailing": {
-    "other": "มี {count} บัญชีที่อัปเดตไม่ได้"
+    "other": "มี {count} บัญชีที่ไม่อัปเดต"
   },
   "activity.cameBack": {
     "other": "อีเมล {count} ฉบับถูกตีกลับ ตอนนี้อยู่ในฉบับร่างของคุณ"
   },
   "activity.checkingMail": "กำลังตรวจสอบอีเมล",
   "activity.checkingOne": "กำลังตรวจสอบอีเมลของคุณ",
+  "activity.failingTitle": "บัญชีที่ไม่อัปเดต",
+  "activity.failingOffline": "เซิร์ฟเวอร์ของบัญชีนี้ไม่ว่างหรือติดต่อไม่ได้",
+  "activity.failingSignIn": "ลงชื่อเข้าใช้ไม่สำเร็จ",
+  "activity.failingStorage": "เกิดปัญหาในการจัดเก็บอีเมลของบัญชีนี้บนอุปกรณ์นี้",
+  "activity.failingOther": "เกิดข้อผิดพลาดบางอย่างขณะตรวจสอบอีเมลของบัญชีนี้",
+  "activity.failingLate": "การตรวจสอบอีเมลของบัญชีนี้ใช้เวลานาน",
+  "activity.failingLast": "อัปเดตล่าสุด {when}",
+  "activity.failingNever": "ยังไม่ได้อัปเดต",
+  "activity.failingTryAgain": "ลองอีกครั้ง",
+  "activity.failingSignInAgain": "ลงชื่อเข้าใช้อีกครั้ง",
+  "activity.failingPassword": "ป้อนรหัสผ่านอีกครั้ง",
+  "activity.failingClose": "ปิด",
   "activity.howFar": "{done} จาก {total}",
   "activity.howFarLabel": "ความคืบหน้าการตรวจสอบอีเมล",
-  "activity.offline": "ไม่มีการเชื่อมต่อ อัปเดตล่าสุด {when}",
-  "activity.offlineNever": "ไม่มีการเชื่อมต่อ ยังไม่ได้ตรวจสอบอีเมลเลย",
+  "activity.offline": "เชื่อมต่อไม่สำเร็จ อัปเดตล่าสุด {when}",
+  "activity.offlineNever": "เชื่อมต่อไม่สำเร็จ ยังไม่ได้อัปเดต",
   "activity.other": "เกิดข้อผิดพลาดบางอย่าง อัปเดตล่าสุด {when}",
-  "activity.otherNever": "เกิดข้อผิดพลาดบางอย่าง ยังไม่ได้ตรวจสอบอีเมลเลย",
+  "activity.otherNever": "เกิดข้อผิดพลาดบางอย่าง ยังไม่ได้อัปเดต",
   "activity.sending": {
     "other": "กำลังส่งอีเมล {count} ฉบับ"
   },
-  "activity.signIn": "ต้องลงชื่อเข้าใช้อีกครั้ง อัปเดตล่าสุด {when}",
-  "activity.signInNever": "ต้องลงชื่อเข้าใช้อีกครั้ง ยังไม่ได้ตรวจสอบอีเมลเลย",
+  "activity.signIn": "ลงชื่อเข้าใช้ไม่สำเร็จ อัปเดตล่าสุด {when}",
+  "activity.signInNever": "ลงชื่อเข้าใช้ไม่สำเร็จ ยังไม่ได้อัปเดต",
   "activity.stopped": {
     "other": "การเปลี่ยนแปลง {count} รายการรอให้คุณจัดการ"
   },
-  "activity.storage": "อ่านข้อมูลที่จัดเก็บไว้บนอุปกรณ์นี้ไม่ได้",
+  "activity.storage": "เกิดปัญหาในการจัดเก็บอีเมลบนอุปกรณ์นี้",
   "activity.waiting": {
     "other": "การเปลี่ยนแปลง {count} รายการยังไม่ถึงเซิร์ฟเวอร์"
   },

@@ -202,7 +202,8 @@ fn wrote_down_a_round(journal: &dyn Journal, done: Delivered) {
     }
 }
 
-/// Which of the two doors behind "this device's storage cannot be read" was the one that shut.
+/// Which of the two doors behind "there was a problem storing mail on this device" was the one
+/// that shut.
 ///
 /// The sentence a person is given collapses them on purpose — there is one thing to do about
 /// either. Somebody reading the log afterwards has two very different things to look at, and
@@ -746,12 +747,12 @@ mod tests {
         // Refresh after the keychain refused an account its key: the pass a person asked for read
         // the account, and the line went on counting it until the next round came.
         let profile = two_accounts_one_failing("pass-ended-worked");
-        assert_eq!(as_the_foot_reads_it(&profile).accounts_failing, 1);
+        assert_eq!(as_the_foot_reads_it(&profile).not_updating.len(), 1);
 
         a_pass_ended(&profile.pool, "acc-2", Ok(()));
 
         let how = as_the_foot_reads_it(&profile);
-        assert_eq!(how.accounts_failing, 0);
+        assert_eq!(how.not_updating.len(), 0);
         assert!(how.last_success_at.expect("a pass has finished") > 1_700_000_000);
     }
 
@@ -762,7 +763,7 @@ mod tests {
         a_pass_ended(&profile.pool, "acc-1", Err(&UseCaseError::Offline));
 
         let how = as_the_foot_reads_it(&profile);
-        assert_eq!(how.accounts_failing, 2);
+        assert_eq!(how.not_updating.len(), 2);
         // Both failing, so the line gives one reason for the whole of it, the first of theirs by
         // name: offline before storage.
         assert_eq!(how.stopped_by, Some(WhyItStopped::Offline));
@@ -893,7 +894,7 @@ mod tests {
 
         // While it waits, the account is counted, and with no reason: it is late, not failed.
         let how = as_the_foot_reads_it();
-        assert_eq!(how.accounts_failing, 1);
+        assert_eq!(how.not_updating.len(), 1);
         assert_eq!(how.stopped_by, None);
         assert!(
             pass.try_recv().is_err(),
@@ -1179,7 +1180,7 @@ mod tests {
         let how = crate::read_model::activity::ActivityReadModel::new(here.profile.clone())
             .how_things_are()
             .expect("readable");
-        assert_eq!(how.accounts_failing, 1);
+        assert_eq!(how.not_updating.len(), 1);
         assert_eq!(how.stopped_by, Some(WhyItStopped::SignIn));
 
         assert_eq!(
