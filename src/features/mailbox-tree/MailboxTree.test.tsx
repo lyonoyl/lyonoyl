@@ -145,19 +145,17 @@ const DRAFTS = {
 
 function renderTree(selected: Mailbox | null = null, language = "en") {
   const onSelect = vi.fn();
-  const onAddAccount = vi.fn();
   const onReconnect = vi.fn();
   const { unmount } = render(
     <I18nProvider initial={language}>
       <MailboxTree
         selected={selected}
         onSelect={onSelect}
-        onAddAccount={onAddAccount}
         onReconnect={onReconnect}
       />
     </I18nProvider>,
   );
-  return { onSelect, onAddAccount, onReconnect, unmount };
+  return { onSelect, onReconnect, unmount };
 }
 
 beforeEach(() => {
@@ -224,13 +222,13 @@ describe("MailboxTree", () => {
     expect(screen.queryByText(/Reading folders/i)).toBeNull();
   });
 
-  it("names getting mail and adding in the theme's hint, towards the mail, and not the system's", async () => {
-    // The system's own hint, in its colours and letters, made these two the only buttons in the
-    // window that looked like another application's.
+  it("names getting mail in the theme's hint, towards the mail, and not the system's", async () => {
+    // The system's own hint, in its colours and letters, made it a button that looked like another
+    // application's.
     const arabic = createTranslator("ar");
     for (const [language, names, side] of [
-      ["en", ["Get new mail", "Add an account or a group"], "right"],
-      ["ar", [arabic("shell.refresh"), arabic("shell.add")], "left"],
+      ["en", ["Get new mail"], "right"],
+      ["ar", [arabic("shell.refresh")], "left"],
     ] as const) {
       tree.mockResolvedValue(
         sidebar([account("acc-1", "one@example.com", [INBOX])]),
@@ -527,60 +525,39 @@ describe("MailboxTree", () => {
     );
   });
 
-  it("offers to add an account from the plus", async () => {
-    tree.mockResolvedValue(
-      sidebar([account("acc-1", "user@example.com", [INBOX])]),
-    );
-    const { onAddAccount } = renderTree({ kind: "everything" });
-
-    fireEvent.pointerDown(
-      await screen.findByRole("button", { name: "Add an account or a group" }),
-      { button: 0, ctrlKey: false },
-    );
-    fireEvent.click(
-      await screen.findByRole("menuitem", { name: "Add account" }),
-    );
-
-    await waitFor(() => expect(onAddAccount).toHaveBeenCalled());
-  });
-
-  it("reads its groups again once one is made from the plus, and tells the window", async () => {
+  it("reads its groups again once the plus at the sidebar's foot has added one, and tells the window", async () => {
     tree.mockResolvedValue(
       sidebar([account("acc-1", "user@example.com", [INBOX])]),
     );
     const onArrangementChanged = vi.fn();
-    render(
+    const drawn = (groupsAdded: number) => (
       <I18nProvider initial="en">
         <MailboxTree
           selected={null}
           onSelect={vi.fn()}
-          onAddAccount={vi.fn()}
           onReconnect={vi.fn()}
           onArrangementChanged={onArrangementChanged}
+          groupsAdded={groupsAdded}
         />
-      </I18nProvider>,
+      </I18nProvider>
     );
+    const { rerender } = render(drawn(0));
     await waitFor(() => expect(arrangement).toHaveBeenCalled());
     const readBefore = arrangement.mock.calls.length;
+
+    // Drawn again with nothing added: nothing new to read, and nothing to tell.
+    rerender(drawn(0));
+    expect(arrangement.mock.calls.length).toBe(readBefore);
+    expect(onArrangementChanged).not.toHaveBeenCalled();
+
     arrangement.mockResolvedValue([
       { id: "g1", name: "Work", place: 0, collapsed: false, sorting: "manual", accounts: [] },
     ]);
+    rerender(drawn(1));
 
-    fireEvent.pointerDown(
-      screen.getByRole("button", { name: "Add an account or a group" }),
-      { button: 0, ctrlKey: false },
-    );
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Add group" }));
-    const field = await screen.findByRole("textbox", { name: "Group name" });
-    fireEvent.change(field, { target: { value: "Work" } });
-    fireEvent.submit(field.closest("form")!);
-
-    await waitFor(() =>
-      expect(arrangement.mock.calls.length).toBeGreaterThan(readBefore),
-    );
-    expect(makeGroup).toHaveBeenCalledWith("Work");
-    expect(onArrangementChanged).toHaveBeenCalledTimes(1);
     expect(await screen.findByText("Work")).toBeTruthy();
+    expect(arrangement.mock.calls.length).toBe(readBefore + 1);
+    expect(onArrangementChanged).toHaveBeenCalledTimes(1);
   });
 
   it("names folders with a role in the reader's language", async () => {
@@ -667,9 +644,7 @@ describe("MailboxTree", () => {
       said,
       "a failure nobody can attribute is a failure nobody can act on",
     ).toContain("fresh@example.com");
-    expect(
-      screen.getByRole("button", { name: "Add an account or a group" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Get new mail" })).toBeTruthy();
   });
 
   it("offers to type the password again for an account that has none", async () => {
@@ -771,7 +746,6 @@ describe("MailboxTree", () => {
           <MailboxTree
             selected={null}
             onSelect={vi.fn()}
-            onAddAccount={vi.fn()}
             onReconnect={vi.fn()}
             folded={folded}
             onUnfold={vi.fn()}
@@ -814,7 +788,6 @@ describe("MailboxTree", () => {
         <MailboxTree
           selected={null}
           onSelect={vi.fn()}
-          onAddAccount={vi.fn()}
           onReconnect={vi.fn()}
           generation={generation}
           openInboxOf={openInboxOf}
@@ -952,11 +925,10 @@ describe("MailboxTree", () => {
       path: null,
     });
     renderTree();
-    const add = { name: "Add an account or a group" };
-    expect(screen.getByRole("button", add)).toBeTruthy();
+    expect(screen.getByText("Mailboxes")).toBeTruthy();
 
     // Gone in the render that takes the failure in, which is the render to look at.
-    await waitFor(() => expect(screen.queryByRole("button", add)).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Mailboxes")).toBeNull());
 
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -994,7 +966,6 @@ describe("MailboxTree", () => {
         <MailboxTree
           selected={null}
           onSelect={vi.fn()}
-          onAddAccount={vi.fn()}
           onReconnect={vi.fn()}
           generation={0}
         />
@@ -1009,7 +980,6 @@ describe("MailboxTree", () => {
           <MailboxTree
             selected={null}
             onSelect={vi.fn()}
-            onAddAccount={vi.fn()}
             onReconnect={vi.fn()}
             generation={generation}
           />
@@ -1037,7 +1007,6 @@ describe("MailboxTree", () => {
         <MailboxTree
           selected={null}
           onSelect={vi.fn()}
-          onAddAccount={vi.fn()}
           onReconnect={vi.fn()}
           generation={generation}
         />
@@ -1086,7 +1055,6 @@ describe("MailboxTree", () => {
         <MailboxTree
           selected={null}
           onSelect={vi.fn()}
-          onAddAccount={vi.fn()}
           onReconnect={vi.fn()}
           generation={generation}
         />
@@ -1157,7 +1125,6 @@ describe("MailboxTree", () => {
         <MailboxTree
           selected={null}
           onSelect={vi.fn()}
-          onAddAccount={vi.fn()}
           onReconnect={vi.fn()}
           generation={0}
         />
@@ -1186,7 +1153,6 @@ describe("MailboxTree", () => {
         <MailboxTree
           selected={null}
           onSelect={vi.fn()}
-          onAddAccount={vi.fn()}
           onReconnect={vi.fn()}
           generation={0}
         />
@@ -1214,7 +1180,6 @@ describe("MailboxTree", () => {
         <MailboxTree
           selected={null}
           onSelect={vi.fn()}
-          onAddAccount={vi.fn()}
           onReconnect={vi.fn()}
         />
       </I18nProvider>,
@@ -2076,7 +2041,6 @@ describe("MailboxTree, arranged into groups", () => {
     const props = {
       selected: null,
       onSelect: vi.fn(),
-      onAddAccount: vi.fn(),
       onReconnect: vi.fn(),
     };
     const view = render(
@@ -2129,7 +2093,6 @@ describe("MailboxTree, arranged into groups", () => {
         <MailboxTree
           selected={null}
           onSelect={vi.fn()}
-          onAddAccount={vi.fn()}
           onReconnect={vi.fn()}
           generation={generation}
           readChanges={readChanges}
@@ -2309,7 +2272,6 @@ describe("MailboxTree, when a group stops existing", () => {
         <MailboxTree
           selected={null}
           onSelect={vi.fn()}
-          onAddAccount={vi.fn()}
           onReconnect={vi.fn()}
           onArrangementChanged={onArrangementChanged}
         />
@@ -2443,7 +2405,6 @@ describe("MailboxTree, when a group stops existing", () => {
         <MailboxTree
           selected={null}
           onSelect={vi.fn()}
-          onAddAccount={vi.fn()}
           onReconnect={vi.fn()}
           onArrangementChanged={onArrangementChanged}
         />
@@ -2527,7 +2488,6 @@ describe("MailboxTree, folded into a rail", () => {
         <MailboxTree
           selected={selected}
           onSelect={onSelect}
-          onAddAccount={vi.fn()}
           onReconnect={vi.fn()}
           folded
           onUnfold={onUnfold}
@@ -2895,7 +2855,6 @@ describe("MailboxTree, the folders of an account", () => {
         <MailboxTree
           selected={selected}
           onSelect={onSelect}
-          onAddAccount={vi.fn()}
           onReconnect={onReconnect}
           onFoldersChanged={onFoldersChanged}
         />

@@ -855,6 +855,7 @@ function App() {
           empty={empty}
           ready={state.status === "ready"}
           onCompose={() => startWriting(NOTHING_TO_ANSWER)}
+          onAddAccount={() => connectAccount()}
           tree={{
             generation: listGeneration + countsGeneration,
             selected: mailbox,
@@ -878,7 +879,6 @@ function App() {
               );
               setOpenedHere(null);
             },
-            onAddAccount: () => connectAccount(),
             onArrangementChanged: () =>
               setRegroupedInSidebar((times) => times + 1),
             onFoldersChanged: () =>

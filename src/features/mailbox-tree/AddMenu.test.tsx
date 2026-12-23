@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { I18nProvider } from "@/shared/i18n";
+import { createTranslator, I18nProvider } from "@/shared/i18n";
 import { AddMenu } from "./AddMenu";
 
 vi.mock("@/shared/ipc/client", async () => {
@@ -16,23 +16,76 @@ const makeGroup = vi.mocked(client.createAccountGroup);
 
 const PLUS = { name: "Add an account or a group" };
 
-function renderPlus() {
+type Drawn = { folded?: boolean; hidden?: boolean };
+
+function renderPlus(drawn: Drawn = {}, language = "en") {
   const onAddAccount = vi.fn();
   const onGroupAdded = vi.fn();
-  render(
-    <I18nProvider initial="en">
-      <AddMenu onAddAccount={onAddAccount} onGroupAdded={onGroupAdded} />
-    </I18nProvider>,
+  const plus = (as: Drawn) => (
+    <I18nProvider initial={language}>
+      <AddMenu
+        onAddAccount={onAddAccount}
+        onGroupAdded={onGroupAdded}
+        {...as}
+      />
+    </I18nProvider>
   );
-  return { onAddAccount, onGroupAdded };
+  const { rerender, unmount } = render(plus(drawn));
+  return {
+    onAddAccount,
+    onGroupAdded,
+    unmount,
+    redraw: (as: Drawn) => rerender(plus(as)),
+  };
 }
 
 /** Opens the plus's menu the way a pointer does. */
-function openMenu() {
-  fireEvent.pointerDown(screen.getByRole("button", PLUS), {
+function openMenu(name: string = PLUS.name) {
+  fireEvent.pointerDown(screen.getByRole("button", { name }), {
     button: 0,
     ctrlKey: false,
   });
+}
+
+/** The side of the plus its menu was placed on. */
+function menuSide(): string | null | undefined {
+  return document
+    .querySelector("[data-slot=dropdown-menu-content]")
+    ?.getAttribute("data-side");
+}
+
+/**
+ * The plus laid out in the middle of a screen with room round it, and everything else as large as
+ * that screen. The test's page lays out nothing: its screen is no width at all, and every box is a
+ * box nothing fits in — the page itself among them, once an open menu stops it scrolling — so a
+ * menu is placed wherever the overflow happens to be least rather than on the side it asked for.
+ */
+function layOutInTheMiddle() {
+  const html = document.documentElement;
+  vi.spyOn(html, "clientWidth", "get").mockReturnValue(1280);
+  vi.spyOn(html, "clientHeight", "get").mockReturnValue(800);
+  if (window.visualViewport) {
+    vi.spyOn(window.visualViewport, "width", "get").mockReturnValue(1280);
+    vi.spyOn(window.visualViewport, "height", "get").mockReturnValue(800);
+  }
+  const box = (left: number, top: number, width: number, height: number) => ({
+    x: left,
+    y: top,
+    left,
+    top,
+    width,
+    height,
+    right: left + width,
+    bottom: top + height,
+    toJSON: () => ({}),
+  });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: HTMLElement) {
+      return this.tagName === "BUTTON"
+        ? box(626, 386, 28, 28)
+        : box(0, 0, 1280, 800);
+    },
+  );
 }
 
 /** Chooses Add group, and hands back the field the panel puts the typing in. */
@@ -52,7 +105,51 @@ beforeEach(() => {
   makeGroup.mockResolvedValue("g1");
 });
 
-describe("the plus in the sidebar's heading", () => {
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("the plus at the sidebar's foot", () => {
+  it("opens its menu above it, at the foot of the window where there is no room below", async () => {
+    layOutInTheMiddle();
+    renderPlus();
+
+    openMenu();
+    await screen.findAllByRole("menuitem");
+
+    expect(menuSide()).toBe("top");
+  });
+
+  it("opens its menu beside the folded rail rather than over its icons, towards the mail", async () => {
+    layOutInTheMiddle();
+    const arabic = createTranslator("ar");
+    for (const [language, name, side] of [
+      ["en", PLUS.name, "right"],
+      ["ar", arabic("shell.add"), "left"],
+    ] as const) {
+      const { unmount } = renderPlus({ folded: true }, language);
+
+      openMenu(name);
+      await screen.findAllByRole("menuitem");
+
+      expect(menuSide(), language).toBe(side);
+      unmount();
+    }
+  });
+
+  it("is out of sight and out of reach while hidden, and the same button once it is back", () => {
+    const { redraw } = renderPlus({ hidden: true });
+
+    expect(screen.queryByRole("button", PLUS)).toBeNull();
+    // Kept rather than taken out, so the focus can come back to it.
+    const kept = screen.getByLabelText(PLUS.name, { selector: "button" });
+    expect((kept as HTMLButtonElement).hidden).toBe(true);
+
+    redraw({});
+
+    expect(screen.getByRole("button", PLUS)).toBe(kept);
+  });
+
   it("offers a mailbox or a group, and does nothing until one is chosen", async () => {
     const { onAddAccount } = renderPlus();
 

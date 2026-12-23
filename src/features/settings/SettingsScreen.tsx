@@ -271,7 +271,7 @@ export function SettingsScreen({
           from it each time this screen opens. */}
       <MailLinksRow appIcon={preferences.appIcon} />
 
-      {/* Groups are made here, or from the plus in the sidebar's heading. Above the mailboxes,
+      {/* Groups are made here, or from the plus at the sidebar's foot. Above the mailboxes,
           because every mailbox row below offers the groups there are. */}
       <Section id="groups" title={t("settings.groups")}>
         <p className="text-xs text-muted-foreground">

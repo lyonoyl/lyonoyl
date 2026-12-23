@@ -14,16 +14,26 @@ import {
 } from "@/shared/ui/primitives/dropdown-menu";
 
 /**
- * The plus in the sidebar's heading: an account to add, or a group to keep accounts in. The two
- * are offered alike, Add account beside Add group.
+ * The plus at the sidebar's foot, before the gear: an account to add, or a group to keep accounts
+ * in. The two are offered alike, Add account beside Add group.
+ *
+ * Its menu opens above it, at the foot of the window where there is no room below. In the folded
+ * sidebar it opens beside the rail rather than over its icons, towards the mail, as the rail's
+ * hints do.
  *
  * A group is named in a panel over the window rather than in the sidebar: the sidebar draws a group
  * only once it exists, so the first one has nowhere in it to be named.
  */
 export function AddMenu({
+  folded = false,
+  hidden = false,
   onAddAccount,
   onGroupAdded,
 }: {
+  /** Drawn in the folded sidebar, whose menu opens beside the rail. */
+  folded?: boolean;
+  /** Out of sight and out of reach, but kept, so the focus can come back to it. */
+  hidden?: boolean;
   onAddAccount: () => void;
   /** Called once the core holds the new group, so the sidebar reads its arrangement again. */
   onGroupAdded: () => void;
@@ -49,12 +59,16 @@ export function AddMenu({
               variant="ghost"
               size="icon-sm"
               aria-label={t("shell.add")}
+              hidden={hidden}
+              // The class as well as the attribute: a button's own `display` beats the attribute.
+              className={hidden ? "hidden" : undefined}
             >
               <Plus />
             </Button>
           </DropdownMenuTrigger>
         </PointerHint>
         <DropdownMenuContent
+          side={folded ? (dir === "rtl" ? "left" : "right") : "top"}
           align="end"
           // As wide as its longest line rather than as the plus, at whose width no line of it has
           // room and every one breaks.
