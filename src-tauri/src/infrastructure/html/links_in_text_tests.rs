@@ -1,4 +1,5 @@
 use super::*;
+use crate::testing::cost::{growth, Maker, AS_THE_LENGTH};
 
 /// The examples the window's marks are held to as well.
 const SHARED: &str = include_str!("../../../../tests/fixtures/links-in-text.json");
@@ -99,14 +100,15 @@ fn a_backslash_ends_an_address_so_two_parsers_cannot_read_two_hosts() {
 fn text_made_of_almost_addresses_costs_what_its_length_costs() {
     // A beginning inside a word is looked at and passed over once. Searched for again from each
     // one, a megabyte of them would take minutes.
-    let text = "xwww.".repeat(200_000);
-    let began = std::time::Instant::now();
+    let grew = growth(
+        |units| "xwww.".repeat(units),
+        |text| assert!(links_in(text).is_empty()),
+        1 << 13,
+    );
 
-    assert!(links_in(&text).is_empty());
     assert!(
-        began.elapsed() < std::time::Duration::from_secs(2),
-        "{:?}",
-        began.elapsed()
+        grew < AS_THE_LENGTH,
+        "sixteen times the text took {grew:.0} times as long"
     );
 }
 
@@ -114,24 +116,28 @@ fn text_made_of_almost_addresses_costs_what_its_length_costs() {
 fn text_made_of_almost_names_costs_what_its_length_costs() {
     // A name is read once, from where one can start, and never from inside one read already. Read
     // again from every character, two megabytes of them would take minutes.
-    let chunk = format!("{}{} ", "a,".repeat(63), ")".repeat(128));
-    for text in [
-        "a)".repeat(1 << 20),
-        "a'".repeat(1 << 20),
-        chunk.repeat((2 << 20) / chunk.len()),
-        "a@".repeat(1 << 20),
-        "a.".repeat(1 << 20),
-        format!("a@{}", "b".repeat(2 << 20)),
-        format!("{}@", "a.".repeat(1 << 20)),
-    ] {
-        let began = std::time::Instant::now();
+    let texts: [(&str, Maker); 7] = [
+        ("a)", |units| "a)".repeat(units)),
+        ("a'", |units| "a'".repeat(units)),
+        ("a,)", |units| {
+            let chunk = format!("{}{} ", "a,".repeat(63), ")".repeat(128));
+            chunk.repeat(2 * units / chunk.len())
+        }),
+        ("a@", |units| "a@".repeat(units)),
+        ("a.", |units| "a.".repeat(units)),
+        ("a@b", |units| format!("a@{}", "b".repeat(2 * units))),
+        ("a.@", |units| format!("{}@", "a.".repeat(units))),
+    ];
+    for (made_of, make) in texts {
+        let grew = growth(
+            make,
+            |text| assert!(links_in(text).is_empty(), "{made_of}"),
+            1 << 14,
+        );
 
-        assert!(links_in(&text).is_empty(), "{:?}", &text[..8]);
         assert!(
-            began.elapsed() < std::time::Duration::from_secs(2),
-            "{:?}: {:?}",
-            &text[..8],
-            began.elapsed()
+            grew < AS_THE_LENGTH,
+            "{made_of}: sixteen times the text took {grew:.0} times as long"
         );
     }
 }
@@ -141,17 +147,20 @@ fn a_run_of_marks_after_an_address_costs_what_its_length_costs() {
     // The brackets an address holds are counted once, and the count kept as its end moves back.
     // Counted again for every bracket left behind, a megabyte of them would take hours.
     for mark in [")", "]", ".", "?"] {
-        let text = format!("https://example.com/{}", mark.repeat(1 << 20));
-        let began = std::time::Instant::now();
+        let grew = growth(
+            |units| format!("https://example.com/{}", mark.repeat(units)),
+            |text| {
+                let found = links_in(text);
 
-        let found = links_in(&text);
+                assert_eq!(found.len(), 1, "{mark}");
+                assert_eq!(found[0].at, 0.."https://example.com/".len(), "{mark}");
+            },
+            1 << 14,
+        );
 
-        assert_eq!(found.len(), 1, "{mark}");
-        assert_eq!(found[0].at, 0.."https://example.com/".len(), "{mark}");
         assert!(
-            began.elapsed() < std::time::Duration::from_secs(2),
-            "{mark}: {:?}",
-            began.elapsed()
+            grew < AS_THE_LENGTH,
+            "{mark}: sixteen times the marks took {grew:.0} times as long"
         );
     }
 }
@@ -162,14 +171,15 @@ fn a_stretch_of_beginnings_that_open_nothing_costs_what_its_length_costs() {
     // so a stretch is read for four of them and no more. Read for every one, a megabyte of them
     // would take hours.
     for beginning in ["www.", "http://", "https://", "mailto:"] {
-        let text = format!("{beginning}%)").repeat((1 << 20) / (beginning.len() + 2));
-        let began = std::time::Instant::now();
+        let grew = growth(
+            |units| format!("{beginning}%)").repeat(units / (beginning.len() + 2)),
+            |text| assert!(links_in(text).is_empty(), "{beginning}"),
+            1 << 14,
+        );
 
-        assert!(links_in(&text).is_empty(), "{beginning}");
         assert!(
-            began.elapsed() < std::time::Duration::from_secs(2),
-            "{beginning}: {:?}",
-            began.elapsed()
+            grew < AS_THE_LENGTH,
+            "{beginning}: sixteen times the text took {grew:.0} times as long"
         );
     }
 }

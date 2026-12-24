@@ -189,7 +189,9 @@ Every defense Lyonoyl Mail has, each beside what holds it: a test that fails wit
 
 | Defense | Held by |
 | --- | --- |
-| Every check here runs before every commit, on the machine making it, and nothing runs anywhere else | `scripts/checks/preflight.sh` |
+| Every check here runs before every commit, on the machine making it, and again on GitHub for every pull request and every push to the default branch, which takes a pull request only once that run has passed | `scripts/checks/preflight.sh`, `.github/workflows/ci.yml` |
+| The checks GitHub runs hold no secret, their token can only read the repository, and every action they use is GitHub's own, pinned to a full commit | `.github/workflows/ci.yml` |
+| OpenSSF Scorecard, which GitHub runs every week, holds no secret, its token can only read the repository, and it publishes nothing | `.github/workflows/scorecard.yml` |
 | Each prohibition is refused by what it does rather than how it is spelled, and every rule a planted file can trip is fed one it must refuse | `scripts/checks/layering.sh`, `scripts/checks/layering.test.sh` |
 | Every license the application ships is collected from the tree, the C code inside crates included, and none stops the product being sold | `nothing_in_the_tree_is_licensed_in_a_way_this_product_cannot_be_sold_under`, `a_refused_licence_is_caught_in_either_spelling`, `scripts/licences/collect-vendored.mjs` |
 | Nothing in the tree identifies anybody, and a database kept as a fixture holds no file, table, column, row, or page but those the generator writes | `scripts/checks/anonymity.py`, `a_database_another_build_wrote_opens_in_this_one` |

@@ -1691,7 +1691,6 @@ describe("App, the side column", () => {
     const bar = await screen.findByRole(
       "progressbar",
       { name: "Mail is being checked" },
-      { timeout: 3000 },
     );
     const line = (await screen.findByText(/connection failed/i)).closest(
       "[role=status]",
@@ -3129,7 +3128,7 @@ describe("App, the drafts folder", () => {
       target: { value: "about Tuesday" },
     });
 
-    await waitFor(() => expect(keeping).toHaveBeenCalled(), { timeout: 2000 });
+    await waitFor(() => expect(keeping).toHaveBeenCalled());
     await waitFor(() => expect(tree.mock.calls.length).toBeGreaterThan(before));
   });
 });

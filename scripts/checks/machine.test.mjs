@@ -252,13 +252,13 @@ describe("Rust", () => {
     expect(answers.find((answer) => answer.name.startsWith("cargo-about")).ok).toBe(false);
   });
 
-  it("asks for cargo-about at the version the licence list is collected with", async () => {
+  it("asks for cargo-about at the version the licence list is collected with, built with its cli feature", async () => {
     const mac = machine();
     mac.exists = (path) => [`${ROOT}/node_modules`, `${HOME}/.cargo/bin/cargo-audit`].includes(path);
 
     const answer = lacking(await checkMachine(mac))[0];
 
-    expect([answer.name, answer.fix]).toEqual(["cargo-about is not installed", `cargo install cargo-about --locked --version ${ABOUT}`]);
+    expect([answer.name, answer.fix]).toEqual(["cargo-about is not installed", `cargo install cargo-about --locked --features cli --version ${ABOUT}`]);
   });
 
   it("notes another cargo-about without failing on it", async () => {

@@ -15,7 +15,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { processorAsked, tripleFor } from "../lib/processors.mjs";
 
-/** The cargo-about that `src-tauri/licences/rust.json` is collected with. */
+/**
+ * The cargo-about that `src-tauri/licences/rust.json` is collected with. It is installed with its
+ * `cli` feature: without it, `cargo install` builds no binary, installs nothing, and still exits 0.
+ */
 export const ABOUT = "0.9.2";
 
 /** The oldest macOS a build is made on. */
@@ -244,7 +247,7 @@ function audit(machine) {
 }
 
 function about(machine) {
-  const { version, fix } = subcommand(machine, "cargo-about", `cargo install cargo-about --locked --version ${ABOUT}`);
+  const { version, fix } = subcommand(machine, "cargo-about", `cargo install cargo-about --locked --features cli --version ${ABOUT}`);
   if (!version) return missing("cargo-about is not installed", fix);
   if (version === ABOUT) return found(`cargo-about ${version}`);
   return noted(

@@ -40,8 +40,8 @@ GEMINI.md
 .aider*
 
 ### GitHub
-# No workflows: the checks run locally. Everything in .github/ is ignored but the community files
-# GitHub reads, so a tool cannot add a workflow unasked.
+# Everything in .github/ is ignored but the community files GitHub reads and the two workflows, the
+# checks and OpenSSF Scorecard, so a tool cannot add a workflow unasked.
 .github/*
 !.github/CODE_OF_CONDUCT.md
 !.github/CONTRIBUTING.md
@@ -52,6 +52,10 @@ GEMINI.md
 !.github/SECURITY.md
 !.github/SUPPORT.md
 !.github/VULNERABILITY_REPORT.yml
+!.github/workflows/
+.github/workflows/*
+!.github/workflows/ci.yml
+!.github/workflows/scorecard.yml
 
 ### Anything that identifies anybody
 # Certificates, keys and provisioning. The boundary gate refuses them when tracked, too.

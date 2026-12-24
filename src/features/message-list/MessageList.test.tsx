@@ -1939,7 +1939,6 @@ describe("filing a message away", () => {
         expect(screen.queryByText("Subject 1")).toBeNull();
         expect(screen.queryByText("Subject 2")).toBeNull();
       },
-      { timeout: 3000 },
     );
     expect(screen.queryByText("Subject 4")).toBeTruthy();
   });

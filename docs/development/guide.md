@@ -10,7 +10,7 @@ A build needs what [the build guide](../building/overview.md#what-each-system-ne
 | --- | --- | --- |
 | [Docker](https://docs.docker.com/get-docker/) with Compose | any current | Docker Desktop on macOS and Windows, Docker Engine with its Compose plugin on Linux |
 | `cargo-audit` | any current | `cargo install cargo-audit --locked` |
-| `cargo-about` | 0.9.2, the one the license list is collected with | `cargo install cargo-about --locked --version 0.9.2` |
+| `cargo-about` | 0.9.2, the one the license list is collected with | `cargo install cargo-about --locked --features cli --version 0.9.2` |
 | Python 3 and git | any current | the Xcode Command Line Tools on macOS, the system's packages on Linux |
 
 `npm run check:machine` asks whether this machine has all of it, what a build needs included, and names what is missing with how to get it; the preflight asks the same as its first step.
@@ -128,7 +128,7 @@ A field nothing reads, an address that is not one, an answer to nothing, and a f
 
 ## Before a commit
 
-`scripts/checks/preflight.sh` must be green before every commit, and it is the whole answer: nothing else runs anywhere, on any machine but this one. It fails the run rather than warning: a failed step is recorded and the steps after it still run, so the summary names every failure. Two things stop it outright: a tool it needs and cannot find, at the first step, and a mail server it cannot start, at the second—a check that skips itself and reports green is the fault it refuses.
+`scripts/checks/preflight.sh` must be green before every commit, and it is the whole answer: GitHub runs the same checks again on every pull request, as [On GitHub](#on-github) says. It fails the run rather than warning: a failed step is recorded and the steps after it still run, so the summary names every failure. Two things stop it outright: a tool it needs and cannot find, at the first step, and a mail server it cannot start, at the second—a check that skips itself and reports green is the fault it refuses.
 
 **It ends with a summary.** Every step, passed or failed, with how long it took, and under a failed one what failed: for the two test suites, every failed test, grouped by the test program or the file it is in, with where it stopped, the first lines of what it said, and why where the reason is one the summary knows—a mail server that stopped, a connection to it that never completed, a machine with no port left. `scripts/checks/failed-tests.mjs` reads what the suites wrote: the Rust suite's whole output stays in `target/preflight/rust-tests.log` and the component suite's report in `target/preflight/frontend-tests.json`. The Rust suite runs with `--no-fail-fast`, so a failed test program does not keep the ones after it from running.
 
@@ -156,6 +156,16 @@ A field nothing reads, an address that is not one, an answer to nothing, and a f
 **A pass is recorded.** A run that passes records the tree it checked in `target/preflight/passed`. With `--if-changed`, which `npm run app:release:mac` passes, a tree unchanged since then is asked again only the advisories and what a build needs of this machine.
 
 **A commit for the project is the product's, and the gate checks it.** A clone that commits under the product's name—`git config user.name` set to *Lyonoyl Mail*—has to commit at the address the product has committed under before, with commit signing turned off. The address is the one real thing involved, so it is not written here: the gate reads it from the history, and `LYONOYL_COMMIT_ADDRESS` in the environment names a different one when it has to change. Any other name is a contributor's own, and the gate does not ask about it; a pull request lands as one commit authored by the product.
+
+### On GitHub
+
+`.github/workflows/ci.yml` runs the checks again for every pull request and every push to the default branch. On Linux it runs `scripts/checks/preflight.sh` whole, the development mail server included, on a machine that installs first what [the preflight needs](#what-the-preflight-needs). On macOS and Windows it runs Clippy and the Rust tests, which compile the code each of those systems has of its own; neither machine holds the server's Linux containers, so the tests that ask it skip themselves there. The rest—the component suite, the gates, the license list, the advisories, and the build—runs on Linux alone. A job named CI passes once the other three have, and the default branch takes a pull request only once CI has passed.
+
+**It holds no secret.** The checks need neither the Google client nor a signing key, so the workflow is given neither; its token can read the repository and nothing more, and every action in it is GitHub's own, pinned to a full commit with its release named beside it. A run on a pull request from outside the project starts once a maintainer has looked at the change.
+
+**A failed run is read like one here.** Its log is the preflight's own summary, with what failed under each failed step. A step that passes here and fails there is a difference between the two machines to find, never a run to start again until it passes. A job GitHub found no machine for says so in its annotations, and that job alone is started again.
+
+**OpenSSF Scorecard scores how the project is kept.** `.github/workflows/scorecard.yml` runs it every week, and whenever it is started from the Actions tab: it scores from 0 to 10 whether actions are pinned, what tokens may do, how the default branch is guarded, whether changes are reviewed, and the rest of its checks, and writes the score, with what each check found, into the run's summary. It publishes nothing, holds no secret, and its token can only read.
 
 ## The log
 

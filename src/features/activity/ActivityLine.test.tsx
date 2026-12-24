@@ -153,7 +153,7 @@ describe("ActivityLine", () => {
     beingRead.mockResolvedValue({ done: 23, asked: 28, through: 23000, of: 28000 });
     show({ stoppedBy: "offline" }, "beside-the-gear", "a-line-of-its-own");
 
-    const bar = await screen.findByRole("progressbar", {}, { timeout: 3000 });
+    const bar = await screen.findByRole("progressbar");
     await screen.findByText(/Connection failed/);
     const said = screen.getAllByRole("status");
 
@@ -176,7 +176,7 @@ describe("ActivityLine", () => {
     beingRead.mockResolvedValue({ done: 7, asked: 9, through: 7000, of: 9000 });
     show({}, "beside-the-gear", "a-line-of-its-own");
 
-    const said = await screen.findByRole("status", {}, { timeout: 3000 });
+    const said = await screen.findByRole("status");
 
     expect(said.textContent).toContain("7 of 9");
     expect(said.className.split(/\s+/)).toContain("a-line-of-its-own");
@@ -348,7 +348,6 @@ describe("ActivityLine", () => {
         expect(
           screen.queryByText("kappa@example.net is not updating"),
         ).toBeNull(),
-      { timeout: 3000 },
     );
   });
 
@@ -358,7 +357,7 @@ describe("ActivityLine", () => {
     beingRead.mockResolvedValue({ done: 7, asked: 9, through: 7000, of: 9000 });
     show();
 
-    const said = await screen.findByRole("status", {}, { timeout: 3000 });
+    const said = await screen.findByRole("status");
     expect(said.textContent).toContain("Checking mail");
     // Said in mailboxes and worked out from how far through the burst the reading is: seven
     // mailboxes' worth of nine. Counted by mailboxes finished it would say nought, because every
@@ -386,7 +385,7 @@ describe("ActivityLine", () => {
       </I18nProvider>,
     );
 
-    const said = await screen.findByRole("status", {}, { timeout: 3000 });
+    const said = await screen.findByRole("status");
     expect(said.textContent).toContain("Checking mail");
     expect(said.textContent).toContain("4 of 9");
   });
@@ -419,7 +418,7 @@ describe("ActivityLine", () => {
     beingRead.mockResolvedValue({ done: 0, asked: 9, through: 0, of: 9000 });
     show();
 
-    const bar = await screen.findByRole("progressbar", {}, { timeout: 3000 });
+    const bar = await screen.findByRole("progressbar");
     expect(bar).toBeTruthy();
 
     // Every mailbox finished at once, which is what a round does.
@@ -444,7 +443,7 @@ describe("ActivityLine", () => {
     });
     show();
 
-    const bar = await screen.findByRole("progressbar", {}, { timeout: 3000 });
+    const bar = await screen.findByRole("progressbar");
     const fill = bar.firstElementChild;
 
     expect(fill?.className).toContain("transition-[width]");
@@ -465,7 +464,7 @@ describe("ActivityLine", () => {
     });
     show();
 
-    const said = await screen.findByRole("status", {}, { timeout: 3000 });
+    const said = await screen.findByRole("status");
     expect(said.textContent).toContain("3 of 9");
   });
 
@@ -481,7 +480,7 @@ describe("ActivityLine", () => {
     });
     show();
 
-    await screen.findByRole("progressbar", {}, { timeout: 3000 });
+    await screen.findByRole("progressbar");
 
     // Every mailbox finished at once, which is what a round does.
     beingRead.mockResolvedValue({ done: 0, asked: 0, through: 0, of: 0 });
@@ -491,7 +490,6 @@ describe("ActivityLine", () => {
         const said = screen.getByRole("status");
         expect(said.textContent).toContain("9 of 9");
       },
-      { timeout: 2000 },
     );
   });
 
@@ -505,7 +503,7 @@ describe("ActivityLine", () => {
     });
     show();
 
-    const said = await screen.findByRole("status", {}, { timeout: 3000 });
+    const said = await screen.findByRole("status");
     expect(said.textContent).toContain("8 of 9");
     expect(said.textContent).not.toContain("9 of 9");
   });
@@ -516,7 +514,7 @@ describe("ActivityLine", () => {
     beingRead.mockResolvedValue({ done: 0, asked: 1, through: 0, of: 1000 });
     show();
 
-    const said = await screen.findByRole("status", {}, { timeout: 3000 });
+    const said = await screen.findByRole("status");
     expect(said.textContent).toContain("Checking your mail");
     expect(said.textContent).not.toContain("of 1");
   });
@@ -597,9 +595,7 @@ describe("ActivityLine", () => {
     const idle = beingRead.mock.calls.length;
 
     beingRead.mockResolvedValue({ done: 0, asked: 9, through: 0, of: 9000 });
-    await waitFor(() => expect(screen.queryByRole("progressbar")).not.toBeNull(), {
-      timeout: 3000,
-    });
+    await waitFor(() => expect(screen.queryByRole("progressbar")).not.toBeNull());
 
     beingRead.mockClear();
     await new Promise((settle) => setTimeout(settle, 1200));
@@ -874,7 +870,7 @@ describe("ActivityLine, in the folded sidebar", () => {
     beingRead.mockResolvedValue({ done: 7, asked: 9, through: 7000, of: 9000 });
     showFolded();
 
-    const said = await screen.findByRole("status", {}, { timeout: 3000 });
+    const said = await screen.findByRole("status");
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe(
       "7000",
     );

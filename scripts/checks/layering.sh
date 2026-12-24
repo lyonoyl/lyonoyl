@@ -329,9 +329,13 @@ if [ -d src ]; then
   #
   # Comments go first, and all of them: the exclusion matched a line that *began* with `//`, so the
   # rule written down in a trailing comment was refused as if it were code.
+  #
+  # The edges of the word `pointer` are spelled as the characters beside it. `[[:<:]]` and `[[:>:]]`
+  # are macOS's grep alone: GNU grep refuses the whole pattern, `|| true` would turn that refusal into
+  # nothing found, and on Linux the rule would hold nothing.
   done < <(grep -rn '.' src 2>/dev/null \
     | sed 's|//.*||' \
-    | grep -E 'cursor-pointer|cursor["'\'']?[[:space:]]*[:=][^;{}]*[[:<:]]pointer[[:>:]]|["'\'']cursor["'\''][[:space:]]*,[^;)]*["'\'']pointer["'\'']' \
+    | grep -E 'cursor-pointer|cursor["'\'']?[[:space:]]*[:=]([^;{}]*[^;{}[:alnum:]_])?pointer([^[:alnum:]_]|$)|["'\'']cursor["'\''][[:space:]]*,[^;)]*["'\'']pointer["'\'']' \
     || true)
 fi
 

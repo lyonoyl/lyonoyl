@@ -29,8 +29,13 @@ export default defineConfig(async () => ({
 
   test: {
     // What makes React lose a race it is allowed to win, so an ordering a person meets
-    // occasionally is one this suite meets always. `src/tests-lose-the-race.ts` says why.
-    setupFiles: ["./src/tests-lose-the-race.ts"],
+    // occasionally is one this suite meets always. `src/tests-lose-the-race.ts` says why. And how
+    // long a wait for the window gives it, which `src/tests-wait-for-a-slow-machine.ts` says.
+    setupFiles: ["./src/tests-lose-the-race.ts", "./src/tests-wait-for-a-slow-machine.ts"],
+    // Half a minute before a test counts as hung. A test that starts a process or waits out real
+    // time takes a few seconds on a fast machine with nothing else to do, and several times that on
+    // a slower one or a busy one, where five seconds would fail it for being slow rather than wrong.
+    testTimeout: 30_000,
     // happy-dom rather than jsdom: jsdom 30 needs a newer Node than the toolchain pins.
     environment: "happy-dom",
     // The reading pane puts a message in an iframe on a scheme only the application serves. In a
