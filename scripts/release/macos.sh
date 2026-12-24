@@ -138,6 +138,8 @@ fi
 . scripts/lib/progress.sh
 # shellcheck source=scripts/release/notarize.sh
 . scripts/release/notarize.sh
+# shellcheck source=scripts/release/image-window.sh
+. scripts/release/image-window.sh
 trap 'progress_end $?' EXIT
 
 STAGE_IDENTITY="The signing identity"
@@ -246,26 +248,18 @@ export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME/.cargo=/cargo --remap
 # The window Finder opens to lay the image out looks finished, and dragging the application out of it
 # keeps the volume busy, which fails the build at its last step.
 echo "Near the end Finder opens the disk image's window by itself, to lay it out. Leave it alone until this says Done."
-progress_ticker_start
-npx tauri build ${target_flags[@]+"${target_flags[@]}"} 2>&1 | sed -l -E \
-  's/(Developer ID Application:)[^"]*/\1 <this team>/g; s/(TeamIdentifier=)[A-Z0-9]*/\1<this team>/g' \
-  | progress_relay
-progress_ticker_stop
+tauri_build() {
+  progress_ticker_start
+  npx tauri build ${target_flags[@]+"${target_flags[@]}"} 2>&1 | sed -l -E \
+    's/(Developer ID Application:)[^"]*/\1 <this team>/g; s/(TeamIdentifier=)[A-Z0-9]*/\1<this team>/g' \
+    | progress_relay
+  progress_ticker_stop
+}
+# The window the image opens in is read back off the image, and an image whose window came out
+# without what tauri.conf.json asks of it is made again: scripts/release/image-window.sh.
+made_with_its_window "$bundles" tauri_build
 
 progress_step "$STAGE_GATEKEEPER"
-
-# Found where this kind of build writes, not assumed: this Mac's own kind under `target/release/` and
-# another under its own name, so one path for every kind points at whichever an earlier build
-# happened to leave behind -- a check that passes on a stale artifact while the new one goes out
-# unexamined. The newest there is the one this run just made, because this run is what built it, and
-# the code it holds is asked about below as well.
-image=$(find "$bundles" -type f -name '*.dmg' -print0 2>/dev/null \
-  | xargs -0 ls -t 2>/dev/null | head -1)
-
-if [ -z "$image" ]; then
-  printf '\033[31m%s\033[0m\n' "The build made no disk image, so there is nothing to release." >&2
-  exit 1
-fi
 
 echo "$image"
 
