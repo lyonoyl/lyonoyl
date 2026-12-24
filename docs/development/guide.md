@@ -165,6 +165,8 @@ A field nothing reads, an address that is not one, an answer to nothing, and a f
 
 **A failed run is read like one here.** Its log is the preflight's own summary, with what failed under each failed step. A step that passes here and fails there is a difference between the two machines to find, never a run to start again until it passes. A job GitHub found no machine for says so in its annotations, and that job alone is started again.
 
+**OpenSSF Scorecard scores how the project is kept.** `.github/workflows/scorecard.yml` runs it every week, and whenever it is started from the Actions tab: it scores from 0 to 10 whether actions are pinned, what tokens may do, how the default branch is guarded, whether changes are reviewed, and the rest of its checks, and writes the score, with what each check found, into the run's summary. It publishes nothing, holds no secret, and its token can only read.
+
 ## The log
 
 Every run writes what happened—the journal, as the code calls it—into a `logs` folder in the data folder, beside the `databases` folder that holds `profile.sqlite3` and `accounts/`. One file per run, named for the moment it started and the process, rolling at 8 MB and stopping after eight of them; twenty runs or 64 MB are kept, whole runs at a time, and the oldest go first.

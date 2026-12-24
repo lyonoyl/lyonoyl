@@ -1,0 +1,48 @@
+# OpenSSF Scorecard reads how the project is kept—whether its actions are pinned, what its tokens may
+# do, how its default branch is guarded, whether its changes are reviewed—and scores each from 0 to
+# 10. It runs every week, and whenever it is started by hand from the Actions tab, and writes the
+# score and what it found into the run's summary. Nothing is published: the score stays with the run.
+#
+# Nothing here holds a secret, and the token can only read. The action is OpenSSF's, pinned to a
+# full commit with its release named beside it.
+name: Scorecard
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions: read-all
+
+jobs:
+  scorecard:
+    name: OpenSSF Scorecard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The review
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.json
+          results_format: json
+          publish_results: false
+
+      # Each check with its score, the weakest first, and the findings behind every score short of
+      # 10. A check Scorecard could not answer scores -1: it is shown last, as a question mark.
+      - name: The score, in the run's summary
+        run: |
+          jq -r '
+            def cell: tostring | gsub("\\|"; "\\|") | gsub("\n"; " ");
+            "## OpenSSF Scorecard: \(.score) of 10",
+            "",
+            "| Check | Score | What it found |",
+            "| --- | --- | --- |",
+            (.checks | sort_by(if .score < 0 then 11 else .score end) | .[] | "| [\(.name)](\(.documentation.url)) | \(if .score < 0 then "?" else .score end) | \(.reason | cell) |"),
+            "",
+            (.checks | sort_by(.score) | .[] | select(.score >= 0 and .score < 10 and ((.details // []) | length) > 0)
+              | "<details><summary>\(.name)</summary>", "", "```", .details[], "```", "", "</details>", "")
+          ' results.json >> "$GITHUB_STEP_SUMMARY"
