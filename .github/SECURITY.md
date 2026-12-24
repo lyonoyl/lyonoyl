@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Report it privately, through GitHub's private vulnerability reporting: the **Security** tab of this repository, then **Report a vulnerability**. Please do not open a public issue or a pull request for it—a hole described in public is published before its fix.
+Report it privately, through GitHub's [private vulnerability reporting](https://github.com/lyonoyl/lyonoyl/security/advisories/new): the **Security** tab of this repository, then **Report a vulnerability**. Please do not open a public issue or a pull request for it—a hole described in public is published before its fix.
 
 Say what is affected, how to reproduce it, and what it lets somebody do. A message that triggers it is the most useful thing to attach; replace every real name and address in it first.
 
