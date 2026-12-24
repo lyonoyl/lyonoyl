@@ -134,7 +134,7 @@ fi
 step "Build dependencies"
 
 sudo apt-get install -y -qq \
-  build-essential curl wget file git rsync \
+  build-essential curl wget file git rsync xz-utils \
   libwebkit2gtk-4.1-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf \
   libgtk-3-dev libsoup-3.0-dev >/dev/null
 pkg-config --exists webkit2gtk-4.1 || stop "webkit2gtk-4.1 is not installed"
@@ -142,9 +142,12 @@ ok "webkit2gtk $(pkg-config --modversion webkit2gtk-4.1) and the rest"
 
 step "Rust"
 
+# rustup from Ubuntu's own archive, which apt holds to its signature, and the toolchain from rustup:
+# the tree's rust-toolchain.toml names the one it builds with, and rustup fetches that on first use.
 if ! command -v rustc >/dev/null && [ ! -x "$HOME/.cargo/bin/rustc" ]; then
-  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-    | sh -s -- -y --profile minimal --default-toolchain stable >/dev/null
+  sudo apt-get install -y -qq rustup >/dev/null
+  rustup set profile minimal >/dev/null
+  rustup default stable >/dev/null
 fi
 # shellcheck disable=SC1091
 [ -r "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
@@ -153,11 +156,26 @@ ok "$(rustc --version)"
 
 step "Node"
 
+# Node.js 22 from nodejs.org, refused unless it matches the digest published beside it, as
+# docker/linux-build/Dockerfile takes it: 24.04 ships Node 18, and the frontend needs newer.
 if ! command -v node >/dev/null || [ "$(node --version | cut -c2- | cut -d. -f1)" -lt 20 ]; then
-  # NodeSource, because 24.04 ships Node 18 and the frontend needs newer. This pipes a remote
-  # script into a root shell: acceptable on a machine built to be thrown away, nowhere else.
-  curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - >/dev/null
-  sudo apt-get install -y -qq nodejs >/dev/null
+  case "$(dpkg --print-architecture)" in
+    amd64) processor=x64 ;;
+    arm64) processor=arm64 ;;
+    *) stop "nodejs.org builds no Node.js for $(dpkg --print-architecture)" ;;
+  esac
+  downloads="$(mktemp -d)"
+  curl -fsSL -o "$downloads/SHASUMS256.txt" https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt
+  file=$(grep -o "node-v[0-9.]*-linux-$processor\.tar\.xz" "$downloads/SHASUMS256.txt" | head -n 1 || true)
+  [ -n "$file" ] || stop "nodejs.org lists no Node.js 22 for linux-$processor"
+  curl -fsSL -o "$downloads/$file" "https://nodejs.org/dist/latest-v22.x/$file"
+  (cd "$downloads" && grep " $file\$" SHASUMS256.txt | sha256sum -c --quiet -) \
+    || stop "$file does not match the digest nodejs.org publishes beside it"
+  sudo tar -xJf "$downloads/$file" -C /usr/local --strip-components=1 --no-same-owner
+  sudo rm -f /usr/local/CHANGELOG.md /usr/local/LICENSE /usr/local/README.md
+  rm -rf "$downloads"
+  # The shell remembers where it last found node, and the copy just laid out is elsewhere.
+  hash -r
 fi
 command -v node >/dev/null || stop "node is not on the path after installing it"
 [ "$(node --version | cut -c2- | cut -d. -f1)" -ge 20 ] || stop "node is older than the frontend needs"

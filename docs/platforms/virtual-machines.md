@@ -33,7 +33,7 @@ On a host that is not a Mac, the two guest scripts are unaffected; only the disc
 | [UTM](https://getutm.app) | The hypervisor, on macOS | Free, Apache-2.0. The App Store copy is the same application with a price on it; the download from the site or from GitHub is the one to take |
 | Ubuntu 24.04 LTS | The Linux guest | Free |
 | Windows 11 ARM64 | The Windows guest | A Windows license, or the terms Microsoft publishes with an evaluation image |
-| OpenSSH, rustup, NodeSource | Everything the guest scripts install | Free |
+| OpenSSH, rustup, Node.js | Everything the guest scripts install | Free |
 | Visual Studio Build Tools 2022, LLVM, Strawberry Perl, Node | The Windows toolchain, which `scripts/dev/windows-toolchain.ps1` installs | Free to download, under each one's own terms |
 
 No paid runner, no subscription, and no signing certificate is involved in measuring anything.
@@ -117,7 +117,7 @@ Nothing has to be compared by hand. Each guest script prints its own SHA-256 nea
 
 `--nopasswd-sudo` weakens the Linux guest on purpose. Without it, every command driven over SSH stops at a password prompt with nobody there to answer it. It belongs on a machine that exists to be thrown away and is reachable only through a local port forward. Leave it off otherwise.
 
-What the Linux script installs, beyond SSH: the build dependencies a Tauri build needs on 24.04, Rust through rustup, and Node 22. The Windows script installs SSH and stops—see "The Windows toolchain" below.
+What the Linux script installs, beyond SSH: the build dependencies a Tauri build needs on 24.04, Rust through Ubuntu's own rustup package, and Node 22 from nodejs.org, refused unless it matches the digest published beside it. The Windows script installs SSH and stops—see "The Windows toolchain" below.
 
 ### 4. Shut it down, and give it a forwarded port
 
