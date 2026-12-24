@@ -101,7 +101,7 @@ Both live in a `databases` folder of their own inside the application's data fol
 
 ## A message is hostile input
 
-Mail arrives from strangers and is designed to be rendered. That makes rendering the highest-risk operation the app performs, so it is the one with the most rules: message bodies are sanitized in Rust, never handed to the interface as markup, served on a scheme of their own whose every answer carries its own policy, and displayed inside a sandboxed frame, under the application's own policy. No HTML parsing happens in the main window.
+Mail arrives from strangers and is designed to be rendered. That makes rendering the highest-risk operation the app performs, so it is the one with the most rules: message bodies are sanitized in Rust, never handed to the interface as markup, served on a scheme of their own whose every answer carries its own policy, and displayed inside a sandboxed frame, under the application's own policy. Printing one takes the same path to a page of its own: the same sanitized body under the same policy, in a window that is never shown, runs no script, and is granted nothing. No HTML parsing happens in the main window.
 
 ## How it is tested
 

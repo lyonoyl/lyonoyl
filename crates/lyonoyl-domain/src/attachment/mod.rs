@@ -118,6 +118,12 @@ pub const UNNAMED_MESSAGE: &str = "message";
 ///
 /// What survives is what a person would recognise as their subject line.
 pub fn message_file_name(subject: Option<&str>) -> String {
+    format!("{}.eml", message_file_stem(subject))
+}
+
+/// The same name without its extension: what a message printed into a file is called, where the
+/// system adds the extension of the kind of file it writes.
+pub fn message_file_stem(subject: Option<&str>) -> String {
     let subject = subject.unwrap_or_default();
 
     let kept: String = subject
@@ -155,10 +161,10 @@ pub fn message_file_name(subject: Option<&str>) -> String {
     let stem = stem.trim_matches(|character| character == '.' || character == ' ');
 
     if stem.is_empty() || reserved_on_windows(stem) {
-        return format!("{UNNAMED_MESSAGE}.eml");
+        return UNNAMED_MESSAGE.to_owned();
     }
 
-    format!("{stem}.eml")
+    stem.to_owned()
 }
 
 /// What a name may neither start nor end with: a dot, and a space of any kind.

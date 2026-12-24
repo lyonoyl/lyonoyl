@@ -307,6 +307,25 @@ mod a_message_as_a_file {
     }
 
     #[test]
+    fn a_printed_message_is_called_what_its_saved_file_is_without_the_extension() {
+        for subject in [
+            Some("Re: <urgent> \"quarterly\" report | Q3? *now*"),
+            Some("invoice\u{202e}gpj"),
+            Some("CON"),
+            Some("   "),
+            None,
+        ] {
+            assert_eq!(
+                format!("{}.eml", message_file_stem(subject)),
+                message_file_name(subject),
+                "{subject:?}"
+            );
+        }
+        assert_eq!(message_file_stem(Some("invoice\u{202e}gpj")), "invoicegpj");
+        assert_eq!(message_file_stem(None), UNNAMED_MESSAGE);
+    }
+
+    #[test]
     fn a_message_with_nothing_to_name_it_by_is_still_saveable() {
         assert_eq!(message_file_name(None), "message.eml");
         assert_eq!(message_file_name(Some("")), "message.eml");

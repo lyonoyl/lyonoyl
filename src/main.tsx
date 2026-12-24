@@ -4,6 +4,7 @@ import { Direction } from "radix-ui";
 import App from "./App";
 import { AboutWhenAsked } from "@/app/AboutWhenAsked";
 import { NativeWords } from "@/app/native-words";
+import { PrintKey } from "@/app/PrintKey";
 import { I18nProvider, useI18n } from "@/shared/i18n";
 import { systemLanguages } from "@/shared/ipc/client";
 import "./index.css";
@@ -24,6 +25,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <I18nProvider askTheSystem={systemLanguages}>
       <Directed>
         <NativeWords />
+        <PrintKey />
         <App />
         <AboutWhenAsked />
       </Directed>

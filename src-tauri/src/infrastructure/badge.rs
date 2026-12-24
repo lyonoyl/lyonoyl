@@ -24,9 +24,11 @@ impl Badge for WindowBadge {
     fn show(&self, unread: u32) -> Result<(), BadgeError> {
         use tauri::Manager;
 
-        let Some(window) = self.app.webview_windows().into_values().next() else {
-            // Nothing is open. The badge is drawn on the icon of a window that exists, and this is
-            // the ordinary state while the application is starting or after the last one closes.
+        // The main window's, by name: a window a message is printed from is never shown, and has
+        // no icon to draw on.
+        let Some(window) = self.app.get_webview_window("main") else {
+            // Not open. The badge is drawn on the icon of a window that exists, and this is the
+            // ordinary state while the application is starting or after the window closes.
             return Ok(());
         };
 

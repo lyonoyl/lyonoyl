@@ -1,5 +1,6 @@
-//! The words of the menu bar: every menu and every item in it, the settings item, the Edit menu's
-//! own Undo, the View menu's Only Unread Messages and the Message menu among them.
+//! The words of the menu bar: every menu and every item in it, the settings item, the File menu's
+//! Print, the Edit menu's own Undo, the View menu's Only Unread Messages and the Message menu among
+//! them.
 //!
 //! The window hands its words over when it starts and whenever the language changes, and the menu
 //! bar is made again in them: the core writes no words for a person, so until the window has spoken
@@ -15,7 +16,7 @@ use crate::infrastructure::menu_bar::{MenuWords, MessageOffered, Place};
 
 pub use crate::infrastructure::menu_bar::{
     ABOUT, ARCHIVE, DELETE_FOR_GOOD, MARK_READ, MARK_UNREAD, MOVE_INTO, MOVE_TO_TRASH, ONLY_UNREAD,
-    SETTINGS, UNDO,
+    PRINT, SETTINGS, UNDO,
 };
 
 /// The event the window hears when the settings item is chosen.
@@ -26,6 +27,9 @@ pub const OPEN_ABOUT: &str = "about:open";
 /// The event the window hears when Undo is chosen: with the pointer, or by the key wherever the
 /// window has left the key to the menu.
 pub const UNDO_ASKED: &str = "undo:asked";
+
+/// The event the window hears when Print is chosen.
+pub const PRINT_ASKED: &str = "print:asked";
 
 /// The event the window hears when an item of the Message menu is chosen, with which one.
 pub const MESSAGE_ASKED: &str = "message:asked";
@@ -88,6 +92,8 @@ pub struct MenuWordsDto {
     pub hide_others: String,
     pub quit: String,
     pub file: String,
+    /// Print in the File menu.
+    pub print: String,
     /// Close Window in the File menu.
     pub file_close: String,
     pub edit: String,
@@ -159,6 +165,7 @@ fn checked(words: MenuWordsDto) -> Result<MenuWords, CommandError> {
         hide_others: word(&words.hide_others)?,
         quit: word(&words.quit)?,
         file: word(&words.file)?,
+        print: word(&words.print)?,
         file_close: word(&words.file_close)?,
         edit: word(&words.edit)?,
         undo: word(&words.undo)?,
@@ -320,6 +327,31 @@ pub async fn set_menu_only_unread(
     Ok(())
 }
 
+/// Says whether choosing Print does anything now, so that it is greyed out when it would not: with
+/// no message being read, or under a panel.
+#[tauri::command]
+pub async fn set_menu_print_offered(app: AppHandle, offered: bool) -> Result<(), CommandError> {
+    #[cfg(target_os = "macos")]
+    {
+        use crate::infrastructure::menu_bar;
+
+        let (answer, changed) = tokio::sync::oneshot::channel();
+        let menu = app.clone();
+        app.run_on_main_thread(move || {
+            let _ = answer.send(menu_bar::offer_print(&menu, offered));
+        })
+        .map_err(|_| unchanged())?;
+        changed
+            .await
+            .map_err(|_| unchanged())?
+            .map_err(|_| unchanged())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, offered);
+
+    Ok(())
+}
+
 /// Says whether choosing the menu's Undo does anything now, so that it is greyed out when it would
 /// not, as the system's is with nothing to undo.
 #[tauri::command]
@@ -379,6 +411,7 @@ mod tests {
             hide_others: "Hide Others".into(),
             quit: "Quit Lyonoyl Mail".into(),
             file: "File".into(),
+            print: "Print…".into(),
             file_close: "Close Window (File)".into(),
             edit: "Edit".into(),
             undo: "Undo".into(),
@@ -422,6 +455,7 @@ mod tests {
                 hide_others: "Hide Others".into(),
                 quit: "Quit Lyonoyl Mail".into(),
                 file: "File".into(),
+                print: "Print…".into(),
                 file_close: "Close Window (File)".into(),
                 edit: "Edit".into(),
                 undo: "Undo".into(),
@@ -464,7 +498,7 @@ mod tests {
             message_asked(MARK_UNREAD),
             Some(MessageAskedDto::MarkUnread)
         );
-        for other in [UNDO, SETTINGS, "", "message-move-to"] {
+        for other in [UNDO, PRINT, SETTINGS, "", "message-move-to"] {
             assert_eq!(message_asked(other), None, "{other:?}");
         }
     }

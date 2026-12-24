@@ -12,7 +12,9 @@ pub type Answered = Arc<dyn Fn(Pressed) + Send + Sync>;
 /// A button somebody pressed on a notice, with what the notice was about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pressed {
-    /// Put the message the notice named into the trash or the junk.
+    /// Put the message the notice named into the trash or the junk. Pressed only where the system
+    /// draws the notice's buttons and says which was pressed: a built copy on macOS.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     PutAway(OperationTarget, PutInto),
     /// Install the newer version the notice said is out.
     Install,

@@ -28,6 +28,7 @@ export function Keys({ onClose, t }: { onClose: () => void; t: Translator }) {
     { keys: ["r", chordName(named, "R")], what: "keys.answer" },
     { keys: ["a", chordName(named, "R", true)], what: "keys.answerAll" },
     { keys: ["f", chordName(named, "F", true)], what: "keys.forward" },
+    { keys: [chordName(named, "P")], what: "keys.print" },
     { keys: ["/"], what: "keys.search" },
     { keys: ["u"], what: "keys.markRead" },
     { keys: ["↑ ↓"], what: "keys.move" },

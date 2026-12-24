@@ -5,6 +5,10 @@
  */
 export type MenuWordsDto = { settings: string, about: string, services: string, hide: string, hideOthers: string, quit: string, file: string, 
 /**
+ * Print in the File menu.
+ */
+print: string, 
+/**
  * Close Window in the File menu.
  */
 fileClose: string, edit: string, undo: string, redo: string, cut: string, copy: string, paste: string, selectAll: string, view: string, 

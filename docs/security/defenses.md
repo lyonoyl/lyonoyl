@@ -20,7 +20,13 @@ Every defense Lyonoyl Mail has, each beside what holds it: a test that fails wit
 | The project's pages are asked for by name, and every address is the core's, so the window cannot have an address of its own choosing opened through them | `the_window_names_a_page_and_never_an_address` |
 | An address a message names is shown without the characters that turn text around, so one built for them cannot read as somebody else's | `an_address_is_shown_without_the_characters_that_turn_text_around`, `the_address_a_message_came_from_is_shown_without_the_characters_that_turn_text_around` |
 | The From line shows the address a message came from beside the name it gave, each set apart from the other, so a name cannot pass for somebody else's address | `src/features/message-reader/MessageReader.test.tsx` |
-| `unsafe` Rust stands in one file, for one call into AppKit | `scripts/checks/layering.sh` |
+| A message printed is the same sanitized body under the same policy, the page of a window that is never shown, runs no script, goes nowhere, and is granted nothing | `a_page_printed_from_a_held_body_is_served_like_the_body_and_keeps_its_pictures`, `scripts/checks/layering.sh` |
+| The window names the body it prints and never carries it: the core makes the page from the body it holds for the frame, and a body it no longer holds is not printed | `src/features/message-reader/MessageReader.test.tsx`, `a_body_no_longer_held_is_not_printed`, `a_body_no_longer_held_asks_nothing_of_the_dialog` |
+| A printed page offers none of its body's links | `a_printed_page_offers_none_of_the_links_of_its_body`, `only_a_link_this_render_named_loses_its_address` |
+| The lines printed above a message are the page's own: a message's style can neither hide nor change them, nor take the page's margins away | `everything_that_draws_the_heading_is_said_important_in_the_first_layer`, `a_message_that_writes_into_a_layer_it_names_does_not_reach_the_page_s_own`, `the_first_layer_is_named_for_this_page_alone`, `the_heading_comes_before_the_body_and_the_margins_after_it` |
+| A name or an address printed above a message is set apart, so a character that turns text around cannot make it read as somebody else's | `src/features/message-reader/printed.test.ts` |
+| The key for printing never prints the window itself | `src/app/PrintKey.test.tsx` |
+| `unsafe` Rust stands in three files: one call into AppKit for the Dock, and the calls that bring up the system's print dialog on macOS and Windows | `scripts/checks/layering.sh` |
 
 ## The mail is not lost
 
@@ -110,6 +116,7 @@ Every defense Lyonoyl Mail has, each beside what holds it: a test that fails wit
 | --- | --- |
 | A file is saved only through the system's dialog and opened only from a copy the core writes: no path comes from the window | `scripts/checks/layering.sh` |
 | A saved file's name is made rather than taken: every character that reorders text goes, and a name Windows keeps for a device is refused | `every_character_that_reorders_text_is_removed`, `a_name_windows_keeps_for_a_device_is_not_offered` |
+| A printed message is named as its saved file is, so a print job and its PDF lose the same characters | `a_printed_message_is_called_what_its_saved_file_is_without_the_extension`, `the_job_is_called_what_the_message_is_called_as_a_file` |
 | A saved file never keeps a leading dot | `a_space_between_the_dots_does_not_keep_one_of_them` |
 | A saved file carries the mark of a download, on macOS and on Windows | `a_file_saved_out_of_a_message_carries_the_mark_of_a_download`, `a_file_saved_out_of_a_message_carries_the_mark_of_the_internet_on_windows` |
 | A link under the chosen name is replaced, never written through | `a_link_under_the_chosen_name_is_replaced_rather_than_written_through` |
@@ -131,6 +138,7 @@ Every defense Lyonoyl Mail has, each beside what holds it: a test that fails wit
 | --- | --- |
 | A message larger than this build reads is refused before it is parsed | `a_message_larger_than_this_build_reads_is_refused_rather_than_parsed` |
 | A file is taken out of a message, to be saved or opened, within the bounds a body is drawn within, and a message the index measured past them is refused before it is fetched | `a_file_is_taken_out_of_a_message_behind_the_guards_showing_it_passes`, `no_file_is_taken_out_of_a_message_past_what_this_build_reads`, `a_message_measured_past_what_is_read_is_refused_before_a_file_is_taken_out_of_it` |
+| What the window asks to print above a message is bounded: so many lines, each label and each line so long, counted in letters | `a_heading_at_its_bounds_is_printed_and_one_past_them_is_refused`, `bounds_count_letters_and_not_bytes` |
 | Nesting is measured before parsing, and a document deeper than an engine builds is not drawn | `a_document_as_deep_as_an_engine_builds_is_drawn_and_one_level_deeper_is_not` |
 | A message of more than 8,000 elements is shown as text | `a_message_of_tens_of_thousands_of_elements_is_shown_as_text` |
 | A message forwarded in its own form is read within the bounds a body is drawn within, and is forwarded as text past them | `markup_past_what_a_body_is_drawn_within_is_not_cut_down` |

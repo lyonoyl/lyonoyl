@@ -5,6 +5,7 @@ import {
   isPlainKey,
   mailChord,
   opensSettings,
+  printsTheMessage,
   selectsEverything,
   somebodyIsTyping,
   takesBack,
@@ -126,6 +127,42 @@ describe("opensSettings", () => {
     // Which is why it is answered before that guard rather than beside it: every other shortcut
     // here is a plain letter, and this one is the only one held with a command key.
     expect(isPlainKey(pressingComma({ metaKey: true }))).toBe(false);
+  });
+});
+
+describe("printsTheMessage", () => {
+  const pressing = (
+    key: string,
+    code: string,
+    { meta = false, ctrl = false, shift = false, alt = false } = {},
+  ) => ({ key, code, metaKey: meta, ctrlKey: ctrl, shiftKey: shift, altKey: alt });
+
+  it("is P held with the key the system uses for a command, Cmd and Ctrl alike", () => {
+    expect(printsTheMessage(pressing("p", "KeyP", { meta: true }))).toBe(true);
+    expect(printsTheMessage(pressing("p", "KeyP", { ctrl: true }))).toBe(true);
+  });
+
+  it("is not a P somebody typed, nor P with Shift, Option or Alt", () => {
+    expect(printsTheMessage(pressing("p", "KeyP"))).toBe(false);
+    expect(printsTheMessage(pressing("P", "KeyP", { meta: true, shift: true }))).toBe(false);
+    expect(printsTheMessage(pressing("p", "KeyP", { ctrl: true, alt: true }))).toBe(false);
+  });
+
+  it("is whichever key says P where the keyboard writes Latin letters", () => {
+    // Dvorak has P where an American keyboard has R, which answers a message.
+    expect(printsTheMessage(pressing("p", "KeyR", { meta: true }))).toBe(true);
+    expect(printsTheMessage(pressing("l", "KeyP", { meta: true }))).toBe(false);
+  });
+
+  it("is the key in P's place where the keyboard writes another script", () => {
+    expect(printsTheMessage(pressing("з", "KeyP", { meta: true }))).toBe(true);
+    expect(printsTheMessage(pressing("щ", "KeyO", { ctrl: true }))).toBe(false);
+  });
+
+  it("is not any other chord the window answers", () => {
+    expect(printsTheMessage(pressing("z", "KeyZ", { meta: true }))).toBe(false);
+    expect(printsTheMessage(pressing(",", "Comma", { meta: true }))).toBe(false);
+    expect(mailChord(pressing("p", "KeyP", { meta: true }))).toBeNull();
   });
 });
 

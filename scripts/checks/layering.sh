@@ -730,15 +730,30 @@ fi
 while IFS= read -r hit; do
   violation "forbidden permanently: a script injected into every frame -> $hit"
 done < <(grep -rn 'all_frames' src-tauri/src 2>/dev/null)
-# The one call the compiler cannot check. AppKit changes the Dock's picture only through a call Rust
-# marks `unsafe`, and one file holds it; `unsafe` as Rust spells it — a block, a function, an
+# The calls the compiler cannot check. AppKit changes the Dock's picture, and brings the system's
+# print sheet down, only through calls Rust marks `unsafe`, and WebView2 opens the system's print
+# dialog the same way; three files hold them. `unsafe` as Rust spells it — a block, a function, an
 # implementation, a trait, an `extern`, an attribute, or the lint allowing any of them — is refused
 # in every other Rust file. A word inside a string, like a content policy's 'unsafe-inline', is not.
 while IFS= read -r hit; do
-  violation "unsafe outside the Dock's picture -> $hit"
+  violation "unsafe outside the Dock's picture and the system's print dialog -> $hit"
 done < <(grep -rnE '\bunsafe[[:space:]]*(\{|fn[[:space:]]|impl[[:space:]<]|trait[[:space:]]|extern[[:space:]]|\()|unsafe_code' \
   --include='*.rs' src-tauri/src crates 2>/dev/null |
-  grep -v '^src-tauri/src/infrastructure/app_icon/dock\.rs:')
+  grep -v -E '^src-tauri/src/infrastructure/(app_icon/dock|printing/macos|printing/windows)\.rs:')
+# The window a message is printed from. Its page is the sanitized body rather than a frame around
+# it, so what the frame's attribute does, the policy's own `sandbox` does there, and the window
+# adds the rest: JavaScript turned off in its web view, and nowhere to go but the page itself. No
+# capability reaches it, since the one there is names the main window alone.
+printing=src-tauri/src/infrastructure/printing/mod.rs
+if [ -f "$printing" ]; then
+  grep -q '\.disable_javascript()' "$printing" ||
+    violation "the window a message is printed from runs script -> $printing"
+  grep -q '\.on_navigation(' "$printing" ||
+    violation "the window a message is printed from can go elsewhere -> $printing"
+fi
+while IFS= read -r hit; do
+  violation "a capability reaching a window other than the main one -> $hit"
+done < <(grep -rnE '"(windows|webviews)"' src-tauri/capabilities 2>/dev/null | grep -v '"windows": \["main"\]')
 # The frame a message is shown in. There is exactly one in this application, its attributes are
 # fixed in the markup, and a test asserts them — so the thing to guard is not the spelling of an
 # attribute but the appearance of a second frame, or of the words that would weaken the one there

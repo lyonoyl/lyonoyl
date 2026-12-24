@@ -173,7 +173,7 @@ The kitten on one of nine backgrounds, chosen on the last step of the onboarding
 
 | Platform | How | Status |
 | --- | --- | --- |
-| macOS | `setApplicationIconImage` on the shared `NSApplication`, on the main thread—the one `unsafe` call in the code | **verified** |
+| macOS | `setApplicationIconImage` on the shared `NSApplication`, on the main thread | **verified** |
 | Windows | **not offered**: the taskbar button keeps the program's own picture whatever the window wears, since `set_icon` changes only the small one in the window's corner | **verified** |
 | Linux | **not offered**: a desktop shows the picture of the application's desktop entry wherever it finds one, rather than its window's | reasoned |
 
@@ -272,6 +272,26 @@ Saving a message hands it to the system's own panel, and the three systems disag
 **Only from the main thread** is not a preference. AppKit draws a panel on the main thread alone: the dialog library hops there itself while the application runs and panics where it does not, and the other two systems are forgiving by accident rather than by design. So the panel is raised on the thread the event loop runs on, and the command that wants an answer waits on a blocking thread. Which leaves one way to hang the application—asking from the event loop's own thread, so that it waits for itself—and that thread's identity is recorded at startup, where it is known, and compared before anything is raised.
 
 **Linux takes the portal rather than the toolkit.** The library offers a GTK backend as well, and this process already runs a GTK event loop of its own; a second one nested inside it is a class of problem worth not having. The portal is a separate process reached over D-Bus, so there is no toolkit reentrancy at all. The cost is a runtime dependency: a Linux package pulls in a portal backend, and Zenity, which is what the library falls back to when a portal is not there.
+
+## Printing a message
+
+A message is printed from a window of its own that is never shown. Its page is the message as the core holds it for the reader, under the lines the reader shows above it, and each system's own dialog prints it, on paper or into a PDF.
+
+| Platform | The dialog | How it is raised | Status |
+| --- | --- | --- | --- |
+| macOS | the print sheet, over the main window | `NSPrintOperation` from the page's `WKWebView`, run modal for the main window | **verified**—the sheet came up over the main window with the message on its pages, and saved them as a PDF |
+| Windows | the system's print dialog | WebView2's `ShowPrintUI`, asked for the system's dialog | reasoned—built, and its tests run, on Windows 11 for arm64 |
+| Linux | GTK's print dialog, over the main window | WebKitGTK's `PrintOperation`, run as a dialog | reasoned—built, and its tests run, on Ubuntu 24.04 for arm64 |
+
+**The window goes when the printing does, where the system says when that is.** On macOS the operation is let go once the job is handed over or the sheet is cancelled, and on Linux the operation says it finished or failed, so the window closes then. WebView2 says nothing once its dialog closes, so on Windows the window stays hidden until the next message is printed or the main window closes.
+
+**One message at a time on macOS.** A sheet belongs to its window until it goes, so while one is up or its job is being drawn, printing another is refused as busy. On the other two, printing another puts the first window away.
+
+**The preview on macOS is placed by the settings it is handed.** WebKit places the pages of the sheet's preview by the margins of the settings it prints with, and the pages it prints by the page's own `@page` rule, so each print is handed settings of its own carrying the page's margin. Handed the system's, the preview draws every page too high and cuts the subject off the first.
+
+**A large picture set as a background can stand empty in the macOS preview.** A page in a window that is never shown has every picture off screen, and WebKit decodes a large picture off screen while it goes on drawing without it. A picture in the message's markup is marked to be decoded first, so the preview holds it; one a message's style sets as a background carries no such mark, and the preview can show its place empty, though the pages printed hold it.
+
+**Ctrl+P never reaches WebView2 on Windows.** WebView2 prints the page that holds the focus when Ctrl+P reaches it, and in the main window that page is the application itself, so the window keeps the key from it everywhere and prints the message being read instead, where there is one.
 
 ## Logging out
 

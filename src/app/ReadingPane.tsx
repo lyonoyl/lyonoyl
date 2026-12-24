@@ -8,10 +8,12 @@ import { LEAVING_MS } from "@/features/message-list/rows";
 import { MessageReader } from "@/features/message-reader/MessageReader";
 import { SentHereReader } from "@/features/message-reader/SentHereReader";
 import { WhatChanged } from "@/features/updates/WhatChanged";
+import { onPrintAsked, setMenuPrintOffered } from "@/shared/ipc/client";
 import type { FolderIdDto } from "@/shared/ipc/generated/FolderIdDto";
 import type { SentHereDto } from "@/shared/ipc/generated/SentHereDto";
 import type { ShowPicturesDto } from "@/shared/ipc/generated/ShowPicturesDto";
 import type { WhatChangedDto } from "@/shared/ipc/generated/WhatChangedDto";
+import { printsTheMessage } from "@/shared/ui/keys";
 
 /**
  * The place a message is read in, and the message leaving it.
@@ -28,6 +30,9 @@ import type { WhatChangedDto } from "@/shared/ipc/generated/WhatChangedDto";
  *
  * While several messages are selected in the list, nothing is read: what can be done to all of
  * them stands here instead, over what changed as well.
+ *
+ * The message read here is the one printed, by the key every application prints with and by the
+ * menu bar's Print, while its body is drawn and nothing covers the window.
  */
 export function ReadingPane({
   sentHere,
@@ -47,6 +52,7 @@ export function ReadingPane({
   changed,
   onChangesSeen,
   choice,
+  covered,
 }: {
   /** A message sent from this device, shown in the reader's place before it is read back. */
   sentHere: SentHereDto | null;
@@ -73,8 +79,15 @@ export function ReadingPane({
   onChangesSeen: () => void;
   /** Several messages selected in the list, while they are. */
   choice: Choice | null;
+  /** Whether a panel covers the window, under which nothing is printed. */
+  covered: boolean;
 }) {
   const key = useRef(0);
+  /** Bumped when somebody asks for the message being read on paper. */
+  const [printAsked, setPrintAsked] = useState(0);
+  /** Whether the reader on screen holds a message a page can be printed from. */
+  const [printable, setPrintable] = useState(false);
+  const printOffered = printable && !covered;
   const [leaving, setLeaving] = useState<{
     key: number;
     messageId: string;
@@ -87,6 +100,8 @@ export function ReadingPane({
     askedAll: number;
     /** What it was asked to throw away when it left, for the same reason. */
     askedAway: number;
+    /** What it was asked to print when it left, for the same reason. */
+    askedPrint: number;
   } | null>(null);
   /**
    * The filing last weighed, so a window drawn again over the same one does not weigh it twice.
@@ -114,11 +129,58 @@ export function ReadingPane({
       askedOn: forwardAsked,
       askedAll: answerAllAsked,
       askedAway: throwAwayAsked,
+      askedPrint: printAsked,
     });
     key.current += 1;
     // Only a filing is weighed; what is open and what was asked are read as they stand then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filed]);
+
+  // The key, wherever the window has a message to print and nothing covers it, the field with the
+  // focus included: it prints the message, as in every mail application. Pressed again while it
+  // is held down, it asks nothing more.
+  useEffect(() => {
+    if (!printOffered) return;
+
+    const press = (event: KeyboardEvent) => {
+      if (!printsTheMessage(event)) return;
+      event.preventDefault();
+      if (!event.repeat) setPrintAsked((asked) => asked + 1);
+    };
+    window.addEventListener("keydown", press);
+    return () => window.removeEventListener("keydown", press);
+  }, [printOffered]);
+
+  // The menu bar's Print, offered while the key is, and heard while it is offered.
+  useEffect(() => {
+    let stopListening: (() => void) | null = null;
+    let listening = true;
+
+    void setMenuPrintOffered(printOffered).catch(() => {
+      /* Not told, the item keeps what it last showed until the next change. */
+    });
+    if (printOffered) {
+      void onPrintAsked(() => setPrintAsked((asked) => asked + 1))
+        .then((stop) => {
+          if (listening) stopListening = stop;
+          else stop();
+        })
+        .catch(() => {
+          /* Without the listener the item does nothing; the key and the button still print. */
+        });
+    }
+
+    return () => {
+      listening = false;
+      stopListening?.();
+    };
+  }, [printOffered]);
+  useEffect(
+    () => () => {
+      void setMenuPrintOffered(false).catch(() => {});
+    },
+    [],
+  );
 
   // Gone once it has slid out, at the moment its row in the list has.
   useEffect(() => {
@@ -168,6 +230,7 @@ export function ReadingPane({
                   askedToAnswerAll={leaving.askedAll}
                   askedToForward={leaving.askedOn}
                   askedToThrowAway={leaving.askedAway}
+                  askedToPrint={leaving.askedPrint}
                   onFiled={() => {}}
                   nothingToChoose={false}
                   showPictures={showPictures}
@@ -197,6 +260,8 @@ export function ReadingPane({
               onWrite={onWrite}
               askedToForward={forwardAsked}
               askedToThrowAway={throwAwayAsked}
+              askedToPrint={printAsked}
+              onPrintable={setPrintable}
               onFiled={onFiled}
               nothingToChoose={nothingToChoose}
               showPictures={showPictures}

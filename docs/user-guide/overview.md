@@ -53,6 +53,7 @@ Select a message in the list to read it. The reader offers **Reply**, **Reply to
 - **The sender's address is shown.** **From** shows the address a message came from beside the name it gave, so a name cannot pass for somebody else's address.
 - **With more than one mailbox, each message says which one it is in.** The reader shows the mailbox's address on the **Mailbox** line. In a list with mail from more than one mailbox—**All inboxes**, a group, or a search—each message shows that address on the last line of its row, lined up with the date above it. A **Compact** list shows it just before the date, but only when the list is wide enough. The **To** line cannot be relied on for this, since the sender writes it.
 - **Email links and addresses open a new message.** Clicking an email link in a message opens a new message filled in as the link asks, and clicking an address under **From**, **To**, or **Copy to** opens one to that address—each from the mailbox the message is in, or, if that one cannot send, the first you connected that can. Nothing is sent until you press **Send**.
+- **Print** opens your system's print dialog, where you can also save the message as a PDF. The page carries the subject, **From**, **To**, **Copy to**, and **Received** above the message, and its links print as text that leads nowhere.
 - **Files are listed under Files**, by their real name and size. **Save…** puts a file where you choose through the system's dialog. **Open** is offered only for a PDF or a picture, judged by what the file is rather than what it is called, and shows a read-only copy in the application your system uses for it.
 
 ## Find mail
@@ -93,6 +94,7 @@ A signature belongs to a mailbox: set it with **Add signature…** in the compos
 | `r` or `⌘R` | `r` or `Ctrl+R` | Reply to the message being read |
 | `a` or `⇧⌘R` | `a` or `Ctrl+Shift+R` | Reply to everybody on the message being read |
 | `f` or `⇧⌘F` | `f` or `Ctrl+Shift+F` | Forward the message being read |
+| `⌘P` | `Ctrl+P` | Print the message being read |
 | `/` | `/` | Search |
 | `u` | `u` | Mark read or unread |
 | `↑` `↓` | `↑` `↓` | Move through the list |

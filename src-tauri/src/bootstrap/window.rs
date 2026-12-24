@@ -286,6 +286,19 @@ pub fn wear_the_chosen_icon(app: &tauri::AppHandle) {
     });
 }
 
+/// Closes the windows messages are printed from once the main window is gone. One left standing
+/// would keep the application running after the window has closed, with nothing on the screen to
+/// quit it from.
+pub fn put_away_printing_with(window: &WebviewWindow) {
+    let app = window.app_handle().clone();
+
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            crate::infrastructure::printing::put_away(&app);
+        }
+    });
+}
+
 /// Persists geometry as the user moves and resizes the window.
 pub fn persist_on_change(window: &WebviewWindow) {
     let handle = window.clone();

@@ -23,6 +23,9 @@ pub const ABOUT: &str = "about";
 /// What the application's own Undo is known by when it is chosen.
 pub const UNDO: &str = "undo";
 
+/// Print in the File menu, which prints the message being read.
+pub const PRINT: &str = "print";
+
 /// What the View menu's Only Unread Messages is known by when it is chosen.
 pub const ONLY_UNREAD: &str = "view-only-unread";
 
@@ -141,6 +144,12 @@ fn places_of<R: Runtime>(
 #[cfg(target_os = "macos")]
 static OFFERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
+/// Whether choosing Print does anything now, as the window last said: while a message is being
+/// read and nothing covers it. Kept for the reason `OFFERED` is, and greyed until the window says
+/// otherwise, since until then nothing is being read.
+#[cfg(target_os = "macos")]
+static PRINT_OFFERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Whether the list shows only unread mail, as the window last said: what Only Unread Messages is
 /// checked by, kept for the reason `OFFERED` is. The window starts showing all of it.
 #[cfg(target_os = "macos")]
@@ -167,6 +176,7 @@ pub struct MenuWords {
     pub hide_others: String,
     pub quit: String,
     pub file: String,
+    pub print: String,
     pub file_close: String,
     pub edit: String,
     pub undo: String,
@@ -242,14 +252,22 @@ pub fn name_the_menu_bar<R: Runtime>(app: &AppHandle<R>, words: &MenuWords) -> t
             &PredefinedMenuItem::quit(app, Some(&words.quit))?,
         ],
     )?;
+    // Print, where every application on this system keeps it, with the key every one gives it. The
+    // window takes the key itself wherever it reads a message, so this is the pointer's way; the
+    // system's dialog comes from what the window asks.
+    let print = MenuItemBuilder::with_id(PRINT, &words.print)
+        .accelerator("CmdOrCtrl+P")
+        .enabled(PRINT_OFFERED.load(std::sync::atomic::Ordering::Relaxed))
+        .build(app)?;
     let file = Submenu::with_items(
         app,
         &words.file,
         true,
-        &[&PredefinedMenuItem::close_window(
-            app,
-            Some(&words.file_close),
-        )?],
+        &[
+            &print,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::close_window(app, Some(&words.file_close))?,
+        ],
     )?;
     let edit = Submenu::with_items(
         app,
@@ -383,6 +401,36 @@ pub fn offer_undo<R: Runtime>(app: &AppHandle<R>, offered: bool) -> tauri::Resul
     }
 
     // Not in the menu: not named yet, or a system panel is up. It is made with this when it is.
+    Ok(())
+}
+
+/// Greys Print out, or offers it again, as the window says choosing it would or would not do
+/// anything.
+#[cfg(target_os = "macos")]
+pub fn offer_print<R: Runtime>(app: &AppHandle<R>, offered: bool) -> tauri::Result<()> {
+    use tauri::menu::MenuItemKind;
+
+    PRINT_OFFERED.store(offered, std::sync::atomic::Ordering::Relaxed);
+
+    let Some(menu) = app.menu() else {
+        return Ok(());
+    };
+
+    for submenu in menu.items()? {
+        let MenuItemKind::Submenu(submenu) = submenu else {
+            continue;
+        };
+
+        for item in submenu.items()? {
+            if let MenuItemKind::MenuItem(own) = item {
+                if own.id() == PRINT {
+                    return own.set_enabled(offered);
+                }
+            }
+        }
+    }
+
+    // Not in the menu: not named yet. It is made with this when it is.
     Ok(())
 }
 

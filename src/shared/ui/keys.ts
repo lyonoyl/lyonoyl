@@ -124,6 +124,29 @@ export function takesBack(event: {
 }
 
 /**
+ * Whether this keystroke asks for the message being read on paper: `Cmd+P` on macOS and `Ctrl+P` on
+ * Windows and Linux, the key every application on each of them prints with. Not with Shift, Option
+ * or Alt. Read by the letter where the layout writes Latin letters and by the key's place where it
+ * does not, as `takesBack` reads Z.
+ */
+export function printsTheMessage(event: {
+  key: string;
+  code: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+}): boolean {
+  if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) {
+    return false;
+  }
+
+  return /^[a-z]$/i.test(event.key)
+    ? event.key.toLowerCase() === "p"
+    : event.code === "KeyP";
+}
+
+/**
  * Whether this keystroke selects everything there is: `Cmd+A` on macOS and `Ctrl+A` on Windows and
  * Linux, read by the letter where the layout writes Latin letters and by the key's place where it
  * does not, as `takesBack` reads Z.
