@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 #
-# Makes the disk image again until its window is what `src-tauri/tauri.conf.json` asks for.
+# Makes the disk image again until its window is what `src-tauri/tauri.conf.json` asks for, and
+# writes the layout of that window again with nothing of the Mac it was laid out on.
 #
 #     made_with_its_window <where the build bundles> <the build, as a command and its arguments>
+#     laid_out_again <the image>
 #
 # Sourced by `scripts/release/macos.sh`, after `scripts/lib/progress.sh`; the trap on EXIT it puts back
 # is the release's own, `progress_end $?`. Runs the build, finds the image it made, and has
@@ -16,6 +18,12 @@
 #
 # Sets `image` to the image made. A build that fails stops the run as it would without this, and so
 # does one that makes no image.
+#
+# `laid_out_again` writes the window's layout in the image again, as `scripts/release/image-window.mjs`
+# says, and reads it back. The image is made writable for that and attached out of Finder's sight,
+# so that Finder writes nothing into it while it is open, and then compressed again as the bundler
+# compresses it. That makes the image's file anew, without the signature Tauri gave it, so it is
+# signed again as Tauri signs it, with the identity the release loaded.
 
 # Builds in all before an image without its window stops the release.
 image_tries=3
@@ -42,8 +50,11 @@ made_with_its_window() {
     fi
 
     # The trap lets go of the image and its mount point whatever ends the run while it is attached.
+    # Each of its steps may fail and the next is still taken: under `set -e` a trap stops at the
+    # first command that fails, and `hdiutil detach` fails wherever nothing is attached, as when the
+    # attach itself failed.
     image_window_at=$(mktemp -d)
-    trap 'progress_end $?; hdiutil detach -quiet "$image_window_at" 2>/dev/null; rmdir "$image_window_at" 2>/dev/null' EXIT
+    trap 'progress_end $?; hdiutil detach -quiet "$image_window_at" 2>/dev/null || true; rmdir "$image_window_at" 2>/dev/null || true' EXIT
     if ! hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$image_window_at" "$image" >/dev/null; then
       printf '\033[31m%s\033[0m\n' "The disk image the build made could not be attached to read its window." >&2
       return 1
@@ -66,4 +77,40 @@ made_with_its_window() {
     rm -f "$image"
     echo "So the disk image is made again: build $((try + 1)) of $image_tries."
   done
+}
+
+laid_out_again() {
+  local made=$1 written
+  # The trap lets go of the image and removes what was made of it whatever ends the run halfway,
+  # each step taken whether the one before it failed, as in made_with_its_window.
+  image_layout_work=$(mktemp -d)
+  trap 'progress_end $?; hdiutil detach -quiet "$image_layout_work/at" 2>/dev/null || true; rm -rf "$image_layout_work" || true' EXIT
+  if ! hdiutil convert -quiet "$made" -format UDRW -o "$image_layout_work/writable.dmg"; then
+    printf '\033[31m%s\033[0m\n' "The disk image could not be made writable to write its window's layout again." >&2
+    return 1
+  fi
+  mkdir "$image_layout_work/at"
+  if ! hdiutil attach -readwrite -nobrowse -noautoopen -mountpoint "$image_layout_work/at" "$image_layout_work/writable.dmg" >/dev/null; then
+    printf '\033[31m%s\033[0m\n' "The disk image could not be attached to write its window's layout again." >&2
+    return 1
+  fi
+  written=0
+  node "$image_window_reader" --again "$image_layout_work/at" || written=$?
+  if ! hdiutil detach "$image_layout_work/at" >/dev/null; then
+    printf '\033[31m%s\033[0m\n' "The disk image whose layout was written again could not be let go of." >&2
+    return 1
+  fi
+  # The reader has said why.
+  if [ "$written" -ne 0 ]; then return 1; fi
+  if ! hdiutil convert -quiet "$image_layout_work/writable.dmg" -format UDZO -imagekey zlib-level=9 -o "$image_layout_work/image.dmg"; then
+    printf '\033[31m%s\033[0m\n' "The disk image could not be compressed again once its layout was written." >&2
+    return 1
+  fi
+  mv -f "$image_layout_work/image.dmg" "$made"
+  if ! codesign --force --sign "$APPLE_SIGNING_IDENTITY" --timestamp "$made"; then
+    printf '\033[31m%s\033[0m\n' "The disk image could not be signed again once its layout was written." >&2
+    return 1
+  fi
+  rm -rf "$image_layout_work"
+  trap 'progress_end $?' EXIT
 }

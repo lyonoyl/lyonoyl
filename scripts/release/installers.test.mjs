@@ -28,7 +28,6 @@ import {
   sumsOf,
   SYSTEMS,
   tarFile,
-  timesCarried,
   versionFolders,
   versionIn,
 } from "./installers.mjs";
@@ -404,22 +403,6 @@ describe("what a made file is asked", () => {
       expect(`${stem.replace("$label", processor)}.dmg`).toBe(KINDS.dmg.named(processor));
       expect(`${stem.replace("$label", processor)}.app.tar.gz`).toBe(`${prefix}${processor}${suffix}`);
     }
-  });
-});
-
-describe("the directory a program was built in", () => {
-  const home = "X:\\work\\account";
-
-  it("is found however the program writes it: either slash, doubled, in any letter case, or in UTF-16", () => {
-    for (const written of ["X:\\work\\account\\src", "x:/work/account/src", "X:\\\\work\\\\account", "X:\\WORK\\Account"]) {
-      expect([written, timesCarried(Buffer.from(`before ${written} after`, "latin1"), home)]).toEqual([written, 1]);
-    }
-    expect(timesCarried(Buffer.from("X:\\work\\account\\src", "utf16le"), home)).toBe(1);
-  });
-
-  it("is counted once wherever it stands, and not at all where it is absent", () => {
-    expect(timesCarried(Buffer.from("/work/account/a /work/account/b /lyonoyl/src", "latin1"), "/work/account")).toBe(2);
-    expect(timesCarried(Buffer.from("/cargo/registry /lyonoyl/src", "latin1"), "/work/account")).toBe(0);
   });
 });
 

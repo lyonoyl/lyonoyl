@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { askedFor, CONFIGURATION, namedBy, plistOf, recordsOf, whatIsMissing, windowAt } from "./image-window.mjs";
+import { aliasOnTheVolume, askedFor, CONFIGURATION, layoutAgain, layoutFileOf, namedBy, plistOf, recordsOf, whatIsMissing, windowAt } from "./image-window.mjs";
 
 const PROGRESS = resolve("scripts/lib/progress.sh");
 const IMAGE_WINDOW = resolve("scripts/release/image-window.sh");
@@ -91,34 +91,43 @@ function plist(top) {
   return Buffer.concat([Buffer.from("bplist00", "latin1"), ...objects, table, trailer(2, 1, objects.length, at)]);
 }
 
+/** A tagged part of an alias: its tag, its length, and its bytes, padded to an even count. */
+function part(tag, body) {
+  const head = Buffer.alloc(4);
+  head.writeUInt16BE(tag, 0);
+  head.writeUInt16BE(body.length, 2);
+  return Buffer.concat([head, body, Buffer.alloc(body.length % 2)]);
+}
+
+/** The tags of an alias's parts, in the order they stand. */
+function tagsOf(bytes) {
+  const tags = [];
+  for (let at = 150; bytes.readUInt16BE(at) !== 0xffff; at += 4 + bytes.readUInt16BE(at + 2) + (bytes.readUInt16BE(at + 2) % 2)) tags.push(bytes.readUInt16BE(at));
+  return tags;
+}
+
 /**
  * A Finder alias naming `name`: the 150 bytes before its tagged parts, with the name cut to 31
- * characters fifty in, then the whole name as part 14 unless `whole` is false.
+ * characters fifty in, then the whole name as part 14 unless `whole` is false, then `parts`.
  */
-function alias(name, { whole = true, version = 2 } = {}) {
+function alias(name, { whole = true, version = 2, parts = [] } = {}) {
   const fixed = Buffer.alloc(150);
   fixed.writeUInt16BE(version, 6);
   const cut = name.slice(0, 31);
   fixed[50] = cut.length;
   fixed.write(cut, 51, "latin1");
-  const parts = [];
-  if (whole) {
-    const body = Buffer.concat([Buffer.alloc(2), utf16(name)]);
-    body.writeUInt16BE(name.length, 0);
-    const head = Buffer.alloc(4);
-    head.writeUInt16BE(14, 0);
-    head.writeUInt16BE(body.length, 2);
-    parts.push(head, body);
-  }
-  const bytes = Buffer.concat([fixed, ...parts, Buffer.from("ffff0000", "hex")]);
+  const named = Buffer.concat([Buffer.alloc(2), utf16(name)]);
+  named.writeUInt16BE(name.length, 0);
+  const bytes = Buffer.concat([fixed, ...(whole ? [part(14, named)] : []), ...parts, Buffer.from("ffff0000", "hex")]);
   bytes.writeUInt16BE(bytes.length, 4);
   return bytes;
 }
 
 /** The view options Finder writes for a window with `picture` behind it, or a color where it is null. */
-function viewOptions(picture, { type = picture ? 2 : 0, named = picture } = {}) {
+function viewOptions(picture, { type = picture ? 2 : 0, named = picture, parts = [] } = {}) {
   return plist({
     backgroundColorBlue: real(1),
+    ...(named ? { backgroundImageAlias: alias(named, { parts }) } : {}),
     showIconPreview: true,
     textSize: real(12),
     backgroundType: type,
@@ -127,7 +136,6 @@ function viewOptions(picture, { type = picture ? 2 : 0, named = picture } = {}) 
     arrangeBy: "none",
     iconSize: real(picture ? 128 : 48),
     gridSpacing: real(100),
-    ...(named ? { backgroundImageAlias: alias(named) } : {}),
   });
 }
 
@@ -190,6 +198,68 @@ function layoutFile(records, { split = false, loop = false, levels, directory = 
   nodes.forEach((bytes, index) => bytes.copy(file, 4 + nodeAt(index)));
   return file;
 }
+
+// What Finder writes of the Mac it lays a window out on, as the bundler's image holds it: an alias of
+// the temporary image inside the picture's alias, with its path under the home directory of
+// whoever built it, a part naming a file server's user, a bookmark of the picture beside the alias,
+// and a record of where a file put in the trash came from.
+const BUILDER = "zeta";
+const ON_THE_IMAGE = [
+  part(0, Buffer.from("\x0b.background", "latin1")),
+  part(18, Buffer.from(`/.background/${ASKED.background}`, "latin1")),
+  part(19, Buffer.from("/Volumes/dmg.000000", "latin1")),
+];
+const OF_THE_MAC = [
+  part(20, Buffer.from(`:Users:${BUILDER}:work:rw.0.dmg Users/${BUILDER}/work/rw.0.dmg`, "latin1")),
+  part(21, Buffer.from([0, 12])),
+  part(5, Buffer.from(BUILDER, "latin1")),
+];
+
+/** The records of a window as Finder leaves it on the bundler's image, `options` for its view options. */
+function asFinderLeavesIt({ options = viewOptions(ASKED.background, { parts: [...ON_THE_IMAGE, ...OF_THE_MAC] }) } = {}) {
+  const trash = `Users/${BUILDER}/.Trash`;
+  return [
+    blob(".", "bwsp", plist({ ShowToolbar: false, WindowBounds: "{{100, 100}, {660, 400}}" })),
+    blob(".", "icvp", options),
+    blob(".", "pBB0", Buffer.from(`the rest of the bookmark, ${BUILDER}'s disk 00000000-0000-4000-8000-000000000002`, "latin1")),
+    blob(".", "pBBk", Buffer.from(`book Users ${BUILDER} work rw.0.dmg ${BUILDER} 501`, "latin1")),
+    record(".", "vSrn", "long", u32(1)),
+    place(".background", { x: 10, y: 10 }),
+    place(LINK, ASKED.places[LINK]),
+    place(APP, ASKED.places[APP]),
+    record(APP, "ptbL", "ustr", Buffer.concat([u32(trash.length), utf16(trash)])),
+  ];
+}
+
+/** Every block a layout file's allocator lists, the ones it gave out and the ones it holds free, with the header's own. */
+function blocksOf(file) {
+  const u32At = (offset) => file.readUInt32BE(offset);
+  const allocator = u32At(8) + 4;
+  const count = u32At(allocator);
+  const given = Array.from({ length: count }, (_, index) => u32At(allocator + 8 + 4 * index)).map((address) => ({ at: address & ~0x1f, size: 2 ** (address & 0x1f) }));
+  // Past the addresses, the directory: how many names, then each as a length, its letters, and its block.
+  let at = allocator + 8 + 4 * 256;
+  const names = u32At(at);
+  at += 4;
+  for (let name = 0; name < names; name += 1) at += 1 + file[at] + 4;
+  const free = [];
+  for (let power = 0; power < 32; power += 1) {
+    const listed = u32At(at);
+    at += 4;
+    for (let index = 0; index < listed; index += 1) free.push({ at: u32At(at + 4 * index), size: 2 ** power });
+    at += 4 * listed;
+  }
+  return [{ at: 0, size: 32 }, ...given, ...free].sort((a, b) => a.at - b.at);
+}
+
+/** Whether `bytes` hold `word` in any letter case, in one byte a letter or in UTF-16 either way round. */
+function holds(bytes, word) {
+  const text = bytes.toString("latin1").toLowerCase();
+  return [Buffer.from(word, "latin1"), Buffer.from(word, "utf16le"), Buffer.from(word, "utf16le").swap16()].some((form) => text.includes(form.toString("latin1").toLowerCase()));
+}
+
+/** `object` without `key`. */
+const without = (object, key) => Object.fromEntries(Object.entries(object).filter(([name]) => name !== key));
 
 /** An image's volume as the bundler leaves it: the picture in `.background`, and `layout` as Finder's layout of the window. */
 function volume({ layout = layoutFile(laidOut()), picture = ASKED.background } = {}) {
@@ -342,6 +412,91 @@ describe("refusing a layout that cannot be read", () => {
   });
 });
 
+describe("the layout written again", () => {
+  it("keeps the records that make the window, in the order they stood, and no other", () => {
+    const written = recordsOf(layoutAgain(layoutFile(asFinderLeavesIt())));
+
+    expect(written.map(({ name, code }) => `${name}:${code}`)).toEqual([".:bwsp", ".:icvp", ".:vSrn", ".background:Iloc", `${LINK}:Iloc`, `${APP}:Iloc`]);
+  });
+
+  it("keeps the parts of the picture's alias that find it on the image, in their order, and says its new length", () => {
+    const options = plistOf(recordsOf(layoutAgain(layoutFile(asFinderLeavesIt()))).find(({ code }) => code === "icvp").value);
+    const kept = options.backgroundImageAlias;
+
+    expect([tagsOf(kept), kept.readUInt16BE(4), kept.length, namedBy(kept)]).toEqual([[14, 0, 18, 19], kept.length, kept.length, ASKED.background]);
+  });
+
+  it("leaves nothing of what it drops anywhere in the file", () => {
+    const before = layoutFile(asFinderLeavesIt());
+
+    expect([holds(before, BUILDER), holds(layoutAgain(before), BUILDER)]).toEqual([true, false]);
+  });
+
+  it("keeps every other value of the view options as Finder wrote it, the number kept in sixteen bytes among them", () => {
+    const before = plistOf(viewOptions(ASKED.background, { parts: [...ON_THE_IMAGE, ...OF_THE_MAC] }));
+    const icvp = recordsOf(layoutAgain(layoutFile(asFinderLeavesIt()))).find(({ code }) => code === "icvp").value;
+
+    expect([without(plistOf(icvp), "backgroundImageAlias"), icvp.includes(Buffer.from([0x14]))]).toEqual([without(before, "backgroundImageAlias"), true]);
+  });
+
+  it("is read back as the window Finder laid out", () => {
+    const root = volume({ layout: layoutAgain(layoutFile(asFinderLeavesIt())) });
+
+    expect([windowAt(root), whatIsMissing(windowAt(root), ASKED, root)]).toEqual([
+      { background: ASKED.background, places: { ".background": { x: 10, y: 10 }, [LINK]: ASKED.places[LINK], [APP]: ASKED.places[APP] } },
+      [],
+    ]);
+  });
+
+  it("writes the view options of a window with no picture as they were", () => {
+    const options = viewOptions(null);
+
+    expect(recordsOf(layoutAgain(layoutFile(laidOut({ options })))).find(({ code }) => code === "icvp").value).toEqual(options);
+  });
+
+  it("writes again what it wrote, byte for byte", () => {
+    const once = layoutAgain(layoutFile(asFinderLeavesIt()));
+
+    expect(layoutAgain(once).equals(once)).toBe(true);
+  });
+
+  it("reads a tree of a root and two leaves, and writes one leaf", () => {
+    const written = layoutAgain(layoutFile(asFinderLeavesIt(), { split: true }));
+
+    expect([recordsOf(written).length, written.length]).toEqual([6, 4 + 0x2000]);
+  });
+
+  it("lists every stretch of the file as given out or free, once, each where its size puts it", () => {
+    const blocks = blocksOf(layoutFileOf(recordsOf(layoutFile(laidOut()))));
+    const gaps = blocks.map((block, index) => block.at - (index === 0 ? 0 : blocks[index - 1].at + blocks[index - 1].size));
+    const last = blocks.at(-1);
+
+    expect([[...new Set(gaps)], last.at + last.size, blocks.every((block) => block.at % block.size === 0)]).toEqual([[0], 2 ** 31, true]);
+  });
+
+  it("refuses records that do not fit one page", () => {
+    const many = Array.from({ length: 120 }, (_, index) => ({ name: `icon ${index}`, code: "Iloc", kind: "blob", value: Buffer.alloc(16) }));
+
+    expect(() => layoutFileOf(many)).toThrow("do not fit one page");
+  });
+
+  it("refuses an alias of a version it does not write again", () => {
+    expect(() => aliasOnTheVolume(alias(ASKED.background, { version: 3 }))).toThrow("named in a form this does not read");
+  });
+
+  it("refuses an alias cut short inside one of its parts", () => {
+    const whole = alias(ASKED.background, { parts: ON_THE_IMAGE });
+
+    expect(() => aliasOnTheVolume(whole.subarray(0, whole.length - 12))).toThrow("ends before what it describes");
+  });
+
+  it("refuses view options that name the picture as something other than an alias", () => {
+    const options = plist({ backgroundType: 2, backgroundImageAlias: `/Users/${BUILDER}/picture.tiff` });
+
+    expect(() => layoutAgain(layoutFile(laidOut({ options })))).toThrow("name the picture in a form this does not write again");
+  });
+});
+
 describe("the reader run on an attached image", () => {
   const run = (...words) => spawnSync(process.execPath, [READER, ...words], { encoding: "utf8", cwd: tmpdir() });
 
@@ -370,10 +525,49 @@ describe("the reader run on an attached image", () => {
   it("exits 2 when it is not told where the image is", () => {
     expect(run().status).toBe(2);
   });
+
+  it("writes the layout again over its own file, cut to its new length, and reads the window back", () => {
+    const root = volume({ layout: layoutFile(asFinderLeavesIt(), { split: true }) });
+    const file = join(root, ".DS_Store");
+    const before = statSync(file);
+    const expected = layoutAgain(readFileSync(file));
+    const answer = run("--again", root);
+    const after = statSync(file);
+
+    expect([answer.status, after.ino, after.size, readFileSync(file).equals(expected)]).toEqual([0, before.ino, expected.length, true]);
+    expect(answer.stdout).toContain("the disk image's window:");
+  });
+
+  it("says so and exits 1 when the image holds no layout to write again", () => {
+    const answer = run("--again", volume({ layout: null }));
+
+    expect([answer.status, answer.stderr.trim()]).toEqual([1, "The disk image holds no layout of its window to write again."]);
+  });
+
+  it("says why and exits 1 on a layout it cannot write again, and leaves it as it was", () => {
+    const layout = Buffer.from("a file that only holds these words, and nothing Finder wrote");
+    const root = volume({ layout });
+    const answer = run("--again", root);
+
+    expect([answer.status, answer.stderr.trim(), readFileSync(join(root, ".DS_Store")).equals(layout)]).toEqual([
+      1,
+      "The disk image's layout cannot be written again: the layout file is not one Finder writes.",
+      true,
+    ]);
+  });
+
+  it("exits 1 when the window written again is not what was asked for", () => {
+    const answer = run("--again", volume({ layout: layoutFile(asFinderLeavesIt({ options: viewOptions(null) })) }));
+
+    expect([answer.status, answer.stderr]).toEqual([1, expect.stringContaining("It has no picture behind it")]);
+  });
 });
 
-// hdiutil as far as the loop asks it: an image is attached by copying the layout its bytes name into
-// the mount point, and let go of by emptying it. Everything it is asked is written down.
+// hdiutil as far as the release asks it: an image's bytes name the volume it holds, a folder among
+// the layouts. It is attached by copying that folder into the mount point and let go of by emptying
+// it; one attached read-write is kept first, as a folder of its own the image then names. Letting go
+// of a folder nothing is attached at fails, as it does for the real one. It is converted by copying
+// it. Everything it is asked is written down.
 const HDIUTIL = `#!/bin/bash
 printf 'hdiutil %s\\n' "$*" >>"$CALLS"
 command=$1
@@ -381,19 +575,65 @@ shift
 case "$command" in
   attach)
     if [ -n "$ATTACH_FAILS" ]; then exit 1; fi
+    writable=
     while [ $# -gt 1 ]; do
-      if [ "$1" = -mountpoint ]; then at=$2; shift; fi
+      case "$1" in
+        -mountpoint) at=$2; shift ;;
+        -readwrite) writable=1 ;;
+      esac
       shift
     done
     cp -R "$LAYOUTS/$(cat "$1")/." "$at/"
+    printf '%s\\n' "$at" >>"$MOUNTS"
+    if [ -n "$writable" ]; then printf '%s' "$1" >"$at.image"; fi
     ;;
   detach)
     if [ -n "$DETACH_FAILS" ]; then exit 1; fi
     for word in "$@"; do at=$word; done
+    grep -qxF "$at" "$MOUNTS" || exit 1
+    { grep -vxF "$at" "$MOUNTS" || true; } >"$MOUNTS.rest"
+    mv "$MOUNTS.rest" "$MOUNTS"
+    if [ -f "$at.image" ]; then
+      kept="written-$(find "$LAYOUTS" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
+      mkdir "$LAYOUTS/$kept"
+      cp -R "$at/." "$LAYOUTS/$kept/"
+      printf '%s' "$kept" >"$(cat "$at.image")"
+      rm "$at.image"
+    fi
     find "$at" -mindepth 1 -delete
+    ;;
+  convert)
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -o) out=$2; shift ;;
+        -format) format=$2; shift ;;
+        -imagekey) shift ;;
+        -*) ;;
+        *) from=$1 ;;
+      esac
+      shift
+    done
+    if [ "$CONVERT_FAILS" = "$format" ]; then exit 1; fi
+    cp "$from" "$out"
     ;;
   *) exit 2 ;;
 esac
+`;
+
+/** The mount points the script named to hdiutil: `mktemp` makes them in the account's own temporary folder on macOS, whatever TMPDIR says. */
+const mountedAt = (calls) => calls.flatMap((call) => /-mountpoint (\S+)/.exec(call)?.[1] ?? []);
+
+/** Where the script made the image writable, which its first question to hdiutil names; throws where it named none, so that nothing is said to be gone that was never there. */
+function madeWritable(asked) {
+  const writable = /-format UDRW -o (\S+)$/.exec(asked[0] ?? "")?.[1];
+  if (!writable) throw new Error("the script made no writable image");
+  return writable;
+}
+
+// codesign as far as the release asks it: it writes down what it was asked, and fails when told to.
+const CODESIGN = `#!/bin/bash
+printf 'codesign %s\\n' "$*" >>"$CALLS"
+if [ -n "$SIGNING_FAILS" ]; then exit 1; fi
 `;
 
 // A build that takes the next line of its plan: an image whose window is that layout, a build that
@@ -415,7 +655,7 @@ printf '%s' "$next" >"$BUNDLES/dmg/Lyonoyl Mail_0.0.0_aarch64.dmg"
 function makeImage(plan, { attachFails = false, detachFails = false } = {}) {
   const root = folder();
   const path = (name) => join(root, name);
-  for (const name of ["bin", "bundle", "temporary", "layouts"]) mkdirSync(path(name));
+  for (const name of ["bin", "bundle", "layouts"]) mkdirSync(path(name));
   writeFileSync(path("bin/hdiutil"), HDIUTIL);
   writeFileSync(path("bin/build"), BUILD);
   chmodSync(path("bin/hdiutil"), 0o755);
@@ -430,6 +670,7 @@ function makeImage(plan, { attachFails = false, detachFails = false } = {}) {
   }
   writeFileSync(path("plan"), plan.map((step) => `${step}\n`).join(""));
   writeFileSync(path("calls"), "");
+  writeFileSync(path("mounts"), "");
 
   const script = [
     "set -euo pipefail",
@@ -448,8 +689,8 @@ function makeImage(plan, { attachFails = false, detachFails = false } = {}) {
     env: {
       ...process.env,
       PATH: `${path("bin")}:${process.env.PATH}`,
-      TMPDIR: path("temporary"),
       CALLS: path("calls"),
+      MOUNTS: path("mounts"),
       PLAN: path("plan"),
       BUNDLES: path("bundle"),
       LAYOUTS: path("layouts"),
@@ -462,7 +703,7 @@ function makeImage(plan, { attachFails = false, detachFails = false } = {}) {
     answer,
     builds: calls.filter((call) => call.startsWith("build ")),
     asked: calls.filter((call) => call.startsWith("hdiutil ")),
-    left: readdirSync(path("temporary")),
+    left: mountedAt(calls).filter((at) => existsSync(at)),
     image: join(path("bundle"), "dmg/Lyonoyl Mail_0.0.0_aarch64.dmg"),
   };
 }
@@ -530,5 +771,139 @@ describe.runIf(process.platform === "darwin")("making the disk image until its w
 
     expect([answer.status, builds.length]).toEqual([1, 1]);
     expect(answer.stderr).toContain("could not be let go of.");
+  });
+});
+
+/** Writes the layout of an image holding `layout` again, as the release does, and says what came of it. */
+function layOutAgain({ layout = layoutFile(asFinderLeavesIt()), fails = {} } = {}) {
+  const root = folder();
+  const path = (name) => join(root, name);
+  for (const name of ["bin", "dmg", "layouts/finder/.background"]) mkdirSync(path(name), { recursive: true });
+  writeFileSync(path("bin/hdiutil"), HDIUTIL);
+  writeFileSync(path("bin/codesign"), CODESIGN);
+  chmodSync(path("bin/hdiutil"), 0o755);
+  chmodSync(path("bin/codesign"), 0o755);
+  writeFileSync(path(`layouts/finder/.background/${ASKED.background}`), "a picture");
+  writeFileSync(path("layouts/finder/.DS_Store"), layout);
+  const image = path("dmg/Lyonoyl Mail_0.0.0_aarch64.dmg");
+  writeFileSync(image, "finder");
+  writeFileSync(path("calls"), "");
+  writeFileSync(path("mounts"), "");
+
+  const script = [
+    "set -euo pipefail",
+    `. "${PROGRESS}"`,
+    `. "${IMAGE_WINDOW}"`,
+    "trap 'progress_end $?' EXIT",
+    'progress_begin demo Stage "The build"',
+    'progress_step "The build"',
+    `laid_out_again "${image}"`,
+  ].join("\n");
+  const answer = spawnSync("/bin/bash", ["-c", script], {
+    cwd: root,
+    encoding: "utf8",
+    timeout: 30_000,
+    env: {
+      ...process.env,
+      PATH: `${path("bin")}:${process.env.PATH}`,
+      CALLS: path("calls"),
+      MOUNTS: path("mounts"),
+      LAYOUTS: path("layouts"),
+      APPLE_SIGNING_IDENTITY: "Developer ID Application: Something (XXXXXXXXXX)",
+      ATTACH_FAILS: fails.attach ? "1" : "",
+      DETACH_FAILS: fails.detach ? "1" : "",
+      CONVERT_FAILS: fails.convert ?? "",
+      SIGNING_FAILS: fails.signing ? "1" : "",
+    },
+  });
+  const volumeNow = readFileSync(image, "utf8");
+  const asked = readFileSync(path("calls"), "utf8").trim().split("\n").filter(Boolean);
+  return {
+    answer,
+    asked,
+    left: [dirname(madeWritable(asked))].filter((at) => existsSync(at)),
+    image,
+    layout: readFileSync(path(`layouts/${volumeNow}/.DS_Store`)),
+    kept: volumeNow,
+  };
+}
+
+describe("writing the window's layout again inside the image", () => {
+  it("puts the image back where it was, holding the layout written again", () => {
+    const { answer, layout, kept } = layOutAgain();
+
+    expect([answer.status, kept, recordsOf(layout).map(({ code }) => code)]).toEqual([0, "written-1", ["bwsp", "icvp", "vSrn", "Iloc", "Iloc", "Iloc"]]);
+    expect(holds(layout, BUILDER)).toBe(false);
+  });
+
+  it("makes the image writable, attaches it out of Finder's sight, compresses it as the bundler does, and signs it last", () => {
+    const { asked, image } = layOutAgain();
+
+    expect(asked).toEqual([
+      expect.stringMatching(new RegExp(`^hdiutil convert -quiet ${image.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} -format UDRW -o .*/writable\\.dmg$`)),
+      expect.stringMatching(/^hdiutil attach -readwrite -nobrowse -noautoopen -mountpoint (.*)\/at .*\/writable\.dmg$/),
+      expect.stringMatching(/^hdiutil detach .*\/at$/),
+      expect.stringMatching(/^hdiutil convert -quiet .*\/writable\.dmg -format UDZO -imagekey zlib-level=9 -o .*\/image\.dmg$/),
+      `codesign --force --sign Developer ID Application: Something (XXXXXXXXXX) --timestamp ${image}`,
+    ]);
+  });
+
+  it("leaves nothing behind it", () => {
+    expect(layOutAgain().left).toEqual([]);
+  });
+
+  it("stops when the layout cannot be written again, lets go of the image, and compresses and signs nothing", () => {
+    const { answer, asked, left, kept } = layOutAgain({ layout: Buffer.from("a file that only holds these words") });
+
+    expect([answer.status, asked.slice(0, 3).map((call) => call.split(" ").slice(0, 2).join(" ")), asked.filter((call) => call.startsWith("hdiutil convert")).length, asked.some((call) => call.startsWith("codesign")), left, kept]).toEqual([
+      1,
+      ["hdiutil convert", "hdiutil attach", "hdiutil detach"],
+      1,
+      false,
+      [],
+      "finder",
+    ]);
+    expect(answer.stderr).toContain("cannot be written again");
+  });
+
+  it("stops when the window written again is not what was asked for, and signs nothing", () => {
+    const { answer, asked } = layOutAgain({ layout: layoutFile(asFinderLeavesIt({ options: viewOptions(null) })) });
+
+    expect([answer.status, asked.some((call) => call.startsWith("codesign"))]).toEqual([1, false]);
+  });
+
+  it("stops when the image cannot be made writable, and attaches nothing", () => {
+    const { answer, asked, left } = layOutAgain({ fails: { convert: "UDRW" } });
+
+    expect([answer.status, asked.some((call) => call.startsWith("hdiutil attach")), left]).toEqual([1, false, []]);
+    expect(answer.stderr).toContain("could not be made writable");
+  });
+
+  it("stops when the image cannot be attached, and leaves nothing behind", () => {
+    const { answer, left } = layOutAgain({ fails: { attach: true } });
+
+    expect([answer.status, left]).toEqual([1, []]);
+    expect(answer.stderr).toContain("could not be attached to write its window's layout again");
+  });
+
+  it("stops when the image cannot be let go of, and signs nothing", () => {
+    const { answer, asked } = layOutAgain({ fails: { detach: true } });
+
+    expect([answer.status, asked.some((call) => call.startsWith("codesign"))]).toEqual([1, false]);
+    expect(answer.stderr).toContain("could not be let go of");
+  });
+
+  it("stops when the image cannot be compressed again, and signs nothing", () => {
+    const { answer, asked, kept } = layOutAgain({ fails: { convert: "UDZO" } });
+
+    expect([answer.status, asked.some((call) => call.startsWith("codesign")), kept]).toEqual([1, false, "finder"]);
+    expect(answer.stderr).toContain("could not be compressed again");
+  });
+
+  it("stops when the image cannot be signed again", () => {
+    const { answer } = layOutAgain({ fails: { signing: true } });
+
+    expect(answer.status).toBe(1);
+    expect(answer.stderr).toContain("could not be signed again");
   });
 });

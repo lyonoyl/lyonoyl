@@ -1,6 +1,8 @@
-// What the window of a disk image shows when it opens, read off the image itself.
+// What the window of a disk image shows when it opens, read off the image itself, and the layout of
+// that window written again with nothing in it but the window.
 //
 //     node scripts/release/image-window.mjs <where the image is attached>
+//     node scripts/release/image-window.mjs --again <where the image is attached, read-write>
 //
 // Run by `scripts/release/image-window.sh` on the image a build just made. The bundler's script makes
 // the image and has Finder lay out the window it opens in: the picture behind it, and where the
@@ -15,10 +17,22 @@
 // `backgroundImageAlias` names the picture; and `Iloc` on each icon, where it stands. What the window
 // is to show is what `src-tauri/tauri.conf.json` asks the bundler for.
 //
+// Finder lays the window out on the bundler's temporary image, in the build's folder, and what it
+// writes names that image and the Mac it stands on. The picture's alias holds, as its part 20, an
+// alias of the temporary image itself: its path, under the home directory of whoever built it, and
+// the Mac's own disk. Beside the alias Finder keeps a bookmark of the picture, `pBBk`, and the bytes
+// of it past the first 1,500 in `pBB0`, which hold the same path, the account's name and number, and
+// the identifier of the Mac's own disk. With `--again` the layout is written again from the records
+// that make the window and from nothing else: where the window stands and what it shows, `bwsp`, its
+// view options, `icvp`, the layout's version, `vSrn`, and where each icon stands, `Iloc`. The alias
+// keeps the parts that find the picture on the image and no other, and Finder finds the picture by
+// the alias alone. The file is written over its own bytes, zeroed first: blocks a file gives up keep
+// what they held, and the old layout would stay on the image past the new one's end.
+//
 // It says what the window shows and exits 0 where that is what was asked for; it says what is
-// missing, or why the layout cannot be read, and exits 1 otherwise.
+// missing, or why the layout cannot be read or written again, and exits 1 otherwise.
 
-import { existsSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, openSync, readFileSync, writeSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -30,6 +44,32 @@ const APPLICATIONS = "Applications";
 
 /** What `backgroundType` says in a folder's view options when a picture is the background. */
 const A_PICTURE = 2;
+
+/** The records on the folder itself that make its window: where it stands and what it shows, its view options, and the layout's version. */
+const THE_WINDOW = new Set(["bwsp", "icvp", "vSrn"]);
+
+/** The record on each icon that says where it stands. */
+const A_PLACE = "Iloc";
+
+/**
+ * The parts of an alias that find its file on the volume it is on: the folder's name (0), the
+ * folders' numbers from the volume down (1), the path written with colons (2), the file's and the
+ * volume's whole names (14, 15), when the volume and the file were made (16, 17), the path on the
+ * volume (18), and where the volume was mounted (19). The others name what is outside it: an alias
+ * of the disk image the volume is (20), the length of a home directory (21), a file server, its zone
+ * and its user (3 to 5), and the driver and the network that reached it (6, 9, 10).
+ */
+const FINDS_THE_FILE = new Set([0, 1, 2, 14, 15, 16, 17, 18, 19]);
+
+/** The page a layout's tree is kept in, as Finder keeps it. */
+const PAGE = 0x1000;
+
+/** Four bytes holding `value`, the high byte first, as a layout file and an alias hold their numbers. */
+function word(value) {
+  const bytes = Buffer.alloc(4);
+  bytes.writeUInt32BE(value >>> 0);
+  return bytes;
+}
 
 /** `offset`, once `length` bytes from it are known to be there; throws where the bytes end first. */
 function within(bytes, offset, length, what) {
@@ -43,8 +83,9 @@ function within(bytes, offset, length, what) {
 const utf16 = (bytes) => Buffer.from(bytes).swap16().toString("utf16le");
 
 /**
- * Every record a `.DS_Store` holds, as `{ name, code, value }`, where the value is a number, a truth
- * value, text, or the bytes of a blob. Throws on bytes that are not such a file.
+ * Every record a `.DS_Store` holds, as `{ name, code, kind, value }`, where the value is a number, a
+ * truth value, text, or the bytes of a blob, and the kind is the four letters the file says it in.
+ * Throws on bytes that are not such a file.
  */
 export function recordsOf(bytes) {
   const what = "the layout file";
@@ -87,30 +128,30 @@ export function recordsOf(bytes) {
     let size;
     switch (kind) {
       case "bool":
-        records.push({ name, code, value: bytes[within(bytes, value, 1, what)] !== 0 });
+        records.push({ name, code, kind, value: bytes[within(bytes, value, 1, what)] !== 0 });
         size = 1;
         break;
       case "long":
       case "shor":
-        records.push({ name, code, value: u32(value) });
+        records.push({ name, code, kind, value: u32(value) });
         size = 4;
         break;
       case "type":
-        records.push({ name, code, value: text(value, 4) });
+        records.push({ name, code, kind, value: text(value, 4) });
         size = 4;
         break;
       case "comp":
       case "dutc":
-        records.push({ name, code, value: bytes.readBigUInt64BE(within(bytes, value, 8, what)) });
+        records.push({ name, code, kind, value: bytes.readBigUInt64BE(within(bytes, value, 8, what)) });
         size = 8;
         break;
       case "blob":
         size = 4 + u32(value);
-        records.push({ name, code, value: bytes.subarray(within(bytes, value + 4, size - 4, what), value + size) });
+        records.push({ name, code, kind, value: bytes.subarray(within(bytes, value + 4, size - 4, what), value + size) });
         break;
       case "ustr":
         size = 4 + 2 * u32(value);
-        records.push({ name, code, value: utf16(bytes.subarray(within(bytes, value + 4, size - 4, what), value + size)) });
+        records.push({ name, code, kind, value: utf16(bytes.subarray(within(bytes, value + 4, size - 4, what), value + size)) });
         break;
       default:
         throw new Error(`the layout file holds a value of a kind it does not say how to read: ${kind}`);
@@ -281,6 +322,227 @@ export function namedBy(alias) {
   return alias.toString("latin1", 51, 51 + length);
 }
 
+/**
+ * `alias` with the parts that find its file on the volume it is on, and no other (`FINDS_THE_FILE`),
+ * in the order they stood, and its length said again. Throws on an alias of a version other than 2,
+ * as `namedBy` does, and on one cut short.
+ */
+export function aliasOnTheVolume(alias) {
+  const what = "the picture's alias";
+  if (alias.length < 150 || alias.readUInt16BE(6) !== 2) throw new Error("the picture behind the window is named in a form this does not read");
+  const kept = [alias.subarray(0, 150)];
+  for (let at = 150; ; ) {
+    within(alias, at, 4, what);
+    const tag = alias.readUInt16BE(at);
+    const length = alias.readUInt16BE(at + 2);
+    if (tag === 0xffff) break;
+    // A part's bytes are padded to an even count.
+    const span = 4 + length + (length % 2);
+    within(alias, at, span, what);
+    if (FINDS_THE_FILE.has(tag)) kept.push(alias.subarray(at, at + span));
+    at += span;
+  }
+  const written = Buffer.concat([...kept, Buffer.from([0xff, 0xff, 0, 0])]);
+  written.writeUInt16BE(written.length, 4);
+  return written;
+}
+
+/**
+ * The view options in `bytes` with the picture's alias replaced by what `rewrite` makes of it, and
+ * every other object as it was written: the alias is a data object the top dictionary names, and
+ * each object after it moves by how much its length changed. Throws where the options do not name
+ * the picture in a form this writes again.
+ */
+function viewOptionsWith(bytes, rewrite) {
+  const what = "the view options";
+  const trailer = bytes.length - 32;
+  const offsetWidth = bytes[trailer + 6];
+  const referenceWidth = bytes[trailer + 7];
+  const objects = Number(bytes.readBigUInt64BE(trailer + 8));
+  const top = Number(bytes.readBigUInt64BE(trailer + 16));
+  const table = Number(bytes.readBigUInt64BE(trailer + 24));
+  const unsigned = (at, width) => {
+    within(bytes, at, width, what);
+    if (width >= 1 && width <= 6) return bytes.readUIntBE(at, width);
+    throw new Error("the view options hold a number of a width nobody writes");
+  };
+  const offset = (index) => unsigned(table + index * offsetWidth, offsetWidth);
+  // An object's marker, its length, and where its bytes start.
+  const object = (from) => {
+    const marker = bytes[within(bytes, from, 1, what)];
+    if ((marker & 0x0f) !== 0x0f) return { marker, length: marker & 0x0f, body: from + 1 };
+    const width = 1 << (bytes[within(bytes, from + 1, 1, what)] & 0x0f);
+    return { marker, length: unsigned(from + 2, width), body: from + 2 + width };
+  };
+  const dictionary = object(offset(top));
+  if (dictionary.marker >> 4 !== 0xd) throw new Error("the view options are not a dictionary");
+  const reference = (slot) => unsigned(dictionary.body + slot * referenceWidth, referenceWidth);
+  let found = null;
+  for (let slot = 0; slot < dictionary.length; slot += 1) {
+    const key = object(offset(reference(slot)));
+    if (key.marker >> 4 === 0x5 && bytes.toString("latin1", key.body, key.body + key.length) === "backgroundImageAlias") {
+      found = offset(reference(dictionary.length + slot));
+    }
+  }
+  const data = found === null ? null : object(found);
+  if (!data || data.marker >> 4 !== 0x4) throw new Error("the view options name the picture in a form this does not write again");
+
+  const alias = rewrite(bytes.subarray(within(bytes, data.body, data.length, what), data.body + data.length));
+  const length = alias.length;
+  const head = length < 15 ? Buffer.from([0x40 | length]) : length < 0x100 ? Buffer.from([0x4f, 0x10, length]) : Buffer.from([0x4f, 0x11, length >> 8, length & 0xff]);
+  if (length >= 0x10000) throw new Error("the picture's alias is longer than view options hold");
+  const end = data.body + data.length;
+  const moved = head.length + length - (end - found);
+  const offsets = Buffer.alloc(objects * offsetWidth);
+  for (let index = 0; index < objects; index += 1) {
+    const at = offset(index);
+    const now = at > found ? at + moved : at;
+    if (now >= 2 ** (8 * offsetWidth)) throw new Error("the view options grew past what their offsets can say");
+    offsets.writeUIntBE(now, index * offsetWidth, offsetWidth);
+  }
+  const ends = Buffer.from(bytes.subarray(trailer));
+  ends.writeBigUInt64BE(BigInt(table + moved), 24);
+  return Buffer.concat([bytes.subarray(0, found), head, alias, bytes.subarray(end, table), offsets, ends]);
+}
+
+/** A record as a layout file holds it: the file's name in UTF-16, counted in characters, its code, the kind of its value, and the value. */
+function recordBytes({ name, code, kind, value }) {
+  let held;
+  switch (kind) {
+    case "bool":
+      held = Buffer.from([value ? 1 : 0]);
+      break;
+    case "long":
+    case "shor":
+      held = word(value);
+      break;
+    case "type":
+      held = Buffer.from(value, "latin1");
+      break;
+    case "comp":
+    case "dutc":
+      held = Buffer.alloc(8);
+      held.writeBigUInt64BE(value);
+      break;
+    case "blob":
+      held = Buffer.concat([word(value.length), value]);
+      break;
+    case "ustr":
+      held = Buffer.concat([word(value.length), Buffer.from(value, "utf16le").swap16()]);
+      break;
+    default:
+      throw new Error(`a record of a kind this does not write: ${kind}`);
+  }
+  return Buffer.concat([word(name.length), Buffer.from(name, "utf16le").swap16(), Buffer.from(code + kind, "latin1"), held]);
+}
+
+/**
+ * A layout file holding `records` and nothing else: a header, the allocator's block, the tree's own
+ * block, and the records in one leaf, each block where a buddy allocator puts it and every other
+ * stretch of the file listed as free, as Finder lists it. Throws where the records do not fit one page.
+ */
+export function layoutFileOf(records) {
+  const leaf = Buffer.concat([word(0), word(records.length), ...records.map(recordBytes)]);
+  if (leaf.length > PAGE) throw new Error("the window's records do not fit one page of a layout file");
+  // A block's size is a power of two and it starts at a multiple of its size: one is made by halving
+  // the smallest free block that is larger, and each half not taken joins the free blocks of its size.
+  const free = Array.from({ length: 32 }, () => []);
+  free[31].push(0);
+  const take = (power) => {
+    let size = power;
+    while (free[size].length === 0) size += 1;
+    const at = free[size].shift();
+    while (size > power) {
+      size -= 1;
+      free[size].push(at + 2 ** size);
+      free[size].sort((a, b) => a - b);
+    }
+    return at;
+  };
+  take(5); // the header's 32 bytes
+  const allocator = take(11);
+  const tree = take(5);
+  const node = take(12);
+  // The allocator's block: how many blocks there are and where each starts, its size as a power of
+  // two in the lowest five bits, in slots of 256; the tree's name and block; and the free blocks of
+  // every size.
+  const addresses = [allocator | 11, tree | 5, node | 12];
+  const allocated = Buffer.concat([
+    word(addresses.length),
+    word(0),
+    ...addresses.map(word),
+    Buffer.alloc(4 * (256 - addresses.length)),
+    word(1),
+    Buffer.from([4]),
+    Buffer.from("DSDB", "latin1"),
+    word(1),
+    ...free.map((blocks) => Buffer.concat([word(blocks.length), ...blocks.map(word)])),
+  ]);
+  if (allocated.length > 2048) throw new Error("the layout file's allocator does not fit its block");
+  // Every offset after the first four bytes counts from the fifth. The header names the allocator's
+  // block twice, with its size between, and four words Finder writes the same way in every layout.
+  const file = Buffer.alloc(4 + Math.max(allocator + 2048, tree + 32, node + PAGE));
+  word(1).copy(file, 0);
+  file.write("Bud1", 4, "latin1");
+  Buffer.concat([word(allocator), word(2048), word(allocator), word(0x100c), word(0), word(0), word(0)]).copy(file, 8);
+  allocated.copy(file, 4 + allocator);
+  // The tree: its root, no levels above the leaf, how many records, how many nodes, and the page size.
+  Buffer.concat([word(2), word(0), word(records.length), word(1), word(PAGE)]).copy(file, 4 + tree);
+  leaf.copy(file, 4 + node);
+  return file;
+}
+
+/** Whether view options name a picture at all, in whatever form: one named in a form not written again is refused rather than kept as it is. */
+const namesAPicture = (options) => options !== null && typeof options === "object" && "backgroundImageAlias" in options;
+
+/**
+ * The layout in `bytes` written again with nothing in it but the window: the records that make it,
+ * each as it was read, and the picture's alias with the parts that find it on the image and no other.
+ */
+export function layoutAgain(bytes) {
+  const kept = [];
+  for (const record of recordsOf(bytes)) {
+    if (record.code === A_PLACE) kept.push(record);
+    else if (record.name !== "." || !THE_WINDOW.has(record.code)) continue;
+    else if (record.code === "icvp" && Buffer.isBuffer(record.value) && namesAPicture(plistOf(record.value))) {
+      kept.push({ ...record, value: viewOptionsWith(record.value, aliasOnTheVolume) });
+    } else kept.push(record);
+  }
+  return layoutFileOf(kept);
+}
+
+/**
+ * Writes the layout of the image attached read-write at `root` again, over its own bytes: zeros
+ * first, all the way to its old end, then the new layout, and the file cut to it. 0 where it did, 1
+ * where it could not, with why.
+ */
+export function writeAgain(root) {
+  const file = join(root, ".DS_Store");
+  if (!existsSync(file)) {
+    console.error("The disk image holds no layout of its window to write again.");
+    return 1;
+  }
+  let written;
+  try {
+    written = layoutAgain(readFileSync(file));
+  } catch (error) {
+    console.error(`The disk image's layout cannot be written again: ${error.message}.`);
+    return 1;
+  }
+  const descriptor = openSync(file, "r+");
+  try {
+    const old = fstatSync(descriptor).size;
+    writeSync(descriptor, Buffer.alloc(old), 0, old, 0);
+    fsyncSync(descriptor);
+    writeSync(descriptor, written, 0, written.length, 0);
+    ftruncateSync(descriptor, written.length);
+    fsyncSync(descriptor);
+  } finally {
+    closeSync(descriptor);
+  }
+  return 0;
+}
+
 /** What the window of the image attached at `root` shows: the picture behind it, and where each icon stands. */
 export function windowAt(root) {
   const file = join(root, ".DS_Store");
@@ -354,11 +616,15 @@ export function checkWindow(root, configuration) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  if (!process.argv[2]) {
+  const again = process.argv[2] === "--again";
+  const where = process.argv[again ? 3 : 2];
+  if (!where) {
     console.error("Name where the disk image is attached.");
     process.exit(2);
   }
-  const root = resolve(process.argv[2]);
+  const root = resolve(where);
   process.chdir(resolve(fileURLToPath(new URL("../..", import.meta.url))));
+  // A layout written again is read back the way the image's first one was.
+  if (again && writeAgain(root) !== 0) process.exit(1);
   process.exit(checkWindow(root, JSON.parse(readFileSync(CONFIGURATION, "utf8"))));
 }

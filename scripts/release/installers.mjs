@@ -47,6 +47,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { buildEnvironment, COMPILED_IN, RELEASED_IN, signsInToGoogle, UPDATE_KEY, updatesItself, valuesIn } from "../lib/build-inputs.mjs";
 import { processorOf, tripleFor } from "../lib/processors.mjs";
 import { progress as track, span } from "../lib/progress.mjs";
+import { timesCarried } from "./traces.mjs";
 
 /**
  * The systems this makes installers on, as Node names them, and what each makes. `update` names what
@@ -271,19 +272,6 @@ export function gatekeeperSaid(text) {
   const accepted = /:\s*accepted\s*$/m.test(text);
   const source = /^source=(.*)$/m.exec(text)?.[1]?.trim() ?? "";
   return { signed: accepted && /Developer ID/.test(source), notarized: accepted && /^Notarized /.test(source) };
-}
-
-/** How many times a file holds `home`, as written either way round, in any letter case, and in UTF-16. */
-export function timesCarried(bytes, home) {
-  const text = bytes.toString("latin1").toLowerCase();
-  const forms = new Set([home, home.replaceAll("\\", "/"), home.replaceAll("\\", "\\\\")].map((form) => form.toLowerCase()));
-  let count = 0;
-  for (const form of forms) {
-    for (const written of [form, Buffer.from(form, "utf16le").toString("latin1")]) {
-      for (let at = text.indexOf(written); at >= 0; at = text.indexOf(written, at + written.length)) count += 1;
-    }
-  }
-  return count;
 }
 
 /** `SHA256SUMS` for the files named, as `shasum -a 256` writes it, sorted by name. */
