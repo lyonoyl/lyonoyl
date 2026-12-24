@@ -180,7 +180,7 @@ progress_step "$STAGE_FINDER"
 # a terminal that may not fails that step at the end of the build, where Tauri says only that its
 # script failed. Asked here first, macOS puts its question while somebody is watching, and a
 # refusal stops the release before anything is built.
-if ! osascript -e 'tell application "Finder" to get name' >/dev/null 2>&1; then
+if ! finder_answers; then
   printf '\033[31m%s\033[0m\n' "This terminal may not control Finder, which arranges the disk image's window. Allow it under System Settings, Privacy & Security, Automation, then run this again." >&2
   exit 1
 fi

@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { checkTraces, homeForms, thisMac, timesCarried, tracesIn } from "./traces.mjs";
+import { checkTraces, homeForms, thisMac, thisMachine, timesCarried, tracesIn } from "./traces.mjs";
 
 const TRACES = resolve("scripts/release/traces.mjs");
 
@@ -57,6 +57,11 @@ describe("the directory a program was built in", () => {
     expect(homeForms("/root")).toEqual(["/root"]);
     expect(timesCarried(latin1(":root { color: black } root"), "/root")).toBe(0);
     expect(timesCarried(latin1("/root/.cargo"), "/root")).toBe(1);
+  });
+
+  it("is written in no way where it is no folder, rather than found at every slash", () => {
+    expect([homeForms("/"), homeForms(""), homeForms("C:\\")]).toEqual([[], [], []]);
+    expect(timesCarried(latin1("/usr/lib/libc.so"), "/")).toBe(0);
   });
 
   it("is written in four ways that every other way holds, where it has two folders or more", () => {
@@ -163,6 +168,38 @@ describe("what names this Mac", () => {
   });
 });
 
+describe("what names a Windows or a Linux machine", () => {
+  const looked = (machine) => machine.filter(({ texts }) => texts.length > 0).map(({ what, texts }) => [what, texts]);
+
+  it("is the home directory, and a name with anything but letters in it, the computer's without its network too", () => {
+    expect(looked(thisMachine({ home: "/work/sigma", account: "sigma7", host: "sigma-7.example.com" }))).toEqual([
+      ["the home directory", homeForms("/work/sigma")],
+      ["the account's name", ["sigma7"]],
+      ["the computer's name", ["sigma-7.example.com", "sigma-7"]],
+    ]);
+  });
+
+  it("is only the home directory where the names are words, which other people's licenses and libraries hold", () => {
+    const machine = thisMachine({ home: "X:\\work\\sigma", account: "sigma", host: "DESKTOP" });
+
+    expect(looked(machine)).toEqual([["the home directory", homeForms("X:\\work\\sigma")]]);
+    expect(tracesIn(latin1("Copyright Sigma, for the desktop"), machine)).toEqual([]);
+    expect(tracesIn(latin1("X:\\work\\sigma\\target"), machine)).toEqual([{ what: "the home directory", times: 1 }]);
+  });
+
+  it("takes a letter of any alphabet for a letter", () => {
+    expect(looked(thisMachine({ home: "/", account: "\u03c3\u03b9\u03b3\u03bc\u03b1", host: "\u03c3\u03af\u03b3\u03bc\u03b1-7" }))).toEqual([["the computer's name", ["\u03c3\u03af\u03b3\u03bc\u03b1-7", "\u03c3\u03af\u03b3\u03bc\u03b1-7"]]]);
+  });
+
+  it("is not a home of one folder, as root's is on every Linux and in its libraries, nor none at all", () => {
+    for (const home of ["/root", "/", ""]) expect(looked(thisMachine({ home, account: "root", host: "localhost" }))).toEqual([]);
+  });
+
+  it("is asked of the machine this runs on where nothing else is given", () => {
+    expect(thisMachine()[0]).toEqual({ what: "the home directory", texts: thisMachine({ home: homedir() })[0].texts });
+  });
+});
+
 describe("the check run on what the release made", () => {
   // A Mac of the test's own, so that what is found is known to the letter: its home holds its
   // account's name, as a home does.
@@ -234,6 +271,15 @@ describe("the check run on what the release made", () => {
       "  .DS_Store holds the home directory in one place, the account's name in one place.",
       "  The volume's sectors hold the home directory in one place, the account's name in one place past what its files hold.",
     ]);
+  });
+
+  it("counts what every file holds before it says the sectors hold more", () => {
+    const sectors = join(folder(), "volume.cdr");
+    writeFileSync(sectors, "/work/sigma and /work/sigma");
+    const { status, error } = check(volume({ ".DS_Store": "/work/sigma", "notes.txt": "/work/sigma" }), sectors);
+
+    expect([status, error.length]).toEqual([1, 3]);
+    expect(error.join()).not.toContain("sectors");
   });
 
   it("reads where a link points", () => {

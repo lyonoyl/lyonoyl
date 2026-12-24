@@ -708,6 +708,56 @@ function makeImage(plan, { attachFails = false, detachFails = false } = {}) {
   };
 }
 
+// osascript in a terminal macOS lets control Finder, or in one it does not. An application's own name
+// it says by itself either way, as the real one does; anything else is for Finder to answer, and a
+// terminal that may not ask it gets macOS's refusal. Everything it is asked is written down.
+const OSASCRIPT = `#!/bin/bash
+printf '%s\\n' "$*" >>"$CALLS"
+case "$*" in
+  *' to get name') echo Finder; exit 0 ;;
+esac
+if [ -n "$REFUSED" ]; then
+  echo '28:52: execution error: Not authorized to send Apple events to Finder. (-1743)' >&2
+  exit 1
+fi
+echo 'Macintosh HD'
+`;
+
+/** Asks whether Finder answers, in a terminal that may control it or, where `refused`, may not. */
+function askFinder({ refused = false } = {}) {
+  const root = folder();
+  mkdirSync(join(root, "bin"));
+  writeFileSync(join(root, "bin/osascript"), OSASCRIPT);
+  chmodSync(join(root, "bin/osascript"), 0o755);
+  writeFileSync(join(root, "calls"), "");
+  const script = ["set -euo pipefail", `. "${IMAGE_WINDOW}"`, "if finder_answers; then echo answers; else echo refused; fi"].join("\n");
+  const answer = spawnSync("/bin/bash", ["-c", script], {
+    cwd: root,
+    encoding: "utf8",
+    timeout: 30_000,
+    env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}`, CALLS: join(root, "calls"), REFUSED: refused ? "1" : "" },
+  });
+  return { said: answer.stdout.trim(), error: answer.stderr, asked: readFileSync(join(root, "calls"), "utf8").trim().split("\n") };
+}
+
+describe("asking Finder before anything is built", () => {
+  it("answers where the terminal may control Finder", () => {
+    expect(askFinder()).toEqual({ said: "answers", error: "", asked: [expect.stringContaining("Finder")] });
+  });
+
+  it("is refused where the terminal may not, though AppleScript still says Finder's name by itself", () => {
+    expect(askFinder({ refused: true })).toEqual({ said: "refused", error: "", asked: [expect.stringContaining("Finder")] });
+  });
+
+  it("is what the release asks before it checks or builds anything", () => {
+    const release = readFileSync(resolve("scripts/release/macos.sh"), "utf8");
+    const at = (text) => release.indexOf(text);
+
+    expect(at("if ! finder_answers; then")).toBeGreaterThan(at('progress_step "$STAGE_FINDER"'));
+    expect(at("if ! finder_answers; then")).toBeLessThan(at('progress_step "$STAGE_CHECK"'));
+  });
+});
+
 // Run where the release runs: it finds its image with BSD's xargs, which runs nothing on no input,
 // where GNU's lists the folder it was started in.
 describe.runIf(process.platform === "darwin")("making the disk image until its window is what was asked for", () => {

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 #
-# Makes the disk image again until its window is what `src-tauri/tauri.conf.json` asks for, and
-# writes the layout of that window again with nothing of the Mac it was laid out on.
+# Asks whether Finder can be told to lay out the disk image's window, makes the image again until
+# that window is what `src-tauri/tauri.conf.json` asks for, and writes its layout again with nothing
+# of the Mac it was laid out on.
 #
+#     finder_answers
 #     made_with_its_window <where the build bundles> <the build, as a command and its arguments>
 #     laid_out_again <the image>
 #
@@ -27,6 +29,13 @@
 
 # Builds in all before an image without its window stops the release.
 image_tries=3
+
+# Whether Finder answers this terminal, which it does only where macOS lets the terminal control it.
+# Finder is asked something it alone knows: AppleScript answers for an application's own name by
+# itself, without a word to the application, so that question passes in a terminal that may not.
+finder_answers() {
+  osascript -e 'tell application "Finder" to get name of startup disk' >/dev/null 2>&1
+}
 
 # What reads an image's window.
 image_window_reader="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/image-window.mjs"

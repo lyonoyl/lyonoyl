@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,6 +17,7 @@ import {
   elfSection,
   gatekeeperSaid,
   isAppImage,
+  namesHeld,
   peProcessor,
   peSigned,
   productVersion,
@@ -28,9 +29,11 @@ import {
   sumsOf,
   SYSTEMS,
   tarFile,
+  unmarked,
   versionFolders,
   versionIn,
 } from "./installers.mjs";
+import { thisMachine } from "./traces.mjs";
 
 /** The first bytes of an ELF file whose code is for `machine`, little-endian unless said. */
 function elf(machine, { bigEndian = false, appImage = null, length = 64 } = {}) {
@@ -403,6 +406,119 @@ describe("what a made file is asked", () => {
       expect(`${stem.replace("$label", processor)}.dmg`).toBe(KINDS.dmg.named(processor));
       expect(`${stem.replace("$label", processor)}.app.tar.gz`).toBe(`${prefix}${processor}${suffix}`);
     }
+  });
+});
+
+describe("what an installer holds that names the machine it was made on", () => {
+  // A machine of the test's own, so that what is found is known to the letter.
+  const MACHINE = thisMachine({ home: "/work/sigma", account: "sigma", host: "sigma-7" });
+
+  // What liblzma made, as NSIS packs, of two texts in UTF-16, as an installer's script holds its own:
+  // the product's name and then a path, X:\work\sigma\target\release or $INSTDIR\lyonoyl.exe.
+  const NAMING = "XQAAgAAAJgALmTvbaYGbZRIU8K18tVvIgAzSwEGc56WRjQK69tOB6fOYqee4UCajNJAyTYXYSTgaG1WUTYoo/giswCdu6h///g3AAA==";
+  const NAMELESS = "XQAAgAAAJgALmTvbaYGbZRIU8K18tVvIgAzSt4JVSBZapBBQhQ0WbPtEuqWKqKy+Wa0NEWPhI6f//ulkAA==";
+
+  const folders = [];
+  afterEach(() => {
+    while (folders.length) rmSync(folders.pop(), { recursive: true, force: true });
+  });
+
+  /** An installer as NSIS lays one out, with `packed` in it. */
+  function nsis(packed) {
+    const stream = Buffer.from(packed, "base64");
+    const head = Buffer.alloc(28);
+    head.write("efbeadde4e756c6c736f6674496e7374", 4, "hex");
+    head.writeUInt32LE(head.length + stream.length + 4, 24);
+    return Buffer.concat([pe(0xaa64), head, stream, Buffer.alloc(4)]);
+  }
+
+  /**
+   * What `namesHeld` finds in an AppImage's stand-in: a program that, asked to unpack itself, makes
+   * `files` and the `links` in the folder a real one makes, its contents written in it by their
+   * numbers, so that it holds none of their words as it is, and ends with `status`. Says what is left
+   * beside it, too.
+   */
+  function appImage(files, { links = {}, folder = "squashfs-root", status = 0 } = {}) {
+    const beside = mkdtempSync(join(tmpdir(), "installers-"));
+    folders.push(beside);
+    const numbers = (text) => [...Buffer.from(text)].map((byte) => `\\${byte.toString(8).padStart(3, "0")}`).join("");
+    const script = ["#!/bin/sh", '[ "$1" = --appimage-extract ] || exit 2', "put() { mkdir -p \"$(dirname \"$1\")\"; }"];
+    for (const [name, body] of Object.entries(files)) script.push(`at=$(printf '${numbers(`${folder}/${name}`)}'); put "$at"; printf '${numbers(body)}' > "$at"`);
+    for (const [name, target] of Object.entries(links)) script.push(`at=$(printf '${numbers(`${folder}/${name}`)}'); put "$at"; ln -s "$(printf '${numbers(target)}')" "$at"`);
+    script.push(`exit ${status}`);
+    const path = join(beside, "Lyonoyl Mail_1.1.0_aarch64.AppImage");
+    writeFileSync(path, `${script.join("\n")}\n`);
+    chmodSync(path, 0o755);
+    return { ...namesHeld("appimage", path, readFileSync(path), MACHINE), left: readdirSync(beside) };
+  }
+  const PROGRAM = { "usr/bin/lyonoyl": "the program" };
+  const ALONE = ["Lyonoyl Mail_1.1.0_aarch64.AppImage"];
+
+  it("is nothing in a package that names none of it, read as the file it is and as both its archives", () => {
+    expect(namesHeld("deb", "a.deb", deb(), MACHINE)).toEqual({ read: 3, sentences: [] });
+  });
+
+  it("is found in what a package's archives unpack to, the control file's as well as the program's", () => {
+    const program = Buffer.concat([elf(0xb7), Buffer.from("/work/sigma/.cargo/registry")]);
+    const control = `${CONTROL}Maintainer: sigma-7\n`;
+
+    expect(namesHeld("deb", "a.deb", deb({ program }), MACHINE).sentences).toEqual(["data.tar.gz holds the home directory in one place"]);
+    expect(namesHeld("deb", "a.deb", deb({ control }), MACHINE).sentences).toEqual(["control.tar.gz holds the computer's name in one place"]);
+  });
+
+  it("is unknown in a package packed in a way this does not read, which is said rather than passed over", () => {
+    expect(namesHeld("deb", "a.deb", deb({ compressed: "zst" }), MACHINE).sentences).toEqual(["whether it names this machine is unknown: control.tar.zst is packed in a way this does not read"]);
+  });
+
+  it("is found in what a Windows installer unpacks to, its script's texts among it, and in the file itself", () => {
+    expect(namesHeld("nsis", "a.exe", nsis(NAMELESS), MACHINE)).toEqual({ read: 2, sentences: [] });
+    expect(namesHeld("nsis", "a.exe", nsis(NAMING), MACHINE).sentences).toEqual(["what it unpacks holds the home directory in one place"]);
+    expect(namesHeld("nsis", "a.exe", Buffer.concat([Buffer.from("made on sigma-7 "), nsis(NAMELESS)]), MACHINE).sentences).toEqual(["the file itself holds the computer's name in one place"]);
+  });
+
+  it("is unknown in a Windows installer that cannot be unpacked, which is said rather than passed over", () => {
+    expect(namesHeld("nsis", "a.exe", pe(0xaa64), MACHINE).sentences).toEqual(["whether it names this machine is unknown: it is not an installer NSIS made"]);
+  });
+
+  it.skipIf(process.platform === "win32")("is nothing in an AppImage whose files name none of it, and nothing is left beside it", () => {
+    expect(appImage({ ...PROGRAM, "Lyonoyl Mail.desktop": "[Desktop Entry]" })).toEqual({ read: 4, sentences: [], left: ALONE });
+  });
+
+  it.skipIf(process.platform === "win32")("is found in any file an AppImage unpacks, in a file's name, and in where a link points", () => {
+    const { sentences, left } = appImage(
+      { ...PROGRAM, "usr/lib/loaders.cache": "/work/sigma/target/release", "usr/share/work/sigma/notes": "nothing" },
+      { links: { "usr/lib/libproxy.so": "/work/sigma/lib/libproxy.so" } },
+    );
+
+    expect([...sentences].sort()).toEqual([
+      "the list of its files holds the home directory in one place",
+      "usr/lib/libproxy.so holds the home directory in one place",
+      "usr/lib/loaders.cache holds the home directory in one place",
+    ]);
+    expect(left).toEqual(ALONE);
+  });
+
+  it.skipIf(process.platform === "win32")("is unknown in an AppImage that does not unpack itself whole, with the program in it, and nothing is left beside it", () => {
+    const unknown = { read: 0, sentences: ["whether it names this machine is unknown: it did not unpack itself whole, with the program in it"], left: ALONE };
+
+    expect(appImage(PROGRAM, { folder: "elsewhere" })).toEqual(unknown);
+    expect(appImage({ "Lyonoyl Mail.desktop": "[Desktop Entry]" })).toEqual(unknown);
+    expect(appImage(PROGRAM, { status: 1 })).toEqual(unknown);
+  });
+
+  it("never says what it found", () => {
+    const control = `${CONTROL}Maintainer: sigma-7 at /work/sigma\n`;
+
+    expect(namesHeld("deb", "a.deb", deb({ control }), MACHINE).sentences.join().toLowerCase()).not.toContain("sigma");
+  });
+
+  it("unpacks a copy of an AppImage without its mark, which Rosetta does not start a program with, and leaves the bytes it was given", () => {
+    const marked = elf(0x3e, { appImage: 2 });
+    const copy = unmarked(marked);
+
+    expect([isAppImage(marked), elfProcessor(copy), [...copy.subarray(8, 11)]]).toEqual([true, "x64", [0, 0, 0]]);
+    expect(copy.equals(elf(0x3e))).toBe(true);
+    expect(unmarked(Buffer.from("#!/bin/sh and on")).toString()).toBe("#!/bin/sh and on");
   });
 });
 

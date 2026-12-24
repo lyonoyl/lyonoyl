@@ -1,4 +1,4 @@
-// What a release carries of the Mac it was built on and of whoever built it there, looked for in
+// What a release carries of the machine it was built on and of whoever built it there, looked for in
 // what the release made.
 //
 //     node scripts/release/traces.mjs <what was made> [<the sectors of its volume>]
@@ -24,6 +24,9 @@
 // It names each file that holds any of them, which and how many places, and what the sectors hold
 // past what the files do, and exits 1; otherwise it says how much it read and exits 0. No value it
 // looks for is ever printed.
+//
+// `scripts/release/installers.mjs` looks for what names a Windows or a Linux machine with what is
+// here, in the installers it makes there: `thisMachine` says what that is.
 
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
@@ -43,15 +46,20 @@ const LETTER = /[a-z0-9]/;
  */
 const SHORTEST_NAME = 5;
 
+/** The folders a path names, without the drive it is on. */
+const foldersOf = (path) => path.split(/[\\/]+/).filter((folder) => folder !== "" && !/^[A-Za-z]:$/.test(folder));
+
 /**
  * The ways a file writes a path to `home` that every other way contains: its folders joined by a
  * slash, a backslash, a doubled backslash, and a colon, with nothing before them, where it has two
  * folders or more. A home of one folder is looked for as it is written, with either slash or a
  * doubled backslash, and never without its separator: `root` stands in any program, and `:root` in
- * every stylesheet.
+ * every stylesheet. A home that is no folder at all, as a container can give an account it does not
+ * know, is written in no way of its own.
  */
 export function homeForms(home) {
-  const folders = home.split(/[\\/]+/).filter((folder) => folder !== "" && !/^[A-Za-z]:$/.test(folder));
+  const folders = foldersOf(home);
+  if (folders.length === 0) return [];
   if (folders.length < 2) return [...new Set([home, home.replaceAll("\\", "/"), home.replaceAll("\\", "\\\\")])];
   return [folders.join("/"), folders.join("\\"), folders.join("\\\\"), folders.join(":")];
 }
@@ -171,8 +179,37 @@ export function thisMac({ run = printed, home = homedir(), account = userInfo().
   ];
 }
 
+/** The account's name, or nothing where the system knows none, as in a container run under a number alone. */
+function accountName() {
+  try {
+    return userInfo().username;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * What names a Windows or a Linux machine and whoever built on it, as `tracesIn` looks for it: the
+ * home directory, and the account's and the computer's names, the computer's also without the network
+ * it is in.
+ *
+ * An installer there carries other people's work, their licenses, libraries, and icons, which holds
+ * people's first names, and words such as owner and desktop, by the hundred. So a name of letters
+ * alone is looked for only inside the home directory's path, and one with anything else in it, as the
+ * names Windows and Docker give a machine have, alone as well. And a home of one folder, as root's is
+ * on every Linux, names nobody and stands in the system's own libraries, so it is not looked for.
+ */
+export function thisMachine({ home = homedir(), account = accountName(), host = hostname() } = {}) {
+  const alone = (...names) => names.filter((name) => /[^\p{L}]/u.test(name));
+  return [
+    { what: "the home directory", texts: foldersOf(home).length > 1 ? homeForms(home) : [] },
+    { what: "the account's name", texts: alone(account), word: true },
+    { what: "the computer's name", texts: alone(host, host.split(".")[0]), word: true },
+  ];
+}
+
 /** Every file under `root`, by its path from there, with what it holds; what a link holds is where it points. */
-function* filesUnder(root, from = "") {
+export function* filesUnder(root, from = "") {
   for (const entry of readdirSync(join(root, from), { withFileTypes: true })) {
     const path = from ? `${from}/${entry.name}` : entry.name;
     if (entry.isDirectory()) yield* filesUnder(root, path);
@@ -186,23 +223,30 @@ function said(found) {
   return found.map(({ what, times }) => `${what} ${times === 1 ? "in one place" : `in ${times} places`}`).join(", ");
 }
 
+/** What `files` hold of `traces`: how many files were read, in how many places they hold each, and a sentence for each file that holds any. */
+export function heldIn(files, traces) {
+  const sentences = [];
+  const total = new Map();
+  let read = 0;
+  for (const { path, bytes } of files) {
+    read += 1;
+    const held = tracesIn(bytes, traces);
+    for (const { what, times } of held) total.set(what, (total.get(what) ?? 0) + times);
+    if (held.length > 0) sentences.push(`${path} holds ${said(held)}`);
+  }
+  return { read, total, sentences };
+}
+
 /**
  * Whether what was made at `made`, and the sectors of its volume at `sectors` where there are any,
  * name nothing of `traces`: 0 where they do not, 1 where they do, with which and where.
  */
 export function checkTraces(made, sectors, traces) {
-  const found = [];
-  const total = new Map();
-  let read = 0;
   const files = statSync(made).isDirectory()
     ? filesUnder(made)
     : [{ path: basename(made), bytes: made.endsWith(".gz") ? gunzipSync(readFileSync(made)) : readFileSync(made) }];
-  for (const { path, bytes } of files) {
-    read += 1;
-    const held = tracesIn(bytes, traces);
-    for (const { what, times } of held) total.set(what, (total.get(what) ?? 0) + times);
-    if (held.length > 0) found.push(`${path} holds ${said(held)}.`);
-  }
+  const { read, total, sentences } = heldIn(files, traces);
+  const found = sentences.map((sentence) => `${sentence}.`);
   if (sectors) {
     const past = tracesIn(readFileSync(sectors), traces)
       .map(({ what, times }) => ({ what, times: times - (total.get(what) ?? 0) }))
