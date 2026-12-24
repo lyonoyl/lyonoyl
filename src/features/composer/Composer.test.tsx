@@ -602,7 +602,6 @@ describe("writing a message", () => {
             body: "about Tuesday",
           }),
         ),
-      { timeout: 2000 },
     );
   });
 
@@ -724,7 +723,6 @@ describe("writing a message", () => {
             chain: ["<tuesday@example.com>"],
           }),
         ),
-      { timeout: 2000 },
     );
   });
 
@@ -831,9 +829,7 @@ describe("writing a message", () => {
     ]);
     type(/^To$/, "kappa@example.net");
     type(/^Message$/, "about Tuesday");
-    await waitFor(() => expect(keeping).toHaveBeenCalledTimes(1), {
-      timeout: 2000,
-    });
+    await waitFor(() => expect(keeping).toHaveBeenCalledTimes(1));
 
     fireEvent.click(screen.getByRole("button", { name: /^Send$/ }));
     await act(async () => answer(9));
@@ -869,7 +865,7 @@ describe("writing a message", () => {
     await screen.findByRole("alert");
     type(/^Message$/, "finished, and then some");
 
-    await waitFor(() => expect(keeping).toHaveBeenCalled(), { timeout: 2000 });
+    await waitFor(() => expect(keeping).toHaveBeenCalled());
     expect(keeping).toHaveBeenLastCalledWith(
       "acc-1",
       4,
@@ -886,14 +882,10 @@ describe("writing a message", () => {
     ]);
 
     type(/^Message$/, "about Tuesday");
-    await waitFor(() => expect(onKept).toHaveBeenCalledTimes(1), {
-      timeout: 2000,
-    });
+    await waitFor(() => expect(onKept).toHaveBeenCalledTimes(1));
 
     type(/^Message$/, "about Tuesday, and Wednesday");
-    await waitFor(() => expect(keeping).toHaveBeenCalledTimes(2), {
-      timeout: 2000,
-    });
+    await waitFor(() => expect(keeping).toHaveBeenCalledTimes(2));
     expect(onKept).toHaveBeenCalledTimes(1);
   });
 
@@ -911,7 +903,7 @@ describe("writing a message", () => {
     );
 
     type(/^Message$/, "half a thought, continued");
-    await waitFor(() => expect(keeping).toHaveBeenCalled(), { timeout: 2000 });
+    await waitFor(() => expect(keeping).toHaveBeenCalled());
     expect(onKept).not.toHaveBeenCalled();
   });
 
@@ -985,9 +977,7 @@ describe("writing a message", () => {
     type(/^To$/, "kappa@example.net");
     type(/^Message$/, "about Tuesday");
 
-    await waitFor(() => expect(keeping).toHaveBeenCalledTimes(1), {
-      timeout: 2000,
-    });
+    await waitFor(() => expect(keeping).toHaveBeenCalledTimes(1));
     await act(async () => {});
     expect(
       screen.queryByRole("alert"),
@@ -1395,7 +1385,6 @@ describe("Composer, attaching a file", () => {
           null,
           expect.objectContaining({ files: ["t1"] }),
         ),
-      { timeout: 2000 },
     );
     expect(
       forget,
@@ -1515,7 +1504,6 @@ describe("Composer, a message passed on", () => {
           null,
           expect.objectContaining({ files: ["f1", "f2"] }),
         ),
-      { timeout: 2000 },
     );
   });
 
@@ -1533,7 +1521,6 @@ describe("Composer, a message passed on", () => {
           null,
           expect.objectContaining({ files: ["f1"] }),
         ),
-      { timeout: 2000 },
     );
   });
 
@@ -1549,7 +1536,7 @@ describe("Composer, a message passed on", () => {
 
   it("lets go of its files once it is gone", async () => {
     const { unmount } = open();
-    await waitFor(() => expect(keeping).toHaveBeenCalled(), { timeout: 2000 });
+    await waitFor(() => expect(keeping).toHaveBeenCalled());
 
     unmount();
 
@@ -1617,7 +1604,6 @@ describe("Composer, a message passed on in its own form", () => {
           null,
           expect.objectContaining({ original: "t-original" }),
         ),
-      { timeout: 2000 },
     );
   });
 
@@ -1729,7 +1715,6 @@ describe("Composer, the files a draft carries", () => {
           null,
           expect.objectContaining({ files: ["t1"] }),
         ),
-      { timeout: 2000 },
     );
   });
 
@@ -1768,7 +1753,6 @@ describe("Composer, the files a draft carries", () => {
           4,
           expect.objectContaining({ files: ["r2"] }),
         ),
-      { timeout: 2000 },
     );
     expect(forget).toHaveBeenCalledWith("r1");
   });
@@ -1806,7 +1790,6 @@ describe("Composer, the files a draft carries", () => {
             files: ["r1"],
           }),
         ),
-      { timeout: 2000 },
     );
   });
 
@@ -1929,7 +1912,6 @@ describe("Composer, the files a draft carries", () => {
             files: ["r1"],
           }),
         ),
-      { timeout: 2000 },
     );
     expect(
       keeping.mock.calls.filter(([, , draft]) => draft.files.length === 0),
@@ -2032,7 +2014,7 @@ describe("Composer, the files a draft carries", () => {
     reopening.mockResolvedValue({ files: [INVOICE], original: null });
     const { unmount } = open();
     await screen.findByText("invoice.pdf");
-    await waitFor(() => expect(keeping).toHaveBeenCalled(), { timeout: 2000 });
+    await waitFor(() => expect(keeping).toHaveBeenCalled());
 
     unmount();
     await act(async () => {});
@@ -2054,9 +2036,7 @@ describe("Composer, the files a draft carries", () => {
       account("acc-1", "zeta@example.com", true),
     ]);
     type(/^Message$/, "never mind");
-    await waitFor(() => expect(keeping).toHaveBeenCalledTimes(1), {
-      timeout: 2000,
-    });
+    await waitFor(() => expect(keeping).toHaveBeenCalledTimes(1));
 
     fireEvent.click(screen.getByRole("button", { name: "Close this screen" }));
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
@@ -2096,7 +2076,7 @@ describe("Composer, the files a draft carries", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: /attach a file/i }),
     );
-    await waitFor(() => expect(keeping).toHaveBeenCalled(), { timeout: 2000 });
+    await waitFor(() => expect(keeping).toHaveBeenCalled());
 
     fireEvent.click(screen.getByRole("button", { name: "Close this screen" }));
 
@@ -2229,7 +2209,6 @@ describe("leaving a message half written", () => {
           7,
           expect.objectContaining({ body: "never mind, then" }),
         ),
-      { timeout: 2000 },
     );
     expect(
       keeping.mock.calls.filter(([, under]) => under === null),
@@ -2252,9 +2231,7 @@ describe("leaving a message half written", () => {
       account("acc-1", "zeta@example.com", true),
     ]);
     type(/^Message$/, "about Tuesday");
-    await waitFor(() => expect(keeping).toHaveBeenCalledTimes(1), {
-      timeout: 2000,
-    });
+    await waitFor(() => expect(keeping).toHaveBeenCalledTimes(1));
 
     fireEvent.click(screen.getByRole("button", { name: "Close this screen" }));
     fireEvent.click(screen.getByRole("button", { name: "Save as draft" }));
@@ -2500,9 +2477,7 @@ describe("Composer, what the core holds for when the application ends", () => {
       }),
     );
 
-    await waitFor(() => expect(keeping).toHaveBeenCalledTimes(1), {
-      timeout: 2000,
-    });
+    await waitFor(() => expect(keeping).toHaveBeenCalledTimes(1));
     await act(async () => {});
     type(/^Message$/, "about Tuesday, and Wednesday");
 
@@ -2518,9 +2493,7 @@ describe("Composer, what the core holds for when the application ends", () => {
     // once, and what keeps one composer from letting go of another's note.
     const { unmount } = renderComposer([ZETA]);
     type(/^Message$/, "about Tuesday");
-    await waitFor(() => expect(keeping).toHaveBeenCalledTimes(1), {
-      timeout: 2000,
-    });
+    await waitFor(() => expect(keeping).toHaveBeenCalledTimes(1));
     const named = lastNamed();
     unmount();
 
@@ -2610,9 +2583,7 @@ describe("Composer, what the core holds for when the application ends", () => {
     const { onWritten } = renderComposer([ZETA]);
     type(/^To$/, "kappa@example.net");
     type(/^Message$/, "about Tuesday");
-    await waitFor(() => expect(keeping).toHaveBeenCalledTimes(1), {
-      timeout: 2000,
-    });
+    await waitFor(() => expect(keeping).toHaveBeenCalledTimes(1));
     const named = lastNamed();
     const notes = noting.mock.calls.length;
 
@@ -2809,7 +2780,6 @@ describe("signing a message", () => {
             body: "About Tuesday\n\n-- \nZeta Quorin\nzeta@example.com",
           }),
         ),
-      { timeout: 2000 },
     );
   });
 

@@ -367,24 +367,30 @@ mod tests {
 
     #[test]
     fn finding_where_columns_matter_costs_what_the_text_s_length_costs() {
-        // Every line is looked at once, however the text is made: two megabytes of rows, of
-        // tables, of drawing, of quote marks, of one long line or of almost patches.
-        for text in [
-            "| a | b |\n".repeat(200_000),
-            "| a | b |\n| c | d |\n| e | f |\nprose\n".repeat(50_000),
-            "│ a │\n".repeat(250_000),
-            ">".repeat(2 << 20),
-            format!("a{}b", " ".repeat(2 << 20)),
-            "--- a\n".repeat(300_000),
-        ] {
-            let began = std::time::Instant::now();
+        // Every line is looked at once, however the text is made: rows, tables, drawing, quote
+        // marks, one long line, or almost patches.
+        let texts: [(&str, crate::testing::cost::Maker); 6] = [
+            ("rows", |bytes| "| a | b |\n".repeat(bytes / 10)),
+            ("tables", |bytes| {
+                "| a | b |\n| c | d |\n| e | f |\nprose\n".repeat(bytes / 36)
+            }),
+            ("drawing", |bytes| "│ a │\n".repeat(bytes / 10)),
+            ("quote marks", |bytes| ">".repeat(bytes)),
+            ("one long line", |bytes| format!("a{}b", " ".repeat(bytes))),
+            ("almost patches", |bytes| "--- a\n".repeat(bytes / 6)),
+        ];
+        for (made_of, make) in texts {
+            let grew = crate::testing::cost::growth(
+                make,
+                |text| {
+                    std::hint::black_box(where_they_matter(text));
+                },
+                1 << 15,
+            );
 
-            let _ = where_they_matter(&text);
             assert!(
-                began.elapsed() < std::time::Duration::from_secs(2),
-                "{:?}: {:?}",
-                text.chars().take(8).collect::<String>(),
-                began.elapsed()
+                grew < crate::testing::cost::AS_THE_LENGTH,
+                "{made_of}: sixteen times the text took {grew:.0} times as long"
             );
         }
     }

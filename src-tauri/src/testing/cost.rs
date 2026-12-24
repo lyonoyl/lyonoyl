@@ -1,0 +1,82 @@
+//! How a cost grows with what it reads, the measure the tests that bound a cost by a text's length
+//! share.
+//!
+//! A time in seconds is a claim about one machine: the same work takes three times as long on a
+//! slower processor, or on a fast one busy with the rest of the suite. How much longer a text sixteen
+//! times as long takes is a claim about the work, and it holds on both.
+
+use std::hint::black_box;
+use std::time::{Duration, Instant};
+
+/// How many times longer the second text timed is than the first.
+pub(crate) const LONGER: usize = 16;
+
+/// The most a text `LONGER` times as long may cost, as a multiple of what the shorter one costs, for
+/// the cost to follow the length. Read a bounded number of times a character, the longer text costs
+/// about sixteen times as much; read again for every character before it, two hundred and
+/// fifty-six. Sixty-four lies between the two with room on either side, for a longer text that no
+/// longer fits a cache the shorter one did.
+pub(crate) const AS_THE_LENGTH: f64 = 64.0;
+
+/// How a test makes a text about `units` long, for `growth` to time.
+pub(crate) type Maker = fn(usize) -> String;
+
+/// How many times as long `read` takes over `make(units * LONGER)` as over `make(units)`.
+///
+/// Each text is read three times, the two in turn so that both meet the same machine, and each
+/// counts at its fastest: a first read pays for warming up, and a moment the machine spent elsewhere
+/// only ever makes a read slower.
+pub(crate) fn growth<T>(make: impl Fn(usize) -> T, read: impl Fn(&T), units: usize) -> f64 {
+    let short = make(units);
+    let long = make(units * LONGER);
+    let (mut short_took, mut long_took) = (Duration::MAX, Duration::MAX);
+    for _ in 0..3 {
+        short_took = short_took.min(timed(&read, &short));
+        long_took = long_took.min(timed(&read, &long));
+    }
+    long_took.as_secs_f64() / short_took.as_secs_f64().max(f64::MIN_POSITIVE)
+}
+
+fn timed<T>(read: &impl Fn(&T), text: &T) -> Duration {
+    let began = Instant::now();
+    read(black_box(text));
+    began.elapsed()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn work_that_follows_the_length_grows_as_the_length() {
+        let grew = growth(
+            |units| vec![1_u64; units],
+            |numbers| {
+                black_box(numbers.iter().sum::<u64>());
+            },
+            1 << 14,
+        );
+
+        assert!(grew < AS_THE_LENGTH, "{grew}");
+    }
+
+    #[test]
+    fn work_that_reads_everything_again_for_each_one_grows_past_the_length() {
+        // Every number compared with every other: what the bound is there to refuse.
+        let grew = growth(
+            |units| (0..units as u64).collect::<Vec<_>>(),
+            |numbers| {
+                let mut same = 0_u64;
+                for one in numbers {
+                    for other in numbers {
+                        same += u64::from(one == other);
+                    }
+                }
+                black_box(same);
+            },
+            1 << 9,
+        );
+
+        assert!(grew > AS_THE_LENGTH, "{grew}");
+    }
+}
