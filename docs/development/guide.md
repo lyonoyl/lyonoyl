@@ -10,7 +10,7 @@ A build needs what [the build guide](../building/overview.md#what-each-system-ne
 | --- | --- | --- |
 | [Docker](https://docs.docker.com/get-docker/) with Compose | any current | Docker Desktop on macOS and Windows, Docker Engine with its Compose plugin on Linux |
 | `cargo-audit` | any current | `cargo install cargo-audit --locked` |
-| `cargo-about` | 0.9.2, the one the license list is collected with | `cargo install cargo-about --locked --version 0.9.2` |
+| `cargo-about` | 0.9.2, the one the license list is collected with | `cargo install cargo-about --locked --features cli --version 0.9.2` |
 | Python 3 and git | any current | the Xcode Command Line Tools on macOS, the system's packages on Linux |
 
 `npm run check:machine` asks whether this machine has all of it, what a build needs included, and names what is missing with how to get it; the preflight asks the same as its first step.
@@ -163,7 +163,7 @@ A field nothing reads, an address that is not one, an answer to nothing, and a f
 
 **It holds no secret.** The checks need neither the Google client nor a signing key, so the workflow is given neither; its token can read the repository and nothing more, and every action in it is GitHub's own, pinned to a full commit with its release named beside it. A run on a pull request from outside the project starts once a maintainer has looked at the change.
 
-**A failed run is read like one here.** Its log is the preflight's own summary, with what failed under each failed step. A step that passes here and fails there is a difference between the two machines to find, never a run to start again until it passes.
+**A failed run is read like one here.** Its log is the preflight's own summary, with what failed under each failed step. A step that passes here and fails there is a difference between the two machines to find, never a run to start again until it passes. A job GitHub found no machine for says so in its annotations, and that job alone is started again.
 
 ## The log
 
