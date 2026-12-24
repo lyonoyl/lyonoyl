@@ -1,0 +1,167 @@
+# Every pull request, and every push to the default branch, runs the checks again on GitHub's
+# machines: scripts/checks/preflight.sh whole on Linux, and Clippy and the Rust tests on macOS and
+# Windows. The job named CI passes only once every other job has, and the default branch takes a
+# pull request only once CI has passed.
+#
+# Nothing here holds a secret: the checks need neither the Google client nor a signing key. The
+# token can only read the repository, and every action is GitHub's own, pinned to a full commit
+# with its release named beside it.
+name: CI
+
+on:
+  pull_request:
+  # The default branch, by its name: a trigger has no other way to name it, and a condition in each
+  # job instead would leave a run of skipped jobs on every push to any branch, which a required check
+  # counts as passed.
+  push:
+    branches: [meow]
+
+permissions: {}
+
+# A newer push to a pull request stops the run still going for the one before it. A run on the
+# default branch goes on to the end, so every commit there has its answer.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Every run builds from nothing, so what an incremental build keeps for the next one is never read.
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  preflight:
+    name: Preflight on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      # The runner comes with SDKs nothing here uses, and a debug and a release build of the tree
+      # take more than the disk it leaves.
+      - name: Room for the build
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      # The whole history: the anonymity gate's self-test reads from it the address the product
+      # commits under.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # What scripts/checks/machine.mjs asks a Linux machine for, as its fixes name the packages.
+      - name: The libraries a Linux build links against
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config \
+            libayatana-appindicator3-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libssl-dev libwebkit2gtk-4.1-dev
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: The npm packages
+        run: npm ci
+
+      - name: Rust, as rust-toolchain.toml pins it
+        run: rustup toolchain install --no-self-update
+
+      # cargo-about at the version the license list is collected with, as machine.mjs names it, and
+      # cargo-audit. Building them takes minutes, so they are kept between runs, saved as soon as
+      # they are built rather than only after a run that passes.
+      - name: The tools the preflight runs, as a run before kept them
+        id: tools
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-about
+            ~/.cargo/bin/cargo-audit
+          key: tools-${{ runner.os }}-cargo-about-0.9.2-cargo-audit-0.22.2
+
+      - name: cargo-about and cargo-audit
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: |
+          cargo install cargo-about --locked --version 0.9.2
+          cargo install cargo-audit --locked --version 0.22.2
+
+      - name: The tools, kept for the next run
+        if: steps.tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-about
+            ~/.cargo/bin/cargo-audit
+          key: ${{ steps.tools.outputs.cache-primary-key }}
+
+      # The anonymity gate asks git who the next commit would be, and git answers only with a name
+      # and an address, which the runner has neither of. Nothing here commits, so git answers with
+      # the cast's first name, as the gate's own self-test does for a contributor.
+      - name: A name for git to answer with
+        run: |
+          git config --global user.name "Zeta Quorin"
+          git config --global user.email zeta@example.com
+
+      - name: The preflight
+        run: scripts/checks/preflight.sh
+
+  elsewhere:
+    name: Clippy and the Rust tests on ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: macOS
+            runner: macos-15
+          - system: Windows
+            runner: windows-2025
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      # Git on Windows writes text files with CRLF line endings unless told otherwise, and the tests
+      # read the fixtures and the sources as they were committed.
+      - name: The files as they were committed
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust, as rust-toolchain.toml pins it
+        run: rustup toolchain install --no-self-update
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      # Neither runner holds the development mail server's Linux containers—the macOS one has no
+      # Docker, and the Windows one runs Windows containers only—so the tests that ask it skip
+      # themselves here. The Linux job runs them, and requires the server.
+      - name: The Rust tests
+        run: cargo test --workspace
+
+  # The check the default branch requires. A job its condition skips counts as passed to a required check, a run
+  # cancelled halfway included, so this one runs whatever happened before it, and passes only once
+  # every job it waits on has.
+  ci:
+    name: CI
+    needs: [preflight, elsewhere]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then
+              echo "A job ended as $result"
+              exit 1
+            fi
+          done
