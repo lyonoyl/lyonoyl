@@ -165,6 +165,8 @@ A field nothing reads, an address that is not one, an answer to nothing, and a f
 
 **A failed run is read like one here.** Its log is the preflight's own summary, with what failed under each failed step. A step that passes here and fails there is a difference between the two machines to find, never a run to start again until it passes. A job GitHub found no machine for says so in its annotations, and that job alone is started again.
 
+**CodeQL reads the code for security flaws.** `.github/workflows/codeql.yml` runs GitHub's CodeQL over the Rust, the TypeScript, the Python some of the checks are written in, and the workflows themselves, on every pull request, every push to the default branch, and every week, and whenever it is started from the Actions tab. Nothing is built for it: CodeQL reads each language as it stands, and compiles and runs only the Rust crates' build scripts and macros, without which the code they write cannot be read. What it finds stands on the repository's Security tab, under Code scanning, and on the pull request it came from. It holds no secret, and its token can read the repository and write what CodeQL found, and nothing more.
+
 **OpenSSF Scorecard scores how the project is kept.** `.github/workflows/scorecard.yml` runs it every week, and whenever it is started from the Actions tab: it scores from 0 to 10 whether actions are pinned, what tokens may do, how the default branch is guarded, whether changes are reviewed, and the rest of its checks, and writes the score, with what each check found, into the run's summary. It publishes nothing, holds no secret, and its token can only read.
 
 ## The log
