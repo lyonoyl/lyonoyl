@@ -119,8 +119,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Intel: a job asking for GitHub's macOS machines on arm64 can wait for one, end
+          # cancelled without having run, and so fail CI.
           - system: macOS
-            runner: macos-15
+            runner: macos-26-intel
           - system: Windows
             runner: windows-2025
     runs-on: ${{ matrix.runner }}
