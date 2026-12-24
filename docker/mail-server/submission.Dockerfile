@@ -2,7 +2,9 @@
 #
 # The listener on port 25 is taken out and one on 587 put in its place, so the only way into this
 # container is a submission conversation from somebody who signs in.
-FROM alpine:3.20
+#
+# The same Alpine image as `Dockerfile` beside it, by the same digest.
+FROM alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
 
 RUN apk add --no-cache postfix=3.9.11-r0 \
     && postconf -MX smtp/inet \

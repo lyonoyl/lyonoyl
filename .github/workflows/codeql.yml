@@ -1,0 +1,54 @@
+# CodeQL, GitHub's code analysis, reads the code for security flaws: the Rust, the TypeScript, the
+# Python some of the checks are written in, and these workflows themselves. It runs on every pull
+# request, every push to the default branch, and every week, and whenever it is started by hand
+# from the Actions tab. What it finds stands on the repository's Security tab, under Code scanning,
+# and on the pull request it came from.
+#
+# Nothing here holds a secret. The token can read the repository and write what CodeQL found, and
+# nothing more, and every action is GitHub's own, pinned to a full commit with its release named
+# beside it. Nothing is built for it: CodeQL reads each language as it stands, and compiles and runs
+# only the Rust crates' build scripts and macros, without which the code they write cannot be read,
+# with a toolchain it has rustup fetch.
+name: CodeQL
+
+on:
+  pull_request:
+  # The default branch, by its name: a trigger has no other way to name it.
+  push:
+    branches: [meow]
+  schedule:
+    - cron: "41 2 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+# A newer push to a pull request stops the run still going for the one before it.
+concurrency:
+  group: codeql-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: CodeQL on ${{ matrix.language }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, javascript-typescript, python, rust]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
