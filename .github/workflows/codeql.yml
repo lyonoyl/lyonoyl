@@ -4,6 +4,10 @@
 # from the Actions tab. What it finds stands on the repository's Security tab, under Code scanning,
 # and on the pull request it came from.
 #
+# It reads the code and leaves the tests out: the Rust as a release build compiles it, and no file
+# only the tests compile or run. A test's made-up passwords and keys would each stand as a finding,
+# and a real finding would stand among them unseen.
+#
 # Nothing here holds a secret. The token can read the repository and write what CodeQL found, and
 # nothing more, and every action is GitHub's own, pinned to a full commit with its release named
 # beside it. Nothing is built for it: CodeQL reads each language as it stands, and compiles and runs
@@ -35,6 +39,10 @@ jobs:
     permissions:
       contents: read
       security-events: write
+    # CodeQL's Rust extractor turns `cfg(test)` on unless told otherwise, and then reads the build
+    # the tests run in: their modules, and none of what only a release build compiles.
+    env:
+      CODEQL_EXTRACTOR_RUST_OPTION_CARGO_CFG_OVERRIDES: "-test"
     strategy:
       fail-fast: false
       matrix:
@@ -48,6 +56,25 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: none
+          # Every file only the tests compile or run: a Rust file whose module only `cfg(test)`
+          # declares, which with it off is in no crate and would still be read, as syntax alone,
+          # every file Vitest runs or sets its tests up with, and `tests/`, which holds the
+          # repository's own tests and the fixtures. `tests/repository/codeql.test.ts` holds the
+          # list to the tree both ways.
+          config: |
+            paths-ignore:
+              - "**/tests.rs"
+              - "**/*_tests.rs"
+              - src-tauri/src/testing
+              - src-tauri/src/infrastructure/fake_provider.rs
+              - src-tauri/src/infrastructure/imap/corpus_mailbox.rs
+              - src-tauri/src/infrastructure/updates/before_publishing
+              - tests
+              - "**/*.test.ts"
+              - "**/*.test.tsx"
+              - "**/*.test.mjs"
+              - src/tests-lose-the-race.ts
+              - src/tests-wait-for-a-slow-machine.ts
 
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
