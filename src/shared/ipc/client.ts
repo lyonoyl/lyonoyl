@@ -73,6 +73,7 @@ export * from "./about";
 export * from "./act";
 export * from "./folders";
 export * from "./mailLinks";
+export * from "./printing";
 export * from "./signIn";
 export * from "./updates";
 

@@ -27,6 +27,7 @@ pub mod op_log;
 pub mod outbox;
 pub mod pictures;
 pub mod placement;
+pub mod printing;
 pub mod progress;
 pub mod provider_directory;
 pub mod settings_repository;

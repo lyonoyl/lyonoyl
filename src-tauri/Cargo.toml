@@ -173,8 +173,21 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
     "NSApplication",
     "NSImage",
     "NSImageRep",
+    "NSPrintInfo",
+    "NSPrintOperation",
     "NSResponder",
+    "NSView",
+    "NSWindow",
     "NSWorkspace",
+] }
+# Printing a message: WebKit draws the pages of the page held for it, in a window that is never
+# shown, and AppKit brings the system's sheet down over the main window. WebKit's own crate, at the
+# version Tauri builds it at, so it adds an edge and not a package; the print operation, its
+# information and the window are features of AppKit's crate, which is compiled already.
+objc2-web-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "objc2-app-kit",
+    "WKWebView",
 ] }
 # Which application opens mail links, and asking for this one: the workspace answers once the
 # system has recorded the choice, through a block, the closure Objective-C takes. In the lock at
@@ -200,6 +213,18 @@ flate2 = "1"
 # Finder starts with 256, which the databases, the connections to servers and the system's own
 # libraries share. Changing it is a system call `std` does not have, and `unsafe_code` is forbidden
 # here. Already in the tree through `xattr` and `tempfile`; this turns on its `process` feature.
+# Printing a message: the system's dialog, which WebView2 opens for the page held for it. WebView2's
+# own crate and the core of the interfaces it is reached through, at the versions Tauri builds them
+# at, so they add edges and not packages.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
+
+# Printing a message: GTK's dialog, which WebKitGTK opens for the page held for it. At the version
+# and with the features Tauri builds it with, so it adds an edge and not a package.
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = { version = "=2.0", features = ["v2_40"] }
+
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", default-features = false, features = ["std", "process"] }
 

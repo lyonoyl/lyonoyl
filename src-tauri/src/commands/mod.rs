@@ -17,6 +17,7 @@ pub mod menu;
 pub mod message;
 pub mod notify;
 mod now;
+pub mod printing;
 pub mod recovery;
 pub mod secrets;
 pub mod settings;

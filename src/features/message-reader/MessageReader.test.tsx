@@ -36,6 +36,7 @@ vi.mock("@/shared/ipc/client", async () => {
     undoAction: vi.fn(),
     onMessageLink: vi.fn(),
     writeFromLink: vi.fn(),
+    printMessage: vi.fn(),
   };
 });
 
@@ -54,7 +55,9 @@ const {
   undoAction,
   onMessageLink,
   writeFromLink,
+  printMessage,
 } = await import("@/shared/ipc/client");
+const printing = vi.mocked(printMessage);
 const onLink = vi.mocked(onMessageLink);
 const writingFrom = vi.mocked(writeFromLink);
 const message = vi.mocked(getMessage);
@@ -1605,5 +1608,212 @@ describe("MessageReader, a mail link followed in the message", () => {
 
     expect(await screen.findByRole("dialog")).toBeTruthy();
     expect(writingFrom).not.toHaveBeenCalled();
+  });
+});
+
+describe("MessageReader, printing", () => {
+  beforeEach(() => {
+    printing.mockReset();
+    printing.mockResolvedValue(undefined);
+    message.mockResolvedValue(DETAILS);
+  });
+
+  /** The reader, told what the shell bumps and told whether it can print. */
+  function renderPrinting(askedToPrint = 0, language = "en") {
+    const onPrintable = vi.fn();
+    const view = (asked: number) => (
+      <I18nProvider initial={language}>
+        <MessageReader
+          messageId="42"
+          folderId="1"
+          askedToPrint={asked}
+          onPrintable={onPrintable}
+        />
+      </I18nProvider>
+    );
+    const { rerender, unmount } = render(view(askedToPrint));
+    return {
+      onPrintable,
+      unmount,
+      ask: (asked: number) => rerender(view(asked)),
+    };
+  }
+
+  it("offers printing as an icon that still answers to a name", async () => {
+    renderPrinting();
+    await screen.findByText("Quarterly report");
+
+    const button = screen.getByRole("button", { name: "Print" });
+
+    expect(button.textContent).toBe("");
+    expect(button.querySelector("svg")).toBeTruthy();
+  });
+
+  it("prints the body the frame draws, by its name, under the lines the pane shows", async () => {
+    // The name the frame fetches the body by, and nothing of the body itself: a message never
+    // crosses into this window.
+    renderPrinting();
+    await screen.findByText("Quarterly report");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Print" })).toHaveProperty(
+        "disabled",
+        false,
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Print" }));
+
+    expect(printing).toHaveBeenCalledTimes(1);
+    const [body, heading] = printing.mock.calls[0];
+    expect(body).toBe("deadbeef");
+    expect(heading.title).toBe("Quarterly report");
+    expect(heading.rows.map((line) => line.label)).toEqual([
+      "From",
+      "To",
+      "Copy to",
+      "Received",
+    ]);
+    expect(heading.rightToLeft).toBe(false);
+    expect(heading.language).toBe("en");
+  });
+
+  it("offers nothing to print until the body is drawn, nor while there is none to draw", async () => {
+    let drawn: (body: Awaited<ReturnType<typeof openMessageBody>>) => void =
+      () => {};
+    bodyOf.mockReturnValueOnce(
+      new Promise((resolve) => {
+        drawn = resolve;
+      }),
+    );
+    const { onPrintable } = renderPrinting();
+    await screen.findByText("Quarterly report");
+
+    expect(screen.getByRole("button", { name: "Print" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(onPrintable).not.toHaveBeenCalledWith(true);
+
+    await act(async () =>
+      drawn({
+        name: "nothing-here",
+        url: "lyomsg://localhost/nothing-here",
+        kind: "nothing",
+        remoteBlocked: 0,
+        remoteNotShown: 0,
+        remoteNotHad: 0,
+        truncated: false,
+        attachments: [],
+      }),
+    );
+
+    expect(screen.getByRole("button", { name: "Print" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(onPrintable).not.toHaveBeenCalledWith(true);
+  });
+
+  it("tells the shell it can print once the body is drawn, and that it cannot once it has gone", async () => {
+    const { onPrintable, unmount } = renderPrinting();
+
+    await waitFor(() => expect(onPrintable).toHaveBeenLastCalledWith(true));
+    unmount();
+
+    expect(onPrintable).toHaveBeenLastCalledWith(false);
+  });
+
+  it("prints when the shell asks, and not for what it asked before this was drawn", async () => {
+    const { ask, onPrintable } = renderPrinting(3);
+    await waitFor(() => expect(onPrintable).toHaveBeenLastCalledWith(true));
+
+    expect(printing).not.toHaveBeenCalled();
+
+    ask(4);
+
+    await waitFor(() => expect(printing).toHaveBeenCalledTimes(1));
+    expect(printing.mock.calls[0][0]).toBe("deadbeef");
+  });
+
+  it("asks once however fast Print is pressed twice", async () => {
+    let answered: () => void = () => {};
+    printing.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answered = () => resolve(undefined);
+      }),
+    );
+    renderPrinting();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Print" })).toHaveProperty(
+        "disabled",
+        false,
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Print" }));
+    fireEvent.click(screen.getByRole("button", { name: "Print" }));
+
+    expect(printing).toHaveBeenCalledTimes(1);
+    await act(async () => answered());
+    expect(screen.getByRole("button", { name: "Print" })).toHaveProperty(
+      "disabled",
+      false,
+    );
+  });
+
+  it("says so in the window's own words when the dialog could not be brought", async () => {
+    printing.mockRejectedValue({
+      code: "internal",
+      message: "The window a page is printed from could not be made.",
+      path: null,
+    });
+    renderPrinting();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Print" })).toHaveProperty(
+        "disabled",
+        false,
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Print" }));
+
+    // The product's name held together by a space that does not break, as the catalog writes it.
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Lyonoyl\u00a0Mail could not print this message. Try again in a moment",
+    );
+    expect(screen.queryByText(/could not be made/)).toBeNull();
+  });
+
+  it("forgets that printing failed when another message is opened", async () => {
+    printing.mockRejectedValue({ code: "internal", message: "", path: null });
+    const { rerender } = render(
+      <I18nProvider initial="en">
+        <MessageReader messageId="42" folderId="1" />
+      </I18nProvider>,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Print" })).toHaveProperty(
+        "disabled",
+        false,
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Print" }));
+    await screen.findByText(
+      "Lyonoyl Mail could not print this message. Try again in a moment",
+    );
+
+    message.mockResolvedValue({ ...DETAILS, messageId: "43", subject: "Another one" });
+    rerender(
+      <I18nProvider initial="en">
+        <MessageReader messageId="43" folderId="1" />
+      </I18nProvider>,
+    );
+
+    await screen.findByText("Another one");
+    expect(
+      screen.queryByText(
+        "Lyonoyl Mail could not print this message. Try again in a moment",
+      ),
+    ).toBeNull();
   });
 });

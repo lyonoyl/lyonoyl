@@ -6,6 +6,7 @@ import {
   Download,
   FolderInput,
   Forward,
+  Printer,
   Reply,
   ReplyAll,
   Trash2,
@@ -32,6 +33,7 @@ import {
   moveMessage,
   getMessage,
   isCommandError,
+  printMessage,
   saveMessage,
   writeFromLink,
 } from "@/shared/ipc/client";
@@ -50,6 +52,7 @@ import {
   TooltipTrigger,
 } from "@/shared/ui/primitives/tooltip";
 import { MessageBody } from "./MessageBody";
+import { printedHeading } from "./printed";
 import { Recipients } from "./Recipients";
 import { Sender } from "./Sender";
 import type { CommandError } from "@/shared/ipc/generated/CommandError";
@@ -84,6 +87,12 @@ type Saving =
 type JustDone =
   { status: "nothing" } | { status: "failed"; error: CommandError };
 
+/**
+ * What the print button is doing: nothing, waiting for the system's dialog to be on its way, or
+ * having failed to bring it. What happens in the dialog is the system's, and nothing here says it.
+ */
+type Printing = "idle" | "asking" | "failed";
+
 type State =
   | { status: "empty" }
   | { status: "loading" }
@@ -101,6 +110,8 @@ export function MessageReader({
   onWrite,
   askedToForward = 0,
   askedToThrowAway = 0,
+  askedToPrint = 0,
+  onPrintable,
   onFiled,
   nothingToChoose = false,
   showPictures = "whenAsked",
@@ -161,6 +172,13 @@ export function MessageReader({
   askedToForward?: number;
   /** Bumped by the shell when somebody pressed the key for throwing it away. */
   askedToThrowAway?: number;
+  /** Bumped by the shell when somebody pressed the key for printing, or chose Print in the menu. */
+  askedToPrint?: number;
+  /**
+   * Told whether the message on screen can be printed now, which is while its body is drawn, so
+   * that the key and the menu bar's Print are offered while it can.
+   */
+  onPrintable?: (printable: boolean) => void;
   /**
    * Told when this message has been filed away or thrown out.
    *
@@ -174,7 +192,7 @@ export function MessageReader({
     what: "archived" | "deleted" | "erased" | "moved";
   }) => void;
 }) {
-  const { t, language } = useI18n();
+  const { t, language, dir } = useI18n();
   const forGood = useForGood();
   const [state, setState] = useState<State>({ status: "empty" });
   const [saving, setSaving] = useState<Saving>({ status: "idle" });
@@ -185,6 +203,9 @@ export function MessageReader({
   const [answering, setAnswering] = useState(false);
   /** Whether the core is still reading the message to pass it on. */
   const [forwarding, setForwarding] = useState(false);
+  /** The name the body on screen is held under while a page can be printed from it. */
+  const [printable, setPrintable] = useState<string | null>(null);
+  const [printing, setPrinting] = useState<Printing>("idle");
   /**
    * Whether this reader is still on the screen, for a message passed on to find somebody to give
    * its files to. Gone, it lets go of them: the core holds them for a composer that will never
@@ -222,6 +243,7 @@ export function MessageReader({
     setFiling(false);
     setAnswering(false);
     setForwarding(false);
+    setPrinting("idle");
 
     getMessage(messageId)
       .then((message) => {
@@ -280,6 +302,26 @@ export function MessageReader({
     throwAwayNow.current();
   }, [askedToThrowAway]);
 
+  // The key for printing, and Print in the menu bar, arriving the same way and for the same reason.
+  const printNow = useRef<() => void>(() => {});
+  const askedPrint = useRef(askedToPrint);
+  useEffect(() => {
+    if (askedToPrint === askedPrint.current) return;
+    askedPrint.current = askedToPrint;
+    printNow.current();
+  }, [askedToPrint]);
+
+  // Whether the key and the menu offer printing: while a body is drawn here, and not once this has
+  // gone.
+  const tellPrintable = useRef(onPrintable);
+  useEffect(() => {
+    tellPrintable.current = onPrintable;
+  });
+  useEffect(() => {
+    tellPrintable.current?.(printable !== null);
+  }, [printable]);
+  useEffect(() => () => tellPrintable.current?.(false), []);
+
   const dates = useMemo(
     () =>
       new Intl.DateTimeFormat(language, {
@@ -295,6 +337,7 @@ export function MessageReader({
   answerNow.current = () => {};
   forwardNow.current = () => {};
   throwAwayNow.current = () => {};
+  printNow.current = () => {};
 
   // Told apart, because they mean the opposite. "Nothing selected" in front of somebody who has
   // just opened a message is the pane saying they did not do the thing they did — and it is the
@@ -533,6 +576,24 @@ export function MessageReader({
   forwardNow.current = () => forward(false);
   throwAwayNow.current = () => act("deleted");
 
+  /**
+   * Opens the system's dialog for printing this message: the body the frame draws, under the lines
+   * this pane shows above it. The page is made from the body the core holds for the frame, and
+   * nothing of the body passes through here.
+   */
+  function print() {
+    if (printable === null || printing === "asking") return;
+    setPrinting("asking");
+
+    printMessage(printable, printedHeading(message, { t, language, dir, dates }))
+      .then(() => setPrinting("idle"))
+      .catch(() => {
+        if (here.current) setPrinting("failed");
+      });
+  }
+
+  printNow.current = print;
+
   function save() {
     setSaving({ status: "asking" });
 
@@ -563,7 +624,8 @@ export function MessageReader({
       <header className="border-b border-border p-6">
         {/* The subject and the buttons share a line while the pane leaves the subject room beside
             them, and the buttons take a line of their own under it when it does not: kept beside
-            a subject that wraps, they ran past a window at its smallest, out of reach. */}
+            a subject that wraps, they ran past a window at its smallest, out of reach. A pane
+            narrower than the buttons themselves wraps them onto another line, for the same reason. */}
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <h1
             dir="auto"
@@ -578,7 +640,7 @@ export function MessageReader({
               An icon and a hint rather than a word: the arrow into a tray is what people already
               read as "put this on my computer", and the name is still there for anyone who needs
               it — as the hint, and as the button's own name for a screen reader. */}
-          <div className="ms-auto flex shrink-0 items-center gap-1">
+          <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-0.5">
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -778,6 +840,22 @@ export function MessageReader({
               </TooltipTrigger>
               <TooltipContent>{t("reading.save")}</TooltipContent>
             </Tooltip>
+
+            {/* On paper, or into a file of pages: the system's own dialog, which offers both. */}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={t("reading.print")}
+                  disabled={printable === null || printing === "asking"}
+                  onClick={print}
+                >
+                  <Printer />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t("reading.print")}</TooltipContent>
+            </Tooltip>
           </div>
         </div>
 
@@ -796,6 +874,12 @@ export function MessageReader({
         {saving.status === "failed" && (
           <p role="alert" className="mt-2 text-sm text-muted-foreground">
             {describeError(saving.error, t)}
+          </p>
+        )}
+
+        {printing === "failed" && (
+          <p role="alert" className="mt-2 text-sm text-muted-foreground">
+            {t("reading.printFailed")}
           </p>
         )}
 
@@ -862,6 +946,7 @@ export function MessageReader({
         messageId={message.messageId}
         showPictures={showPictures}
         onMailLink={onWrite && writeFrom}
+        onPrintable={setPrintable}
       />
     </article>
   );

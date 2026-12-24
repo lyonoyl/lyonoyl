@@ -36,6 +36,7 @@ export function NativeWords() {
       hideOthers: t("menu.hideOthers"),
       quit: t("menu.quit"),
       file: t("menu.file"),
+      print: t("menu.print"),
       fileClose: t("menu.fileClose"),
       edit: t("menu.edit"),
       undo: t("menu.undo"),

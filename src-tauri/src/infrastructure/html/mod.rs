@@ -25,6 +25,7 @@ mod links_in_text;
 pub use links_in_text::links_in;
 pub(crate) mod nesting;
 pub mod original;
+pub mod printing;
 mod styling;
 mod text_instead;
 pub mod typed;

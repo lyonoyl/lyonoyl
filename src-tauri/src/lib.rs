@@ -120,6 +120,7 @@ fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::notify::set_notification_words,
         commands::menu::set_menu_words,
         commands::menu::set_menu_undo_offered,
+        commands::menu::set_menu_print_offered,
         commands::menu::set_menu_only_unread,
         commands::menu::set_menu_message_offered,
         commands::title_bar::press_title_bar,
@@ -174,6 +175,7 @@ fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::body::open_message_body,
         commands::body::open_original_body,
         commands::body::close_message_body,
+        commands::printing::print_message,
         commands::body::open_link,
         commands::body::ask_about_a_written_link,
         commands::message::copy_of_sent,
@@ -396,6 +398,10 @@ pub fn run() {
                     if in_front() {
                         let _ = app.emit(commands::menu::UNDO_ASKED, ());
                     }
+                } else if event.id() == commands::menu::PRINT {
+                    if in_front() {
+                        let _ = app.emit(commands::menu::PRINT_ASKED, ());
+                    }
                 } else if let Some(asked) = commands::menu::message_asked(event.id().as_ref()) {
                     if in_front() {
                         let _ = app.emit(commands::menu::MESSAGE_ASKED, asked);
@@ -473,6 +479,7 @@ pub fn run() {
                 step("start.window", &mut since);
                 bootstrap::window::restore_and_show(&window, mode);
                 bootstrap::window::persist_on_change(&window);
+                bootstrap::window::put_away_printing_with(&window);
                 // The picture chosen in the settings, from the start rather than once the window
                 // has asked for anything.
                 bootstrap::window::wear_the_chosen_icon(app.handle());

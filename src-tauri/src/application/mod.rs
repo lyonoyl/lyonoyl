@@ -17,6 +17,7 @@ pub mod mailboxes;
 pub mod name_account;
 pub mod open_attachment;
 pub mod open_message;
+pub mod print_message;
 pub mod put_away;
 pub mod remove_account;
 pub mod save_attachment;

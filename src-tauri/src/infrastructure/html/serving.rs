@@ -136,6 +136,10 @@ struct Waiting {
     last_asked: u64,
     token: String,
     page: Option<String>,
+    /// Where in that page the body is, which a page printed from it is made of. `None` for the two
+    /// pages no message is printed from: the frame the probe puts around one, and a page held for
+    /// printing.
+    body: Option<std::ops::Range<usize>>,
     /// How many times that page has been answered. The engine probe reads it to tell the message it
     /// shows from the page it puts the message in, which [`Asked::pages`] counts alike.
     answered: u32,
@@ -207,7 +211,9 @@ pub fn random_name() -> Option<String> {
 /// they have only a name to go on, because the frame asks for a picture with the name the body
 /// refers to it by and nothing else — and that is sound exactly as long as the names stay random
 /// and are never derived, reused or made predictable. `names_are_never_shared_between_renders`
-/// below is what fails if that ever stops being true.
+/// below is what fails if that ever stops being true. A page held for printing is not a render of
+/// its own: it carries copies of the pictures of the body it was made from, under their names, so a
+/// name finds the same picture in either.
 #[derive(Clone, Default)]
 pub struct BodyBeingRead {
     held: Arc<Mutex<Held>>,
@@ -250,7 +256,7 @@ impl BodyBeingRead {
     /// a predictable name.
     pub fn hold(&self, rendered: &RenderedBody, surface: Option<&Surface>) -> Option<String> {
         let token = random_name()?;
-        let page = page_of(&rendered.html, surface, rendered.declares_colours);
+        let (page, body) = page_around(&rendered.html, surface, rendered.declares_colours);
         let parts = rendered
             .parts
             .iter()
@@ -279,6 +285,7 @@ impl BodyBeingRead {
             last_asked,
             token: token.clone(),
             page: Some(page),
+            body: Some(body),
             answered: 0,
             policy: POLICY,
             parts,
@@ -298,22 +305,62 @@ impl BodyBeingRead {
             );
         }
 
-        // The one nobody has asked anything of for longest, never simply the oldest held: a body
-        // is held once and then asked for over the seconds that follow, so held-longest and
-        // wanted-least are close to opposites.
-        while held.bodies.len() > HELD_AT_ONCE {
-            let quietest = held
-                .bodies
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, waiting)| waiting.last_asked)
-                .map(|(at, _)| at)
-                .unwrap_or(0);
-
-            held.bodies.remove(quietest);
-        }
+        within_the_ceiling(&mut held);
 
         Some(token)
+    }
+
+    /// Holds the page the body held under `token` is printed as, and gives back the name it is
+    /// fetched by. `print` is handed the body without the addresses of its links and with each of
+    /// its pictures decoded before the page is drawn past it, and writes the page around it. `None` when no body is held under that name, or when this machine has no
+    /// randomness to spare.
+    ///
+    /// The page is held as a body of its own, under a name of its own and the same policy, with a
+    /// copy of every picture the body refers to, so it prints whole even once the reader has let go
+    /// of the body it came from. Those pictures keep their names: they are the same pictures, so a
+    /// name finds the same one in either, and still nothing of any other render. It offers no links,
+    /// and nothing is printed from it in turn.
+    pub fn hold_printed(&self, token: &str, print: impl FnOnce(&str) -> String) -> Option<String> {
+        let name = random_name()?;
+        let mut held = self.held.lock().expect("the lock is never poisoned");
+
+        let (page, parts) = {
+            let waiting = held
+                .bodies
+                .iter()
+                .find(|waiting| same(&waiting.token, token))?;
+            let body = waiting
+                .page
+                .as_deref()
+                .zip(waiting.body.clone())
+                .and_then(|(page, at)| page.get(at))?;
+            let links = waiting.links.keys().map(String::as_str).collect();
+            let pictures = waiting.parts.keys().map(String::as_str).collect();
+
+            (
+                print(&super::printing::pictures_decoded_at_once(
+                    &super::printing::without_links(body, &links),
+                    &pictures,
+                )),
+                waiting.parts.clone(),
+            )
+        };
+
+        held.asks += 1;
+        let last_asked = held.asks;
+        held.bodies.push(Waiting {
+            last_asked,
+            token: name.clone(),
+            page: Some(page),
+            body: None,
+            answered: 0,
+            policy: POLICY,
+            parts,
+            links: std::collections::HashMap::new(),
+        });
+        within_the_ceiling(&mut held);
+
+        Some(name)
     }
 
     /// A page whose whole content is one message, in the frame the reader's window puts it in.
@@ -338,6 +385,7 @@ impl BodyBeingRead {
             last_asked,
             token: around.clone(),
             page: Some(page),
+            body: None,
             answered: 0,
             policy: AROUND_A_MESSAGE,
             parts: std::collections::HashMap::new(),
@@ -582,6 +630,15 @@ fn a_colour(value: &str) -> Option<String> {
 /// Either way the message's own colours win: what is set here is on `html`, and on links before
 /// the message, which anything the message says about its own elements overrides.
 fn page_of(body: &str, surface: Option<&Surface>, declares_colours: bool) -> String {
+    page_around(body, surface, declares_colours).0
+}
+
+/// The same page, and where in it the body is.
+fn page_around(
+    body: &str,
+    surface: Option<&Surface>,
+    declares_colours: bool,
+) -> (String, std::ops::Range<usize>) {
     let painted = match (surface, declares_colours) {
         (Some(surface), false) => format!(
             "html{{background:{};color:{}}}a:link,a:visited{{color:inherit}}",
@@ -593,14 +650,38 @@ fn page_of(body: &str, surface: Option<&Surface>, declares_colours: bool) -> Str
         _ => "html{background:#ffffff;color:#111111}".to_owned(),
     };
 
-    format!(
+    let mut page = format!(
         "<!doctype html>\n<html><head><meta charset=\"utf-8\">\
          <meta name=\"referrer\" content=\"no-referrer\">\
-         <style>{STYLE}{painted}</style></head><body>{body}<style>{LAST_WORD}</style></body></html>"
-    )
+         <style>{STYLE}{painted}</style></head><body>"
+    );
+    let at = page.len()..page.len() + body.len();
+    page.push_str(body);
+    page.push_str(&format!("<style>{LAST_WORD}</style></body></html>"));
+
+    (page, at)
 }
 
-const STYLE: &str =
+/// Keeps the store within `HELD_AT_ONCE`.
+///
+/// What goes is the one nobody has asked anything of for longest, never simply the oldest held: a
+/// body is held once and then asked for over the seconds that follow, so held-longest and
+/// wanted-least are close to opposites.
+fn within_the_ceiling(held: &mut Held) {
+    while held.bodies.len() > HELD_AT_ONCE {
+        let quietest = held
+            .bodies
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, waiting)| waiting.last_asked)
+            .map(|(at, _)| at)
+            .unwrap_or(0);
+
+        held.bodies.remove(quietest);
+    }
+}
+
+pub(super) const STYLE: &str =
     "body{margin:0;padding:16px;font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;\
 overflow-wrap:anywhere;word-break:break-word}\
 img{max-width:100%;height:auto}\

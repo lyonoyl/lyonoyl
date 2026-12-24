@@ -13,12 +13,14 @@ use tauri::{AppHandle, Runtime};
 use tokio::runtime::Handle;
 
 use crate::infrastructure::dialog::{SystemOpenDialog, SystemSaveDialog};
+use crate::infrastructure::html::serving::BodyBeingRead;
 use crate::infrastructure::http::autoconfig::PublishedByTheDomain;
 use crate::infrastructure::http::pictures::RemotePictures;
 use crate::infrastructure::http::HttpClient;
 use crate::infrastructure::mail_links::SystemMailLinks;
 use crate::infrastructure::net::{TransportError, TransportPolicy};
 use crate::infrastructure::opening::SystemOpening;
+use crate::infrastructure::printing::SystemPrinter;
 use crate::infrastructure::secure_storage::message_key::MessageKey;
 use crate::infrastructure::sqlite::account_groups::SqliteAccountGroups;
 use crate::infrastructure::sqlite::account_repository::SqliteAccountRepository;
@@ -131,6 +133,11 @@ pub fn save_dialog<R: Runtime>(app: AppHandle<R>, event_loop: ThreadId) -> Syste
 /// The system's own panel for choosing files to attach.
 pub fn open_dialog<R: Runtime>(app: AppHandle<R>, event_loop: ThreadId) -> SystemOpenDialog<R> {
     SystemOpenDialog::new(app, event_loop)
+}
+
+/// The system's own dialog for printing, over the pages `bodies` holds for it.
+pub fn printer(app: AppHandle, bodies: BodyBeingRead) -> SystemPrinter {
+    SystemPrinter::new(app, bodies)
 }
 
 /// The system's own way of opening a file, given its copy in `folder`.

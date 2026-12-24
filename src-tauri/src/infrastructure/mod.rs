@@ -24,6 +24,7 @@ pub mod one_behind;
 #[cfg(unix)]
 pub mod open_files;
 pub mod opening;
+pub mod printing;
 pub mod progress;
 pub mod pushes;
 pub mod refused_sign_ins;

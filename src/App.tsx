@@ -1151,6 +1151,7 @@ function App() {
               showPictures={preferences?.showPictures ?? "whenAsked"}
               changed={changed}
               choice={choice}
+              covered={covered || questionUp}
               onChangesSeen={() => {
                 // Marked read on the way out rather than on the way in: somebody interrupted
                 // before reading a word gets it again, and somebody who closed it meant to.

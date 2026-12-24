@@ -1,8 +1,9 @@
-//! The Dock's picture, put there by the one call in this application the compiler cannot check.
+//! The Dock's picture, put there by a call the compiler cannot check.
 //!
-//! AppKit changes a running application's picture only through a call Rust marks `unsafe`. It is
-//! the only one here: the workspace denies `unsafe_code`, the function below alone allows it, and
-//! `scripts/checks/layering.sh` refuses `unsafe` in every other file.
+//! AppKit changes a running application's picture only through a call Rust marks `unsafe`. The
+//! workspace denies `unsafe_code`, the function below allows it for this call, and
+//! `scripts/checks/layering.sh` refuses `unsafe` in every file but this one and the two that bring
+//! up the system's print dialog.
 
 use objc2::{AllocAnyThread, MainThreadMarker};
 use objc2_app_kit::{NSApplication, NSImage};

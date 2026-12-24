@@ -55,6 +55,7 @@ export function MessageBody({
   messageId,
   showPictures = "whenAsked",
   onMailLink,
+  onPrintable,
 }: {
   messageId: string;
   /** What the reader has said, once, about pictures that live on somebody else's machine. */
@@ -65,6 +66,11 @@ export function MessageBody({
    * other.
    */
   onMailLink?: (name: string) => void;
+  /**
+   * Told the name the body on screen is held under while a page can be printed from it, which is
+   * while the frame draws it, and `null` while it cannot.
+   */
+  onPrintable?: (name: string | null) => void;
 }) {
   const { t } = useI18n();
   const [state, setState] = useState<State>({ status: "loading" });
@@ -279,6 +285,23 @@ export function MessageBody({
       active = false;
     };
   }, [messageId, form, pictures, attempt, wearing, showPictures]);
+
+  // What a page is printed from: the body the frame draws, as it draws it now, in the form it is
+  // looked at in and with the pictures it shows. Nothing while it is on its way, while the frame
+  // has nothing to draw, and once this is gone.
+  const printable =
+    state.status === "ready" &&
+    (state.body.kind === "html" || state.body.kind === "plainText")
+      ? state.body.name
+      : null;
+  const printing = useRef(onPrintable);
+  useEffect(() => {
+    printing.current = onPrintable;
+  });
+  useEffect(() => {
+    printing.current?.(printable);
+  }, [printable]);
+  useEffect(() => () => printing.current?.(null), []);
 
   if (state.status === "loading") {
     return (
