@@ -3,13 +3,17 @@
 #   npm run app:release:linux:arm64     builds this image for arm64 and runs the release in it, on a Mac
 #   npm run app:release:linux:x64       the same for x64, under Rosetta; npm run app:release:all runs both
 #
-# Ubuntu 24.04 with what `npm run app:release` needs there, as `scripts/vm/prepare-linux.sh` installs
-# it in a guest: the libraries `scripts/checks/machine.mjs` asks for, Node.js, and rustup's installer.
+# Ubuntu 24.04 with what `npm run app:release` needs there: the libraries `scripts/checks/machine.mjs`
+# asks for, as `scripts/vm/prepare-linux.sh` installs them in a guest, Node.js, and rustup's installer.
 # On Apple silicon the x64 image runs under Rosetta. The release runs in it as `builder`, and the
 # tree, the toolchain `rust-toolchain.toml` pins, the caches and the build itself live in a volume
 # mounted at /build, one for each processor: the image holds only the system, and a second run builds
 # only what changed. Nothing secret is in it: the Google client reaches a build on its standard input.
-FROM ubuntu:24.04
+#
+# Ubuntu's image by its digest, the index that names it for both processors, so a tag moved under it
+# changes nothing here. `docker buildx imagetools inspect ubuntu:24.04` prints the digest of a newer
+# one, which comes in by hand once it has been public for seven days, as a crate's new version does.
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \

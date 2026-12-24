@@ -376,7 +376,7 @@ Wherever Docker will hold a Linux container, the Mac included. Measured on the t
 | Machine | Docker | What happens |
 | --- | --- | --- |
 | macOS, Apple Silicon | Docker Desktop | both containers start; reading answers on 1143 and sending on 1587 |
-| Windows 11 guest | Windows containers | `FROM alpine:3.20` → no matching manifest for `windows/amd64` |
+| Windows 11 guest | Windows containers | Alpine's image → no matching manifest for `windows/amd64` |
 | Linux guest | yes | reading answers on 1143; the sending container on 1587, and the reading image as it stands, have not been run there |
 
 Where nothing answers, the tests that ask a real server skip themselves, and the preflight refuses to run without one.
