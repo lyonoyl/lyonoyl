@@ -2574,6 +2574,7 @@ dependencies = [
  "dom_query 0.29.0",
  "flate2",
  "futures",
+ "html5ever 0.40.1",
  "icu_normalizer",
  "idna",
  "keyring",

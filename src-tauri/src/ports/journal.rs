@@ -113,6 +113,9 @@ pub enum Word {
     HostUnreachable,
     TooLarge,
     TooLongToRead,
+    // Why a message's markup is shown as text, beside the two above.
+    TooDeep,
+    TooMany,
     // Why a reading pass over an account stopped. The interface collapses these to four sentences
     // a person can act on; the two databases are kept apart here because a database that will not
     // open and one that opened wrong lead to different afternoons.
@@ -164,6 +167,8 @@ impl Word {
             Self::HostUnreachable => "hostUnreachable",
             Self::TooLarge => "tooLarge",
             Self::TooLongToRead => "tooLongToRead",
+            Self::TooDeep => "tooDeep",
+            Self::TooMany => "tooMany",
             Self::TheNetworkWasNotThere => "theNetworkWasNotThere",
             Self::TheSignInWasRefused => "theSignInWasRefused",
             Self::TheDatabaseWasUnavailable => "theDatabaseWasUnavailable",
@@ -237,6 +242,8 @@ mod tests {
             Word::HostUnreachable,
             Word::TooLarge,
             Word::TooLongToRead,
+            Word::TooDeep,
+            Word::TooMany,
             Word::Arrived,
             Word::Changed,
             Word::Quiet,

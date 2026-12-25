@@ -1,13 +1,13 @@
 //! Text in the place of markup this build will not draw.
 //!
-//! Everything here runs exactly when a document is past what a parser may be handed, so nothing
-//! here is a parser: it reads the bytes once, front to back, and never builds a tree. What it hands
-//! back is text, which `from_text` escapes before anybody sees it — a mistake in here costs a word
-//! its place on the page and can never turn text into markup.
+//! Everything here runs exactly when a document costs more than this build spends on drawing one, so
+//! nothing here is a parser: it reads the bytes once, front to back, and never builds a tree. What
+//! it hands back is text, which `from_text` escapes before anybody sees it — a mistake in here costs
+//! a word its place on the page and can never turn text into markup.
 
 use mail_parser::{Message, MimeHeaders, PartType};
 
-use super::nesting::{comment_ends, cut_at_character};
+use super::nesting::cut_at_character;
 
 /// The text part the sender wrote beside this HTML one.
 ///
@@ -283,6 +283,19 @@ fn tag_at(bytes: &[u8], at: usize) -> Tag {
         }
         _ => Tag::Text,
     }
+}
+
+/// Where a comment that has just opened ends: one past the first `-->` or `--!>`.
+///
+/// One pass for both endings. Looking for each separately and taking the nearer searches the rest
+/// of the document for the one that is not there, once per comment: two megabytes of empty comments
+/// then cost hours rather than milliseconds.
+fn comment_ends(rest: &[u8]) -> Option<usize> {
+    (0..rest.len()).find_map(|at| match &rest[at..] {
+        [b'-', b'-', b'>', ..] => Some(at + 3),
+        [b'-', b'-', b'!', b'>', ..] => Some(at + 4),
+        _ => None,
+    })
 }
 
 /// A tag's name, lowercased: what follows `<` or `</` up to whitespace, `/` or `>`.

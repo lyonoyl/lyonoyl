@@ -1307,45 +1307,9 @@ fn cutting_a_body_never_cuts_a_character_in_half() {
 }
 
 #[test]
-fn a_closing_tag_that_matches_nothing_does_not_undo_the_count() {
-    // The bypass this closes: `<div></b>` repeated walks a naive counter between one and zero
-    // for ever, while the tree really does get one level deeper each time. A parser drops the
-    // `</b>`; so does this.
-    let walked = "<div></b>".repeat(200);
-
-    assert!(nesting_beyond(&walked, 100));
-}
-
-#[test]
-fn a_comment_that_ends_the_other_way_does_not_hide_the_document_behind_it() {
-    // A parser ends a comment at `--!>` as well as at `-->`. A scan that knew only the first
-    // would read the whole document as a comment and count nothing in it.
-    let hidden = format!(
-        "<!-- --!>{}deep{}",
-        "<div>".repeat(200),
-        "</div>".repeat(200)
-    );
-
-    assert!(nesting_beyond(&hidden, 100));
-}
-
-#[test]
-fn a_comment_nobody_closed_is_refused_rather_than_read_past() {
-    // This once said the opposite, and said it about the guard rather than about a
-    // parser: a comment nobody closed swallows the rest of the document, so counting nothing
-    // after it looked like agreeing with what a parser would do. It is not the same thing. A
-    // parser reading the rest as a comment renders nothing of it; this scan reading it that way
-    // hands the whole document to a sanitizer unexamined, and five bytes in front of a body
-    // were enough to arrange that.
-    let swallowed = format!("<!--{}", "<div>".repeat(500));
-
-    assert!(nesting_beyond(&swallowed, 100));
-}
-
-#[test]
 fn ordinary_mail_is_not_mistaken_for_a_document_that_is_not_one() {
-    // The mistake that costs a reader something: a newsletter shown as plain text because a
-    // scan counted its paragraphs as depth.
+    // The mistake that costs a reader something: a newsletter shown as plain text because its
+    // paragraphs were counted as depth.
     for name in [
         "newsletter-heavy-layout.eml",
         "html-and-text.eml",
@@ -1356,23 +1320,17 @@ fn ordinary_mail_is_not_mistaken_for_a_document_that_is_not_one() {
         assert_eq!(rendered.kind, BodyKind::Html, "{name} was shown as text");
     }
 
-    // The shapes real mail is full of: paragraphs and line breaks that never close.
-    assert!(!nesting_beyond(&"<p>a line".repeat(400), 100));
-    assert!(!nesting_beyond(&"<br>".repeat(400), 100));
-    assert!(!nesting_beyond(&"<li>an item".repeat(400), 100));
-    assert!(!nesting_beyond(
-        &"<tr><td>a cell</td></tr>".repeat(200),
-        100
-    ));
-}
+    // The shapes real mail is full of: paragraphs, line breaks and items that never close.
+    for shape in [
+        "<p>a line",
+        "<br>",
+        "<li>an item",
+        "<table><tr><td>a cell</table>",
+    ] {
+        let long = body_of(&html_message(&[&shape.repeat(1_500)]), Viewing::plainly());
 
-#[test]
-fn nesting_is_counted_without_parsing_anything() {
-    assert!(!nesting_beyond("<p>one</p><p>two</p>", 2));
-    assert!(!nesting_beyond("<div><p>two deep</p></div>", 2));
-    assert!(nesting_beyond("<div><div><div>three</div></div></div>", 2));
-    // A comment and a closing tag are not an opening one.
-    assert!(!nesting_beyond("<!-- <div><div><div> --></p>", 2));
+        assert_eq!(long.kind, BodyKind::Html, "{shape} was shown as text");
+    }
 }
 
 /// What a message carries beside its body, listed from real messages in the corpus.
@@ -3031,9 +2989,25 @@ fn a_message_of_tens_of_thousands_of_elements_is_shown_as_text() {
 }
 
 #[test]
+fn a_message_that_takes_too_long_to_write_out_is_shown_as_its_words() {
+    // Within every bound on the tree: one paragraph, half of what a body may hold. Writing it out
+    // goes through the rest of the paragraph for each of its characters.
+    let costly = format!(
+        "<p>First words</p><p>{}</p>",
+        "\u{b0}".repeat(LARGEST_BODY / 4)
+    );
+    assert_eq!(bound_passed(&costly, ReadAs::Body), None);
+
+    let shown = body_of(&html_message(&[&costly]), Viewing::plainly());
+
+    assert_eq!(shown.kind, crate::ports::body::BodyKind::PlainText);
+    assert!(shown.html.contains("First words"));
+}
+
+#[test]
 fn a_message_that_is_merely_long_is_still_drawn_as_it_was_written() {
-    // The limit is not a limit on ordinary mail. The ordinary messages in the corpus run from 5 to
-    // 552 elements and the one written to be hostile about depth has 5,002; a newsletter with a
+    // The limit is not a limit on ordinary mail. The ordinary messages in the corpus run from 3 to
+    // 549 elements and the one written to be hostile about depth has 5,000; a newsletter with a
     // thousand rows is still a newsletter.
     let ordinary = format!(
         "<html><body><table>{}</table></body></html>",

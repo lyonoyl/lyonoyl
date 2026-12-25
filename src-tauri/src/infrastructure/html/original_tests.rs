@@ -1,5 +1,6 @@
 use mail_parser::MessageParser;
 
+use super::super::nesting::{DEEPEST_NESTING, MOST_ELEMENTS};
 use super::*;
 
 /// A message from its header lines and its body lines, joined as mail joins them.
@@ -267,6 +268,14 @@ fn markup_past_what_a_body_is_drawn_within_is_not_cut_down() {
         cut(&markup_alone(&long)).is_none(),
         "longer than a body is read"
     );
+}
+
+#[test]
+fn markup_that_takes_too_long_to_write_out_is_not_cut_down() {
+    let costly = format!("<p>{}</p>", "\u{b0}".repeat(LARGEST_BODY / 4));
+    assert_eq!(bound_passed(&costly, ReadAs::Page), None);
+
+    assert!(cut(&markup_alone(&costly)).is_none());
 }
 
 /// A message of markup and of one picture or more under `named`, each a part of its own.

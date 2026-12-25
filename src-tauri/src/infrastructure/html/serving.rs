@@ -10,6 +10,7 @@
 //! nothing to ask for: there is no message identifier in the URL to change, and the only names that
 //! exist are the ones this reader has just been given.
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -197,6 +198,20 @@ pub fn random_name() -> Option<String> {
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>(),
     )
+}
+
+/// Every name of the shape `random_name` gives that a document holds after a slash, which is where
+/// each of them is written into one.
+///
+/// One pass for all of them. Looking a document through for one name after another costs the two
+/// multiplied, and how many pictures and links a message names is its sender's to choose.
+pub fn names_in(document: &str) -> HashSet<&str> {
+    document
+        .split('/')
+        .skip(1)
+        .filter_map(|after| after.get(..NAME_BYTES * 2))
+        .filter(|name| name.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .collect()
 }
 
 /// The bodies currently being read.
@@ -709,6 +724,32 @@ a[href],a[href] *{cursor:pointer!important}";
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_names_a_document_holds_are_found_wherever_one_is_written() {
+        let name = || random_name().expect("this machine has randomness");
+        let (picture, link, background) = (name(), name(), name());
+        let document = format!(
+            "<style>p{{background:url(/{background})}}</style><img src=\"/{picture}\">\
+             <a href=\"/{LINKS}/{link}\">x</a>"
+        );
+
+        assert_eq!(
+            names_in(&document),
+            HashSet::from([picture.as_str(), link.as_str(), background.as_str()])
+        );
+
+        // Too short, not of these letters, and cut inside a character: none of them is a name.
+        let short = &picture[1..];
+        for text in [
+            format!("/{short}"),
+            format!("/{short}z"),
+            format!("/{short}\u{e9}"),
+            picture.clone(),
+        ] {
+            assert_eq!(names_in(&text), HashSet::new(), "{text}");
+        }
+    }
 
     #[test]
     fn names_are_never_shared_between_renders() {

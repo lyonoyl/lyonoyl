@@ -14,14 +14,16 @@
 
 use std::collections::HashSet;
 
-use dom_query::{Document, NodeData, NodeRef};
+use dom_query::{Document, NodeData, NodeRef, SerializableNodeRef};
+use html5ever::serialize::{serialize, SerializeOpts, TraversalScope};
 use mail_builder::headers::content_type::ContentType;
 use mail_builder::mime::{BodyPart, MimePart};
 use mail_parser::{Message, MimeHeaders, PartType};
 
 use lyonoyl_domain::outgoing::{Original, OriginalPicture, HEAVIEST_MESSAGE};
 
-use super::nesting::{elements_beyond, nesting_beyond, DEEPEST_NESTING, MOST_ELEMENTS};
+use super::guards::Writing;
+use super::nesting::{bound_passed, ReadAs};
 use super::styling::{filtered_style, pictures_pointed_at, ThePicture};
 use super::typed::Colours;
 use super::{picture_served_as, LARGEST_BODY};
@@ -59,11 +61,8 @@ pub(super) fn cut_down(parsed: &Message<'_>, text: &str) -> Option<(Original, Ha
     }
 
     // The bounds a body is drawn within, and for the same reason: reading a tree costs what the
-    // tree is, and its size, its count of elements and its depth are whoever wrote it's to choose.
-    if markup.len() > LARGEST_BODY
-        || elements_beyond(markup, MOST_ELEMENTS)
-        || nesting_beyond(markup, DEEPEST_NESTING)
-    {
+    // tree is, and that is whoever wrote it's to choose.
+    if markup.len() > LARGEST_BODY || bound_passed(markup, ReadAs::Page).is_some() {
         return None;
     }
 
@@ -216,18 +215,34 @@ fn as_one_document(markup: &str) -> Option<(String, String, HashSet<String>)> {
         let _ = pictures_pointed_at(&sheet.text(), &mut named);
     }
 
-    let in_head = head.inner_html().to_string();
-    let in_body = body.inner_html().to_string();
+    let writing = Writing::begins();
+    let in_head = written(&writing, head, TraversalScope::ChildrenOnly(None))?;
+    let in_body = written(&writing, body, TraversalScope::ChildrenOnly(None))?;
 
     body.remove_children();
-    let body_opens = body.html().strip_suffix("</body>")?.to_owned();
+    let body_opens = written(&writing, body, TraversalScope::IncludeNode)?
+        .strip_suffix("</body>")?
+        .to_owned();
     root.remove_children();
-    let root_opens = root.html().strip_suffix("</html>")?.to_owned();
+    let root_opens = written(&writing, &root, TraversalScope::IncludeNode)?
+        .strip_suffix("</html>")?
+        .to_owned();
 
     let opening =
         format!("{declared}{root_opens}<head><meta charset=\"utf-8\">{in_head}</head>{body_opens}");
 
     Some((opening, format!("{in_body}</body></html>"), drawn))
+}
+
+/// A node written out as markup, or nothing where the document takes too long to write.
+fn written(writing: &Writing, node: &NodeRef<'_>, scope: TraversalScope) -> Option<String> {
+    let as_read = SerializeOpts {
+        scripting_enabled: false,
+        traversal_scope: scope,
+        create_missing_parent: false,
+    };
+
+    writing.piece(|into| serialize(into, &SerializableNodeRef::from(*node), as_read))
 }
 
 /// Whether a node is the element of that name.

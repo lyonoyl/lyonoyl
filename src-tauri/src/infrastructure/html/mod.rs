@@ -36,8 +36,8 @@ mod written_in;
 // something to show or something to search by.
 pub use words::{text_of, text_to_index, Read};
 
-use guards::behind_the_guards;
-use nesting::{cut_at_character, elements_beyond, nesting_beyond, DEEPEST_NESTING, MOST_ELEMENTS};
+use guards::{behind_the_guards, Writing};
+use nesting::{bound_passed, cut_at_character, Bound, ReadAs};
 
 pub mod serving;
 mod styles_that_draw;
@@ -368,27 +368,31 @@ fn from_html(
         false => html,
     };
 
-    // All three counted before anything is parsed, and each by a scan that builds no tree. Depth is
-    // what the parser's work grows with, the number of elements is what the engine's layout grows
-    // with, and the number of formatting elements held open is what the tree the parser rebuilds
-    // grows with. `DEEPEST_NESTING`, `MOST_ELEMENTS` and `MOST_FORMATTING` say what each bound is
-    // and what it was measured against; a document past any of them is shown as text.
-    let too_deep = nesting_beyond(within, DEEPEST_NESTING);
-    let too_many = elements_beyond(within, MOST_ELEMENTS);
+    // Measured before anything is drawn from it, by the parser that draws it. `nesting` says what
+    // each bound is and what it was measured against. A document past any of them, or one that
+    // takes too long to write out, is shown as text.
+    let body = match bound_passed(within, ReadAs::Body) {
+        Some(bound) => Err(bound),
+        None => drawn(within, truncated, pictures, declined, remote).ok_or(Bound::Time),
+    };
 
-    if too_deep || too_many {
-        let mut files = attachments;
-        files.extend(carried);
-        return RenderedBody {
-            attachments: files,
-            ..in_place_of_markup(within, truncated, beside, too_deep, too_many)
-        };
+    match body {
+        Ok(body) => RenderedBody {
+            attachments,
+            ..body
+        },
+        Err(bound) => {
+            let mut files = attachments;
+            files.extend(carried);
+            RenderedBody {
+                attachments: files,
+                ..in_place_of_markup(within, truncated, beside, bound)
+            }
+        }
     }
-
-    drawn(within, truncated, pictures, declined, remote, attachments)
 }
 
-/// What a message whose markup is past either bound is shown as.
+/// What a message whose markup is past a bound is shown as.
 ///
 /// Never the markup itself: a reader shown `<div>` and `&lt;` has been shown the source, and the
 /// source has a view of its own. First the text part the sender wrote beside the HTML, which is
@@ -396,13 +400,7 @@ fn from_html(
 /// taken out by a scan that builds no tree. Either way it is escaped text, so nothing the message
 /// wrote is read as markup here. A message with no words in it at all is said to have nothing to
 /// show, which is the sentence that points the reader at its source.
-fn in_place_of_markup(
-    html: &str,
-    cut: bool,
-    beside: Option<&str>,
-    too_deep: bool,
-    too_many: bool,
-) -> RenderedBody {
+fn in_place_of_markup(html: &str, cut: bool, beside: Option<&str>, bound: Bound) -> RenderedBody {
     // A text part with nothing in it is not the message said another way, and showing it would
     // show nothing where the markup has words.
     let beside = beside.filter(|text| !text.trim().is_empty());
@@ -430,16 +428,21 @@ fn in_place_of_markup(
     // Said in the journal because nothing on screen says it: a reader looking at a reply as text
     // cannot tell a message written as text from one this build declined to draw, and whoever reads
     // a report needs to.
-    use crate::ports::journal::{Journal, Note, Value};
+    use crate::ports::journal::{Journal, Note, Value, Word};
 
     let journal = crate::infrastructure::journal::journal();
     if journal.keeps(Note::Detail) {
+        let why = match bound {
+            Bound::Depth => Word::TooDeep,
+            Bound::Elements => Word::TooMany,
+            Bound::Weight => Word::TooLarge,
+            Bound::Time => Word::TooLongToRead,
+        };
         journal.write_down(
             Note::Detail,
             "body.shownAsText",
             &[
-                ("tooDeep", Value::Yes(too_deep)),
-                ("tooMany", Value::Yes(too_many)),
+                ("why", Value::Word(why)),
                 ("textPart", Value::Yes(beside.is_some())),
                 ("truncated", Value::Yes(shown.truncated)),
                 ("bytes", Value::Bytes(html.len() as u64)),
@@ -451,16 +454,15 @@ fn in_place_of_markup(
 }
 
 /// The markup cleaned against the allowlist, with every picture and link it names counted and
-/// put behind a name. Only for a document that is within both bounds: this is where it becomes a
-/// tree.
+/// put behind a name, or nothing where writing it out takes too long. Only for a document within
+/// every bound: this is where it becomes a tree.
 fn drawn(
     within: &str,
     truncated: bool,
     pictures: Vec<(String, InlinePart)>,
     declined: std::collections::HashSet<String>,
     remote: Pictures,
-    attachments: Vec<Attached>,
-) -> RenderedBody {
+) -> Option<RenderedBody> {
     let began = std::time::Instant::now();
 
     let blocked = Arc::new(AtomicU32::new(0));
@@ -488,8 +490,8 @@ fn drawn(
         Arc::clone(&pointed_at),
         remote,
     )
-    .clean(within)
-    .to_string();
+    .clean(within);
+    let cleaned = Writing::begins().piece(|into| cleaned.write_to(into))?;
 
     // A message's own stylesheet, which the sanitizer keeps whole because dropping it showed the
     // message as something other than what was written. Its pictures take the same road as every
@@ -514,12 +516,14 @@ fn drawn(
         )
     };
 
+    let named = serving::names_in(&cleaned);
+
     // Only the ones the body actually refers to: a part nobody points at is an attachment, and an
     // attachment is not something to hold in memory for the sake of a picture nobody asked for.
     let mut referred: Vec<InlinePart> = pictures
         .into_iter()
         .map(|(_, part)| part)
-        .filter(|part| cleaned.contains(&part.name))
+        .filter(|part| named.contains(part.name.as_str()))
         .collect();
 
     // The ones the body carried in itself, held under the names the cleaning gave them.
@@ -528,7 +532,7 @@ fn drawn(
             .lock()
             .expect("the lock is never poisoned")
             .drain(..)
-            .filter(|part| cleaned.contains(&part.name)),
+            .filter(|part| named.contains(part.name.as_str())),
     );
 
     // Only the ones that survived the cleaning: a link inside markup the sanitizer dropped was
@@ -537,18 +541,19 @@ fn drawn(
         .lock()
         .expect("the lock is never poisoned")
         .drain(..)
-        .filter(|link| cleaned.contains(&link.name))
+        .filter(|link| named.contains(link.name.as_str()))
         .collect();
 
     let pointed_at: Vec<Link> = pointed_at
         .lock()
         .expect("the lock is never poisoned")
         .drain(..)
-        .filter(|picture| cleaned.contains(&picture.name))
+        .filter(|picture| named.contains(picture.name.as_str()))
         .collect();
 
     let body = RenderedBody {
-        attachments,
+        // Listed by whoever asked for the drawing, because a body shown as text lists more.
+        attachments: Vec::new(),
         declares_colours: names_a_colour(&cleaned),
         html: cleaned,
         parts: referred,
@@ -588,7 +593,7 @@ fn drawn(
         );
     }
 
-    body
+    Some(body)
 }
 
 /// Whether the addresses in a text are offered as links.
@@ -1031,7 +1036,6 @@ fn cleaner(
     builder
 }
 
-/// Elements that never contain anything, so they never add depth.
 #[cfg(test)]
 mod tests;
 
