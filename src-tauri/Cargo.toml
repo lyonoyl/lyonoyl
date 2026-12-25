@@ -107,7 +107,7 @@ ammonia = "4.2.7"
 # Tauri, at this version and with these features, so it adds no crate.
 dom_query = { version = "0.29", default-features = false }
 # The parser under both of them, asked what a message's markup comes to before either draws it. The
-# version they read with, as `src-tauri/src/infrastructure/html/nesting_tests.rs` holds, so it adds
+# version they read with, as `src-tauri/src/infrastructure/html/cost/nesting_tests.rs` holds, so it adds
 # no crate.
 html5ever = "0.40"
 # Turning a host back into the letters it stands for, so a confirmation shows what a person would

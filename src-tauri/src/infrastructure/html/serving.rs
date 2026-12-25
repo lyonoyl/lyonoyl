@@ -627,7 +627,7 @@ fn a_colour(value: &str) -> Option<String> {
     (known && plain).then(|| value.to_owned())
 }
 
-/// The document a body is wrapped in.
+/// The document a body is wrapped in, and where in it the body is.
 ///
 /// Deliberately small: a stylesheet that says how to read text, and nothing that fetches.
 ///
@@ -644,11 +644,6 @@ fn a_colour(value: &str) -> Option<String> {
 ///
 /// Either way the message's own colours win: what is set here is on `html`, and on links before
 /// the message, which anything the message says about its own elements overrides.
-fn page_of(body: &str, surface: Option<&Surface>, declares_colours: bool) -> String {
-    page_around(body, surface, declares_colours).0
-}
-
-/// The same page, and where in it the body is.
 fn page_around(
     body: &str,
     surface: Option<&Surface>,
@@ -881,6 +876,10 @@ mod tests {
     }
     use super::*;
     use crate::ports::body::BodyKind;
+
+    fn page_of(body: &str, surface: Option<&Surface>, declares_colours: bool) -> String {
+        page_around(body, surface, declares_colours).0
+    }
 
     fn rendered(html: &str) -> RenderedBody {
         RenderedBody {

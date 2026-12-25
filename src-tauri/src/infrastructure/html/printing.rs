@@ -18,8 +18,8 @@
 
 use std::collections::HashSet;
 
-use crate::infrastructure::html::escape_into;
 use crate::infrastructure::html::serving::{BodyBeingRead, LINKS, STYLE};
+use crate::infrastructure::html::text::document::escape_into;
 use crate::ports::printing::{Direction, Heading, PrintPages};
 
 /// The margin on every side of a printed page, in points.
