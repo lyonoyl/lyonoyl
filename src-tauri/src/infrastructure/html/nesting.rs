@@ -13,6 +13,11 @@
 //! readers disagree wherever a stranger makes them: on where a comment ends, on what stands inside
 //! an attribute, on which names hold text inside a drawing. Each such place is a message that comes
 //! to more than its count.
+//!
+//! What the cleaning leaves is measured the same way, before the window has it: the engine there
+//! reads it anew, and without an element the cleaning dropped, the rest can come to a larger tree
+//! than the one it was written from. Only then is it told what its look comes to, since only then
+//! is everything it says of that something the engine is going to read.
 
 use std::borrow::Cow;
 use std::cell::{Cell, Ref, RefCell};
@@ -23,6 +28,9 @@ use html5ever::tendril::{StrTendril, TendrilSink};
 use html5ever::tree_builder::{ElementFlags, NodeOrText, QuirksMode, TreeBuilderOpts, TreeSink};
 use html5ever::{local_name, ns, parse_document, Attribute, ParseOpts, Parser, QualName};
 
+use super::guards::A_SECOND;
+use super::letters::Letters;
+use super::look::{self, Look, Placed};
 use super::LARGEST_BODY;
 
 /// How deeply elements may nest before the body is shown as text instead of drawn.
@@ -60,13 +68,10 @@ pub(super) const DEEPEST_NESTING: usize = 512;
 ///
 /// 8,000 is far above every real message: the ordinary messages in the corpus run from 3 to 549
 /// elements, the largest a reply quoting thirty-six others, and the one written to be hostile about
-/// depth has 5,000. A message is laid out inside a frame of its own, on a thread the window does not
-/// answer on, and the engine probe — which hands the main thread a piece of work every fifty
-/// milliseconds and records how long the longest one waited — loses nothing at either 8,000 or
-/// 46,000 elements: 115 ms and 113 ms on WKWebView with a stylesheet written to be expensive,
-/// 21 ms on WebKitGTK, against 2,960 ms when the main thread is blocked for three seconds on
-/// purpose, so the instrument is not blind. The bound stays low all the same, because it is cheap
-/// and one engine on one machine is not three.
+/// depth has 5,000. A message is laid out in a frame of its own and on the thread the window answers
+/// on, so what it costs is time everything stands still for: a tenth of a second for this many plain
+/// elements on WKWebView. What an element says of its look can cost it far more, and that is bounded
+/// apart.
 pub(crate) const MOST_ELEMENTS: usize = 8_000;
 
 /// How long the parser may take over a message before it is shown as text instead.
@@ -74,19 +79,23 @@ pub(crate) const MOST_ELEMENTS: usize = 8_000;
 /// What bounds the costs that no size tells: the parser compares each attribute of a tag with every
 /// one before it, so a tag with a hundred thousand of them takes it two seconds, and it looks for
 /// what a closing tag closes through every element open above it. Drawing the message has the same
-/// parser read it once more and then writes it out again, on a thread nobody can stop, so a message
-/// is given a fifth of what the whole of it may take. An ordinary one takes a few milliseconds.
-const LONGEST_READING: Duration = Duration::from_secs(1);
+/// parser read it once more, writes it out again and measures what was written, on a thread nobody
+/// can stop, so each measuring is given a fifth of what the whole of it may take. An ordinary
+/// message takes a few milliseconds.
+const LONGEST_READING: Duration = A_SECOND;
 
 /// The most that is read between two looks at what the tree has come to.
 const PIECE: usize = 4 * 1024;
 
-/// Which of this build's two readers the markup is about to be handed to. They make different trees
-/// of the same text, so it is measured the way it is going to be read.
+/// Which reader the markup is about to be handed to. They make different trees of the same text, so
+/// it is measured the way it is going to be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ReadAs {
     /// What lies inside a page, with `<noscript>` holding text: how the sanitizer reads a body.
     Body,
+    /// The same, and with what its elements say of their look counted in: how the window reads what
+    /// the sanitizer leaves of a body, which holds no `<noscript>`.
+    Cleaned,
     /// A page whole, with `<noscript>` holding markup: how a message passed on in its own form is
     /// read.
     Page,
@@ -104,6 +113,8 @@ pub(super) enum Bound {
     Weight,
     /// `LONGEST_READING`.
     Time,
+    /// `look::MOST_STEPS`.
+    Look,
 }
 
 /// The first bound the tree this markup makes is past, if it is past any.
@@ -126,6 +137,16 @@ pub(super) fn bound_passed(html: &str, read_as: ReadAs) -> Option<Bound> {
     let tree = parser.finish();
     tree.bound_passed(began)
         .or_else(|| (tree.depth() > DEEPEST_NESTING).then_some(Bound::Depth))
+        .or_else(|| (tree.steps() > look::MOST_STEPS).then_some(Bound::Look))
+}
+
+/// What a cleaned message of this costs to lay out and draw, in the steps `look` counts.
+#[cfg(test)]
+pub(super) fn steps_of(html: &str) -> u64 {
+    let mut parser = reading(ReadAs::Cleaned);
+    parser.process(StrTendril::from_slice(html));
+
+    parser.finish().steps()
 }
 
 /// How much of what is left is read before the next look: up to the end of the next tag, so that no
@@ -141,15 +162,18 @@ fn reading(read_as: ReadAs) -> Parser<Tree> {
     match read_as {
         // Inside a `div` with scripting on, which is how ammonia reads. The `div` is the reader's
         // and not the message's, so it is there before the counting starts.
-        ReadAs::Body => {
+        ReadAs::Body | ReadAs::Cleaned => {
             let within = Element {
                 name: QualName::new(None, ns!(html), local_name!("div")),
                 lies_in: Node::Nothing,
                 carries: 0,
                 holds_html: false,
+                look: Look::default(),
+                letters: Letters::default(),
             };
             let tree = Tree {
                 elements: RefCell::new(vec![within]),
+                looked_at: read_as == ReadAs::Cleaned,
                 ..Tree::default()
             };
 
@@ -192,6 +216,10 @@ struct Element {
     carries: usize,
     /// Whether what is inside this MathML element is read as HTML, which the parser asks as well.
     holds_html: bool,
+    /// What it says of its look, where that is asked.
+    look: Look,
+    /// The letters directly in it, where its look is asked.
+    letters: Letters,
 }
 
 impl Element {
@@ -207,7 +235,7 @@ impl Element {
 }
 
 /// The tree a parser builds, kept as far as its bounds need: every element with what it lies in,
-/// and no text.
+/// and of the text no more than what its letters come to.
 #[derive(Debug)]
 struct Tree {
     elements: RefCell<Vec<Element>>,
@@ -217,6 +245,10 @@ struct Tree {
     carried: Cell<usize>,
     /// How many elements there are to be before the depth is looked at again.
     look_at: Cell<usize>,
+    /// Whether what they say of their look is asked.
+    looked_at: bool,
+    /// What the stylesheets among them hold, where it is.
+    sheet: RefCell<String>,
 }
 
 impl Default for Tree {
@@ -227,6 +259,8 @@ impl Default for Tree {
             carried: Cell::new(0),
             // Fewer elements than this cannot nest deeper than this.
             look_at: Cell::new(DEEPEST_NESTING),
+            looked_at: false,
+            sheet: RefCell::default(),
         }
     }
 }
@@ -257,36 +291,64 @@ impl Tree {
 
     /// How deep the deepest element lies.
     fn depth(&self) -> usize {
-        self.depths().into_iter().flatten().max().unwrap_or(0)
+        self.how_many_each_lies_in(|element| !element.is_the_page())
+            .max()
+            .unwrap_or(0)
     }
 
-    /// How deep each element lies, in the order they were made.
+    /// What laying this out and drawing it comes to, in the steps `look` counts.
+    fn steps(&self) -> u64 {
+        let elements = self.elements.borrow();
+        let placed: Vec<Placed> = elements
+            .iter()
+            .zip(self.how_many_each_lies_in(|_| true))
+            .zip(self.how_many_each_lies_in(|element| element.look.twice))
+            .map(|((element, deep), twice)| Placed {
+                name: &element.name.local,
+                look: &element.look,
+                letters: &element.letters,
+                lies_in: match element.lies_in {
+                    Node::Element(at) => Some(at),
+                    Node::Document | Node::Nothing => None,
+                },
+                deep,
+                twice,
+            })
+            .collect();
+
+        look::steps(&placed, &self.sheet.borrow())
+    }
+
+    /// How many elements of a kind each one lies in, itself among them, in the order they were made.
     ///
-    /// An element can lie in one made after it, so each is climbed from, up to the first whose depth
+    /// An element can lie in one made after it, so each is climbed from, up to the first whose answer
     /// is known, and all it climbed past are known then.
-    fn depths(&self) -> Vec<Option<usize>> {
+    fn how_many_each_lies_in(
+        &self,
+        of_the_kind: impl Fn(&Element) -> bool,
+    ) -> impl Iterator<Item = usize> {
         let elements = self.elements.borrow();
         let mut known = vec![None; elements.len()];
         let mut climbed = Vec::new();
 
         for start in 0..elements.len() {
             let mut at = Node::Element(start);
-            let mut depth = loop {
+            let mut many = loop {
                 let Node::Element(place) = at else { break 0 };
-                if let Some(depth) = known[place] {
-                    break depth;
+                if let Some(many) = known[place] {
+                    break many;
                 }
                 climbed.push(place);
                 at = elements[place].lies_in;
             };
 
             while let Some(place) = climbed.pop() {
-                depth += usize::from(!elements[place].is_the_page());
-                known[place] = Some(depth);
+                many += usize::from(of_the_kind(&elements[place]));
+                known[place] = Some(many);
             }
         }
 
-        known
+        known.into_iter().flatten()
     }
 
     /// What a node lies directly in.
@@ -304,10 +366,18 @@ impl Tree {
         }
     }
 
-    /// The same of what the parser hands over, which is a node or text; of text nothing is kept.
+    /// The same of what the parser hands over, which is a node or text.
     fn put_what_came(&self, came: NodeOrText<Node>, into: Node) {
-        if let NodeOrText::AppendNode(node) = came {
-            self.put(node, into);
+        match (came, into) {
+            (NodeOrText::AppendNode(node), _) => self.put(node, into),
+            (NodeOrText::AppendText(text), Node::Element(at)) if self.looked_at => {
+                let element = &mut self.elements.borrow_mut()[at];
+                match element.name.local {
+                    local_name!("style") => self.sheet.borrow_mut().push_str(&text),
+                    _ => element.letters.write(&text),
+                }
+            }
+            (NodeOrText::AppendText(_), _) => {}
         }
     }
 }
@@ -348,11 +418,17 @@ impl TreeSink for Tree {
         attributes: Vec<Attribute>,
         flags: ElementFlags,
     ) -> Node {
+        let look = match self.looked_at {
+            true => Look::of(&name, &attributes),
+            false => Look::default(),
+        };
         let element = Element {
             name,
             lies_in: Node::Nothing,
             carries: written_in(&attributes),
             holds_html: flags.mathml_annotation_xml_integration_point,
+            look,
+            letters: Letters::default(),
         };
 
         if !element.is_the_page() {
@@ -402,10 +478,15 @@ impl TreeSink for Tree {
     }
 
     fn reparent_children(&self, node: &Node, new_parent: &Node) {
-        for element in self.elements.borrow_mut().iter_mut() {
+        let mut elements = self.elements.borrow_mut();
+        for element in elements.iter_mut() {
             if element.lies_in == *node {
                 element.lies_in = *new_parent;
             }
+        }
+        if let (Node::Element(from), Node::Element(into)) = (*node, *new_parent) {
+            let letters = std::mem::take(&mut elements[from].letters);
+            elements[into].letters.join(letters);
         }
     }
 

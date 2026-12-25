@@ -23,10 +23,16 @@ pub(crate) use written_in::picture_written_in;
 mod guards;
 mod links_in_text;
 pub use links_in_text::links_in;
+mod faces;
+mod letters;
+mod lines;
+mod long_words;
+mod look;
 pub(crate) mod nesting;
 pub mod original;
 pub mod printing;
 mod styling;
+mod tables;
 mod text_instead;
 pub mod typed;
 mod words;
@@ -38,10 +44,12 @@ pub(crate) use words::{only_says_base64, read_part, said_in};
 pub use words::{text_of, text_to_index, Read};
 
 use guards::{behind_the_guards, Writing};
+use long_words::{is_a_style, tag_ends, with_places_to_break};
 use nesting::{bound_passed, cut_at_character, Bound, ReadAs};
 
 pub mod serving;
 mod styles_that_draw;
+mod stylesheets;
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
@@ -103,34 +111,16 @@ fn names_a_colour(html: &str) -> bool {
 ///
 /// The sanitizer writes a `<` in text as `&lt;`, so every `<` left opens a tag.
 fn how_it_looks(html: &str) -> Vec<&str> {
-    let bytes = html.as_bytes();
     let mut said = Vec::new();
     let mut at = 0;
 
     while let Some(found) = html[at..].find('<') {
         let opens = at + found;
-        let mut closes = opens + 1;
-        let mut quote = None;
-        while closes < bytes.len() {
-            match (quote, bytes[closes]) {
-                (None, b'>') => break,
-                (None, mark @ (b'"' | b'\'')) => quote = Some(mark),
-                (Some(mark), byte) if byte == mark => quote = None,
-                _ => {}
-            }
-            closes += 1;
-        }
-        let tag = &html[opens..closes];
+        at = tag_ends(html, opens);
+        let tag = &html[opens..at];
         said.push(tag);
-        at = (closes + 1).min(bytes.len());
 
-        let name = tag[1..].trim_start().to_ascii_lowercase();
-        let a_style = name.starts_with("style")
-            && name[5..]
-                .chars()
-                .next()
-                .is_none_or(|after| after.is_whitespace() || after == '/');
-        if a_style {
+        if is_a_style(tag) {
             let ends = style_ends(html, at);
             said.push(&html[at..ends]);
             at = ends;
@@ -367,9 +357,16 @@ fn from_html(
     // Measured before anything is drawn from it, by the parser that draws it. `nesting` says what
     // each bound is and what it was measured against. A document past any of them, or one that
     // takes too long to write out, is shown as text.
+    //
+    // Measured once more when it is cleaned, because the window reads that anew, and what it makes
+    // of it is not always the tree it was written from. An element the cleaning drops can be what
+    // kept two others apart: a paragraph in a marquee in a paragraph ends the outer one once the
+    // marquee is gone, and all that is left open there is made again in every paragraph after it.
     let body = match bound_passed(within, ReadAs::Body) {
         Some(bound) => Err(bound),
-        None => drawn(within, truncated, pictures, declined, remote).ok_or(Bound::Time),
+        None => drawn(within, truncated, pictures, declined, remote)
+            .ok_or(Bound::Time)
+            .and_then(|body| bound_passed(&body.html, ReadAs::Cleaned).map_or(Ok(body), Err)),
     };
 
     match body {
@@ -433,6 +430,7 @@ fn in_place_of_markup(html: &str, cut: bool, beside: Option<&str>, bound: Bound)
             Bound::Elements => Word::TooMany,
             Bound::Weight => Word::TooLarge,
             Bound::Time => Word::TooLongToRead,
+            Bound::Look => Word::TooCostly,
         };
         journal.write_down(
             Note::Detail,
@@ -489,12 +487,11 @@ fn drawn(
     .clean(within);
     let cleaned = Writing::begins().piece(|into| cleaned.write_to(into))?;
 
-    // A message's own stylesheet, which the sanitizer keeps whole because dropping it showed the
-    // message as something other than what was written. Its pictures take the same road as every
-    // other: the address leaves and a name served from here takes its place. Done after the
-    // cleaning rather than before, on text the sanitizer has already vouched for — and the golden
-    // test pins that nothing between those tags is ever markup, so where a block ends is not a
-    // question.
+    // A message's own stylesheet, which the sanitizer lets through whole, is written anew here, and
+    // its pictures take the same road as every other: the address leaves and a name served from here
+    // takes its place. Done after the cleaning rather than before, on text the sanitizer has already
+    // vouched for — and the golden test pins that nothing between those tags is ever markup, so
+    // where a block ends is not a question.
     let cleaned = {
         let counting = Counting {
             blocked: Arc::clone(&blocked),
@@ -511,6 +508,7 @@ fn drawn(
             &inside,
         )
     };
+    let cleaned = with_places_to_break(cleaned);
 
     let named = serving::names_in(&cleaned);
 
@@ -610,16 +608,17 @@ enum Addresses {
 /// program. Where its columns matter — a patch, a drawing, a table where it stands — it is set in
 /// the letters of code, and so is a message's source, because there every column counts.
 fn from_text(text: &str, addresses: Addresses) -> RenderedBody {
-    let truncated = text.len() > LARGEST_BODY;
-    let within = match truncated {
-        true => cut_at_character(text, LARGEST_BODY),
-        false => text,
-    };
+    // As much as this build shows, and of that as much as the engine sets in the time a message is
+    // given: letters that join or stack cost it a hundred times what others do.
+    let within = letters::as_much_as_is_set(cut_at_character(text, LARGEST_BODY));
+    let truncated = within.len() < text.len();
 
-    let found = match addresses {
+    let mut found = match addresses {
         Addresses::Linked => links_in(within),
         Addresses::AsWritten => Vec::new(),
     };
+    // Each becomes an element, and there are no more of those than in any other message.
+    found.truncate(nesting::MOST_ELEMENTS);
 
     let mut escaped = String::with_capacity(within.len() + 32);
     let mut offered = Vec::with_capacity(found.len());
@@ -650,7 +649,7 @@ fn from_text(text: &str, addresses: Addresses) -> RenderedBody {
         // Escaped text and nothing else: whatever the message said about colour before it was
         // turned into text is not in what is shown.
         declares_colours: false,
-        html: escaped,
+        html: with_places_to_break(escaped),
         parts: Vec::new(),
         links: offered,
         remote: Vec::new(),
@@ -740,11 +739,6 @@ fn escape_into(document: &mut String, text: &str) {
     }
 }
 
-/// The allowlist: what a message is allowed to be made of.
-///
-/// Named rather than defaulted, so what is permitted is a decision in this file and a change to it
-/// is a change to this file. No `style` anywhere — a stylesheet fetches, and what it fetches is a
-/// message telling someone that it was opened.
 /// What the cleaning keeps a running answer in.
 ///
 /// One value rather than six arguments: what a picture turned out to be is one question with
@@ -756,6 +750,24 @@ struct Counting {
     declined: Arc<std::collections::HashSet<String>>,
 }
 
+/// How many columns or rows a cell takes: what the digits its attribute begins with come to, and at
+/// most the thousand a browser allows it in columns. Nothing where that is no number of either.
+fn places_taken(written: &str) -> Option<u32> {
+    let written = written.trim_start();
+    let digits = written
+        .find(|character: char| !character.is_ascii_digit())
+        .unwrap_or(written.len());
+
+    match written[..digits].trim_start_matches('0') {
+        "" => None,
+        many => Some(many.parse().map_or(1_000, |many: u32| many.min(1_000))),
+    }
+}
+
+/// The allowlist: what a message is allowed to be made of.
+///
+/// Named rather than defaulted, so what is permitted is a decision in this file and a change to it
+/// is a change to this file.
 fn cleaner(
     counting: Counting,
     inside: Arc<HashMap<String, String>>,
@@ -861,27 +873,18 @@ fn cleaner(
         // `<div>` and wrong for a `<title>`: every message template puts the subject line in the
         // head, and one that failed to fill it in put `${subject}` at the top of the message.
         // Named with `add_` so `script` and `style`, which are cleared by default, stay cleared.
-        // A message's own stylesheet, kept as written.
+        // A message's own stylesheet, let through whole here and written anew by `stylesheets`:
+        // its rules about elements by their names are how a message says once what its cells, its
+        // paragraphs, and its links look like, and without them it is shown as something other
+        // than what was written.
         //
-        // It was dropped, and never by a decision: `style` is in the sanitizer's own list of
-        // things to remove whole, and `head` -- where a message puts its stylesheet -- was in
-        // ours. What that cost is a message shown as something other than what was written: a
-        // newsletter is a table whose every rule lives in that block, and without it the columns
-        // collapse, the spacing goes, and a rating strip lands under a picture instead of beside
-        // it.
-        //
-        // What holds it is the policy the document is served under, and the frame it is served
-        // into. `default-src 'none'` with `img-src lyomsg:` means the frame reaches nothing except
-        // this application: `@import`, `@font-face` and a cursor are refused outright, and a
-        // background is drawn only where the address has already been taken out and a name served
-        // from here put in its place -- measured on the engine rather than reasoned about, and
-        // `engine_probe` asks that question every run. There is no script in the frame to read
-        // what CSS matched, and a link is followed only through a panel outside the frame that
-        // names the address, so a stylesheet cannot turn a person's click into somewhere else.
-        //
-        // A `style=` attribute keeps its own filter, which passes on a `url(` only where it names
-        // a picture this build minted. Two barriers there, one here: that is why the probe
-        // measures this one.
+        // Every declaration of it goes through the filter a `style=` goes through. Behind that
+        // stand the policy the document is served under and the frame it is served into:
+        // `default-src 'none'` with `img-src lyomsg:` means the frame reaches nothing except this
+        // application, and `engine_probe` asks the engine whether that holds, with a sheet no
+        // filter has seen. There is no script in the frame to read what CSS matched, and a link is
+        // followed only through a panel outside the frame that names the address, so a stylesheet
+        // cannot turn a person's click into somewhere else.
         .rm_clean_content_tags(["style"])
         .add_tags(["style"])
         .add_clean_content_tags([
@@ -928,10 +931,13 @@ fn cleaner(
                     | "border"
                     | "cellpadding"
                     | "cellspacing"
-                    | "colspan"
-                    | "rowspan"
             ) {
                 return plain_value(value).map(std::borrow::Cow::Owned);
+            }
+
+            // How many columns or rows a cell takes, written as the number a browser makes of it.
+            if matches!(attribute, "colspan" | "rowspan") {
+                return places_taken(value).map(|many| std::borrow::Cow::Owned(many.to_string()));
             }
 
             if element == "img" && attribute == "src" {

@@ -9,12 +9,18 @@ use std::io;
 
 use super::LARGEST_MESSAGE;
 
+/// How long this build is given for what the one a person runs is given a second for. A build made to
+/// be debugged takes several times as long over the same message, and would give up on messages the
+/// other draws.
+pub(super) const A_SECOND: std::time::Duration =
+    std::time::Duration::from_secs(if cfg!(debug_assertions) { 4 } else { 1 });
+
 /// How long the whole of it may take.
-const AT_MOST: std::time::Duration = std::time::Duration::from_secs(5);
+const AT_MOST: std::time::Duration = A_SECOND.saturating_mul(5);
 
 /// How long one document may take to be written out, which leaves time to show the message as text
 /// when it runs out.
-const WRITING: std::time::Duration = std::time::Duration::from_secs(1);
+const WRITING: std::time::Duration = A_SECOND;
 
 /// How many bodies may be being rendered at the same moment.
 ///
@@ -27,7 +33,10 @@ const WRITING: std::time::Duration = std::time::Duration::from_secs(1);
 /// Four, because a person reading their mail never has two: a body is opened, it renders in
 /// milliseconds, and the one before it is finished. Four is room for a retry landing on top of a
 /// redraw. What it refuses is a caller asking in a loop, which is the only way to reach it.
-const AT_ONCE: usize = 4;
+///
+/// The tests ask in such a loop, as many of them at once as the machine has processors, and are
+/// given room for all: how many places there are is asked of places made for that.
+const AT_ONCE: usize = if cfg!(test) { 64 } else { 4 };
 
 /// How long a body will wait for one of those places before giving up.
 ///

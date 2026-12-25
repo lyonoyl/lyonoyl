@@ -214,7 +214,7 @@ fn as_one_document(markup: &str) -> Option<(String, String, HashSet<String>)> {
         }
     }
     for sheet in document.select("style").nodes() {
-        let _ = pictures_pointed_at(&sheet.text(), &mut named);
+        pictures_pointed_at(&sheet.text(), &mut named);
     }
 
     let writing = Writing::begins();

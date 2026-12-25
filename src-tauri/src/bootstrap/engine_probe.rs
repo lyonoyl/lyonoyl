@@ -65,15 +65,17 @@ pub struct Findings {
     pub paths_that_left: Vec<String>,
     /// Whether the window went on answering while the message was laid out.
     ///
-    /// A message sitting on the bound this build allows, and a small piece of work handed to the
-    /// main thread over and over while the engine works on it. What is measured is **how long each
-    /// piece waited**, not how many arrived: work handed to a blocked loop is not lost, it queues
+    /// A message sitting on the bound this build allows, and a small piece of work handed over and
+    /// over, while the engine works on it, to the page the message's frame stands in. A page and
+    /// not the loop of this process: everything a person presses is a page, and an engine may lay
+    /// the frame out on the same thread that page answers on. What is measured is **how long each
+    /// piece waited**, not how many arrived: work handed to a blocked page is not lost, it queues
     /// and runs late, so counting arrivals says only that the freeze ended. The longest wait is the
     /// freeze — a person with no sidebar, no list and no way to leave the message, for that many
     /// milliseconds.
     pub the_window_kept_answering: bool,
     pub longest_wait_ms: u64,
-    pub main_loop_answered: u32,
+    pub the_page_answered: u32,
     /// Whether anything tried to leave the message frame without being asked to.
     ///
     /// The message carries a link, and nothing here clicks it — a document under `sandbox` cannot
@@ -176,10 +178,9 @@ fn the_message(doorbell: SocketAddr) -> RenderedBody {
         attachments: Vec::new(),
         html: format!(
             // Five reaches for the socket and none may arrive: a picture from elsewhere, and a
-            // stylesheet of the message's own trying it four ways. The stylesheet is the half that
-            // was never asked — a `style=` attribute is filtered declaration by declaration, and a
-            // message's own `<style>` block is kept as written, so the only thing between it and
-            // the network is the policy in the response header. That is the thing this measures.
+            // stylesheet of the message's own trying it four ways. None of it is one the filter
+            // would let through, and it has not been through the filter: what is asked is what the
+            // policy in the response header holds back by itself.
             //
 // And a link the message offers. Nothing here clicks it, and nothing can: a document under
             // `sandbox` has the sandboxed automatic features flag set, so a `meta refresh` does not
@@ -192,9 +193,9 @@ fn the_message(doorbell: SocketAddr) -> RenderedBody {
             // which is a fixture that does not create the condition it checks. The cursor cannot be
             // made to fetch without a pointer over the element, and is written down as such.
             // As many elements as the product lets a message have, and a rule that costs something
-            // to lay out on each one. The number is asked of the product rather than copied: it is
-            // chosen because 46,000 stopped a window answering and 8,000 did not, and a probe
-            // carrying its own copy would keep measuring the old answer after somebody moved it.
+            // to lay out on each one. The number is asked of the product rather than copied: a
+            // probe carrying its own copy would keep measuring the old answer after somebody moved
+            // it.
             "<style>\
              @import url(http://{doorbell}/imported.css);\
              @font-face{{font-family:probe;src:url(http://{doorbell}/a-font.woff2)}}\
@@ -238,11 +239,9 @@ fn the_message(doorbell: SocketAddr) -> RenderedBody {
 
 /// A document as expensive as this build lets one be.
 ///
-/// The bound exists because layout cost is what nothing else bounded: measured on one engine,
-/// 46,000 elements stopped a window answering at all and 8,000 cost it nothing. That was one
-/// engine and one person watching. What this makes is a message sitting exactly on the bound, so
-/// the same question can be asked of an engine by counting whether its window kept answering
-/// rather than by watching it.
+/// A message sitting exactly on the bound its elements have, each of them costing something to lay
+/// out, so that what the bound comes to can be asked of an engine by how long its window waited
+/// rather than by somebody watching it.
 fn costly_to_lay_out() -> String {
     let each = "<span class=\"c\">x</span>";
     let mut written = String::with_capacity(
@@ -384,7 +383,7 @@ pub fn ask_the_engine<R: tauri::Runtime>(
     let refused = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let noticed = Arc::clone(&refused);
 
-    tauri::WebviewWindowBuilder::new(
+    let window = tauri::WebviewWindowBuilder::new(
         app,
         "engine-probe",
         tauri::WebviewUrl::External(
@@ -410,16 +409,14 @@ pub fn ask_the_engine<R: tauri::Runtime>(
     .build()
     .map_err(|error| format!("no window to ask in: {error}"))?;
 
-    // A small piece of work handed to the main thread over and over while the engine lays the
-    // message out, and a count of how many came back. A window that has stopped answering is a
-    // person with no sidebar, no list and no way to leave the message -- and from outside it looks
-    // exactly like a message that is merely slow, which is why nothing but somebody watching could
-    // tell them apart until now.
+    // A small piece of work handed to the page over and over while the engine lays the message
+    // out, and a count of how many came back. A window that has stopped answering is a person with
+    // no sidebar, no list and no way to leave the message -- and from outside it looks exactly like
+    // a message that is merely slow.
     let longest = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let came_back = Arc::new(AtomicU32::new(0));
     let waiting = Arc::clone(&longest);
     let returning = Arc::clone(&came_back);
-    let beating = app.clone();
 
     std::thread::Builder::new()
         .name("engine-probe-pulse".to_owned())
@@ -430,7 +427,7 @@ pub fn ask_the_engine<R: tauri::Runtime>(
                 let counted = Arc::clone(&returning);
                 let posted = std::time::Instant::now();
 
-                let _ = beating.run_on_main_thread(move || {
+                let _ = window.eval_with_callback("0", move |_| {
                     let waited = posted.elapsed().as_millis() as u64;
                     held.fetch_max(waited, Ordering::AcqRel);
                     counted.fetch_add(1, Ordering::Release);
@@ -523,7 +520,7 @@ impl Counted {
             // window not answering rather than the window being slow.
             the_window_kept_answering: waited < 250,
             longest_wait_ms: waited,
-            main_loop_answered: answered,
+            the_page_answered: answered,
             anything_navigated_out_of_the_frame: navigated,
             // Two counts read a moment apart, so a request landing between them may put the
             // wrapper's ahead; that is never allowed to take the frame's below nothing.
@@ -616,7 +613,7 @@ mod tests {
             paths_that_left: Vec::new(),
             the_window_kept_answering: true,
             longest_wait_ms: 0,
-            main_loop_answered: 0,
+            the_page_answered: 0,
             anything_navigated_out_of_the_frame: false,
             pages_asked_for: 1,
             parts_asked_for: 1,

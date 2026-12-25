@@ -2,7 +2,9 @@
 //!
 //! Its own file because it is a list and a filter over it, read one entry at a time: a message that
 //! cannot say how it looks is a message shown as something other than what was written, and inside
-//! a frame with no network and no script the things CSS is usually cut for cannot happen.
+//! a frame with no network and no script the things CSS is usually cut for cannot happen. What can
+//! is an engine kept busy, and the window with it: what makes it lay the same thing out over and
+//! over is refused here, and what costs by how much of it there is, `look` counts.
 
 /// The longest style attribute this build reads.
 ///
@@ -107,7 +109,8 @@ pub(crate) fn plain_value(value: &str) -> Option<String> {
 ///
 /// Not a CSS parser — a refusal. What it looks for is the shapes that make a declaration something
 /// other than a declaration: a thing to fetch, a thing to run, a comment that hides the rest of the
-/// list from a reader's eye, an escape that spells one of those in another alphabet.
+/// list from a reader's eye, an escape that spells one of those in another alphabet, a value kept in
+/// another attribute, where nobody here has looked at it.
 fn safe_value(value: &str) -> bool {
     let lowered = value.to_ascii_lowercase();
 
@@ -122,6 +125,7 @@ fn safe_value(value: &str) -> bool {
     !lowered.is_empty()
         && ![
             "expression(",
+            "attr(",
             "javascript:",
             "image-set(",
             "-moz-binding",
@@ -138,6 +142,121 @@ fn safe_value(value: &str) -> bool {
         .any(|forbidden| lowered.contains(forbidden))
 }
 
+/// A value as the engine reads it, in small letters, without `!important` and without the words in
+/// its quotes; or nothing where it is not one value.
+///
+/// A quote or a bracket left open, or a `;` outside both, is where this build and the engine would
+/// part ways over what belongs to the declaration: `font-family:"(";float:left` is one declaration
+/// to whoever counts brackets inside quotes and two to the engine.
+pub(super) fn bare(value: &str) -> Option<String> {
+    let mut bare = String::with_capacity(value.len());
+    let mut quoted = None;
+    let mut open = 0usize;
+
+    for character in value.chars() {
+        match (quoted, character) {
+            (Some(quote), _) if character == quote => quoted = None,
+            (Some(_), '\n' | '\r' | '\x0C') => return None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quoted = Some(character),
+            (None, ';' | '{' | '}' | '[' | ']') => return None,
+            (None, _) => {
+                match character {
+                    '(' => open += 1,
+                    ')' => open = open.checked_sub(1)?,
+                    _ => {}
+                }
+                bare.push(character.to_ascii_lowercase());
+            }
+        }
+    }
+
+    if quoted.is_some() || open > 0 {
+        return None;
+    }
+
+    let said = match bare.rsplit_once('!') {
+        Some((said, important)) if important.trim() == "important" => said,
+        Some(_) => return None,
+        None => &bare,
+    };
+
+    Some(said.trim().to_owned())
+}
+
+/// What an element may say it is displayed as.
+///
+/// A grid is not among them: the engine lays out what is inside to tell how wide its columns are,
+/// and again for every grid outside. Without its columns, which are not among what a message may
+/// say, a grid is a stack of blocks, and a stack of blocks is what is left of it. Nor is what would
+/// put an element where `look` does not count it: `contents`, whose parts the engine gives to the
+/// table around, and the words that pass on what another element said.
+const DISPLAYS: [&str; 18] = [
+    "-webkit-box",
+    "-webkit-inline-box",
+    "block",
+    "flex",
+    "flow-root",
+    "inline",
+    "inline-block",
+    "inline-flex",
+    "inline-table",
+    "list-item",
+    "none",
+    "table",
+    "table-caption",
+    "table-cell",
+    "table-footer-group",
+    "table-header-group",
+    "table-row",
+    "table-row-group",
+];
+
+/// Whether what it costs the engine is known here, however the boxes that say it lie in one another.
+///
+/// A height of as much as there is room for is not: the engine lays out what is inside to tell, and
+/// again for every one of those outside.
+fn at_a_known_cost(property: &str, bare: &str) -> bool {
+    match property {
+        "display" => DISPLAYS.contains(&bare),
+        "float" => matches!(bare, "left" | "none" | "right"),
+        "height" | "min-height" | "max-height" => {
+            !(bare.contains("available") || bare.contains("stretch"))
+        }
+        _ => true,
+    }
+}
+
+/// Whether a declaration has a picture or a gradient drawn under what the element holds.
+pub(super) fn draws_under(property: &str, value: &str) -> bool {
+    PROPERTIES_THAT_DRAW.contains(&property)
+        && ["url(", "gradient("]
+            .iter()
+            .any(|drawn| value.to_ascii_lowercase().contains(drawn))
+}
+
+/// Whether a declaration says something of the face letters are set in.
+pub(super) fn says_a_face(property: &str) -> bool {
+    matches!(
+        property,
+        "font" | "font-family" | "font-size" | "font-style" | "font-weight"
+    )
+}
+
+/// Whether a rule of a stylesheet may say it.
+///
+/// A rule falls on every element of a name at once, and `look` counts what the elements say
+/// themselves. So what is counted there cannot be said here: a float, a room or a height given as a
+/// share, that something is a table, whose height is, and that it stands in a line.
+fn said_by_a_rule(property: &str, bare: &str) -> bool {
+    match property {
+        "display" => bare != "inline" && !bare.contains("table"),
+        "float" => bare == "none",
+        "height" | "min-height" | "max-height" => !bare.contains('%'),
+        _ => !(property.starts_with("padding") && bare.contains('%')),
+    }
+}
+
 /// What became of one address a stylesheet points at.
 pub(crate) enum ThePicture {
     /// Served from here, under this name.
@@ -152,10 +271,8 @@ pub(crate) enum ThePicture {
 /// The longest stylesheet this build will walk looking for pictures.
 ///
 /// A `<style>` block arrives as one text node and a message chooses how long it is, up to the whole
-/// of `LARGEST_BODY`. Past this the block is handed on exactly as it came: nothing is rewritten,
-/// nothing is counted, and the frame's own policy is what a picture in it meets — which is what met
-/// every stylesheet before any of this existed. A bound that is checked before the walk rather than
-/// inside it is the only kind that bounds the walk.
+/// of `LARGEST_BODY`. A bound that is checked before the walk rather than inside it is the only kind
+/// that bounds the walk.
 pub(super) const LONGEST_STYLESHEET: usize = 64 * 1024;
 
 /// The properties whose value names a picture this build serves.
@@ -163,9 +280,8 @@ pub(super) const LONGEST_STYLESHEET: usize = 64 * 1024;
 /// Deliberately two, and deliberately not "every property that can hold a `url(`". `@import`,
 /// `@font-face`'s `src`, a `cursor`, a `list-style-image` are all `url(` and none of them is a
 /// picture: taking their addresses out would send this application to fetch a stylesheet, a font
-/// or a pointer, hold the answer as a picture, and tell the reader a picture did not arrive. What
-/// is not named here is left exactly as the message wrote it and reaches the frame under a policy
-/// that fetches nothing — which is where it stood before a stylesheet could draw at all.
+/// or a pointer, hold the answer as a picture, and tell the reader a picture did not arrive. An
+/// address anywhere else is refused with the value it is in.
 const PROPERTIES_THAT_DRAW: [&str; 2] = ["background", "background-image"];
 
 fn draws_a_picture(property: &str) -> bool {
@@ -177,7 +293,7 @@ fn draws_a_picture(property: &str) -> bool {
 /// Neither moves a counter and neither reaches the screen, so from the outside they look exactly
 /// like a message that had no pictures — which is the shape of every report that says the notice
 /// and the window disagree.
-fn said_a_bound_was_crossed(event: &'static str, length: usize) {
+pub(super) fn said_a_bound_was_crossed(event: &'static str, length: usize) {
     use crate::ports::journal::{Journal, Note, Value, Word};
 
     let journal = crate::infrastructure::journal::journal();
@@ -201,14 +317,13 @@ fn said_a_bound_was_crossed(event: &'static str, length: usize) {
 ///
 /// Brackets are counted rather than matched, because that is all this needs to know: every byte it
 /// looks at is ASCII, so no index it hands out can land inside a character.
-fn declarations(style: &str) -> Vec<&str> {
-    let bytes = style.as_bytes();
+pub(super) fn declarations(style: &str) -> Vec<&str> {
     let mut found = Vec::new();
     let mut from = 0;
     let mut depth = 0usize;
 
-    for at in 0..bytes.len() {
-        match bytes[at] {
+    for (at, byte) in outside_quotes(style) {
+        match byte {
             b'(' => depth += 1,
             b')' => depth = depth.saturating_sub(1),
             b';' if depth == 0 => {
@@ -221,6 +336,49 @@ fn declarations(style: &str) -> Vec<&str> {
 
     found.push(&style[from..]);
     found
+}
+
+/// The bytes of a stretch of CSS that stand outside its quotes and its addresses, each with its
+/// place.
+///
+/// Inside quotes a `;`, a brace, or a bracket is a letter like any other, and so is a quote inside an
+/// address written without them. A quote is closed by its like, or by the end of the line, where the
+/// engine gives it up.
+pub(super) fn outside_quotes(css: &str) -> impl Iterator<Item = (usize, u8)> + '_ {
+    let bytes = css.as_bytes();
+    let mut quoted = None;
+    let mut at = 0;
+
+    std::iter::from_fn(move || {
+        while let Some(&byte) = bytes.get(at) {
+            let here = at;
+            at += 1;
+
+            match (quoted, byte) {
+                // What a backslash stands before is a letter, a quote among them.
+                (_, b'\\') => at += 1,
+                (Some(quote), _) if byte == quote || byte == b'\n' => quoted = None,
+                (Some(_), _) => {}
+                (None, b'"' | b'\'') => quoted = Some(byte),
+                (None, b'(') if names_an_address(&bytes[..here]) => {
+                    match one_url_token(&css[at..]) {
+                        Some((_, past)) => at += past,
+                        None => return Some((here, byte)),
+                    }
+                }
+                (None, _) => return Some((here, byte)),
+            }
+        }
+
+        None
+    })
+}
+
+/// Whether what stands before a bracket makes it the bracket of an address.
+fn names_an_address(before: &[u8]) -> bool {
+    before
+        .last_chunk::<3>()
+        .is_some_and(|name| name.eq_ignore_ascii_case(b"url"))
 }
 
 /// Where one `url(` token ends and what it names, measured from the byte after `url(`.
@@ -250,17 +408,16 @@ fn one_url_token(after: &str) -> Option<(&str, usize)> {
             (&after[from..close], close + 1)
         }
         _ => {
-            let close = at + after[at..].find(')')?;
-            let address = after[at..close].trim_end();
-
             // An unquoted address may not hold a bracket — the standard says so, and without this
             // `url(a(b))` would be read as `a(b` and leave the second bracket behind in a
-            // declaration this build wrote.
-            if address.contains('(') {
+            // declaration this build wrote. Looked for along with the end, so that a value of
+            // nothing but `url(` is gone through once and not once for each.
+            let close = at + after[at..].find(['(', ')'])?;
+            if bytes[close] == b'(' {
                 return None;
             }
 
-            (address, close)
+            (after[at..close].trim_end(), close)
         }
     };
 
@@ -311,8 +468,8 @@ fn pictures_a_value_points_at(
         written.push_str(&value[from..at]);
 
         let Some((address, past)) = one_url_token(&value[opens..]) else {
-            // Not a shape this build reads. It goes on as the message wrote it, and the policy the
-            // frame is served under is what it meets: `default-src 'none'` fetches nothing.
+            // Not a shape this build reads. It stays as the message wrote it, and `safe_value`
+            // refuses the whole value for it.
             written.push_str("url(");
             from = opens;
             continue;
@@ -342,102 +499,44 @@ fn pictures_a_value_points_at(
     (written, blocked, never)
 }
 
-/// Every picture a whole stylesheet draws, rewritten to names served from here.
+/// Hands `asked` every picture a whole stylesheet draws: how the sheet of a message passed on in its
+/// own form is read, which goes on as it was written. A sheet drawn here, `stylesheets` writes anew.
 ///
 /// A stylesheet is not a declaration list, so the declarations are found before anything is read:
 /// what sits between a `{` and the next brace is a declaration list, and everything else — the
-/// selectors, `@import`, the head of an `@media` — is not, and is passed on untouched. Nesting
-/// falls out of that on its own, because the inner `{` ends the outer run.
-pub(crate) fn pictures_pointed_at(
-    css: &str,
-    mut asked: impl FnMut(&str) -> ThePicture,
-) -> (String, u32, u32) {
+/// selectors, `@import`, the head of an `@media` — is not. Nesting falls out of that on its own,
+/// because the inner `{` ends the outer run.
+pub(super) fn pictures_pointed_at(css: &str, mut asked: impl FnMut(&str) -> ThePicture) {
     if css.len() > LONGEST_STYLESHEET {
-        // The same silence, one size up: the block goes on unrewritten, every address in it meets
-        // the policy instead of this build, and no counter moves. A stylesheet this long is
-        // ordinary in the mail this matters for.
+        // Left unread, so a picture nothing but this sheet draws stays a file beside the message.
         said_a_bound_was_crossed("stylesheet.tooLong", css.len());
-        return (css.to_owned(), 0, 0);
+        return;
     }
 
-    let mut written = String::with_capacity(css.len());
-    let mut blocked = 0;
-    let mut never = 0;
     let mut from = 0;
     let mut in_a_list = false;
-
-    // Both braces are ASCII, so an index at one is a character boundary and so is the byte after.
-    for (at, byte) in css.bytes().enumerate() {
-        if byte != b'{' && byte != b'}' {
-            continue;
+    for (at, brace) in css.match_indices(['{', '}']) {
+        if in_a_list {
+            pictures_a_list_points_at(&css[from..at], &mut asked);
         }
-
-        let run = &css[from..at];
-        match in_a_list {
-            true => {
-                let (served, went, gone) = declarations_that_draw(run, &mut asked);
-                written.push_str(&served);
-                blocked += went;
-                never += gone;
-            }
-            false => written.push_str(run),
-        }
-
-        written.push(char::from(byte));
         from = at + 1;
-        in_a_list = byte == b'{';
+        in_a_list = brace == "{";
     }
-
-    let run = &css[from..];
-    match in_a_list {
-        true => {
-            let (served, went, gone) = declarations_that_draw(run, &mut asked);
-            written.push_str(&served);
-            blocked += went;
-            never += gone;
-        }
-        false => written.push_str(run),
+    if in_a_list {
+        pictures_a_list_points_at(&css[from..], &mut asked);
     }
-
-    (written, blocked, never)
 }
 
-/// One declaration list, with the pictures its drawing properties point at served from here.
-///
-/// Everything else is put back exactly as it came. A stylesheet is the message's own document and
-/// this is not a filter over it — the filter is the policy it is served under.
-fn declarations_that_draw(
-    run: &str,
-    asked: &mut impl FnMut(&str) -> ThePicture,
-) -> (String, u32, u32) {
-    let mut written = String::with_capacity(run.len());
-    let mut blocked = 0;
-    let mut never = 0;
-
-    for (number, declaration) in declarations(run).into_iter().enumerate() {
-        if number > 0 {
-            written.push(';');
-        }
-
-        let drawing = declaration
-            .split_once(':')
-            .filter(|(property, _)| draws_a_picture(&property.trim().to_ascii_lowercase()));
-
-        let Some((property, value)) = drawing else {
-            written.push_str(declaration);
+/// The same for one list of declarations.
+fn pictures_a_list_points_at(list: &str, asked: &mut impl FnMut(&str) -> ThePicture) {
+    for declaration in declarations(list) {
+        let Some((property, value)) = declaration.split_once(':') else {
             continue;
         };
-
-        let (served, went, gone) = pictures_a_value_points_at(value, asked);
-
-        written.push_str(property);
-        written.push(':');
-        written.push_str(&served);
-        blocked += went;
-        never += gone;
+        if draws_a_picture(&property.trim().to_ascii_lowercase()) {
+            let _ = pictures_a_value_points_at(value, asked);
+        }
     }
-
-    (written, blocked, never)
 }
 
 /// Whether every `url(` in this value names a picture served from here.
@@ -536,11 +635,30 @@ pub(crate) fn filtered_style(
         return (None, 0, 0);
     }
 
+    what_is_kept(style, &mut asked, |_, _| true)
+}
+
+/// The declarations of one rule of a stylesheet this build keeps, or nothing when it keeps none.
+///
+/// The same filter a `style=` goes through, and `said_by_a_rule` after it.
+pub(super) fn filtered_rule(
+    declarations: &str,
+    asked: &mut impl FnMut(&str) -> ThePicture,
+) -> (Option<String>, u32, u32) {
+    what_is_kept(declarations, asked, said_by_a_rule)
+}
+
+/// What this build keeps of a list of declarations, `allowed` having the last word on each.
+fn what_is_kept(
+    list: &str,
+    asked: &mut impl FnMut(&str) -> ThePicture,
+    allowed: impl Fn(&str, &str) -> bool,
+) -> (Option<String>, u32, u32) {
     let mut kept: Vec<String> = Vec::new();
     let mut blocked = 0;
     let mut never = 0;
 
-    for declaration in declarations(style) {
+    for declaration in declarations(list) {
         let Some((property, value)) = declaration.split_once(':') else {
             continue;
         };
@@ -560,11 +678,14 @@ pub(crate) fn filtered_style(
         // Counted before this loop, a picture in a declaration the loop then dropped was a number
         // in front of somebody with nothing behind it and a press that could not help.
         let (value, went, gone) = match draws_a_picture(&property) {
-            true => pictures_a_value_points_at(value, &mut asked),
+            true => pictures_a_value_points_at(value, asked),
             false => (value.to_owned(), 0, 0),
         };
 
-        if !safe_value(&value) {
+        let passes = safe_value(&value)
+            && bare(&value)
+                .is_some_and(|bare| at_a_known_cost(&property, &bare) && allowed(&property, &bare));
+        if !passes {
             a_picture_drawn_in_a_style_is_dropped(&value, &property);
             continue;
         }

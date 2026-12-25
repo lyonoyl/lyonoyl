@@ -6,19 +6,21 @@
 //! stylesheet is a name that means nothing anywhere else.
 //!
 //! Its own file because two doors lead here — the `style=` attribute, which the sanitizer hands
-//! over one declaration at a time, and the `<style>` block, which it keeps whole — and one answer
+//! over one declaration at a time, and the `<style>` block, which is written anew — and one answer
 //! has to serve both. Two copies of it would answer differently the day one was edited.
 
 use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 
-use super::styling;
+use super::long_words::tag_ends;
 use super::{as_an_address, picture_written_in, serving, Counting, Link, Pictures};
+use super::{stylesheets, styling};
 use crate::infrastructure::journal::journal;
 use crate::ports::body::InlinePart;
 use crate::ports::journal::{Journal, Note, Value, Word};
 
-/// Every `<style>` block of a cleaned document, with its pictures served from here.
+/// Every `<style>` block of a cleaned document written anew, with its pictures served from here.
+/// What is kept of one, `stylesheets` says, and one nothing is kept of goes with its tags.
 ///
 /// The blocks are found by their tags, and by the tokenizer's own rule for where one ends rather
 /// than by the first `</style` in the text. A raw-text element ends on `</style` followed by
@@ -38,6 +40,7 @@ pub(super) fn stylesheets_pointing_at_pictures(
 ) -> String {
     let mut written = String::with_capacity(html.len());
     let mut rest = html;
+    let mut room = stylesheets::Room::whole();
 
     while let Some(at) = a_tag_at(rest, "<style") {
         let after = &rest[at..];
@@ -49,7 +52,7 @@ pub(super) fn stylesheets_pointing_at_pictures(
         };
 
         let css = &after[opened + 1..opened + closed];
-        let (served, blocked, never) = styling::pictures_pointed_at(css, |address| {
+        let (served, blocked, never) = stylesheets::rebuilt(css, &mut room, &mut |address| {
             a_picture_a_stylesheet_points_at(address, counting, pointed_at, remote, inside)
         });
 
@@ -57,9 +60,13 @@ pub(super) fn stylesheets_pointing_at_pictures(
         counting.not_shown.fetch_add(never, Ordering::SeqCst);
 
         written.push_str(&rest[..at]);
-        written.push_str(&after[..=opened]);
-        written.push_str(&served);
-        rest = &after[opened + closed..];
+        let ends = tag_ends(after, opened + closed);
+        if !served.is_empty() {
+            written.push_str(&after[..=opened]);
+            written.push_str(&served);
+            written.push_str(&after[opened + closed..ends]);
+        }
+        rest = &after[ends..];
     }
 
     written.push_str(rest);

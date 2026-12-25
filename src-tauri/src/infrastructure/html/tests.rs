@@ -592,9 +592,139 @@ fn kept_style(style: &str) -> Option<String> {
 }
 
 #[test]
+fn a_declaration_is_what_the_engine_takes_for_one() {
+    // Whoever counts brackets inside quotes takes the first of these for one declaration about
+    // letters, and the engine for three, the second of which puts a box over the message.
+    for (written, passed_on) in [
+        (
+            "font-family:\"(\";position:fixed;font-family:\")\"",
+            "font-family:\"(\";font-family:\")\"",
+        ),
+        (
+            "font-family:\"a;b\";color:red",
+            "font-family:\"a;b\";color:red",
+        ),
+        ("font-family:'it\";color:red", ""),
+        ("font-family:'a\n;color:red", "color:red"),
+        ("font-family:'a\nb'", ""),
+        (
+            "background:url(it's.png);color:red",
+            "background:none;color:red",
+        ),
+        (
+            "background:url(\"a(b.png\");color:red",
+            "background:none;color:red",
+        ),
+        ("width:calc(1px;color:red", ""),
+        ("width:1px);color:red", "color:red"),
+        ("color:red}p{color:red", ""),
+        ("color:red!important", "color:red!important"),
+        ("color:red ! IMPORTANT", "color:red ! IMPORTANT"),
+        ("color:red!x", ""),
+    ] {
+        assert_eq!(
+            kept_style(written).unwrap_or_default(),
+            passed_on,
+            "of {written}"
+        );
+    }
+}
+
+#[test]
+fn what_is_worked_out_again_for_every_box_around_it_is_not_passed_on() {
+    for value in [
+        "display:grid",
+        "display:Inline-Grid!important",
+        "display:inline grid",
+        "display:var(--box,grid)",
+        "height:-webkit-fill-available",
+        "min-height:stretch!important",
+        "max-height:-moz-available",
+    ] {
+        assert_eq!(kept_style(value), None, "kept: {value}");
+    }
+
+    for value in [
+        "height:100%",
+        "height:calc(100% - 1px)",
+        "max-height:none",
+        "width:-webkit-fill-available",
+        "width:calc((100% - 20px) / 2)",
+        "display:inline-block",
+        "display:inline-flex",
+        "color:var(--text,rgb(1,2,3))",
+        "margin:0 -5px",
+        "font-family:\"Name (Two)\",Arial",
+        "background-image:linear-gradient(to right,red,rgba(0,0,0,.5))",
+    ] {
+        assert_eq!(kept_style(value).as_deref(), Some(value));
+    }
+}
+
+#[test]
+fn a_float_says_itself_which_side_it_is_on() {
+    for value in [
+        "float:inherit",
+        "float:inline-start",
+        "float:var(--side,left)",
+    ] {
+        assert_eq!(kept_style(value), None, "kept: {value}");
+    }
+}
+
+#[test]
+fn a_cell_takes_the_columns_and_rows_a_browser_would_give_it() {
+    for (written, taken) in [
+        ("3", Some(3)),
+        (" 2", Some(2)),
+        ("007", Some(7)),
+        ("100%", Some(100)),
+        ("1000", Some(1_000)),
+        ("65534", Some(1_000)),
+        ("99999999999999999999", Some(1_000)),
+        ("0", None),
+        ("-1", None),
+        ("", None),
+        ("two", None),
+    ] {
+        assert_eq!(super::places_taken(written), taken, "of {written:?}");
+    }
+
+    let shown = body_of(
+        &html_message(&["<table><tr><td colspan=\"100%\" rowspan=\"0\">x</td></tr></table>"]),
+        Viewing::plainly(),
+    );
+    assert!(
+        shown.html.contains("<td colspan=\"100\">x"),
+        "{}",
+        shown.html
+    );
+}
+
+#[test]
+fn a_word_no_line_can_hold_is_given_somewhere_to_break() {
+    let word = "x".repeat(50_000);
+
+    for (kind, raw) in [
+        (BodyKind::Html, html_message(&[&format!("<p>{word}</p>")])),
+        (
+            BodyKind::PlainText,
+            format!("Content-Type: text/plain\r\n\r\n{word}").into_bytes(),
+        ),
+    ] {
+        let shown = body_of(&raw, Viewing::plainly());
+
+        assert_eq!(shown.kind, kind);
+        assert_eq!(shown.html.matches("<wbr>").count(), 24);
+        assert!(shown.html.replace("<wbr>", "").contains(&word));
+    }
+}
+
+#[test]
 fn the_shapes_that_make_a_declaration_something_else_are_refused() {
     for value in [
         "width:expression(alert(1))",
+        "color:attr(title type(*))",
         "behavior:url(#default#time2)",
         "-moz-binding:url(http://example.net/x.xml)",
         "background:image-set('https://example.net/a.png')",
@@ -1261,6 +1391,38 @@ fn an_address_in_plain_text_is_a_link_behind_a_name() {
 }
 
 #[test]
+fn a_text_of_nothing_but_addresses_offers_as_many_links_as_a_message_has_elements() {
+    use super::nesting::MOST_ELEMENTS;
+
+    let addresses = |many: usize| -> String {
+        (0..many)
+            .map(|at| format!("https://example.com/{at}\r\n"))
+            .collect()
+    };
+    let shown = |many| {
+        body_of(
+            &message(
+                &["Content-Type: text/plain; charset=utf-8"],
+                &[&addresses(many)],
+            ),
+            Viewing::plainly(),
+        )
+    };
+
+    let all = shown(MOST_ELEMENTS);
+    assert_eq!(all.links.len(), MOST_ELEMENTS);
+
+    let more = shown(MOST_ELEMENTS + 5);
+    assert_eq!(more.links.len(), MOST_ELEMENTS);
+    assert_eq!(more.html.matches("<a href=").count(), MOST_ELEMENTS);
+    // The rest are there as they were written.
+    assert!(more
+        .html
+        .contains(&format!("example.com/{}", MOST_ELEMENTS + 4)));
+    assert!(!more.truncated);
+}
+
+#[test]
 fn the_text_of_a_message_offers_its_addresses_as_links_too() {
     let raw = message(
         &[
@@ -1514,7 +1676,7 @@ fn nothing_at_all_is_nothing_rather_than_an_empty_document() {
 
 #[test]
 fn a_body_longer_than_this_build_shows_is_cut_and_says_so() {
-    let long = "a".repeat(LARGEST_BODY + 1000);
+    let long = "a ".repeat(LARGEST_BODY / 2 + 500);
     let raw = html_message(&[&format!("<p>{long}</p>")]);
 
     let rendered = body_of(&raw, Viewing::plainly());
@@ -2817,17 +2979,17 @@ fn the_pictures_of_a_real_message_survive_being_read() {
 }
 
 #[test]
-fn a_message_keeps_the_stylesheet_it_was_written_with() {
-    // Dropped it was shown as something other than what was written: a newsletter is a table whose
-    // every rule lives in that one block, and without it the columns collapse.
+fn a_message_keeps_the_rules_of_its_stylesheet_that_do_anything() {
+    // Without them it is shown as something other than what was written. A rule about a class does
+    // nothing, since no class is left on anything, and a sheet of nothing else goes with its tags.
     for (where_it_is, raw) in [
         (
             "in the head, where a message puts it",
-            "<html><head><style>.card{border-radius:5px}</style></head><body><p class=\"card\">Text</p></body></html>",
+            "<html><head><style>p{border-radius:5px}.card{margin:0}</style></head><body><p class=\"card\">Text</p></body></html>",
         ),
         (
             "in the body",
-            "<html><body><style>.card{border-radius:5px}</style><p class=\"card\">Text</p></body></html>",
+            "<html><body><style>.card{margin:0}</style><style>p{border-radius:5px}</style><p>Text</p></body></html>",
         ),
     ] {
         let shown = body_of(
@@ -2839,8 +3001,11 @@ fn a_message_keeps_the_stylesheet_it_was_written_with() {
         );
 
         assert!(
-            shown.html.contains("border-radius:5px"),
-            "{where_it_is}: the stylesheet was thrown away: {}",
+            shown
+                .html
+                .contains("<style>p{border-radius:5px}</style><p>Text</p>")
+                && shown.html.matches("<style").count() == 1,
+            "{where_it_is}: {}",
             shown.html
         );
     }
@@ -2925,9 +3090,10 @@ fn an_address_in_brackets_is_one_address_and_not_the_first_half_of_one() {
     // things at once: this application went and fetched an address nobody had written, and the
     // half left behind re-opened a string that swallowed every rule after it.
     let mut asked: Vec<String> = Vec::new();
-    let (served, _, _) = super::styling::pictures_pointed_at(
+    let (served, _, _) = super::stylesheets::rebuilt(
         "p{background-image:url(\"https://elsewhere.invalid/logo(1).png\")}td{padding:8px}",
-        |address| {
+        &mut super::stylesheets::Room::whole(),
+        &mut |address| {
             asked.push(address.to_owned());
             super::styling::ThePicture::NeverArriving
         },
@@ -3027,12 +3193,8 @@ fn a_picture_named_in_a_way_this_build_cannot_read_is_fetched_by_nobody() {
     // ways than this build reads: an escape spelling `url(` in another alphabet, a token that never
     // closes, `image-set` with a bare string. None of them is rewritten, and none of them is
     // guessed at either — a build that read an address one way and handed the engine another would
-    // be counting one picture and serving a different one.
-    //
-    // What holds them is the policy the document is served under. `default-src 'none'` with
-    // `img-src lyomsg:` means the frame reaches this application or nothing, so an address left in a
-    // stylesheet is an address nothing goes to. That is the layer, and this is what says it is
-    // still the layer for everything the rewriting does not recognise.
+    // be counting one picture and serving a different one. The declaration goes whole instead, and
+    // the frame never has the address.
     for spelled in [
         "p{background-image:\\75 rl(https://elsewhere.invalid/a.png)}",
         "p{background-image:url(https://elsewhere.invalid/b.png}",
@@ -3056,8 +3218,8 @@ fn a_picture_named_in_a_way_this_build_cannot_read_is_fetched_by_nobody() {
             "{spelled} was counted as a picture"
         );
         assert!(
-            !rendered.html.contains("url(/"),
-            "{spelled} was rewritten into a name: {}",
+            !rendered.html.contains("url(") && !rendered.html.contains("elsewhere.invalid"),
+            "something of {spelled} reached the frame: {}",
             rendered.html
         );
     }
@@ -3072,30 +3234,33 @@ fn a_url_in_a_property_that_draws_no_picture_is_nobody_s_picture() {
                  @font-face{src:url(https://elsewhere.invalid/f.woff2)}\
                  a{cursor:url(https://elsewhere.invalid/c.png),auto}";
     let mut asked: Vec<String> = Vec::new();
-    let (served, blocked, never) = super::styling::pictures_pointed_at(sheet, |address| {
+    let mut ask = |address: &str| {
         asked.push(address.to_owned());
         super::styling::ThePicture::NotAskedFor
-    });
+    };
+    super::styling::pictures_pointed_at(sheet, &mut ask);
+    let mut room = super::stylesheets::Room::whole();
+    let drawn = super::stylesheets::rebuilt(sheet, &mut room, &mut ask);
 
     assert!(asked.is_empty(), "asked about {asked:?}");
-    assert_eq!((blocked, never), (0, 0));
-    assert_eq!(served, sheet, "a value that draws nothing was rewritten");
+    assert_eq!(drawn, (String::new(), 0, 0));
 }
 
 #[test]
-fn a_stylesheet_longer_than_this_build_walks_is_handed_on_as_it_came() {
-    // The bound is on how much of a message's writing is read at all. Two megabytes of `url(` used
-    // to be minutes of one render thread, and a thread that has begun cannot be stopped: four such
-    // messages ended every message opened after them for the life of the process.
+fn a_stylesheet_longer_than_this_build_walks_is_not_walked() {
+    // The bound is on how much of a message's writing is read at all: a thread that has begun on a
+    // message cannot be stopped, and four of them are all there are.
     let sheet = format!("p{{background-image:{}}}", "url(a),".repeat(20_000));
     assert!(sheet.len() > 64 * 1024);
 
     let began = std::time::Instant::now();
-    let (served, blocked, never) =
-        super::styling::pictures_pointed_at(&sheet, |_| super::styling::ThePicture::NotAskedFor);
+    let mut asked = 0;
+    super::styling::pictures_pointed_at(&sheet, |_| {
+        asked += 1;
+        super::styling::ThePicture::NotAskedFor
+    });
 
-    assert_eq!(served, sheet, "a stylesheet past the bound was walked");
-    assert_eq!((blocked, never), (0, 0));
+    assert_eq!(asked, 0, "a stylesheet past the bound was walked");
     assert!(began.elapsed() < std::time::Duration::from_secs(1));
 }
 
@@ -3109,10 +3274,13 @@ fn the_largest_stylesheet_this_build_walks_is_walked_in_a_moment() {
     assert!(sheet.len() < super::styling::LONGEST_STYLESHEET);
 
     let began = std::time::Instant::now();
-    let (_, blocked, _) =
-        super::styling::pictures_pointed_at(&sheet, |_| super::styling::ThePicture::NotAskedFor);
+    let mut asked = 0;
+    super::styling::pictures_pointed_at(&sheet, |_| {
+        asked += 1;
+        super::styling::ThePicture::NotAskedFor
+    });
 
-    assert_eq!(blocked, 9_000);
+    assert_eq!(asked, 9_000);
     assert!(
         began.elapsed() < std::time::Duration::from_secs(1),
         "the largest stylesheet this build walks took {:?}",
@@ -3159,7 +3327,7 @@ fn a_style_pointing_at_a_scheme_this_build_does_not_fetch_asks_nobody() {
         "<div style=\"background-image:url(file:///etc/passwd)\"></div>",
         "<div style=\"background-image:url(javascript:alert(1))\"></div>",
         "<div style=\"background-image:url(ftp://elsewhere.invalid/x.png)\"></div>",
-        "<style>.a{background-image:url(file:///etc/passwd)}</style><div class=\"a\"></div>",
+        "<style>div{background-image:url(file:///etc/passwd)}</style><div></div>",
     ] {
         let rendered = body_of(
             &html_message(&[pointing]),
@@ -3190,8 +3358,8 @@ fn a_picture_is_the_same_picture_whether_a_tag_or_a_style_draws_it() {
     // and nothing to press. One road for all three.
     let asked_for = body_of(
         &html_message(&[
-            "<style>.hero{background-image:url(https://elsewhere.invalid/logo.png)}</style>",
-            "<div class=\"hero\"></div>",
+            "<style>td{background-image:url(https://elsewhere.invalid/logo.png)}</style>",
+            "<table><tr><td>T</td></tr></table>",
             "<div style=\"background:#fff url(https://elsewhere.invalid/logo.png) no-repeat\"></div>",
             "<img src=\"https://elsewhere.invalid/logo.png\">",
         ]),
@@ -3280,14 +3448,10 @@ fn a_stylesheet_asks_this_build_for_its_pictures_and_never_the_network() {
         "an address a message wrote is still in the document: {}",
         asked_nothing.html
     );
-    // The `@import` is left exactly as it came, and deliberately: it is not a picture, and what
-    // refuses it is the policy the frame reads the document under rather than anything here. Taking
-    // its address out would send this application to fetch a stylesheet and hold it as a picture.
+    // The `@import` names no picture, and it stays behind with everything else a sheet brings in.
     assert!(
-        asked_nothing
-            .html
-            .contains("@import url(http://elsewhere.invalid/x.css)"),
-        "an at-rule was rewritten as though it named a picture: {}",
+        !asked_nothing.html.contains("elsewhere.invalid"),
+        "an at-rule was passed on: {}",
         asked_nothing.html
     );
     // Counted, so the reader is told and offered the press that can change it — one picture, not
@@ -3432,8 +3596,8 @@ fn nothing_a_message_wrote_reaches_the_journal() {
     let crossing = [
         format!("<p style=\"{}\">Long.</p>", "margin: 0; ".repeat(300)),
         format!(
-            "<style>{}</style><p>Sheet.</p>",
-            "p {{ margin: 0; }} ".repeat(5_000)
+            "<style>p{{{}}}</style><p>Sheet.</p>",
+            "margin: 0; ".repeat(10_000)
         ),
         "<p style=\"quux: url(https://example.com/a.png)\">Drawn.</p>".to_owned(),
     ];

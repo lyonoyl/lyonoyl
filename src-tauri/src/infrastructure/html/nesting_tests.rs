@@ -3,11 +3,13 @@ use super::*;
 use dom_query::{Document, NodeData, NodeRef};
 use html5ever::parse_fragment;
 
+use super::super::{body_of, BodyKind, Viewing};
+
 /// Every element in the tree a reader builds of this markup, by name, with how deep it lies: the
 /// parser's own tree, kept whole by a library that knows nothing of the measuring.
 fn built(html: &str, read_as: ReadAs) -> Vec<(String, usize)> {
     let document = match read_as {
-        ReadAs::Body => parse_fragment(
+        ReadAs::Body | ReadAs::Cleaned => parse_fragment(
             Document::fragment_sink(),
             ParseOpts::default(),
             QualName::new(None, ns!(html), local_name!("div")),
@@ -55,7 +57,7 @@ fn measured(html: &str, read_as: ReadAs) -> Vec<(String, usize)> {
     }
     let tree = parser.finish();
 
-    let depths = tree.depths();
+    let depths = tree.how_many_each_lies_in(|element| !element.is_the_page());
     let elements = tree.elements.borrow();
     let mut found: Vec<(String, usize)> = elements
         .iter()
@@ -68,7 +70,7 @@ fn measured(html: &str, read_as: ReadAs) -> Vec<(String, usize)> {
             }
             at == Node::Document
         })
-        .map(|(element, depth)| (element.name.local.to_string(), depth.expect("it is known")))
+        .map(|(element, depth)| (element.name.local.to_string(), depth))
         .collect();
 
     found.sort();
@@ -374,6 +376,32 @@ fn a_page_that_says_what_it_carries_again_and_again_is_past_the_bound() {
     for read_as in EITHER {
         assert_eq!(bound_passed(&again, read_as), Some(Bound::Weight));
     }
+}
+
+#[test]
+fn a_message_that_comes_to_more_once_it_is_cleaned_is_shown_as_its_text() {
+    // A marquee keeps the paragraphs in it apart from the one around it, and the cleaning keeps
+    // what it holds and not the marquee. Without it every paragraph ends the one before, and all
+    // that was left open there is made again in the next.
+    const OPEN: usize = 100;
+    let written = |paragraphs: usize| {
+        let open: String = (0..OPEN).map(|n| format!("<b align={n}>")).collect();
+        format!("<p>{open}<marquee>{}", "<p>word</p>".repeat(paragraphs))
+    };
+    let shown = |html: &str| {
+        let raw = format!("Content-Type: text/html\r\n\r\n{html}");
+        body_of(raw.as_bytes(), Viewing::plainly())
+    };
+
+    let grows = written(MOST_ELEMENTS / OPEN);
+    assert_eq!(bound_passed(&grows, ReadAs::Body), None);
+    let as_text = shown(&grows);
+    assert_eq!(as_text.kind, BodyKind::PlainText);
+    assert_eq!(as_text.html.matches("word").count(), MOST_ELEMENTS / OPEN);
+
+    let stays_within = shown(&written(10));
+    assert_eq!(stays_within.kind, BodyKind::Html);
+    assert_eq!(stays_within.html.matches("word").count(), 10);
 }
 
 #[test]
