@@ -81,6 +81,49 @@ pub async fn mark_messages_read(
         .stand)
 }
 
+/// Flags the messages it names, or takes their flags off, with one press.
+///
+/// Each one alone, whatever conversation it is in, and one message is a press of one: this is what
+/// is done to the message being read, and to rows that each show one message. It answers with
+/// nothing: a flag moves no count, and undoing it is pressing the same thing again.
+#[tauri::command]
+pub async fn flag_messages(
+    app: tauri::AppHandle,
+    chosen: Vec<ChosenDto>,
+    flagged: bool,
+) -> Result<(), CommandError> {
+    press(app, targets_of(&chosen)?, Press::Flag(flagged))
+        .await
+        .map(|_| ())
+}
+
+/// Takes the flag off every message that marks the rows of these conversations, each named by the
+/// message its row shows, and answers with the messages it took it off.
+///
+/// A row is marked while any message of its conversation in an inbox is flagged, so taking the mark
+/// off the row is taking the flag off each of them. The window knows that a row is marked and not
+/// by which messages, which are looked up here, as what emptying a folder takes is.
+#[tauri::command]
+pub async fn unflag_conversations(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    chosen: Vec<ChosenDto>,
+) -> Result<Vec<ChosenDto>, CommandError> {
+    let rows = targets_of(&chosen)?;
+    let profile = state.storage.profile()?;
+    let indexes = state.storage.index_across()?;
+
+    let flagged = tauri::async_runtime::spawn_blocking(move || {
+        crate::read_model::list::ListReadModel::spanning(indexes, profile)
+            .flagged_under(&rows)
+            .map_err(CommandError::from)
+    })
+    .await
+    .map_err(|_| CommandError::new(ErrorCode::Internal, "A background task failed."))??;
+
+    filed(press(app, flagged, Press::Flag(false)).await?)
+}
+
 /// Files a message in another folder, and answers whether it did: not when it is there already.
 ///
 /// The destination is refused if it is a folder that means something else: a message sitting where
@@ -140,6 +183,21 @@ pub async fn archive_messages(
     chosen: Vec<ChosenDto>,
 ) -> Result<Vec<ChosenDto>, CommandError> {
     filed(press(app, targets_of(&chosen)?, Press::Archive).await?)
+}
+
+/// Moves the messages it names into the folder each one's account's server marks for junk, or out of
+/// it into the account's inbox, with one press, and answers with the ones it moved: not one that is
+/// already what it is called, in that folder or outside it.
+///
+/// One message is a press of one. Nothing but the message is touched: no sender is remembered, and
+/// what the server makes of a message moved there or back is the server's.
+#[tauri::command]
+pub async fn junk_messages(
+    app: tauri::AppHandle,
+    chosen: Vec<ChosenDto>,
+    junk: bool,
+) -> Result<Vec<ChosenDto>, CommandError> {
+    filed(press(app, targets_of(&chosen)?, Press::Junk(junk)).await?)
 }
 
 /// Throws a message away, in the sense the person meant, and answers whether it did: not into the
@@ -328,8 +386,8 @@ pub struct PutAwayFromANotice {
 pub enum FiledAs {
     /// In the trash.
     Deleted,
-    /// In another folder: the junk.
-    Moved,
+    /// In the junk folder.
+    Junked,
 }
 
 /// Puts away the message a notification named, where its button said, with the window nowhere in
@@ -361,7 +419,7 @@ pub fn put_away_from_a_notice(app: &tauri::AppHandle, message: OperationTarget, 
 
         let (account_id, what) = match put_away(&state, message, into) {
             Ok((account_id, PutAwayOutcome::Deleted)) => (account_id, FiledAs::Deleted),
-            Ok((account_id, PutAwayOutcome::Moved)) => (account_id, FiledAs::Moved),
+            Ok((account_id, PutAwayOutcome::Junked)) => (account_id, FiledAs::Junked),
             Ok((_, PutAwayOutcome::NotThere)) => return not_put_away("notice.notThere"),
             Ok((_, PutAwayOutcome::NowhereToPut)) => return not_put_away("notice.nowhereToPut"),
             Err(_) => return not_put_away("notice.notPutAway"),
@@ -678,8 +736,8 @@ mod tests {
             })
         );
         assert_eq!(
-            serde_json::to_value(FiledAs::Moved).expect("written"),
-            serde_json::json!("moved")
+            serde_json::to_value(FiledAs::Junked).expect("written"),
+            serde_json::json!("junked")
         );
     }
 

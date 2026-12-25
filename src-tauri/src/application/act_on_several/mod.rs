@@ -1,5 +1,5 @@
-//! Acting on several messages with one press: archiving, moving, throwing away or marking every
-//! message selected together, and taking a press back.
+//! Acting on several messages with one press: archiving, moving, throwing away, calling junk or not,
+//! flagging or marking read every message selected together, and taking a press back.
 //!
 //! A press is one decision, so it is written down as one: every message's instruction is folded
 //! into what is already waiting about it, as one message's is, read and written inside one
@@ -52,8 +52,13 @@ pub enum Press {
     Delete(DeleteIntent),
     /// Into one folder, of the one account every message is in.
     MoveTo(FolderId),
+    /// Junk, into the folder each message's account's server marks for it; or not junk, out of that
+    /// folder and into the account's inbox, which is asked of nothing outside it.
+    Junk(bool),
     /// Read, or unread.
     MarkRead(bool),
+    /// Flagged, or not.
+    Flag(bool),
 }
 
 /// What a press wrote down.
@@ -93,15 +98,19 @@ impl<L: OperationLog + Clone, P: Placements> ActOnSeveral<L, P> {
     /// Writes one press down, refused whole where any of its messages would be.
     ///
     /// Refused when a message is in no account here; for an archive, when an account of the press
-    /// marks neither an archive nor All Mail; for a move, when the folder is not one of the
-    /// account's own or is one that means something else; for throwing away for good, when a
-    /// message is not in its account's trash. A message sent twice is asked about once.
+    /// marks neither an archive nor All Mail; for junk, when one marks no folder for it; for a move,
+    /// when the folder is not one of the account's own or is one that means something else; for
+    /// throwing away for good, when a message is not in its account's trash. A message sent twice is
+    /// asked about once.
     pub fn press(&self, chosen: &[Chosen], press: Press) -> Result<Pressed, UseCaseError> {
         let mut asked = Vec::new();
         let mut seen = HashSet::new();
         // Each account's answers looked up once, for every message of it.
         let mut archives: HashMap<i64, FolderId> = HashMap::new();
         let mut trashes: HashMap<i64, Option<FolderId>> = HashMap::new();
+        // By the folder a message is in: where the press files it from there, or nothing where it
+        // stays.
+        let mut away_from: HashMap<(i64, FolderId), Option<FolderId>> = HashMap::new();
         let mut destinations: HashSet<i64> = HashSet::new();
         let mut in_the_trash: HashSet<(i64, FolderId)> = HashSet::new();
 
@@ -113,10 +122,8 @@ impl<L: OperationLog + Clone, P: Placements> ActOnSeveral<L, P> {
             let places = self.places_of(owner.number)?;
 
             let kind = match press {
-                Press::MarkRead(read) => Some(OperationKind::SetFlags {
-                    add: if read { Flags::SEEN } else { Flags::NONE },
-                    remove: if read { Flags::NONE } else { Flags::SEEN },
-                }),
+                Press::MarkRead(read) => Some(marking(Flags::SEEN, read)),
+                Press::Flag(flagged) => Some(marking(Flags::FLAGGED, flagged)),
                 Press::Delete(DeleteIntent::Permanently) => {
                     // From the trash only, the one place a way back is given up on purpose: a
                     // window that took mail anywhere else for mail in the trash would throw it
@@ -182,6 +189,33 @@ impl<L: OperationLog + Clone, P: Placements> ActOnSeveral<L, P> {
                         destinations.insert(owner.number);
                     }
                     Some(OperationKind::MoveTo { folder })
+                }
+                Press::Junk(junk) => {
+                    let from = (owner.number, one.target.folder);
+                    let to = match away_from.get(&from) {
+                        Some(&to) => to,
+                        None => {
+                            let is_junk = places.role_of(owner.number, one.target.folder)?
+                                == Some(FolderRole::Junk);
+                            let to = match (junk, is_junk) {
+                                (true, false) => Some(
+                                    places
+                                        .folder_for(owner.number, FolderRole::Junk)?
+                                        .ok_or(UseCaseError::NoJunk)?,
+                                ),
+                                (false, true) => Some(
+                                    places
+                                        .folder_for(owner.number, FolderRole::Inbox)?
+                                        .ok_or(UseCaseError::NotOnThisDevice)?,
+                                ),
+                                // Already what the press says it is.
+                                (true, true) | (false, false) => None,
+                            };
+                            away_from.insert(from, to);
+                            to
+                        }
+                    };
+                    to.map(|folder| OperationKind::MoveTo { folder })
                 }
             };
 
@@ -275,6 +309,15 @@ impl<L: OperationLog + Clone, P: Placements> ActOnSeveral<L, P> {
             .get(&number)
             .ok_or(UseCaseError::StorageUnavailable)
     }
+}
+
+/// Putting a mark on a message, or taking it off.
+fn marking(mark: Flags, on: bool) -> OperationKind {
+    let (add, remove) = match on {
+        true => (mark, Flags::NONE),
+        false => (Flags::NONE, mark),
+    };
+    OperationKind::SetFlags { add, remove }
 }
 
 #[cfg(test)]

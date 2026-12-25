@@ -1,4 +1,9 @@
-import { archiveFor, roleIn, whereItCanGo } from "@/entities/folder";
+import {
+  archiveFor,
+  keepsJunk,
+  roleIn,
+  whereItCanGo,
+} from "@/entities/folder";
 import type { ChosenDto } from "@/shared/ipc/generated/ChosenDto";
 import type { CommandError } from "@/shared/ipc/generated/CommandError";
 import type { FolderDto } from "@/shared/ipc/generated/FolderDto";
@@ -15,8 +20,11 @@ import type { MailboxTreeDto } from "@/shared/ipc/generated/MailboxTreeDto";
  * reading pane, the row's menu and the menu bar offer it, and all of them must mean the same thing.
  */
 
-/** A message selected: the copy in the folder it was selected in, and whether it is unread. */
-export type One = ChosenDto & { unread: boolean };
+/**
+ * A message selected: the copy in the folder it was selected in, whether it is unread, and whether
+ * its row is marked with a flag, by it or by another message of the conversation the row stands for.
+ */
+export type One = ChosenDto & { unread: boolean; flagged: boolean };
 
 /**
  * The messages selected together, by message, in the order they were selected: never one alone,
@@ -32,8 +40,10 @@ export const NONE: Picked = new Map();
  *
  * `throwAway` is what the key and the trash can button mean: into the trash, or for good where
  * every one of them is in it already. `markRead` without `read` marks them read while any of them
- * is unread, and unread otherwise. Both are decided against what is selected when the press is
- * made, which a selection still being gathered is not yet.
+ * is unread, and unread otherwise, `flag` without `flagged` flags them while any of them is not
+ * flagged, and takes their flags off otherwise, and `junk` without `junk` moves them to junk while
+ * any of them is not in it, and out of it otherwise. All of these are decided against what is
+ * selected when the press is made, which a selection still being gathered is not yet.
  */
 export type ChosenAction =
   | { what: "archive" }
@@ -41,7 +51,9 @@ export type ChosenAction =
   | { what: "deleteForGood" }
   | { what: "throwAway" }
   | { what: "moveTo"; folderId: FolderIdDto }
-  | { what: "markRead"; read?: boolean };
+  | { what: "markRead"; read?: boolean }
+  | { what: "flag"; flagged?: boolean }
+  | { what: "junk"; junk?: boolean };
 
 /**
  * What the folders say about messages: which of the controls that act on them would do anything,
@@ -59,6 +71,10 @@ export interface Facts {
    * is in it already.
    */
   archive: boolean;
+  /** Whether every one of them is in its account's junk, which is where they come out of it. */
+  inJunk: boolean;
+  /** Whether they could be moved to junk, or out of it: every account they are in keeps junk. */
+  junk: boolean;
   /**
    * The folders all of them could be moved to: the other folders of the one folder they are in that
    * take messages. Nothing when they are in more than one, which no one move takes, or while the
@@ -75,6 +91,10 @@ export interface Choice extends Facts {
   unread: boolean;
   /** Whether any of them is read, which marking them unread would change. */
   read: boolean;
+  /** Whether any of them is flagged, which taking their flags off would change. */
+  flagged: boolean;
+  /** Whether any of them is not flagged, which flagging them would change. */
+  unflagged: boolean;
   /**
    * Why the core refused the last press, whichever control made it, until the selection changes:
    * a refusal said under a different set of messages is about messages nobody pressed.
@@ -95,7 +115,20 @@ export interface Choice extends Facts {
 export function asChosen(row: ListRowDto | undefined): One | null {
   return row?.folderId == null
     ? null
-    : { messageId: row.messageId, folderId: row.folderId, unread: row.unread };
+    : {
+        messageId: row.messageId,
+        folderId: row.folderId,
+        unread: row.unread,
+        flagged: isMarked(row),
+      };
+}
+
+/**
+ * Whether a row is marked with a flag: by the message it shows, or by another message of the
+ * conversation it stands for, so a reply arriving does not hide that one was flagged.
+ */
+export function isMarked(row: ListRowDto): boolean {
+  return row.flagged || row.othersFlagged;
 }
 
 /** Messages as the core names them: the message, and the copy that is acted on. */
@@ -166,9 +199,9 @@ export function lastOf(picked: Picked): One | undefined {
  * What the folders say about these messages, asked once a folder: a selection of everything is a
  * hundred thousand messages in a handful of folders.
  *
- * While the folders have not been read, archiving and moving are offered as they would be anywhere
- * and the core's refusal says what it must; nothing is taken to be in the trash, since throwing away
- * for good is the one thing here that cannot be taken back.
+ * While the folders have not been read, archiving and moving to junk are offered as they would be
+ * anywhere and the core's refusal says what it must; nothing is taken to be in the trash, since
+ * throwing away for good is the one thing here that cannot be taken back.
  */
 export function factsOf(
   tree: MailboxTreeDto | null,
@@ -176,7 +209,13 @@ export function factsOf(
 ): Facts {
   const folders = new Set(Array.from(chosen, (one) => one.folderId));
   if (tree === null || folders.size === 0) {
-    return { inTrash: false, archive: true, places: null };
+    return {
+      inTrash: false,
+      archive: true,
+      inJunk: false,
+      junk: true,
+      places: null,
+    };
   }
 
   const roles = [...folders].map((folder) => roleIn(tree, folder));
@@ -186,6 +225,8 @@ export function factsOf(
     archive:
       [...folders].every((folder) => archiveFor(tree, folder) !== null) &&
       [...folders].some((folder) => archiveFor(tree, folder) !== folder),
+    inJunk: roles.every((role) => role === "junk"),
+    junk: [...folders].every((folder) => keepsJunk(tree, folder)),
     places: folders.size === 1 ? whereItCanGo(tree, only) : null,
   };
 }

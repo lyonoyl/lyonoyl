@@ -51,6 +51,7 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-flag: var(--flag);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -90,6 +91,7 @@
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.544 0.222 27.325);
+  --flag: oklch(0.637 0.237 25.331);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
@@ -125,6 +127,7 @@
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
+  --flag: oklch(0.637 0.237 25.331);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
@@ -154,7 +157,11 @@
  * of thing nobody notices until a screenshot. Where a colour as its project publishes it would put
  * text below the contrast every palette here keeps, it is the same colour taken lighter until it
  * reads: Dracula's, Nord's, Solarized's and One Dark's quiet text, Solarized's blue, and every red,
- * which is read on a lit row and a menu as well as on the page. */
+ * which is read on a lit row and a menu as well as on the page.
+ *
+ * `--flag` is the scheme's red once more, for the flag on a message, which is drawn and not read:
+ * it keeps the colour its project publishes, or, in Dracula, Nord and Solarized, the same colour
+ * taken lighter until it is seen on a chosen row. */
 
 .dark[data-scheme="dracula"] {
   --background: #282a36;
@@ -172,6 +179,7 @@
   --accent: #44475a;
   --accent-foreground: #f8f8f2;
   --destructive: #ffada6;
+  --flag: #ff5f5d;
   --border: #44475a;
   --input: #44475a;
   --ring: #bd93f9;
@@ -201,6 +209,7 @@
   --accent: #434c5e;
   --accent-foreground: #eceff4;
   --destructive: #ffb3b7;
+  --flag: #df7e86;
   --border: #434c5e;
   --input: #434c5e;
   --ring: #88c0d0;
@@ -230,6 +239,7 @@
   --accent: #0b4553;
   --accent-foreground: #eee8d5;
   --destructive: #ff998d;
+  --flag: #f64e46;
   --border: #0f4b5a;
   --input: #0f4b5a;
   --ring: #268bd2;
@@ -259,6 +269,7 @@
   --accent: #3c3836;
   --accent-foreground: #ebdbb2;
   --destructive: #ff8a77;
+  --flag: #fb4934;
   --border: #504945;
   --input: #504945;
   --ring: #fabd2f;
@@ -288,6 +299,7 @@
   --accent: #3e4451;
   --accent-foreground: #abb2bf;
   --destructive: #ff9ca1;
+  --flag: #e06c75;
   --border: #3e4451;
   --input: #3e4451;
   --ring: #61afef;
@@ -311,7 +323,8 @@
  * Each restates the whole palette, as the dark ones do. Where a colour as its project publishes it
  * would put text below the contrast every palette here keeps, it is the same colour taken darker
  * until it reads: Solarized's blue and red, Catppuccin's red, and Rosé Pine's quiet text and its
- * red. Paper's quiet text and its red are shadcn's taken darker the same way. */
+ * red. Paper's quiet text and its red are shadcn's taken darker the same way. The flag's red is
+ * each project's own as it stands. */
 
 :root:not(.dark)[data-light-scheme="solarizedLight"] {
   --background: #fdf6e3;
@@ -329,6 +342,7 @@
   --accent: #eee8d5;
   --accent-foreground: #073642;
   --destructive: #c41216;
+  --flag: #dc322f;
   --border: #e1dbc6;
   --input: #e1dbc6;
   --ring: #2074af;
@@ -358,6 +372,7 @@
   --accent: #ebdbb2;
   --accent-foreground: #3c3836;
   --destructive: #9d0006;
+  --flag: #cc241d;
   --border: #d5c4a1;
   --input: #d5c4a1;
   --ring: #af3a03;
@@ -387,6 +402,7 @@
   --accent: #dce0e8;
   --accent-foreground: #4c4f69;
   --destructive: #bf0031;
+  --flag: #d20f39;
   --border: #ccd0da;
   --input: #ccd0da;
   --ring: #8839ef;
@@ -416,6 +432,7 @@
   --accent: #f2e9e1;
   --accent-foreground: #464261;
   --destructive: #9f4762;
+  --flag: #b4637a;
   --border: #dfdad9;
   --input: #dfdad9;
   --ring: #286983;

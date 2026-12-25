@@ -59,8 +59,18 @@ mailbox?: string,
  */
 placements: Array<MessagePlacementDto>, 
 /**
+ * The folders it is flagged in, as the person left them. A flag is on the copy in a folder,
+ * and what the reader flags is the copy in the folder the message is read in.
+ */
+flaggedIn: Array<FolderIdDto>, 
+/**
  * Where archiving would file it: its account's archive, or All Mail where the account marks
  * none, as on Gmail, and nothing where it marks neither. Told rather than worked out from the
  * folders, as `can_receive` is: the press files into the folder named here.
  */
-archive: FolderIdDto | null, };
+archive: FolderIdDto | null, 
+/**
+ * The folders its account's server marks for junk, one as a rule: read in one of them the
+ * message is junk, and where there is none it has nowhere to go as junk.
+ */
+junk: Array<FolderIdDto>, };

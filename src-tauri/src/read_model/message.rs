@@ -2,6 +2,7 @@ use rusqlite::OptionalExtension;
 
 use crate::infrastructure::sqlite::connection::SqlitePool;
 use crate::infrastructure::sqlite::message_bodies::going_by;
+use crate::read_model::as_asked;
 use crate::read_model::list::ReadModelError;
 use lyonoyl_domain::folder::{archive_among, FolderRole, ARCHIVE_ROLES};
 use lyonoyl_domain::message::{BodyState, Flags, FolderId, MessageId, Uid, UidValidity};
@@ -42,6 +43,9 @@ pub struct MessageDetails {
     /// Where archiving would file it: its account's archive, or All Mail where the account marks
     /// none, and nothing where it marks neither.
     pub archive: Option<FolderId>,
+    /// The folders its account's server marks for junk, one as a rule: read in one of them the
+    /// message is junk, and where there is none it has nowhere to go as junk.
+    pub junk: Vec<FolderId>,
 }
 
 /// A column holding a list back into the list it holds.
@@ -274,10 +278,11 @@ impl MessageReadModel {
         }
 
         let mut statement = connection
-            .prepare("SELECT id, role FROM folders WHERE role IN (?1, ?2)")
+            .prepare("SELECT id, role FROM folders WHERE role IN (?1, ?2, ?3) ORDER BY id")
             .map_err(|_| ReadModelError::Unavailable)?;
+        let [archive, all_mail] = ARCHIVE_ROLES.map(FolderRole::stored);
         let marked = statement
-            .query_map(ARCHIVE_ROLES.map(FolderRole::stored), |row| {
+            .query_map([archive, all_mail, FolderRole::Junk.stored()], |row| {
                 Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
             })
             .map_err(|_| ReadModelError::Unavailable)?
@@ -305,8 +310,98 @@ impl MessageReadModel {
             unread: Flags::from_bits(u32::try_from(flags).unwrap_or(0)).is_unread(),
             body_state: BodyState::from_stored(body_state),
             placements,
+            junk: marked
+                .iter()
+                .filter(|(_, role)| *role == FolderRole::Junk)
+                .map(|(folder, _)| *folder)
+                .collect(),
             archive: archive_among(marked),
         }))
+    }
+
+    /// The folders whose copy of a message is flagged, as the person left them: what was asked of it
+    /// laid over what the index holds, with a folder it is on its way into among them.
+    ///
+    /// By folder, because flagging the message being read flags the copy in the folder it is read
+    /// in. As the message it goes by now, like everything else the reader shows of it: what was
+    /// asked of it under either identifier was asked of that one message.
+    pub fn flagged_in(
+        &self,
+        profile: &SqlitePool,
+        message_id: MessageId,
+    ) -> Result<Vec<FolderId>, ReadModelError> {
+        let (goes_by, copies) = self.copies_of(message_id)?;
+
+        let mut asked = as_asked::about(profile, &[message_id.get() as i64, goes_by.get() as i64])?;
+        for one in &mut asked {
+            one.message = goes_by;
+        }
+        let folded = as_asked::folded(&asked, |account| as_asked::trash_in(&self.pool, account));
+
+        let mut flagged: Vec<FolderId> = copies
+            .iter()
+            .filter(|(folder, on_the_server)| {
+                folded
+                    .copy(goes_by, *folder)
+                    .and_then(|shown| shown.asked_flagged())
+                    .unwrap_or(*on_the_server)
+            })
+            .map(|(folder, _)| *folder)
+            .collect();
+
+        // On its way into a folder that has no copy of it yet, with the flag it had where it was.
+        let had_one = copies.iter().any(|(_, on_the_server)| *on_the_server);
+        flagged.extend(
+            folded
+                .arrivals()
+                .into_iter()
+                .filter(|(_, into)| !copies.iter().any(|(folder, _)| folder == into))
+                .filter(|(message, into)| {
+                    folded
+                        .copy(*message, *into)
+                        .is_some_and(|shown| shown.arrived_flagged(had_one))
+                })
+                .map(|(_, into)| into),
+        );
+
+        Ok(flagged)
+    }
+
+    /// The message an identifier stands for now, and each folder holding a copy of it, with whether
+    /// the server has a copy there flagged: a folder can hold the same message twice.
+    fn copies_of(
+        &self,
+        message_id: MessageId,
+    ) -> Result<(MessageId, Vec<(FolderId, bool)>), ReadModelError> {
+        let connection = self.pool.get().map_err(|_| ReadModelError::Unavailable)?;
+        let id = going_by(&connection, message_id.get() as i64)
+            .map_err(|_| ReadModelError::Unavailable)?;
+
+        let copies = connection
+            .prepare(
+                "SELECT folder_id, max(flags & 4) <> 0 FROM message_placements
+                 WHERE message_id = ?1 GROUP BY folder_id",
+            )
+            .map_err(|_| ReadModelError::Unavailable)?
+            .query_map([id], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?))
+            })
+            .map_err(|_| ReadModelError::Unavailable)?
+            .map(|row| {
+                let (folder, flagged) = row.map_err(|_| ReadModelError::Unavailable)?;
+                let folder = u64::try_from(folder)
+                    .ok()
+                    .and_then(|value| FolderId::new(value).ok())
+                    .ok_or(ReadModelError::Corrupted)?;
+                Ok((folder, flagged))
+            })
+            .collect::<Result<Vec<_>, ReadModelError>>()?;
+
+        let goes_by = u64::try_from(id)
+            .ok()
+            .and_then(|value| MessageId::new(value).ok())
+            .ok_or(ReadModelError::Corrupted)?;
+        Ok((goes_by, copies))
     }
 }
 
@@ -362,6 +457,27 @@ mod tests {
         assert_eq!(archive(), Some(folder(2)));
         db.add_folder(3, "Archive", FolderRole::Archive);
         assert_eq!(archive(), Some(folder(3)));
+    }
+
+    #[test]
+    fn says_which_folders_its_account_keeps_junk_in() {
+        // The ones the server marks: a folder somebody called Junk is not one of them.
+        let db = SeededIndex::with("message-junk", folder(1), 1);
+        db.add_folder(2, "Junk", FolderRole::Custom);
+        db.add_folder(3, "Archive", FolderRole::Archive);
+        let details = || {
+            MessageReadModel::new(db.pool.clone())
+                .get_message(message(1))
+                .expect("readable")
+                .expect("the message is in the index")
+        };
+
+        assert_eq!(details().junk, []);
+        db.add_folder(4, "Spam", FolderRole::Junk);
+        assert_eq!(details().junk, [folder(4)]);
+        db.add_folder(5, "Bulk", FolderRole::Junk);
+        assert_eq!(details().junk, [folder(4), folder(5)]);
+        assert_eq!(details().archive, Some(folder(3)));
     }
 
     /// Puts one message in the index the way a pass does, with what it said about its conversation.
@@ -590,5 +706,116 @@ mod tests {
 
         assert!(unread.unread);
         assert!(!read.unread);
+    }
+
+    /// No folder at all.
+    const NOWHERE: [u64; 0] = [];
+
+    /// The folders the reader is told a message is flagged in, by their numbers and in order.
+    fn flagged(db: &SeededIndex, id: u64) -> Vec<u64> {
+        let mut folders: Vec<u64> = MessageReadModel::new(db.pool.clone())
+            .flagged_in(&db.profile, message(id))
+            .expect("readable")
+            .into_iter()
+            .map(FolderId::get)
+            .collect();
+        folders.sort_unstable();
+        folders
+    }
+
+    #[test]
+    fn a_message_is_flagged_in_the_folders_whose_copy_the_server_has_flagged() {
+        let db = SeededIndex::with("message-flagged", folder(1), 2);
+        db.add_folder(2, "Archive", FolderRole::Archive);
+        db.place_existing_message(2, 500, 1);
+        assert_eq!(flagged(&db, 1), NOWHERE);
+
+        db.flagged_on_the_server(1, 1);
+        assert_eq!(flagged(&db, 1), [1]);
+
+        db.flagged_on_the_server(2, 1);
+        assert_eq!(flagged(&db, 1), [1, 2]);
+        assert_eq!(flagged(&db, 2), NOWHERE, "another message's are its own");
+        assert_eq!(flagged(&db, 9_999), NOWHERE, "one the index lacks has none");
+    }
+
+    #[test]
+    fn a_folder_holding_a_message_twice_has_it_flagged_by_either_copy() {
+        let db = SeededIndex::with("message-flagged-twice", folder(1), 1);
+        db.flagged_on_the_server(1, 1);
+        db.a_second_copy_of(1, 1);
+
+        assert_eq!(flagged(&db, 1), [1]);
+    }
+
+    #[test]
+    fn a_flag_is_as_the_person_left_it_before_the_server_has_heard() {
+        // In the folder it was asked in and in no other: the copy in the archive keeps its own.
+        let db = SeededIndex::with("message-flagged-asked", folder(1), 1);
+        db.add_folder(2, "Archive", FolderRole::Archive);
+        db.place_existing_message(2, 500, 1);
+
+        db.asked_to_flag(1, 1, true);
+        assert_eq!(flagged(&db, 1), [1]);
+
+        db.flagged_on_the_server(2, 1);
+        db.asked_to_flag(1, 1, false);
+        assert_eq!(flagged(&db, 1), [2]);
+
+        db.asked_to_mark(1, 2, true);
+        assert_eq!(flagged(&db, 1), [2], "marking it read leaves its flag");
+    }
+
+    #[test]
+    fn a_message_on_its_way_to_a_folder_is_flagged_there_as_it_left() {
+        // Read in the folder it was moved to before a pass has read it there: no copy of it is
+        // there to ask, and the one it came from says what it was.
+        let on_its_way = |name: &str, on_the_server: bool, asked: Option<bool>| {
+            let db = SeededIndex::with(name, folder(1), 1);
+            db.add_folder(2, "Projects", FolderRole::Custom);
+            if on_the_server {
+                db.flagged_on_the_server(1, 1);
+            }
+            if let Some(flagged) = asked {
+                db.asked_to_flag(1, 1, flagged);
+            }
+            db.asked_to_file(1, 1, 2);
+            flagged(&db, 1)
+        };
+
+        assert_eq!(on_its_way("message-moved", false, None), NOWHERE);
+        assert_eq!(on_its_way("message-moved-flagged", true, None), [1, 2]);
+        assert_eq!(on_its_way("message-moved-asked", false, Some(true)), [1, 2]);
+        assert_eq!(
+            on_its_way("message-moved-unflagged", true, Some(false)),
+            NOWHERE
+        );
+    }
+
+    #[test]
+    fn a_message_taken_back_before_a_pass_is_flagged_by_the_copy_still_there() {
+        // Filed away and taken back: the index still has the copy that never left the inbox, and a
+        // flag on the one in the archive is not on it.
+        let db = SeededIndex::with("message-flagged-back", folder(1), 1);
+        db.add_folder(2, "Archive", FolderRole::Archive);
+        db.place_existing_message(2, 500, 1);
+        db.flagged_on_the_server(2, 1);
+        db.asked_to_file(1, 1, 2);
+        db.asked_back(1, 2, 1);
+        assert_eq!(flagged(&db, 1), [2]);
+
+        db.flagged_on_the_server(1, 1);
+        assert_eq!(flagged(&db, 1), [1, 2]);
+    }
+
+    #[test]
+    fn a_message_thrown_away_is_flagged_in_the_trash_as_it_left() {
+        // The one instruction that names no folder to go to: its account's trash is found for it.
+        let db = SeededIndex::with("message-flagged-trash", folder(1), 1);
+        db.add_folder(7, "Trash", FolderRole::Trash);
+        db.flagged_on_the_server(1, 1);
+        db.asked_to_throw_away(1, 1);
+
+        assert_eq!(flagged(&db, 1), [1, 7]);
     }
 }

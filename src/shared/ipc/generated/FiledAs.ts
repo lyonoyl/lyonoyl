@@ -3,4 +3,4 @@
 /**
  * What became of it, in the window's own words for a message it filed.
  */
-export type FiledAs = "deleted" | "moved";
+export type FiledAs = "deleted" | "junked";

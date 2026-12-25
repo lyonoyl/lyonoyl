@@ -26,6 +26,20 @@ fn into(id: u64) -> Change {
     }
 }
 
+fn read(seen: bool) -> Change {
+    Change::Marked {
+        seen: Some(seen),
+        flagged: None,
+    }
+}
+
+fn flag(flagged: bool) -> Change {
+    Change::Marked {
+        seen: None,
+        flagged: Some(flagged),
+    }
+}
+
 fn held(on: u64, in_folder: u64, unread: bool) -> Held {
     Held {
         message: message(on),
@@ -52,21 +66,48 @@ fn nothing_asked_is_nothing_to_lay_over() {
 #[test]
 fn the_later_word_wins() {
     let folded = AsAsked::of([
-        asked(1, 1, Change::Seen(true)),
-        asked(1, 1, Change::Seen(false)),
+        asked(1, 1, read(true)),
+        asked(1, 1, flag(false)),
+        asked(1, 1, read(false)),
+        asked(1, 1, flag(true)),
     ]);
 
+    let copy = folded.copy(message(1), folder(1)).expect("asked about");
+    assert_eq!(copy.seen, Some(false));
+    assert_eq!(copy.flagged, Some(true));
+}
+
+#[test]
+fn reading_a_message_and_flagging_it_leave_each_other_alone() {
+    let read_then_flagged = AsAsked::of([asked(1, 1, read(true)), asked(1, 1, flag(true))]);
+    let flagged_then_read = AsAsked::of([asked(1, 1, flag(true)), asked(1, 1, read(true))]);
+    let said_as_one = AsAsked::of([asked(
+        1,
+        1,
+        Change::Marked {
+            seen: Some(true),
+            flagged: Some(true),
+        },
+    )]);
+
+    assert_eq!(read_then_flagged, flagged_then_read);
+    assert_eq!(read_then_flagged, said_as_one);
+
+    let only_flagged = AsAsked::of([asked(1, 1, flag(true))]);
     assert_eq!(
-        folded.copy(message(1), folder(1)).and_then(|one| one.seen),
-        Some(false)
+        only_flagged
+            .copy(message(1), folder(1))
+            .map(|one| (one.asked_seen(), one.asked_flagged())),
+        Some((None, Some(true))),
+        "whether it was read is still the server's to say"
     );
 }
 
 #[test]
-fn a_flag_is_about_the_copy_it_names_and_no_other() {
-    // A message sits in more than one folder, and a server keeps its flags per folder: reading
-    // it in the inbox says nothing about the copy in the archive.
-    let folded = AsAsked::of([asked(1, 1, Change::Seen(true))]);
+fn a_mark_is_about_the_copy_it_names_and_no_other() {
+    // A message sits in more than one folder, and a server keeps its marks per folder: reading
+    // it in the inbox says nothing about the copy in the archive, and neither does flagging it.
+    let folded = AsAsked::of([asked(1, 1, read(true)), asked(1, 1, flag(true))]);
 
     assert_eq!(folded.copy(message(1), folder(2)), None);
     assert_eq!(
@@ -79,8 +120,23 @@ fn a_flag_is_about_the_copy_it_names_and_no_other() {
 }
 
 #[test]
+fn a_message_flagged_moves_no_count() {
+    // Flagged, unflagged, flagged on its way in and flagged where the index has nothing of it.
+    let folded = AsAsked::of([
+        asked(1, 1, flag(true)),
+        asked(2, 1, flag(false)),
+        asked(3, 2, flag(true)),
+    ]);
+
+    assert_eq!(
+        folded.counted(&[held(1, 1, true), held(2, 1, false)], inbox),
+        Counted::default()
+    );
+}
+
+#[test]
 fn a_message_opened_is_one_fewer_unread_in_its_folder_and_its_inbox() {
-    let folded = AsAsked::of([asked(1, 1, Change::Seen(true))]);
+    let folded = AsAsked::of([asked(1, 1, read(true))]);
 
     assert_eq!(
         folded.counted(&[held(1, 1, true)], inbox),
@@ -93,7 +149,7 @@ fn a_message_opened_is_one_fewer_unread_in_its_folder_and_its_inbox() {
 
 #[test]
 fn a_message_marked_unread_again_is_one_more() {
-    let folded = AsAsked::of([asked(1, 1, Change::Seen(false))]);
+    let folded = AsAsked::of([asked(1, 1, read(false))]);
 
     assert_eq!(
         folded.counted(&[held(1, 1, false)], inbox),
@@ -125,7 +181,7 @@ fn a_message_filed_away_leaves_one_folder_and_arrives_in_the_other() {
 fn what_was_said_about_a_message_travels_with_it() {
     // Read in the inbox and then archived: it arrives in the archive read, which is what the
     // server does with a flag on a message it moves.
-    let folded = AsAsked::of([asked(1, 1, Change::Seen(true)), asked(1, 1, into(2))]);
+    let folded = AsAsked::of([asked(1, 1, read(true)), asked(1, 1, into(2))]);
 
     assert_eq!(
         folded
@@ -140,6 +196,47 @@ fn what_was_said_about_a_message_travels_with_it() {
             inbox_unread: -1,
         }
     );
+}
+
+#[test]
+fn a_flag_travels_with_the_message_it_is_on() {
+    // Flagged, archived, sent on from there and brought back: flagged wherever it is on the way,
+    // whatever the copy the index still has says.
+    let flagged = |folded: &AsAsked, on: u64, in_folder: u64, came_flagged: bool| {
+        folded
+            .copy(message(on), folder(in_folder))
+            .map(|one| one.arrived_flagged(came_flagged))
+    };
+
+    let archived = AsAsked::of([asked(1, 1, flag(true)), asked(1, 1, into(2))]);
+    assert_eq!(flagged(&archived, 1, 2, false), Some(true));
+
+    let sent_on = AsAsked::of([
+        asked(1, 1, flag(true)),
+        asked(1, 1, into(2)),
+        asked(1, 2, into(3)),
+    ]);
+    assert_eq!(flagged(&sent_on, 1, 3, false), Some(true));
+
+    let brought_back = AsAsked::of([
+        asked(1, 1, flag(false)),
+        asked(1, 1, into(2)),
+        asked(1, 2, into(1)),
+    ]);
+    assert_eq!(flagged(&brought_back, 1, 1, true), Some(false));
+
+    // Flagged in the archive on its way through, which is the last word on it.
+    let changed_on_the_way = AsAsked::of([
+        asked(1, 1, flag(true)),
+        asked(1, 1, into(2)),
+        asked(1, 2, flag(false)),
+    ]);
+    assert_eq!(flagged(&changed_on_the_way, 1, 2, true), Some(false));
+
+    // Nobody said anything about its flag: it is as it was where it came from.
+    let only_moved = AsAsked::of([asked(1, 1, read(true)), asked(1, 1, into(2))]);
+    assert_eq!(flagged(&only_moved, 1, 2, true), Some(true));
+    assert_eq!(flagged(&only_moved, 1, 2, false), Some(false));
 }
 
 #[test]
@@ -188,14 +285,15 @@ fn a_message_moved_twice_arrives_where_it_was_sent_last_from_where_the_index_has
 
 #[test]
 fn every_copy_on_its_way_in_is_an_arrival_and_nothing_else_is() {
-    // Filed away, taken back after a pass read the first move, filed twice, and marked read: the
-    // copy taken back goes home, the one filed twice goes where it was sent last, and a flag sends
-    // nothing anywhere.
+    // Filed away, taken back after a pass read the first move, filed twice, marked read and
+    // flagged: the copy taken back goes home, the one filed twice goes where it was sent last, and
+    // a mark sends nothing anywhere.
     let folded = AsAsked::of([
         asked(1, 2, into(1)),
         asked(2, 1, into(2)),
         asked(2, 2, into(3)),
-        asked(3, 1, Change::Seen(true)),
+        asked(3, 1, read(true)),
+        asked(4, 1, flag(true)),
     ]);
 
     assert_eq!(
@@ -244,7 +342,7 @@ fn a_message_filed_where_it_already_is_changes_nothing() {
 #[test]
 fn a_message_in_two_inboxes_is_one_unread_for_its_account() {
     // An account counts messages, not the copies of them.
-    let folded = AsAsked::of([asked(1, 1, Change::Seen(true))]);
+    let folded = AsAsked::of([asked(1, 1, read(true))]);
     let two_inboxes = |id: FolderId| id == folder(1) || id == folder(2);
 
     assert_eq!(
@@ -268,14 +366,31 @@ fn what_an_instruction_does_is_read_off_what_it_is() {
     use crate::operation::DeleteIntent;
 
     let trash = Some(folder(9));
-    let read = OperationKind::SetFlags {
-        add: Flags::SEEN,
-        remove: Flags::NONE,
+    let marking = |add: Flags, remove: Flags| {
+        Change::of(
+            OperationKind::SetFlags { add, remove },
+            OperationState::Pending,
+            None,
+            trash,
+        )
     };
 
+    assert_eq!(marking(Flags::SEEN, Flags::NONE), Some(read(true)));
+    assert_eq!(marking(Flags::NONE, Flags::SEEN), Some(read(false)));
+    assert_eq!(marking(Flags::FLAGGED, Flags::NONE), Some(flag(true)));
+    assert_eq!(marking(Flags::NONE, Flags::FLAGGED), Some(flag(false)));
     assert_eq!(
-        Change::of(read, OperationState::Pending, None, trash),
-        Some(Change::Seen(true))
+        marking(Flags::FLAGGED, Flags::SEEN),
+        Some(Change::Marked {
+            seen: Some(false),
+            flagged: Some(true),
+        }),
+        "two presses waiting as one instruction say both"
+    );
+    assert_eq!(
+        marking(Flags::ANSWERED, Flags::DRAFT),
+        None,
+        "a mark no view shows changes nothing a view shows"
     );
     assert_eq!(
         Change::of(
@@ -287,20 +402,8 @@ fn what_an_instruction_does_is_read_off_what_it_is() {
             None,
             trash
         ),
-        Some(Change::Seen(false))
-    );
-    assert_eq!(
-        Change::of(
-            OperationKind::SetFlags {
-                add: Flags::FLAGGED,
-                remove: Flags::NONE
-            },
-            OperationState::Pending,
-            None,
-            trash
-        ),
-        None,
-        "a flag no view shows changes nothing a view shows"
+        Some(read(false)),
+        "carried out and not read back is still shown"
     );
     assert_eq!(
         Change::of(
@@ -325,7 +428,15 @@ fn what_an_instruction_does_is_read_off_what_it_is() {
         Some(Change::Leaves { to: None })
     );
     assert_eq!(
-        Change::of(read, OperationState::Conflicted, None, trash),
+        Change::of(
+            OperationKind::SetFlags {
+                add: Flags::FLAGGED,
+                remove: Flags::NONE
+            },
+            OperationState::Conflicted,
+            None,
+            trash
+        ),
         Some(Change::Stopped(Stopped::TheServerRefused)),
         "a stop with no reason this build knows is the server refusing"
     );
@@ -335,6 +446,7 @@ fn what_an_instruction_does_is_read_off_what_it_is() {
 #[derive(Debug, Clone, Copy)]
 enum Act {
     Seen(bool),
+    Flag(bool),
     File(u64),
     Bin,
     Erase,
@@ -343,6 +455,7 @@ enum Act {
 fn any_act() -> impl Strategy<Value = Act> {
     prop_oneof![
         any::<bool>().prop_map(Act::Seen),
+        any::<bool>().prop_map(Act::Flag),
         (1u64..=TRASH).prop_map(Act::File),
         Just(Act::Bin),
         Just(Act::Erase),
@@ -352,19 +465,22 @@ fn any_act() -> impl Strategy<Value = Act> {
 /// The folder deleted mail goes to, in the generated accounts.
 const TRASH: u64 = 4;
 
-/// Where each message is, and whether it is unread there: one copy each.
-type World = BTreeMap<u64, (u64, bool)>;
+/// What a message's row says of it: unread, and flagged.
+type Marks = (bool, bool);
 
-/// What a folder shows, message by message, and whether each is unread.
-type Shows = BTreeMap<u64, BTreeMap<u64, bool>>;
+/// Where each message is, and how it is marked there: one copy each.
+type World = BTreeMap<u64, (u64, Marks)>;
+
+/// What a folder shows, message by message, and how each is marked.
+type Shows = BTreeMap<u64, BTreeMap<u64, Marks>>;
 
 fn shows(world: &World) -> Shows {
     let mut by_folder: Shows = BTreeMap::new();
-    for (message, (in_folder, unread)) in world {
+    for (message, (in_folder, marks)) in world {
         by_folder
             .entry(*in_folder)
             .or_default()
-            .insert(*message, *unread);
+            .insert(*message, *marks);
     }
     by_folder
 }
@@ -373,34 +489,34 @@ fn shows(world: &World) -> Shows {
 fn laid_over(index: &World, folded: &AsAsked) -> Shows {
     let mut by_folder: Shows = BTreeMap::new();
 
-    for (id, (in_folder, unread)) in index {
+    for (id, (in_folder, (unread, flagged))) in index {
         let shown = folded.copy(message(*id), folder(*in_folder));
         if shown.is_some_and(|one| one.leaving) {
             continue;
         }
-        let unread = match shown {
-            Some(one) if one.arriving.is_some() => !one.arrived_seen(*unread),
-            Some(Shown {
-                seen: Some(seen), ..
-            }) => !seen,
-            _ => *unread,
+        let marks = match shown {
+            Some(one) => (!one.arrived_seen(*unread), one.arrived_flagged(*flagged)),
+            None => (*unread, *flagged),
         };
-        by_folder.entry(*in_folder).or_default().insert(*id, unread);
+        by_folder.entry(*in_folder).or_default().insert(*id, marks);
     }
 
     for into in 1..=TRASH {
         for arriving in folded.arriving_into(folder(into)) {
-            let (from, from_unread) = index[&arriving.get()];
+            let (from, (from_unread, from_flagged)) = index[&arriving.get()];
             if from == into {
                 continue;
             }
             let shown = folded
                 .copy(arriving, folder(into))
                 .expect("it is arriving, so it was asked about");
-            by_folder
-                .entry(into)
-                .or_default()
-                .insert(arriving.get(), !shown.arrived_seen(from_unread));
+            by_folder.entry(into).or_default().insert(
+                arriving.get(),
+                (
+                    !shown.arrived_seen(from_unread),
+                    shown.arrived_flagged(from_flagged),
+                ),
+            );
         }
     }
 
@@ -416,14 +532,14 @@ fn counts(shows: &Shows) -> (BTreeMap<u64, (i64, i64)>, i64) {
                 *id,
                 (
                     messages.len() as i64,
-                    messages.values().filter(|unread| **unread).count() as i64,
+                    messages.values().filter(|(unread, _)| *unread).count() as i64,
                 ),
             )
         })
         .filter(|(_, (total, _))| *total > 0)
         .collect();
     let inbox_unread = shows.get(&1).map_or(0, |inbox| {
-        inbox.values().filter(|unread| **unread).count() as i64
+        inbox.values().filter(|(unread, _)| *unread).count() as i64
     });
     (folders, inbox_unread)
 }
@@ -432,13 +548,13 @@ proptest! {
     /// The whole promise, over any run of clicking: what the fold shows before the server has
     /// heard is what the server holds once it has, and a pass has read it back.
     ///
-    /// A server is played here the way IMAP behaves — a flag set on one copy, a move carrying the
-    /// flags with it, a delete going to the trash or away — and every instruction is asked of the
+    /// A server is played here the way IMAP behaves — a mark set on one copy, a move carrying the
+    /// marks with it, a delete going to the trash or away — and every instruction is asked of the
     /// copy the person is looking at when they ask. The list and the counts are then read the two
     /// ways and compared.
     #[test]
     fn the_fold_over_the_index_is_what_the_server_holds_afterwards(
-        start in proptest::collection::btree_map(1u64..6, (1u64..=TRASH, any::<bool>()), 1..5),
+        start in proptest::collection::btree_map(1u64..6, (1u64..=TRASH, any::<Marks>()), 1..5),
         clicks in proptest::collection::vec((1u64..6, any_act()), 0..12),
     ) {
         let index: World = start;
@@ -446,17 +562,21 @@ proptest! {
         let mut asked_for = Vec::new();
 
         for (id, act) in clicks {
-            let Some(&(in_folder, unread)) = server.get(&id) else {
+            let Some(&(in_folder, (unread, flagged))) = server.get(&id) else {
                 continue;
             };
             let change = match act {
                 Act::Seen(seen) => {
-                    server.insert(id, (in_folder, !seen));
-                    Change::Seen(seen)
+                    server.insert(id, (in_folder, (!seen, flagged)));
+                    read(seen)
+                }
+                Act::Flag(flagged) => {
+                    server.insert(id, (in_folder, (unread, flagged)));
+                    flag(flagged)
                 }
                 Act::File(_) | Act::Bin if to_of(act) == in_folder => continue,
                 Act::File(_) | Act::Bin => {
-                    server.insert(id, (to_of(act), unread));
+                    server.insert(id, (to_of(act), (unread, flagged)));
                     Change::Leaves { to: Some(folder(to_of(act))) }
                 }
                 Act::Erase => {
@@ -475,7 +595,7 @@ proptest! {
         let (truth, inbox_truth) = counts(&shows(&server));
         let held: Vec<Held> = index
             .iter()
-            .map(|(id, (in_folder, unread))| held(*id, *in_folder, *unread))
+            .map(|(id, (in_folder, (unread, _)))| held(*id, *in_folder, *unread))
             .collect();
         let moved = folded.counted(&held, inbox);
 
@@ -495,7 +615,7 @@ proptest! {
         prop_assert_eq!(laid_over(&server, &folded), shows(&server));
         let level: Vec<Held> = server
             .iter()
-            .map(|(id, (in_folder, unread))| self::held(*id, *in_folder, *unread))
+            .map(|(id, (in_folder, (unread, _)))| self::held(*id, *in_folder, *unread))
             .collect();
         let moved = folded.counted(&level, inbox);
         prop_assert!(

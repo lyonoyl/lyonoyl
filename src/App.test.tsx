@@ -63,6 +63,10 @@ vi.mock("@/shared/ipc/client", async () => {
     onMailAsked: vi.fn(),
     onTheKeyArrived: vi.fn(),
     markMessageRead: vi.fn(),
+    flagMessages: vi.fn(),
+    unflagConversations: vi.fn(),
+    junkMessages: vi.fn(),
+    getNextUnread: vi.fn(),
     archiveMessage: vi.fn(),
     answerAudience: vi.fn(),
     forwardMessage: vi.fn(),
@@ -153,6 +157,10 @@ const menuAsksForUnread = vi.mocked(client.onOnlyUnreadAsked);
 const mailAsked = vi.mocked(client.onMailAsked);
 const keyArrived = vi.mocked(client.onTheKeyArrived);
 const marking = vi.mocked(client.markMessageRead);
+const flagging = vi.mocked(client.flagMessages);
+const unflagging = vi.mocked(client.unflagConversations);
+const junking = vi.mocked(client.junkMessages);
+const unreadFor = vi.mocked(client.getNextUnread);
 const deleting = vi.mocked(client.deleteMessage);
 const archiving = vi.mocked(client.archiveMessage);
 const answering = vi.mocked(client.answerAudience);
@@ -365,6 +373,14 @@ beforeEach(() => {
   updates.mockResolvedValue(null);
   marking.mockReset();
   marking.mockResolvedValue(1);
+  flagging.mockReset();
+  flagging.mockResolvedValue(undefined);
+  junking.mockReset();
+  junking.mockImplementation(async (chosen) => chosen);
+  unreadFor.mockReset();
+  unreadFor.mockResolvedValue(null);
+  archiving.mockReset();
+  archiving.mockResolvedValue(true);
   reading.mockReset();
   reading.mockResolvedValue(null as never);
   opening.mockReset();
@@ -448,6 +464,8 @@ describe("application shell", () => {
           preview: null,
           receivedAt: 1_700_000_000,
           unread: true,
+          flagged: false,
+          othersFlagged: false,
           leaving: false,
           arriving: false,
         },
@@ -2618,6 +2636,15 @@ describe("App, the keys the window answers to", () => {
     expect(await screen.findByRole("dialog")).toBeTruthy();
   });
 
+  it("opens the list of keys by the question mark of an Arabic keyboard", async () => {
+    renderApp();
+    await screen.findByRole("button", { name: /settings/i });
+
+    fireEvent.keyDown(window, { key: "؟", code: "Slash", shiftKey: true });
+
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
   it("does not act on a letter typed into a field", async () => {
     // `c` in a subject line must not throw away the message being written and open another.
     renderApp();
@@ -2864,6 +2891,8 @@ describe("App, the folder for sent mail", () => {
                 preview: null,
                 receivedAt: 1_699_000_000,
                 unread: false,
+                flagged: false,
+                othersFlagged: false,
                 leaving: false,
                 arriving: false,
               },
@@ -3019,6 +3048,8 @@ describe("App, the drafts folder", () => {
                 preview: null,
                 receivedAt: 1_700_000_000,
                 unread: false,
+                flagged: false,
+                othersFlagged: false,
                 leaving: false,
                 arriving: false,
               },
@@ -3457,6 +3488,20 @@ describe("reading, as the window does it", () => {
     canBeChanged: false,
   };
 
+  /** The folder its account's server marks for junk. */
+  const JUNK = {
+    ...ARCHIVE,
+    folderId: "6",
+    name: "Junk",
+    role: "junk" as const,
+  };
+  const JUNK_KEY = {
+    key: "J",
+    code: "KeyJ",
+    metaKey: true,
+    shiftKey: true,
+  };
+
   /** A row of the list, unread, under the subject given. */
   function row(messageId: string, folderId: string) {
     return {
@@ -3470,6 +3515,8 @@ describe("reading, as the window does it", () => {
       preview: null,
       receivedAt: 1_700_000_000,
       unread: true,
+      flagged: false,
+      othersFlagged: false,
       leaving: false,
       arriving: false,
     };
@@ -3563,7 +3610,9 @@ describe("reading, as the window does it", () => {
       named: null,
       chain: [],
       placements: [{ folderId: "1", folderName: "INBOX", folderRole: "inbox" }],
+      flaggedIn: [],
       archive: ARCHIVE.folderId,
+      junk: [JUNK.folderId],
     };
   }
 
@@ -3984,6 +4033,452 @@ describe("reading, as the window does it", () => {
     expect(answering).not.toHaveBeenCalledWith("m-1", expect.anything());
   });
 
+  describe("the key for junk, over the message being read", () => {
+    async function openIn(folderId: string) {
+      tree.mockResolvedValue(
+        sidebar([{ ...ACCOUNT, folders: [INBOX, ARCHIVE, JUNK] }]),
+      );
+      window_.mockImplementation(async () => {
+        const rows = [row("m-1", folderId), row("m-2", folderId)];
+        return { rows, total: rows.length, viewEpoch: "1", notAnswering: [] };
+      });
+      reading.mockImplementation(async (messageId: string) =>
+        details(messageId),
+      );
+      renderApp();
+      fireEvent.click(await screen.findByText("About m-1"));
+      await screen.findByRole("heading", { name: "About m-1" });
+      (document.activeElement as HTMLElement | null)?.blur();
+    }
+
+    it.each([
+      ["moves it to junk", "1", true, "Moved to junk"],
+      ["lets it out of junk into the inbox", JUNK.folderId, false, "Moved to the inbox"],
+    ])("%s, and says so under the list", async (_what, folderId, to, said) => {
+      await openIn(folderId);
+
+      fireEvent.keyDown(window, JUNK_KEY);
+
+      await waitFor(() =>
+        expect(junking).toHaveBeenCalledWith(
+          [{ messageId: "m-1", folderId }],
+          to,
+        ),
+      );
+      expect(await screen.findByText(said)).toBeTruthy();
+      await waitFor(() => expect(screen.queryByText("About m-1")).toBeNull());
+      expect(junking).toHaveBeenCalledTimes(1);
+    });
+
+    it("moves one message however long it is held down", async () => {
+      await openIn("1");
+
+      fireEvent.keyDown(window, JUNK_KEY);
+      await screen.findByRole("heading", { name: "About m-2" });
+      await act(async () => {
+        fireEvent.keyDown(window, { ...JUNK_KEY, repeat: true });
+      });
+
+      expect(junking).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves it where it is while somebody types", async () => {
+      await openIn("1");
+      const field = screen.getByPlaceholderText("Search mail");
+      field.focus();
+
+      await act(async () => {
+        fireEvent.keyDown(field, JUNK_KEY);
+      });
+
+      expect(junking).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the keys that archive, move and go to an unread message", () => {
+    const ARCHIVE_KEY =
+      systemHere() === "mac"
+        ? { key: "a", code: "KeyA", metaKey: true, ctrlKey: true }
+        : { key: "A", code: "KeyA", ctrlKey: true, shiftKey: true };
+    const MOVE_KEY = { key: "M", code: "KeyM", metaKey: true, shiftKey: true };
+    const M_2 = { row: 1, messageId: "m-2", conversationId: null };
+    const aWhile = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+    async function openTheFirst() {
+      reading.mockImplementation(async (messageId: string) =>
+        details(messageId),
+      );
+      renderApp();
+      fireEvent.click(await screen.findByText("About m-1"));
+      await screen.findByRole("heading", { name: "About m-1" });
+      (document.activeElement as HTMLElement | null)?.blur();
+    }
+
+    it("archives the message being read, once however long the key is held", async () => {
+      await openTheFirst();
+
+      fireEvent.keyDown(window, ARCHIVE_KEY);
+      await waitFor(() => expect(archiving).toHaveBeenCalledWith("m-1", "1"));
+      await screen.findByRole("heading", { name: "About m-2" });
+      await act(async () => {
+        fireEvent.keyDown(window, { ...ARCHIVE_KEY, repeat: true });
+      });
+
+      expect(archiving).toHaveBeenCalledTimes(1);
+    });
+
+    it("goes on throwing away for as long as the key for it is held", async () => {
+      deleting.mockResolvedValue(true);
+      await openTheFirst();
+      const held = { key: "Backspace", code: "Backspace", metaKey: true };
+
+      fireEvent.keyDown(window, held);
+      await waitFor(() =>
+        expect(deleting).toHaveBeenCalledWith("m-1", "1", false),
+      );
+      await screen.findByRole("heading", { name: "About m-2" });
+      fireEvent.keyDown(window, { ...held, repeat: true });
+
+      await waitFor(() =>
+        expect(deleting).toHaveBeenCalledWith("m-2", "1", false),
+      );
+    });
+
+    it("goes to the next unread message by n and to the previous one by p", async () => {
+      await openTheFirst();
+      unreadFor.mockResolvedValue(M_2);
+
+      fireEvent.keyDown(window, { key: "n", code: "KeyN" });
+      await screen.findByRole("heading", { name: "About m-2" });
+      expect(unreadFor.mock.lastCall?.[0]).toMatchObject({
+        from: { row: 0, reading: "m-1", inside: false },
+        up: false,
+      });
+
+      unreadFor.mockResolvedValue({ ...M_2, row: 0, messageId: "m-1" });
+      fireEvent.keyDown(window, { key: "p", code: "KeyP" });
+      await screen.findByRole("heading", { name: "About m-1" });
+      expect(unreadFor.mock.lastCall?.[0]).toMatchObject({
+        from: { row: 1, reading: "m-2", inside: false },
+        up: true,
+      });
+      expect(unreadFor).toHaveBeenCalledTimes(2);
+    });
+
+    it("answers the same keys on a keyboard of another script", async () => {
+      // A Russian one: т and з where an American keyboard has N and P, and ф where it has A.
+      await openTheFirst();
+      answering.mockReturnValue(new Promise(() => {}));
+      unreadFor.mockResolvedValue(M_2);
+
+      fireEvent.keyDown(window, { key: "т", code: "KeyN" });
+      await screen.findByRole("heading", { name: "About m-2" });
+      expect(unreadFor.mock.lastCall?.[0]).toMatchObject({ up: false });
+
+      unreadFor.mockResolvedValue({ ...M_2, row: 0, messageId: "m-1" });
+      fireEvent.keyDown(window, { key: "з", code: "KeyP" });
+      await screen.findByRole("heading", { name: "About m-1" });
+      expect(unreadFor.mock.lastCall?.[0]).toMatchObject({ up: true });
+
+      fireEvent.keyDown(window, { key: "ф", code: "KeyA" });
+      await waitFor(() => expect(answering).toHaveBeenCalledWith("m-1", true));
+    });
+
+    it.each([
+      ["the slash", "/"],
+      ["the key in its place on a Hindi keyboard", "य"],
+    ])("goes to the search by %s, and types nothing there", async (_, key) => {
+      await openTheFirst();
+      const search = screen.getByPlaceholderText("Search mail");
+      expect(document.activeElement).not.toBe(search);
+
+      // Held back, or the key would be the first letter of what is searched for.
+      expect(fireEvent.keyDown(window, { key, code: "Slash" })).toBe(false);
+
+      expect(document.activeElement).toBe(search);
+      expect(fireEvent.keyDown(search, { key, code: "Slash" })).toBe(true);
+    });
+
+    it("goes on by one message for a key held down", async () => {
+      await openTheFirst();
+
+      await act(async () => {
+        fireEvent.keyDown(window, { key: "n", code: "KeyN" });
+        fireEvent.keyDown(window, { key: "n", code: "KeyN", repeat: true });
+        fireEvent.keyDown(window, { key: "n", code: "KeyN", repeat: true });
+      });
+
+      expect(unreadFor).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves every one of them to the text where somebody types", async () => {
+      await openTheFirst();
+      const field = screen.getByPlaceholderText("Search mail");
+      field.focus();
+
+      for (const key of [
+        ARCHIVE_KEY,
+        MOVE_KEY,
+        { key: "n", code: "KeyN" },
+        { key: "p", code: "KeyP" },
+        { key: "т", code: "KeyN" },
+        { key: "с", code: "KeyC" },
+      ])
+        expect(fireEvent.keyDown(field, key), key.key).toBe(true);
+      await act(aWhile);
+
+      expect(archiving).not.toHaveBeenCalled();
+      expect(unreadFor).not.toHaveBeenCalled();
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    it("opens the menu of folders, which keeps the letters typed in it", async () => {
+      // A `c` typed for a folder's name starts no message, and an `n` goes nowhere.
+      await openTheFirst();
+
+      fireEvent.keyDown(window, MOVE_KEY);
+      const menu = await screen.findByRole("menu");
+      await within(menu).findAllByRole("menuitem");
+      for (const key of ["c", "n", "p", "r", "a", "f", "/", "?"])
+        fireEvent.keyDown(document.activeElement ?? menu, { key });
+      for (const key of [
+        ARCHIVE_KEY,
+        { key: "с", code: "KeyC" },
+        { key: "т", code: "KeyN" },
+      ])
+        fireEvent.keyDown(document.activeElement ?? menu, key);
+      await act(aWhile);
+
+      expect(screen.queryByLabelText(/^subject$/i)).toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(unreadFor).not.toHaveBeenCalled();
+      expect(answering).not.toHaveBeenCalled();
+      expect(archiving).not.toHaveBeenCalled();
+      expect(screen.getByRole("menu")).toBe(menu);
+    });
+
+    it("keeps the letters in a row's menu as well, and gives them back once it is closed", async () => {
+      await openTheFirst();
+      fireEvent.contextMenu(screen.getAllByText("About m-1")[0]);
+      const menu = await screen.findByRole("menu");
+
+      fireEvent.keyDown(menu, { key: "n", code: "KeyN" });
+      await act(aWhile);
+      expect(unreadFor).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(menu, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      fireEvent.keyDown(window, { key: "n", code: "KeyN" });
+      await waitFor(() => expect(unreadFor).toHaveBeenCalledTimes(1));
+    });
+
+    it("closes a menu by Escape and leaves the message being written behind it", async () => {
+      await openTheFirst();
+      fireEvent.keyDown(window, { key: "c", code: "KeyC" });
+      const subject = await screen.findByLabelText(/^subject$/i);
+      fireEvent.contextMenu(screen.getByRole("button", { name: /^archive/i }));
+      const menu = await screen.findByRole("menu");
+
+      fireEvent.keyDown(menu, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await act(aWhile);
+      expect(screen.getByLabelText(/^subject$/i)).toBe(subject);
+
+      fireEvent.keyDown(window, { key: "Escape" });
+      await waitFor(() =>
+        expect(screen.queryByLabelText(/^subject$/i)).toBeNull(),
+      );
+    });
+
+    it("stays still under the question about throwing away for good", async () => {
+      // Whatever is behind the question is what it is about: nothing there is answered, opened or
+      // filed until it is.
+      tree.mockResolvedValue(
+        sidebar([{ ...ACCOUNT, folders: [{ ...INBOX, role: "trash" }, ARCHIVE] }]),
+      );
+      reading.mockImplementation(async (messageId: string) => ({
+        ...details(messageId),
+        placements: [
+          { folderId: "1", folderName: "Trash", folderRole: "trash" as const },
+        ],
+      }));
+      renderApp();
+      fireEvent.click(await screen.findByText("About m-1"));
+      await screen.findByRole("heading", { name: "About m-1" });
+      fireEvent.click(screen.getByRole("button", { name: /for good/i }));
+      const question = await screen.findByRole("alertdialog");
+
+      for (const key of [
+        { key: "c", code: "KeyC" },
+        { key: "n", code: "KeyN" },
+        { key: "r", code: "KeyR" },
+        ARCHIVE_KEY,
+        MOVE_KEY,
+        { key: "?" },
+        { key: ",", code: "Comma", metaKey: true },
+      ])
+        fireEvent.keyDown(window, key);
+      await act(aWhile);
+
+      expect(screen.getByRole("alertdialog")).toBe(question);
+      expect(screen.queryByLabelText(/^subject$/i)).toBeNull();
+      expect(screen.queryByRole("heading", { name: "Settings" })).toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(unreadFor).not.toHaveBeenCalled();
+      expect(answering).not.toHaveBeenCalled();
+      expect(archiving).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(question, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      fireEvent.keyDown(window, { key: "n", code: "KeyN" });
+      await waitFor(() => expect(unreadFor).toHaveBeenCalledTimes(1));
+    });
+  });
+
+  describe("the flag of the message being read", () => {
+    const FLAG_KEY = {
+      key: "L",
+      code: "KeyL",
+      metaKey: true,
+      shiftKey: true,
+    };
+    const M_1 = [{ messageId: "m-1", folderId: "1" }];
+
+    async function openTheFirst() {
+      reading.mockImplementation(async (messageId: string) =>
+        details(messageId),
+      );
+      renderApp();
+      fireEvent.click(await screen.findByText("About m-1"));
+      await screen.findByRole("heading", { name: "About m-1" });
+      (document.activeElement as HTMLElement | null)?.blur();
+    }
+
+    /** The subjects of the rows of the list that show a flag. */
+    function flaggedRows() {
+      return within(screen.getByRole("listbox"))
+        .queryAllByRole("img", { name: "Flagged" })
+        .map((flag) =>
+          ["About m-1", "About m-2", "About m-3"].find((subject) =>
+            flag.closest("[role=option]")?.textContent.includes(subject),
+          ),
+        );
+    }
+
+    it("is put on and taken off by the key, in the reader and on its row", async () => {
+      await openTheFirst();
+      expect(flaggedRows()).toEqual([]);
+
+      fireEvent.keyDown(window, FLAG_KEY);
+
+      expect(screen.getByRole("button", { name: "Unflag" })).toBeTruthy();
+      expect(flaggedRows()).toEqual(["About m-1"]);
+      expect(flagging).toHaveBeenLastCalledWith(M_1, true);
+
+      fireEvent.keyDown(window, { ...FLAG_KEY, metaKey: false, ctrlKey: true });
+
+      expect(screen.getByRole("button", { name: "Flag" })).toBeTruthy();
+      expect(flaggedRows()).toEqual([]);
+      expect(flagging).toHaveBeenLastCalledWith(M_1, false);
+      expect(flagging).toHaveBeenCalledTimes(2);
+    });
+
+    it("is put on once by the key held down", async () => {
+      await openTheFirst();
+
+      fireEvent.keyDown(window, FLAG_KEY);
+      fireEvent.keyDown(window, { ...FLAG_KEY, repeat: true });
+
+      expect(flagging).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("button", { name: "Unflag" })).toBeTruthy();
+    });
+
+    it("is left alone by the key where somebody types", async () => {
+      await openTheFirst();
+      const field = screen.getByPlaceholderText("Search mail");
+      field.focus();
+
+      fireEvent.keyDown(field, FLAG_KEY);
+
+      expect(flagging).not.toHaveBeenCalled();
+    });
+
+    it("comes off again when it could not be written down", async () => {
+      flagging.mockRejectedValue({
+        code: "storageUnavailable",
+        message: "",
+        path: null,
+      });
+      await openTheFirst();
+
+      fireEvent.click(screen.getByRole("button", { name: "Flag" }));
+      expect(screen.getByRole("button", { name: "Unflag" })).toBeTruthy();
+
+      expect(await screen.findByRole("button", { name: "Flag" })).toBeTruthy();
+      expect(flaggedRows()).toEqual([]);
+    });
+
+    it("shows in the reader once it is put on from the row's menu", async () => {
+      await openTheFirst();
+
+      fireEvent.contextMenu(screen.getAllByText("About m-1")[0]);
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Flag" }));
+
+      expect(
+        await screen.findByRole("button", { name: "Unflag" }),
+      ).toBeTruthy();
+      expect(flagging).toHaveBeenCalledWith(M_1, true);
+    });
+
+    it("stays as it is when a flag comes off other messages", async () => {
+      // Unflagging a conversation names every message it took the flag off, and it is one of them
+      // whose flag, gone from its row, says the list has answered.
+      window_.mockResolvedValue({
+        rows: [
+          { ...row("m-1", "1"), flagged: true },
+          { ...row("m-2", "1"), conversationId: "c", othersFlagged: true },
+          { ...row("m-3", "1"), flagged: true },
+        ],
+        total: 3,
+        viewEpoch: "1",
+        notAnswering: [],
+      });
+      unflagging.mockResolvedValue([{ messageId: "m-3", folderId: "1" }]);
+      await openTheFirst();
+      expect(flaggedRows()).toEqual(["About m-1", "About m-2", "About m-3"]);
+
+      fireEvent.contextMenu(screen.getByText("About m-2"));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Unflag" }));
+
+      await waitFor(() => expect(flaggedRows()).toEqual(["About m-1"]));
+      expect(screen.getByRole("button", { name: "Unflag" })).toBeTruthy();
+    });
+
+    it("stays as it was drawn on a message sliding out, whatever is pressed over the next", async () => {
+      archiving.mockResolvedValue(true);
+      await openTheFirst();
+      fireEvent.keyDown(window, FLAG_KEY);
+
+      fireEvent.click(theReadersArchive());
+      // Kept hold of: it slides out in less than the next message may take to be drawn here.
+      const layer = await waitFor(() => {
+        const sliding = leaving();
+        if (sliding === null) throw new Error("nothing is sliding out");
+        return sliding;
+      });
+      await screen.findByRole("button", { name: "Flag" });
+
+      const onItsWayOut = within(layer);
+      expect(
+        onItsWayOut.getByRole("button", { name: "Unflag", hidden: true }),
+      ).toBeTruthy();
+      expect(
+        onItsWayOut.queryByRole("button", { name: "Flag", hidden: true }),
+      ).toBeNull();
+    });
+  });
+
   it("opens nothing in a mailbox it has just come into", async () => {
     // Nothing is put in front of a person who has only come into a mailbox, and nothing is read
     // for them.
@@ -4261,7 +4756,10 @@ describe("reading, as the window does it", () => {
       expect(marking).not.toHaveBeenCalled();
     });
 
-    it("takes back a message a notification's button put away, as one put away here", async () => {
+    it.each([
+      ["deleted", "Moved to the trash"],
+      ["junked", "Moved to junk"],
+    ] as const)("takes back a message a notification's button %s, as one put away here", async (what, said) => {
       // Pressed with the window behind everything else: by the time somebody comes to the window
       // and presses the key, the message has gone from the list like any other put away.
       let heard: (put: PutAwayFromANotice) => void = () => {};
@@ -4273,9 +4771,9 @@ describe("reading, as the window does it", () => {
       await screen.findByText("About m-1");
       await waitFor(() => expect(fromNotices).toHaveBeenCalled());
 
-      act(() => heard({ messageId: "m-1", folderId: "1", what: "deleted" }));
+      act(() => heard({ messageId: "m-1", folderId: "1", what }));
 
-      await screen.findByText("Moved to the trash");
+      await screen.findByText(said);
       await waitFor(() => expect(screen.queryByText("About m-1")).toBeNull());
       expect(deleting).not.toHaveBeenCalled();
 
@@ -5010,6 +5508,56 @@ describe("reading, as the window does it", () => {
       await waitFor(() => expect(screen.queryByText("About m-2")).toBeNull());
     });
 
+    it("flags them all by the key of a flag, and takes the flags off by the same key", async () => {
+      reading.mockImplementation(async (messageId: string) =>
+        details(messageId),
+      );
+      renderApp();
+      fireEvent.click(await screen.findByText("About m-1"));
+      await screen.findByRole("heading", { name: "About m-1" });
+      fireEvent.click(screen.getByText("About m-2"), ADDING);
+      await screen.findByRole("heading", { name: "2 messages selected" });
+      const press = () =>
+        act(async () => {
+          fireEvent.keyDown(window, {
+            key: "L",
+            code: "KeyL",
+            metaKey: true,
+            shiftKey: true,
+          });
+        });
+
+      await press();
+      expect(flagging).toHaveBeenLastCalledWith(BOTH, true);
+      expect(screen.getByRole("button", { name: "Unflag" })).toBeTruthy();
+
+      await press();
+      expect(flagging).toHaveBeenLastCalledWith(BOTH, false);
+      expect(screen.getByRole("button", { name: "Flag" })).toBeTruthy();
+    });
+
+    it("moves them all to junk by the key for junk, as one press", async () => {
+      tree.mockResolvedValue(
+        sidebar([{ ...ACCOUNT, folders: [INBOX, ARCHIVE, JUNK] }]),
+      );
+      reading.mockImplementation(async (messageId: string) =>
+        details(messageId),
+      );
+      renderApp();
+      fireEvent.click(await screen.findByText("About m-1"));
+      await screen.findByRole("heading", { name: "About m-1" });
+      fireEvent.click(screen.getByText("About m-2"), ADDING);
+      await screen.findByRole("heading", { name: "2 messages selected" });
+
+      await act(async () => {
+        fireEvent.keyDown(window, JUNK_KEY);
+      });
+
+      expect(junking).toHaveBeenCalledTimes(1);
+      expect(junking).toHaveBeenCalledWith(BOTH, true);
+      expect(await screen.findByText("2 messages moved to junk")).toBeTruthy();
+    });
+
     it("takes the whole press back with Cmd+Z, as one", async () => {
       reading.mockImplementation(async (messageId: string) =>
         details(messageId),
@@ -5245,6 +5793,8 @@ describe("App, unread mail alone", () => {
       preview: null,
       receivedAt: 1_700_000_000,
       unread,
+      flagged: false,
+      othersFlagged: false,
       leaving: false,
       arriving: false,
     };

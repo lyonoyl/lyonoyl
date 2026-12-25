@@ -290,7 +290,7 @@ fn move_to_junk_moves_the_message_into_its_own_accounts_junk_folder() {
 
     assert_eq!(
         pressed(&queue, &account, PutInto::Junk),
-        PutAwayOutcome::Moved
+        PutAwayOutcome::Junked
     );
 
     let written = queue.written();

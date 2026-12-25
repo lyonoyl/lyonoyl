@@ -9,6 +9,7 @@ export type RowWords = {
   placeholder: string;
   markRead: string;
   markUnread: string;
+  flagged: string;
   tryAgain: string;
   explanations: Record<string, string>;
   noSubject: string;
@@ -27,6 +28,7 @@ export function rowWords(t: Translator): RowWords {
     placeholder: t("list.loadingRow"),
     markRead: t("list.markRead"),
     markUnread: t("list.markUnread"),
+    flagged: t("list.flagged"),
     tryAgain: t("list.tryAgain"),
     explanations: {
       messageIsNotThere: t("list.stopped.messageIsNotThere"),
@@ -44,7 +46,11 @@ export function rowWords(t: Translator): RowWords {
       moveNowhere: t("list.moveNowhere"),
       markRead: t("list.markRead"),
       markUnread: t("list.markUnread"),
+      flag: t("list.flag"),
+      unflag: t("list.unflag"),
       archive: t("reading.archive"),
+      junk: t("list.junk"),
+      notJunk: t("list.notJunk"),
       throwAway: t("reading.delete"),
       deleteForGood: t("list.deleteForGood"),
     },
@@ -59,7 +65,11 @@ export type RowMenuWords = {
   moveNowhere: string;
   markRead: string;
   markUnread: string;
+  flag: string;
+  unflag: string;
   archive: string;
+  junk: string;
+  notJunk: string;
   throwAway: string;
   deleteForGood: string;
 };

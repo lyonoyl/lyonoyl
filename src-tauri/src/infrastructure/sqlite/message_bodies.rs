@@ -1428,6 +1428,36 @@ Sounds good.\r\n\r\nKappa wrote:\r\n> Shall we meet at noon?\r\n";
         );
     }
 
+    #[test]
+    fn a_row_that_handed_its_copy_over_is_flagged_as_the_message_it_turned_out_to_be() {
+        // Flagged from the reader still open on the row, whose identifier it goes on naming, and
+        // shown flagged again when it is opened by either.
+        use crate::read_model::message::MessageReadModel;
+
+        let (index, store) = store("flagged-after-handing-over");
+        let (refused, filed) = handed_over(&index, &store);
+        let reading = MessageReadModel::new(index.pool.clone());
+        let flagged = |message| {
+            reading
+                .flagged_in(&index.profile, message)
+                .expect("readable")
+        };
+        assert_eq!(flagged(refused), []);
+
+        index.asked_to_flag(refused.get(), ARCHIVE as u64, true);
+        assert_eq!(flagged(refused), [the_archive()]);
+
+        index.asked_to_flag(refused.get(), ARCHIVE as u64, false);
+        index.flagged_on_the_server(ARCHIVE as u64, filed.get());
+        assert_eq!(flagged(refused), [], "unflagged since the server said so");
+        index.asked_to_flag(filed.get(), ARCHIVE as u64, true);
+        assert_eq!(
+            flagged(refused),
+            [the_archive()],
+            "the later word, whichever identifier it was said under"
+        );
+    }
+
     /// How many rows `statement` counts, for what a test cannot ask the index any other way.
     fn counted(index: &SeededIndex, statement: &str, message: MessageId) -> i64 {
         index

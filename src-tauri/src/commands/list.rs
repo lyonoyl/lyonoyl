@@ -5,7 +5,8 @@ use ts_rs::TS;
 use crate::commands::error::{CommandError, ErrorCode};
 use crate::infrastructure::sqlite::connection::SqlitePool;
 use crate::read_model::list::{
-    ListReadModel, ListRow, Member, ReadModelError, ViewQuery, ViewScope, ViewWindow,
+    ListReadModel, ListRow, Member, NextUnread, ReadModelError, StoodAt, ViewQuery, ViewScope,
+    ViewWindow,
 };
 use crate::AppState;
 use lyonoyl_domain::message::{FolderId, MessageId};
@@ -70,6 +71,11 @@ pub struct ListRowDto {
     #[ts(type = "number")]
     pub received_at: i64,
     pub unread: bool,
+    /// Whether the message is flagged, in the folder this row stands for.
+    pub flagged: bool,
+    /// Whether another message of the conversation this row stands for is flagged in an inbox. The
+    /// row is marked for either; what is done to the message being read is done to it alone.
+    pub others_flagged: bool,
     /// Whether this message has been told to go somewhere else and the server has not answered yet.
     /// The row is shown on its way out rather than removed — it is still counted where it is.
     pub leaving: bool,
@@ -114,6 +120,8 @@ impl From<ListRow> for ListRowDto {
             preview: row.preview,
             received_at: row.received_at,
             unread: row.unread,
+            flagged: row.flagged,
+            others_flagged: row.others_flagged,
             leaving: row.leaving,
             arriving: row.arriving,
         }
@@ -291,7 +299,8 @@ pub async fn get_view_window(
 }
 
 /// One message of a view, as selecting every message of it names it: the message, the folder it
-/// is in, and whether it is unread.
+/// is in, whether it is unread, and whether its row is marked with a flag, its own or another
+/// message's of its conversation.
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/shared/ipc/generated/")]
@@ -299,6 +308,7 @@ pub struct MemberDto {
     pub message_id: MessageIdDto,
     pub folder_id: FolderIdDto,
     pub unread: bool,
+    pub flagged: bool,
 }
 
 impl From<Member> for MemberDto {
@@ -307,6 +317,7 @@ impl From<Member> for MemberDto {
             message_id: MessageIdDto(member.message.get().to_string()),
             folder_id: FolderIdDto(member.folder.get().to_string()),
             unread: member.unread,
+            flagged: member.flagged,
         }
     }
 }
@@ -336,6 +347,87 @@ pub async fn get_view_members(
         ListReadModel::spanning(index, profile)
             .members(&query)
             .map(|members| members.into_iter().map(MemberDto::from).collect())
+            .map_err(CommandError::from)
+    })
+    .await
+    .map_err(|_| CommandError::new(ErrorCode::Internal, "A background task failed."))?
+}
+
+/// Where somebody stands in a view, which is where the next unread message is looked for from.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/shared/ipc/generated/")]
+pub struct StoodAtDto {
+    /// The row, by its place in the view.
+    pub row: u32,
+    /// The message being read there. Nothing while none is, and then the row itself is looked at.
+    pub reading: Option<String>,
+    /// Whether it is read inside the row's open conversation rather than on the row.
+    pub inside: bool,
+}
+
+impl StoodAtDto {
+    /// The place the core searches from, or a refusal where it names no message this build knows.
+    fn read(&self) -> Result<StoodAt, CommandError> {
+        Ok(StoodAt {
+            row: self.row,
+            reading: self.reading.as_deref().map(a_message).transpose()?,
+            inside: self.inside,
+        })
+    }
+}
+
+/// The next unread message of a view, and where the view shows it.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/shared/ipc/generated/")]
+pub struct NextUnreadDto {
+    /// The row, by its place in the view.
+    pub row: u32,
+    pub message_id: MessageIdDto,
+    /// The conversation it is shown inside, where its row shows another message: the one to open.
+    pub conversation_id: Option<MessageIdDto>,
+}
+
+impl From<NextUnread> for NextUnreadDto {
+    fn from(next: NextUnread) -> Self {
+        Self {
+            row: next.row,
+            message_id: MessageIdDto(next.message.get().to_string()),
+            conversation_id: next.inside.map(|id| MessageIdDto(id.get().to_string())),
+        }
+    }
+}
+
+/// The first unread message of a view past where somebody stands, down the view or `up` it, or
+/// nothing where there is none that way. It can be past every row the window holds, and inside a
+/// conversation the window has closed. `keeping` is the message the window's pages keep, as
+/// `get_view_window` takes it.
+#[tauri::command]
+pub async fn get_next_unread(
+    state: State<'_, AppState>,
+    scope: ViewScopeDto,
+    unread_only: bool,
+    keeping: Option<String>,
+    from: StoodAtDto,
+    up: bool,
+) -> Result<Option<NextUnreadDto>, CommandError> {
+    let keeping = keeping.as_deref().map(a_message).transpose()?;
+    let from = from.read()?;
+    let profile = state.storage.profile()?;
+    let index = state.storage.index_across()?;
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let query = ViewQuery {
+            scope: resolve(scope, &profile)?,
+            unread_only,
+            as_conversations: true,
+            keeping,
+        };
+
+        ListReadModel::spanning(index, profile)
+            .next_unread(&query, from, up)
+            .map(|next| next.map(NextUnreadDto::from))
             .map_err(CommandError::from)
     })
     .await
@@ -400,6 +492,27 @@ fn resolve(
 mod tests {
     use super::*;
 
+    /// An unread message in no folder, with nothing else said of it.
+    fn a_row() -> ListRow {
+        ListRow {
+            conversation_id: None,
+            in_conversation: 1,
+            message_id: lyonoyl_domain::message::MessageId::new(1).expect("non-zero"),
+            folder_id: None,
+            mailbox: None,
+            stopped: None,
+            subject: None,
+            sender: None,
+            preview: None,
+            received_at: 0,
+            unread: true,
+            flagged: false,
+            others_flagged: false,
+            leaving: false,
+            arriving: false,
+        }
+    }
+
     #[test]
     fn a_window_of_nothing_is_refused() {
         // `limit == 0` asks the read model for a page of no rows, which is a caller mistake rather
@@ -432,20 +545,8 @@ mod tests {
         // 2^53 + 1 cannot be represented by a JavaScript number, and identifiers are allowed to
         // reach that size.
         let row = ListRow {
-            conversation_id: None,
-            in_conversation: 1,
-            message_id: lyonoyl_domain::message::MessageId::new(9_007_199_254_740_993)
-                .expect("non-zero"),
-            folder_id: None,
-            mailbox: None,
-            stopped: None,
-            subject: None,
-            sender: None,
-            preview: None,
-            received_at: 0,
-            unread: true,
-            leaving: false,
-            arriving: false,
+            message_id: MessageId::new(9_007_199_254_740_993).expect("non-zero"),
+            ..a_row()
         };
 
         let dto = ListRowDto::from(row);
@@ -458,19 +559,8 @@ mod tests {
         // outgrows a 32-bit field. Losing it takes the row's read toggle and its retry link with
         // it, and losing it quietly is worse than refusing to answer.
         let row = ListRow {
-            conversation_id: None,
-            in_conversation: 1,
-            message_id: lyonoyl_domain::message::MessageId::new(1).expect("non-zero"),
             folder_id: Some(FolderId::new(u64::from(u32::MAX) + 1).expect("non-zero")),
-            mailbox: None,
-            stopped: None,
-            subject: None,
-            sender: None,
-            preview: None,
-            received_at: 0,
-            unread: true,
-            leaving: false,
-            arriving: false,
+            ..a_row()
         };
 
         let dto = ListRowDto::from(row);
@@ -479,6 +569,102 @@ mod tests {
                 .expect("the row was handed over without the folder it sits in")
                 .0,
             "4294967296"
+        );
+    }
+
+    #[test]
+    fn a_row_says_whether_its_own_message_is_flagged_apart_from_the_others() {
+        // The row is marked for either, and what is done to the message being read goes by its own
+        // alone.
+        for (flagged, others_flagged) in
+            [(false, false), (true, false), (false, true), (true, true)]
+        {
+            let dto = ListRowDto::from(ListRow {
+                flagged,
+                others_flagged,
+                ..a_row()
+            });
+            assert_eq!((dto.flagged, dto.others_flagged), (flagged, others_flagged));
+        }
+    }
+
+    #[test]
+    fn a_member_says_whether_it_is_unread_and_whether_its_row_is_marked() {
+        for (unread, flagged) in [(false, false), (true, false), (false, true)] {
+            let dto = MemberDto::from(Member {
+                message: MessageId::new(1).expect("non-zero"),
+                folder: FolderId::new(2).expect("non-zero"),
+                unread,
+                flagged,
+            });
+            assert_eq!((dto.unread, dto.flagged), (unread, flagged));
+        }
+    }
+
+    #[test]
+    fn where_somebody_stands_is_read_in_the_shape_the_interface_sends_it() {
+        let reading: StoodAtDto =
+            serde_json::from_str(r#"{"row":4,"reading":"9007199254740993","inside":true}"#)
+                .expect("deserializes");
+        assert_eq!(
+            reading.read().expect("a message this build knows"),
+            StoodAt {
+                row: 4,
+                reading: Some(MessageId::new(9_007_199_254_740_993).expect("non-zero")),
+                inside: true,
+            }
+        );
+
+        let nothing: StoodAtDto =
+            serde_json::from_str(r#"{"row":0,"reading":null,"inside":false}"#)
+                .expect("deserializes");
+        assert_eq!(
+            nothing.read().expect("a place alone"),
+            StoodAt {
+                row: 0,
+                reading: None,
+                inside: false,
+            }
+        );
+
+        for no_message in ["", "0", "-1", "seven"] {
+            let refused = StoodAtDto {
+                row: 0,
+                reading: Some(no_message.to_owned()),
+                inside: false,
+            }
+            .read()
+            .expect_err("no message is named so");
+            assert_eq!(refused.code, ErrorCode::InvalidRequest, "{no_message:?}");
+        }
+    }
+
+    #[test]
+    fn the_next_unread_message_crosses_with_the_conversation_to_open() {
+        let next = NextUnread {
+            row: 7,
+            message: MessageId::new(9_007_199_254_740_993).expect("non-zero"),
+            inside: None,
+        };
+        assert_eq!(
+            serde_json::to_value(NextUnreadDto::from(next)).expect("serializes"),
+            serde_json::json!({
+                "row": 7,
+                "messageId": "9007199254740993",
+                "conversationId": null,
+            })
+        );
+
+        let inside = NextUnread {
+            inside: Some(MessageId::new(21).expect("non-zero")),
+            ..next
+        };
+        assert_eq!(
+            NextUnreadDto::from(inside)
+                .conversation_id
+                .expect("named")
+                .0,
+            "21"
         );
     }
 
@@ -555,21 +741,7 @@ mod tests {
         profile.add_account("acc-named", "zeta@example.com", 1);
         profile.add_account("acc-plain", "kappa@example.net", 2);
         profile.name_account("acc-named", "Work");
-        let row = |mailbox: Option<i64>| ListRow {
-            conversation_id: None,
-            in_conversation: 1,
-            message_id: lyonoyl_domain::message::MessageId::new(1).expect("non-zero"),
-            folder_id: None,
-            mailbox,
-            stopped: None,
-            subject: None,
-            sender: None,
-            preview: None,
-            received_at: 0,
-            unread: true,
-            leaving: false,
-            arriving: false,
-        };
+        let row = |mailbox: Option<i64>| ListRow { mailbox, ..a_row() };
         let window = ViewWindow {
             rows: vec![row(Some(1)), row(Some(2)), row(Some(3)), row(None)],
             total: 4,

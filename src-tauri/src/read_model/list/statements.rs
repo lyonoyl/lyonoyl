@@ -53,6 +53,43 @@ pub(super) fn unread_in_any_copy() -> String {
         .to_owned()
 }
 
+/// Flagged where the copy a row stands for is, which is the copy anything done to the row is done
+/// to.
+///
+/// `folder` and `message` name that copy in the statement around this one. A folder can hold the
+/// same message twice, and a flag on either copy is a flag on the message. The index is named
+/// because the table's own order would answer too, by reading every copy the folder holds.
+pub(super) fn flagged_in(folder: &str, message: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM message_placements f INDEXED BY idx_placements_message
+                 WHERE f.message_id = {message} AND f.folder_id = {folder}
+                   AND (f.flags & 4) <> 0)"
+    )
+}
+
+/// Flagged when any copy of it is, for a message on its way to a folder that has none of it yet:
+/// what it was where it came from is what it is until then, as [`unread_in_any_copy`] reads it.
+pub(super) fn flagged_in_any_copy() -> String {
+    "EXISTS (SELECT 1 FROM message_placements f
+             WHERE f.message_id = m.id AND (f.flags & 4) <> 0)"
+        .to_owned()
+}
+
+/// Whether another message of the conversation is flagged in an inbox, beside the one its row
+/// shows.
+///
+/// Asked only of a conversation that holds another message, which most do not: naming every
+/// member of a view reads this for every row of it.
+pub(super) fn others_flagged() -> String {
+    format!(
+        "CASE WHEN c.messages > 1 THEN EXISTS (
+             SELECT 1 FROM messages o INDEXED BY idx_messages_thread
+             WHERE o.thread_id = c.thread_id AND o.id <> m.id AND o.arrived_at IS NOT NULL
+               AND {}) ELSE 0 END",
+        flagged_in("o.inbox_folder_id", "o.id")
+    )
+}
+
 /// What a search asks of `messages` beyond the words: the words themselves, and the filter, which
 /// lets through the message being read where the view keeps it.
 fn what_a_search_matches(unread_only: bool, keeping: bool) -> String {
@@ -305,10 +342,12 @@ impl<'a> Shape<'a> {
                 "SELECT w.message_id, m.subject, m.sender, m.preview, w.received_at,
                         (SELECT min(q.flags & 1) FROM message_placements q
                          WHERE q.folder_id = w.folder_id AND q.message_id = w.message_id) = 0,
+                        {},
                         w.folder_id
                  FROM ({}) w
                  JOIN messages m ON m.id = w.message_id
                  ORDER BY w.received_at DESC, w.uid DESC",
+                flagged_in("w.folder_id", "w.message_id"),
                 the_copy_that_speaks(self.query.unread_only, self.keeps().is_some())
             ),
             // A search answers with messages, and it comes before the conversations arm below so
@@ -321,12 +360,14 @@ impl<'a> Shape<'a> {
                 // they remember about it is when it was.
                 "SELECT m.id, m.subject, m.sender, m.preview, m.received_at,
                         {},
+                        {},
                         {}
                  FROM messages m
                  {}
                  ORDER BY m.received_at DESC, m.id DESC
                  LIMIT ?2 OFFSET ?3",
                 unread_in_any_copy(),
+                flagged_in(&the_inbox_copy(), "m.id"),
                 the_inbox_copy(),
                 what_a_search_matches(self.query.unread_only, self.keeps().is_some())
             ),
@@ -337,15 +378,17 @@ impl<'a> Shape<'a> {
                 if self.lists_conversations() =>
             {
                 format!(
-                    "SELECT m.id, m.subject, m.sender, m.preview, c.newest_at, {}, {}, c.messages,
-                            c.thread_id
+                    "SELECT m.id, m.subject, m.sender, m.preview, c.newest_at, {}, {}, {},
+                            c.messages, c.thread_id, {}
                      FROM conversations c
                      JOIN messages m ON m.id = c.newest_message
                      WHERE c.newest_at > 0{}
                      ORDER BY c.newest_at DESC, c.thread_id DESC
                      LIMIT {} OFFSET {}",
                     unread_in_the_inbox(),
+                    flagged_in(&the_inbox_copy(), "m.id"),
                     the_inbox_copy(),
+                    others_flagged(),
                     match self.query.scope {
                         ViewScope::Account(_) => " AND m.account_id = ?1",
                         _ => "",
@@ -359,9 +402,10 @@ impl<'a> Shape<'a> {
                  ORDER BY {} DESC, m.id DESC
                  LIMIT {} OFFSET {}",
                 self.messages_named(&format!(
-                    "m.id, m.subject, m.sender, m.preview, {}, {}, {}",
+                    "m.id, m.subject, m.sender, m.preview, {}, {}, {}, {}",
                     arrived_at(),
                     unread_in_the_inbox(),
+                    flagged_in(&the_inbox_copy(), "m.id"),
                     the_inbox_copy()
                 )),
                 arrived_at(),
@@ -468,31 +512,35 @@ impl<'a> Shape<'a> {
 
         match self.query.scope {
             ViewScope::Looking(_) => format!(
-                "SELECT m.id, m.subject, m.sender, m.preview, m.received_at, {}, {}
+                "SELECT m.id, m.subject, m.sender, m.preview, m.received_at, {}, {}, {}
                  FROM messages m
                  WHERE m.id IN ({places})",
                 unread_in_any_copy(),
+                flagged_in(&the_inbox_copy(), "m.id"),
                 the_inbox_copy()
             ),
             ViewScope::Account(_) | ViewScope::Everything | ViewScope::Group(_)
                 if self.lists_conversations() =>
             {
                 format!(
-                    "SELECT m.id, m.subject, m.sender, m.preview, c.newest_at, {}, {}, c.messages,
-                            c.thread_id
+                    "SELECT m.id, m.subject, m.sender, m.preview, c.newest_at, {}, {}, {},
+                            c.messages, c.thread_id, {}
                      FROM conversations c
                      JOIN messages m ON m.id = c.newest_message
                      WHERE c.thread_id IN ({places})",
                     unread_in_the_inbox(),
-                    the_inbox_copy()
+                    flagged_in(&the_inbox_copy(), "m.id"),
+                    the_inbox_copy(),
+                    others_flagged()
                 )
             }
             _ => format!(
-                "SELECT m.id, m.subject, m.sender, m.preview, {}, {}, {}
+                "SELECT m.id, m.subject, m.sender, m.preview, {}, {}, {}, {}
                  FROM messages m
                  WHERE m.id IN ({places})",
                 arrived_at(),
                 unread_in_the_inbox(),
+                flagged_in(&the_inbox_copy(), "m.id"),
                 the_inbox_copy()
             ),
         }
@@ -686,13 +734,13 @@ impl<'a> Shape<'a> {
 pub(super) fn read_row(row: &Row<'_>) -> Result<ListRow, ReadModelError> {
     let stored_id: i64 = row.get(0).map_err(|_| ReadModelError::Unavailable)?;
 
-    let folder: Option<i64> = row.get(6).map_err(|_| ReadModelError::Unavailable)?;
+    let folder: Option<i64> = row.get(7).map_err(|_| ReadModelError::Unavailable)?;
 
     Ok(ListRow {
         // Absent when the list is showing messages: a message stands for itself.
-        in_conversation: row.get::<_, Option<i64>>(7).ok().flatten().unwrap_or(1) as u32,
+        in_conversation: row.get::<_, Option<i64>>(8).ok().flatten().unwrap_or(1) as u32,
         conversation_id: row
-            .get::<_, Option<i64>>(8)
+            .get::<_, Option<i64>>(9)
             .ok()
             .flatten()
             .and_then(|stored| u64::try_from(stored).ok())
@@ -713,6 +761,12 @@ pub(super) fn read_row(row: &Row<'_>) -> Result<ListRow, ReadModelError> {
         preview: row.get(3).map_err(|_| ReadModelError::Unavailable)?,
         received_at: row.get(4).map_err(|_| ReadModelError::Unavailable)?,
         unread: row.get(5).map_err(|_| ReadModelError::Unavailable)?,
+        flagged: row.get(6).map_err(|_| ReadModelError::Unavailable)?,
+        others_flagged: row
+            .get::<_, Option<bool>>(10)
+            .ok()
+            .flatten()
+            .unwrap_or(false),
     })
 }
 

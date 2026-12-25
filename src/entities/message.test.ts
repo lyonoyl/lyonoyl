@@ -33,7 +33,9 @@ function details(over: Partial<MessageDetailsDto> = {}): MessageDetailsDto {
     named: "first@example.com",
     chain: ["older@example.com"],
     placements: [],
+    flaggedIn: [],
     archive: null,
+    junk: [],
     ...over,
   };
 }

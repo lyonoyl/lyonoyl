@@ -10,10 +10,14 @@ import {
 import {
   isPlainKey,
   mailChord,
+  mailLetter,
   opensSettings,
+  pressedInAMenu,
   somebodyIsTyping,
   takesBack,
-  type MailChord,
+  windowSign,
+  type Asked,
+  type MailKey,
 } from "@/shared/ui/keys";
 
 import { leaveScreen } from "@/app/leave-screen";
@@ -57,6 +61,7 @@ import { DraftsInFolder } from "@/features/message-list/DraftsInFolder";
 import { SentInFolder } from "@/features/message-list/SentInFolder";
 import { EmptyTrash } from "@/features/message-list/EmptyTrash";
 import { MessageList } from "@/features/message-list/MessageList";
+import type { FlagAsked } from "@/features/message-list/MessageListProps";
 import { SearchBox } from "@/features/message-list/SearchBox";
 import { SearchFoundNothing } from "@/features/message-list/SearchFoundNothing";
 import { SettingsScreen } from "@/features/settings/SettingsScreen";
@@ -124,7 +129,24 @@ function App() {
   const [openedMessage, setOpenedMessage] = useState<{
     messageId: string;
     folderId: FolderIdDto | null;
+    /** Whether it is flagged, once the list has said. */
+    flagged?: boolean;
   } | null>(null);
+  /** The list says whether these are flagged; the reader is told where one of them is in it. */
+  const flagShown = useCallback(
+    (messageIds: readonly string[], flagged: boolean) => {
+      setOpenedMessage((opened) =>
+        opened !== null &&
+        opened.flagged !== flagged &&
+        messageIds.includes(opened.messageId)
+          ? { ...opened, flagged }
+          : opened,
+      );
+    },
+    [],
+  );
+  /** A press over the message being read that flags it or takes its flag off, for the list to do. */
+  const [flagAsked, setFlagAsked] = useState<FlagAsked | null>(null);
   /**
    * A message sent from this device that the reader shows instead, before its account has been
    * read back with it. Nothing while the reader shows mail, which is most of the time.
@@ -209,6 +231,10 @@ function App() {
   const [changed, setChanged] = useState<WhatChangedDto | null>(null);
   /** The last screen asked for, which is the one in front for as long as it stays open. */
   const [inFront, setInFront] = useState<Screen | null>(null);
+  const openSettings = useCallback(() => {
+    setInSettings(true);
+    setInFront("settings");
+  }, []);
   /** Column widths, as the reader left them. Defaults until the stored ones arrive. */
   const [columns, setColumns] = useState({ sidebar: 240, list: 416 });
   /**
@@ -446,14 +472,8 @@ function App() {
   /** A question about throwing away for good, the list's or the reader's, which Undo stays under. */
   const questionUp = useAnyQuestionUp();
 
-  /** Bumped when somebody asks for an answer by key; the reader is what knows how to make one. */
-  const [answerAsked, setAnswerAsked] = useState(0);
-  /** The same, for an answer to everybody on it. */
-  const [answerAllAsked, setAnswerAllAsked] = useState(0);
-  /** The same, for passing the message being read on. */
-  const [forwardAsked, setForwardAsked] = useState(0);
-  /** The same, for throwing the message being read away. */
-  const [throwAwayAsked, setThrowAwayAsked] = useState(0);
+  /** What a key asked of the mail: the reader, the several selected and the list each do theirs. */
+  const [asked, setAsked] = useState<Asked | null>(null);
 
   /**
    * Nobody has connected a mailbox yet.
@@ -538,6 +558,12 @@ function App() {
         : now,
     );
 
+  /** Opens the composer from the list or the reader, over which nothing stands then. */
+  const writeOver = (answer: Answer) => {
+    setWriting(answer);
+    setInFront("writing");
+  };
+
   /**
    * Opens the composer on `answer`, for the compose button and its key.
    *
@@ -573,30 +599,17 @@ function App() {
   // The window's own keys. One preset, plain letters, and inert wherever somebody is typing —
   // otherwise `c` in a subject line would throw away the message being written and open another.
   //
-  // Not while a panel covers the window: it says it is the only thing there, and a shortcut
-  // acting behind it would be the window doing something nobody can see.
+  // Not while a panel covers the window, nor while a question about throwing away for good is up:
+  // each says it is the only thing there, and a shortcut acting behind it would be the window doing
+  // something nobody can see.
+  const keysRest = covered || questionUp;
   useEffect(() => {
-    if (covered) return;
+    if (keysRest) return;
 
     /** What a key asks for, by letter or by chord: the same either way. */
-    function ask(what: MailChord) {
-      switch (what) {
-        case "compose":
-          startWriting(NOTHING_TO_ANSWER);
-          return;
-        case "answer":
-          setAnswerAsked((asked) => asked + 1);
-          return;
-        case "answerAll":
-          setAnswerAllAsked((asked) => asked + 1);
-          return;
-        case "forward":
-          setForwardAsked((asked) => asked + 1);
-          return;
-        case "throwAway":
-          setThrowAwayAsked((asked) => asked + 1);
-          return;
-      }
+    function ask(what: MailKey) {
+      if (what === "compose") startWriting(NOTHING_TO_ANSWER);
+      else setAsked({ what });
     }
 
     function onKey(event: KeyboardEvent) {
@@ -605,10 +618,11 @@ function App() {
       // and never a comma: a person who reaches for it in a subject line means the settings.
       if (opensSettings(event)) {
         event.preventDefault();
-        setInSettings(true);
-        setInFront("settings");
+        openSettings();
         return;
       }
+
+      if (pressedInAMenu(event.target)) return;
 
       // Leaving what is open, and the only shortcut here that answers while a field has the
       // focus: a screen is left from inside it, and a person filling in the eleventh field should
@@ -656,46 +670,24 @@ function App() {
         return;
       }
 
-      // The chords every mail application answers to, beside the letters. Not where somebody types,
+      // The chords every mail application answers to, and the letters. Not where somebody types,
       // where they edit the text instead, and not when the list already answered the same key by
       // throwing its selection away.
-      const chord = mailChord(event);
-      if (chord !== null) {
+      const asks = mailChord(event) ?? mailLetter(event);
+      if (asks !== null) {
         if (somebodyIsTyping(event.target) || event.defaultPrevented) return;
         event.preventDefault();
-        ask(chord);
+        // Once for a key held down: a flag would go on and off, and message after message be filed
+        // or opened, for as long as it is held. Delete repeats, as it does in the list.
+        if (asks === "throwAway" || !event.repeat) ask(asks);
         return;
       }
 
-      if (!isPlainKey(event) || somebodyIsTyping(event.target)) return;
-
-      switch (event.key) {
-        case "c":
-          event.preventDefault();
-          ask("compose");
-          return;
-        case "r":
-          event.preventDefault();
-          ask("answer");
-          return;
-        case "a":
-          event.preventDefault();
-          ask("answerAll");
-          return;
-        case "f":
-          event.preventDefault();
-          ask("forward");
-          return;
-        case "/":
-          event.preventDefault();
-          document.querySelector<HTMLInputElement>("[data-search]")?.focus();
-          return;
-        case "?":
-          event.preventDefault();
-          setShowingKeys(true);
-          return;
-        default:
-      }
+      const opens = windowSign(event);
+      if (opens === null || somebodyIsTyping(event.target)) return;
+      event.preventDefault();
+      if (opens === "keys") setShowingKeys(true);
+      else document.querySelector<HTMLInputElement>("[data-search]")?.focus();
     }
 
     window.addEventListener("keydown", onKey);
@@ -703,10 +695,7 @@ function App() {
     // hears it: the same door, held shut by the same panel.
     let stopListening: (() => void) | null = null;
     let listening = true;
-    void onOpenSettings(() => {
-      setInSettings(true);
-      setInFront("settings");
-    })
+    void onOpenSettings(openSettings)
       .then((stop) => {
         if (listening) stopListening = stop;
         else stop();
@@ -723,7 +712,7 @@ function App() {
     // the one that was when this was last installed. What `c` weighs is not read from here:
     // `writingNow` says why.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [covered, showing]);
+  }, [keysRest, showing]);
   /** What had the focus when the screen opened, so it can have it back. */
   const cameFrom = useRef<HTMLElement | null>(null);
 
@@ -786,7 +775,10 @@ function App() {
       if (placeKey !== null) places.current.set(placeKey, place);
     },
     onMarking: marking,
+    flagAsked,
+    onFlagShown: flagShown,
     onChoose: setChoice,
+    asked,
     covered,
     onFiled: filing.filedAway,
     onRefused: filing.refused,
@@ -889,10 +881,7 @@ function App() {
             recovering: state.status === "failed" ? state.failure : null,
           }}
           preferences={preferences}
-          onOpenSettings={() => {
-            setInSettings(true);
-            setInFront("settings");
-          }}
+          onOpenSettings={openSettings}
         />
 
         {writing !== null && state.status === "ready" && (
@@ -1062,10 +1051,7 @@ function App() {
                     key={scopeKey(shown)}
                     accountId={showingDrafts}
                     list={folderList}
-                    onOpenDraft={(answer) => {
-                      setWriting(answer);
-                      setInFront("writing");
-                    }}
+                    onOpenDraft={writeOver}
                     onChanged={() =>
                       setListGeneration((generation) => generation + 1)
                     }
@@ -1133,19 +1119,11 @@ function App() {
               sentFrom={showingSent}
               opened={openedMessage}
               filed={filing.filed}
-              answerAsked={answerAsked}
-              answerAllAsked={answerAllAsked}
-              onReply={(answer) => {
-                setWriting(answer);
-                setInFront("writing");
-              }}
-              forwardAsked={forwardAsked}
-              throwAwayAsked={throwAwayAsked}
-              onForward={(forward) => {
-                setWriting(forward);
-                setInFront("writing");
-              }}
+              asked={asked}
+              onReply={writeOver}
+              onForward={writeOver}
               onWrite={startWriting}
+              onFlag={setFlagAsked}
               onFiled={filing.filedAway}
               nothingToChoose={holds !== 0 ? false : unreadOnly ? "nothingUnread" : "nothing"}
               showPictures={preferences?.showPictures ?? "whenAsked"}

@@ -32,13 +32,15 @@ function row(
     preview: null,
     receivedAt: 0,
     unread,
+    flagged: false,
+    othersFlagged: false,
     leaving: false,
     arriving: false,
   };
 }
 
 function one(messageId: string, folderId = "1", unread = false): One {
-  return { messageId, folderId, unread };
+  return { messageId, folderId, unread, flagged: false };
 }
 
 /** Six rows, the fourth still loading and the fifth in no folder this device knows. */
@@ -89,9 +91,9 @@ function account(
 }
 
 /**
- * One account that keeps an archive and a trash, one that marks no folder to archive into at all,
- * and one that marks no archive and keeps all its mail in one folder, which the core says it
- * archives in, as Gmail does.
+ * One account that keeps an archive, a trash and junk, one that marks no folder to archive into and
+ * none for junk, and one that keeps junk, marks no archive and has all its mail in one folder,
+ * which the core says it archives in, as Gmail does.
  */
 const TREE = {
   askedThrough: 0,
@@ -104,11 +106,16 @@ const TREE = {
         folder("3", "archive"),
         folder("4", "trash"),
         folder("5", "custom"),
+        folder("6", "junk"),
       ],
       "3",
     ),
     account("b", [folder("11", "inbox"), folder("14", "trash")]),
-    account("c", [folder("21", "inbox"), folder("22", "allMail")], "22"),
+    account(
+      "c",
+      [folder("21", "inbox"), folder("22", "allMail"), folder("23", "junk")],
+      "22",
+    ),
   ],
 } as unknown as MailboxTreeDto;
 
@@ -182,11 +189,15 @@ describe("what the folders say about the messages selected", () => {
     expect(factsOf(null, [one("a", "4")])).toEqual({
       inTrash: false,
       archive: true,
+      inJunk: false,
+      junk: true,
       places: null,
     });
     expect(factsOf(TREE, [])).toEqual({
       inTrash: false,
       archive: true,
+      inJunk: false,
+      junk: true,
       places: null,
     });
   });
@@ -211,12 +222,26 @@ describe("what the folders say about the messages selected", () => {
     expect(factsOf(TREE, [one("a", "22"), one("b", "1")]).archive).toBe(true);
   });
 
+  it("is junk only when every one of them is in its account's junk", () => {
+    expect(factsOf(TREE, [one("a", "6"), one("b", "23")]).inJunk).toBe(true);
+    expect(factsOf(TREE, [one("a", "6"), one("b", "1")]).inJunk).toBe(false);
+    expect(factsOf(TREE, [one("a", "4")]).inJunk).toBe(false);
+  });
+
+  it("moves to junk only where every account they are in keeps any", () => {
+    expect(factsOf(TREE, [one("a", "1"), one("b", "21")]).junk).toBe(true);
+    // Out of it as well: what is in junk is in an account that keeps it.
+    expect(factsOf(TREE, [one("a", "6")]).junk).toBe(true);
+    expect(factsOf(TREE, [one("a", "1"), one("b", "11")]).junk).toBe(false);
+    expect(factsOf(TREE, [one("a", "99")]).junk).toBe(false);
+  });
+
   it("moves from one folder only, into the others of its account that take messages", () => {
     expect(
       factsOf(TREE, [one("a", "1"), one("b", "1")]).places?.map(
         (place) => place.folderId,
       ),
-    ).toEqual(["3", "4", "5"]);
+    ).toEqual(["3", "4", "5", "6"]);
     expect(factsOf(TREE, [one("a", "1"), one("b", "5")]).places).toBeNull();
     expect(factsOf(TREE, [one("a", "1"), one("b", "11")]).places).toBeNull();
   });

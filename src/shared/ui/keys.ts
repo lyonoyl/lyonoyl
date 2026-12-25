@@ -26,6 +26,17 @@ export function somebodyIsTyping(target: EventTarget | null): boolean {
 }
 
 /**
+ * Whether a key was pressed in an open menu, which keeps every one of them: a letter goes to the
+ * entry it begins, and Escape closes the menu and nothing behind it. Handed on, the `c` that finds
+ * a folder called "Clients" would also open a message.
+ */
+export function pressedInAMenu(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement && target.closest('[role="menu"]') !== null
+  );
+}
+
+/**
  * Whether a click adds its row to what is selected, or takes it out: with Cmd on macOS and with
  * Ctrl on Windows and Linux, the way a list is chosen from on each of them. On macOS a click with
  * Ctrl is the other button's, which opens the row's menu, so there it adds nothing.
@@ -55,117 +66,187 @@ export function isPlainKey(event: {
   return !event.metaKey && !event.ctrlKey && !event.altKey;
 }
 
-/** What a chord asks for: each is also asked for by a letter. */
-export type MailChord =
+/** What a key asks of the window's mail: by a chord, by a letter alone, or by either. */
+export type MailKey =
   | "compose"
   | "answer"
   | "answerAll"
   | "forward"
-  | "throwAway";
+  | "throwAway"
+  | "flag"
+  | "junk"
+  | "archive"
+  | "moveTo"
+  | "nextUnread"
+  | "previousUnread";
 
 /**
- * What this keystroke asks for, where it is one of the chords mail applications answer to: `Cmd`
- * on macOS and `Ctrl` on Windows and Linux, with `N` for a new message, `R` to answer, `Shift` and
- * `R` to answer everybody, `Shift` and `F` to pass a message on, and Delete or Backspace to throw
- * it away. `null` for anything else.
- *
- * `code` rather than `key`, for the reason `opensSettings` gives.
+ * What a key asked of the message being read, of the several selected or of the list: a new one
+ * for each press, so whoever answers it answers each press once.
  */
-export function mailChord(event: {
+export type Asked = { what: Exclude<MailKey, "compose"> };
+
+/** A key as it was pressed, with what was held down with it. */
+interface Pressed {
+  key: string;
   code: string;
   metaKey: boolean;
   ctrlKey: boolean;
   altKey: boolean;
   shiftKey: boolean;
-}): MailChord | null {
-  if (!(event.metaKey || event.ctrlKey) || event.altKey) return null;
+}
 
-  switch (event.code) {
-    case "KeyN":
-      return event.shiftKey ? null : "compose";
-    case "KeyR":
-      return event.shiftKey ? "answerAll" : "answer";
-    case "KeyF":
-      return event.shiftKey ? "forward" : null;
-    case "Backspace":
-    case "Delete":
-      return event.shiftKey ? null : "throwAway";
-    default:
-      return null;
+/**
+ * What a key of another script says of itself: a letter of that script, a mark written over one, or
+ * nothing of its own, as one that waits for the next key or that an input method has taken.
+ */
+const ANOTHER_SCRIPT =
+  /^(?:Dead|Process|Unidentified)$|^(?!\p{Script=Latin})[\p{L}\p{M}]/u;
+
+/**
+ * The letter a key stands for, in lower case, or nothing for a key that stands for none.
+ *
+ * The letter the layout writes on the key, and the key's place only where it writes another script
+ * there. Z changes places with Y on a German keyboard and with W on a French one, and M stands
+ * beside L on the French one: the system goes by whichever key says the letter there, and read by
+ * its place, Undo would be the key a French keyboard closes the window with. A Russian keyboard has
+ * no Z, and the system reads its keys by the places they have on an American one, as
+ * `opensSettings` does.
+ *
+ * A key that writes a sign, or a Latin letter with a mark, is that and not the letter an American
+ * keyboard has in its place: with Shift a French one has the question mark in M's, and with Cmd it
+ * asks macOS for help. Only a chord with Ctrl, as Windows and Linux hold them, goes by the place
+ * whatever the key writes. While Cmd is held macOS writes Latin letters on every keyboard, but with
+ * Ctrl a key says what it writes without it, and with Shift an Arabic keyboard has a slash in L's.
+ */
+function letterOf(event: Pressed): string | undefined {
+  if (/^[a-z]$/i.test(event.key)) return event.key.toLowerCase();
+  const withCtrl = event.ctrlKey && !event.metaKey;
+  if (!withCtrl && !ANOTHER_SCRIPT.test(event.key)) return undefined;
+  return /^Key([A-Z])$/.exec(event.code)?.[1].toLowerCase();
+}
+
+/**
+ * Whether `Cmd` is held, as on macOS, or `Ctrl`, as on Windows and Linux. Not the two together,
+ * which is another chord, nor either with Option or Alt.
+ */
+function holdsTheChordKey(event: Pressed): boolean {
+  return event.metaKey !== event.ctrlKey && !event.altKey;
+}
+
+/** Whether this is one letter held with the chord key, and with nothing else. */
+function isChordOf(letter: string, event: Pressed): boolean {
+  return (
+    holdsTheChordKey(event) && !event.shiftKey && letterOf(event) === letter
+  );
+}
+
+/** What each letter asks for when it is typed alone. */
+const LETTERS: ReadonlyMap<string, MailKey> = new Map([
+  ["c", "compose"],
+  ["r", "answer"],
+  ["a", "answerAll"],
+  ["f", "forward"],
+  ["n", "nextUnread"],
+  ["p", "previousUnread"],
+]);
+
+/**
+ * What a letter typed alone asks for, or `null` for a key that asks for nothing. Caps Lock changes
+ * nothing about it, and with Shift held it is another key.
+ */
+export function mailLetter(event: Pressed): MailKey | null {
+  if (!isPlainKey(event) || event.shiftKey) return null;
+  return LETTERS.get(letterOf(event) ?? "") ?? null;
+}
+
+/**
+ * Whether this keystroke marks what is chosen in the list read or unread: U, in either case. Not
+ * with Option or Alt, which change what a key writes.
+ */
+export function marksRead(event: Pressed): boolean {
+  return !event.altKey && letterOf(event) === "u";
+}
+
+/**
+ * What a sign typed alone opens: the slash goes to the search, and the question mark opens the list
+ * of keys, in the shape the keyboard writes it, which is its own on an Arabic keyboard and on a
+ * Chinese one. A Hindi keyboard writes a letter in the slash's place, and that key is the one.
+ */
+export function windowSign(event: Pressed): "search" | "keys" | null {
+  if (!isPlainKey(event)) return null;
+  if (/^[?؟？]$/.test(event.key)) return "keys";
+  const inItsPlace =
+    event.code === "Slash" && !event.shiftKey && ANOTHER_SCRIPT.test(event.key);
+  return event.key === "/" || inItsPlace ? "search" : null;
+}
+
+/** What each letter asks for with the chord key held, and with Shift held beside it. */
+const CHORDS: ReadonlyMap<string, MailKey> = new Map([
+  ["n", "compose"],
+  ["r", "answer"],
+]);
+const CHORDS_WITH_SHIFT: ReadonlyMap<string, MailKey> = new Map([
+  ["r", "answerAll"],
+  ["f", "forward"],
+  ["l", "flag"],
+  ["m", "moveTo"],
+  ["j", "junk"],
+]);
+
+/**
+ * What this keystroke asks for, where it is one of the chords mail applications answer to: `Cmd`
+ * on macOS and `Ctrl` on Windows and Linux with a letter, or with Delete or Backspace to throw a
+ * message away. `null` for anything else.
+ *
+ * Archiving is the one chord that differs by more than that key: `Ctrl` and `Cmd` with `A` on
+ * macOS, which is its Mail's own, and `Ctrl` and `Shift` with `A` elsewhere. Neither answers on the
+ * other's system, and `Cmd+A` or `Ctrl+A` goes on selecting everything.
+ */
+export function mailChord(
+  event: Pressed,
+  system: System = systemHere(),
+): MailKey | null {
+  if (letterOf(event) === "a") {
+    const archives =
+      event.ctrlKey &&
+      !event.altKey &&
+      (system === "mac"
+        ? event.metaKey && !event.shiftKey
+        : event.shiftKey && !event.metaKey);
+    return archives ? "archive" : null;
   }
+  if (!holdsTheChordKey(event)) return null;
+  if (event.code === "Backspace" || event.code === "Delete")
+    return event.shiftKey ? null : "throwAway";
+
+  const chords = event.shiftKey ? CHORDS_WITH_SHIFT : CHORDS;
+  return chords.get(letterOf(event) ?? "") ?? null;
 }
 
 /**
  * Whether this keystroke asks for the last message put away back: `Cmd+Z` on macOS and `Ctrl+Z` on
  * Windows and Linux, the key every application on each of them undoes with. Not with Shift, which
- * goes the other way, and not with Option or Alt.
- *
- * The letter the layout writes on the key, where it writes Latin letters, and the key's place only
- * where it writes another script. Z changes places with Y on a German keyboard and with W on a
- * French one, and the system undoes with whichever key says Z there: read by its place, the key
- * would be the one a French keyboard closes the window with. A Russian keyboard has no Z, and the
- * system reads its keys by the places they have on an American one, as `opensSettings` does.
+ * goes the other way.
  */
-export function takesBack(event: {
-  key: string;
-  code: string;
-  metaKey: boolean;
-  ctrlKey: boolean;
-  altKey: boolean;
-  shiftKey: boolean;
-}): boolean {
-  if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) {
-    return false;
-  }
-
-  return /^[a-z]$/i.test(event.key)
-    ? event.key.toLowerCase() === "z"
-    : event.code === "KeyZ";
+export function takesBack(event: Pressed): boolean {
+  return isChordOf("z", event);
 }
 
 /**
  * Whether this keystroke asks for the message being read on paper: `Cmd+P` on macOS and `Ctrl+P` on
- * Windows and Linux, the key every application on each of them prints with. Not with Shift, Option
- * or Alt. Read by the letter where the layout writes Latin letters and by the key's place where it
- * does not, as `takesBack` reads Z.
+ * Windows and Linux, the key every application on each of them prints with.
  */
-export function printsTheMessage(event: {
-  key: string;
-  code: string;
-  metaKey: boolean;
-  ctrlKey: boolean;
-  altKey: boolean;
-  shiftKey: boolean;
-}): boolean {
-  if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) {
-    return false;
-  }
-
-  return /^[a-z]$/i.test(event.key)
-    ? event.key.toLowerCase() === "p"
-    : event.code === "KeyP";
+export function printsTheMessage(event: Pressed): boolean {
+  return isChordOf("p", event);
 }
 
 /**
  * Whether this keystroke selects everything there is: `Cmd+A` on macOS and `Ctrl+A` on Windows and
- * Linux, read by the letter where the layout writes Latin letters and by the key's place where it
- * does not, as `takesBack` reads Z.
+ * Linux. `Ctrl` and `Cmd` with it archive on macOS, as `mailChord` says.
  */
-export function selectsEverything(event: {
-  key: string;
-  code: string;
-  metaKey: boolean;
-  ctrlKey: boolean;
-  altKey: boolean;
-  shiftKey: boolean;
-}): boolean {
-  if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) {
-    return false;
-  }
-
-  return /^[a-z]$/i.test(event.key)
-    ? event.key.toLowerCase() === "a"
-    : event.code === "KeyA";
+export function selectsEverything(event: Pressed): boolean {
+  return isChordOf("a", event);
 }
 
 /**

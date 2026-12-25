@@ -10,16 +10,17 @@ import {
 } from "react";
 
 import { listsConversations, questionKey } from "@/entities/mailbox";
-import { listOf, useI18n } from "@/shared/i18n";
+import { useI18n } from "@/shared/i18n";
 import { ListSaysNothing } from "./ListSaysNothing";
-import type { ChosenDto } from "@/shared/ipc/generated/ChosenDto";
+import { NotAnswering } from "./NotAnswering";
 import { ForGood } from "@/shared/ui/ForGood";
-import { addsToTheChoice } from "@/shared/ui/keys";
+import { addsToTheChoice, marksRead } from "@/shared/ui/keys";
 import { useAnyQuestionUp, useForGood } from "@/shared/ui/useForGood";
-import { asChosen, type ChosenAction } from "./chosen";
+import { asChosen } from "./chosen";
 import { filedTogether } from "./filed";
 import { useFolders } from "./useFolders";
 import { useMessageMenu } from "./useMessageMenu";
+import { useNextUnread } from "./useNextUnread";
 import { usePicked, type Click } from "./usePicked";
 import { useRowActions } from "./useRowActions";
 import { useScrollPlace } from "./useScrollPlace";
@@ -32,6 +33,7 @@ import {
   nextAfterLeaving,
   placeOf,
   rowsOnScreen,
+  steppedTo,
   unfoldedFrom,
   whereItCouldBe,
 } from "./places";
@@ -71,6 +73,8 @@ export function MessageList({
   onAnswered,
   onOpen,
   filed = null,
+  flagAsked,
+  onFlagShown,
   onHolds,
   generation = 0,
   onFiled,
@@ -79,6 +83,7 @@ export function MessageList({
   onMarking,
   chosenElsewhere = 0,
   onChoose,
+  asked = null,
   covered = false,
   onRefused,
   filedOut,
@@ -126,6 +131,7 @@ export function MessageList({
     selection,
     picked,
     pickedNow,
+    chosenTimes,
     drop,
     choose,
     answerKey,
@@ -141,15 +147,18 @@ export function MessageList({
     onChoose,
     askForGood: forGood.ask,
   });
-  const { toggleRead, throwAway, move, archive, tryAgain } = useRowActions({
-    windows,
-    tree,
-    onFiled,
-    onMarking,
-    onRefused,
-    onShownRead: followRead,
-    askForGood: forGood.ask,
-  });
+  const { toggleRead, flagRow, throwAway, move, archive, junk, act, tryAgain } =
+    useRowActions({
+      windows,
+      tree,
+      flagAsked,
+      onFiled,
+      onMarking,
+      onRefused,
+      onShownRead: followRead,
+      onShownFlag: onFlagShown,
+      askForGood: forGood.ask,
+    });
 
   // What it holds, said outward whenever it changes and unsaid while it is unknown: a pane that
   // was told "nothing" during a round trip says the wrong thing for as long as the round trip
@@ -624,18 +633,7 @@ export function MessageList({
   // Moving the selection is part of answering, and the selection is what these are built from — so
   // an effect that listed them would clear its own timer the moment it moved anything, and the row
   // it was seeing out would stay in the list for ever.
-  const parts = useRef({
-    positionsOf,
-    total,
-    moveTo,
-    showGone,
-    showBack,
-    letGo,
-    rowAt,
-    standOn,
-    walkTo,
-  });
-  parts.current = {
+  const partsNow = {
     positionsOf,
     total,
     moveTo,
@@ -646,6 +644,8 @@ export function MessageList({
     standOn,
     walkTo,
   };
+  const parts = useRef(partsNow);
+  parts.current = partsNow;
   /** Whether the place a press moved the list to is to be scrolled to once its rows have gone. */
   const following = useRef(false);
 
@@ -804,6 +804,33 @@ export function MessageList({
     virtualizer.scrollToIndex(placeOf(active, unfolded));
   }, [active, total, virtualizer, unfolded]);
 
+  /**
+   * Where the next unread message is looked for from: the message being read, on its row or inside
+   * its conversation, with the row it was last seen at while the pages are read again; the list's
+   * place while several are selected; and what is on the screen where neither is, from the top of it
+   * going down and from the bottom going up, as the arrows start.
+   */
+  const stoodAt = (up: boolean) => {
+    if (total === 0) return null;
+    const { first, last } = onScreen.current();
+    const read = announced.current;
+    const seen =
+      seenAt.current === null ? null : { index: seenAt.current, at: inside };
+    const at = read === null ? null : (whereIs(read, inside !== null) ?? seen);
+    return {
+      row: at?.index ?? active ?? (up ? last : first),
+      reading: at === null ? null : read,
+      inside: at !== null && at.at !== null,
+    };
+  };
+  const goToUnread = useNextUnread({
+    windows,
+    asked,
+    chosenTimes,
+    stoodAt,
+    goTo,
+  });
+
   /** Where the message being read is drawn: the list's place, unless the place walks apart from it. */
   const readAt = useCallback(
     (place: number) =>
@@ -864,8 +891,8 @@ export function MessageList({
       if (active === null) {
         const start = firstChoice(event.key, onScreen.current(), total);
         if (start !== undefined) moveTo(start);
-        if (start !== undefined || ACTS_ON_THE_CHOSEN.includes(event.key))
-          event.preventDefault();
+        const acts = marksRead(event) || ACTS_ON_THE_CHOSEN.includes(event.key);
+        if (start !== undefined || acts) event.preventDefault();
         return;
       }
 
@@ -874,8 +901,10 @@ export function MessageList({
       // Marking read, without the mouse. The dot on the row does it and is now out of the tab
       // order, so without a key it would be a thing only a mouse can do — and the state it sets
       // is the one a person changes most often after opening a message.
-      if (event.key === "u" || event.key === "U") {
+      if (marksRead(event)) {
         event.preventDefault();
+        // Held down, it would mark the message read and unread for as long as it is held.
+        if (event.repeat) return;
 
         // The message being read, and never another one a row standing for it happens to show.
         const chosen = inside === null ? rowAt(readAt(active)) : under[inside];
@@ -894,31 +923,14 @@ export function MessageList({
         return;
       }
 
-      // Down walks into an open conversation and out of its far end, so a pass down the list reads
-      // every message rather than every newest one. Up comes back the same way, and coming up onto
-      // a row that is open lands on its last message instead of stepping over the whole of it.
-      if (event.key === "ArrowDown") {
+      const step = steppedTo(
+        event.key,
+        { index: active, at: inside },
+        (index) => messagesUnder(index).length,
+      );
+      if (step !== undefined) {
         event.preventDefault();
-        if (inside === null) {
-          if (under.length > 0) goTo(active, 0);
-          else moveTo(active + 1);
-        } else if (inside + 1 < under.length) {
-          goTo(active, inside + 1);
-        } else {
-          moveTo(active + 1);
-        }
-        return;
-      }
-
-      if (event.key === "ArrowUp") {
-        event.preventDefault();
-        if (inside !== null) {
-          goTo(active, inside === 0 ? null : inside - 1);
-          return;
-        }
-        const above = active > 0 ? messagesUnder(active - 1) : [];
-        if (above.length > 0) goTo(active - 1, above.length - 1);
-        else moveTo(active - 1);
+        goTo(step.index, step.at);
         return;
       }
 
@@ -977,40 +989,35 @@ export function MessageList({
 
   const dates = useMemo(() => rowDates(language), [language]);
 
-  // The message being read, as its row shows it, for the menu bar's Message menu, which does to it
-  // what its row's menu and the keys do; nothing while several are selected, which it acts on.
-  // Found by name while the list's place walks away from it, which the reader goes on showing.
-  const readingAt = walking.current
-    ? reading === null
-      ? null
-      : positionOf(reading)
-    : active;
-  // Nothing for a message inside an open conversation, which the list cannot play out: the keys
-  // leave it alone there too.
-  const readingRow =
-    readingAt === null || (inside !== null && !walking.current)
-      ? undefined
-      : rowAt(readingAt);
+  // The message being read, as its row shows it, or its line inside an open conversation where no
+  // row does. Found by name: the reader goes on showing it while the list's place walks away.
+  const readingAt = reading === null ? null : positionOf(reading);
+  const readingRow = readingAt === null ? undefined : rowAt(readingAt);
+  const shownAs = useMemo(
+    () =>
+      readingRow ??
+      [...opened.values()].flat().find((one) => one.messageId === reading),
+    [readingRow, opened, reading],
+  );
+  useLayoutEffect(() => {
+    if (shownAs === undefined) return;
+    onFlagShown?.([shownAs.messageId], shownAs.flagged);
+  }, [onFlagShown, shownAs]);
   useMessageMenu({
     choice,
     reading:
-      choice === null &&
-      readingRow?.folderId != null &&
-      readingRow.messageId === reading
-        ? { ...readingRow, folderId: readingRow.folderId }
+      choice === null && shownAs?.folderId != null
+        ? { ...shownAs, folderId: shownAs.folderId }
         : null,
+    onItsRow:
+      readingRow !== undefined && (inside === null || walking.current),
     tree,
     // Nothing behind a question about throwing away for good, the reader's included: an item
     // chosen past it would act on the mail the question is about.
     covered: covered || questionUp,
-    onReading: (action: ChosenAction, { messageId, folderId }: ChosenDto) => {
-      if (action.what === "archive") archive(messageId, folderId);
-      else if (action.what === "moveTo")
-        move(messageId, folderId, action.folderId);
-      else if (action.what === "markRead")
-        toggleRead(messageId, folderId, action.read ?? true);
-      else void throwAway(messageId, folderId);
-    },
+    holdsMail: total > 0,
+    onReading: act,
+    onUnread: goToUnread,
   });
 
   /**
@@ -1054,18 +1061,7 @@ export function MessageList({
         onAnswer={forGood.onAnswer}
         onClosed={forGood.onClosed}
       />
-      {/* An account whose mail could not be read is named rather than left out. A list quietly
-          short of an account is a list a person trusts and should not. */}
-      {notAnswering.length > 0 && (
-        <p
-          role="status"
-          className="border-b px-3 py-2 text-xs leading-snug text-muted-foreground"
-        >
-          {t("list.accountNotAnswering", {
-            accounts: listOf(language, notAnswering),
-          })}
-        </p>
-      )}
+      <NotAnswering accounts={notAnswering} />
       <div
         ref={viewport}
         id={LIST_ID}
@@ -1149,7 +1145,9 @@ export function MessageList({
                 density={density}
                 dates={dates}
                 onToggleRead={toggleRead}
+                onFlag={flagRow}
                 onArchive={archive}
+                onJunk={junk}
                 onMove={move}
                 onThrowAway={throwAway}
                 words={words}

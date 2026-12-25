@@ -165,6 +165,21 @@ describe("Chooser", () => {
     expect(windowSaw).toEqual([]);
   });
 
+  it("keeps a key that writes nothing yet from the window, which would go by its place", async () => {
+    // One that waits for the next key, as several keyboards of other scripts have in C's place.
+    const { chose, trigger } = show();
+    trigger.focus();
+
+    fireEvent.keyDown(trigger, { key: "Dead", code: "KeyC" });
+    fireEvent.keyDown(trigger, { key: "Dead", code: "Slash" });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    const list = await screen.findByRole("listbox");
+    fireEvent.keyDown(list, { key: "Dead", code: "KeyC" });
+
+    expect(windowSaw).toEqual(["Enter"]);
+    expect(chose).not.toHaveBeenCalled();
+  });
+
   it("lets a letter held with a system key through, because that one is the window's", () => {
     // `Cmd+,` opens the settings on every system, and `Cmd+C` copies. Neither is typing.
     const { trigger } = show();

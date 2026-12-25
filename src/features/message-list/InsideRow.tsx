@@ -1,6 +1,7 @@
 import type { DensityDto } from "@/shared/ipc/generated/DensityDto";
 import type { ListRowDto } from "@/shared/ipc/generated/ListRowDto";
 
+import { FlagMark } from "./FlagMark";
 import { insideId, ROW_HEIGHT } from "./rows";
 import type { RowWords } from "./rowWords";
 import type { Click } from "./usePicked";
@@ -18,7 +19,7 @@ export function InsideRow({
   chosen,
   density,
   dates,
-  words: { noSubject, unknownSender },
+  words: { noSubject, unknownSender, flagged },
   onSelect,
 }: {
   /** The row it hangs under, and its place under it. */
@@ -58,10 +59,13 @@ export function InsideRow({
     >
       <span
         dir="auto"
-        className="w-40 shrink-0 truncate text-xs text-muted-foreground"
+        // The flag stands at the end of this column, as it does on the row above.
+        className={`${message.flagged ? "w-34" : "w-40"} shrink-0 truncate text-xs text-muted-foreground`}
       >
         {message.sender ?? unknownSender}
       </span>
+      {/* Its own flag, whichever message of the conversation marks the row above. */}
+      {message.flagged && <FlagMark said={flagged} />}
       <span
         dir="auto"
         className={`flex-1 truncate text-xs ${message.unread ? "font-semibold" : "text-muted-foreground"}`}

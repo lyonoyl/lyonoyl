@@ -7,11 +7,11 @@ import type { FolderIdDto } from "./generated/FolderIdDto";
  * What a person does to their mail: marking it, filing it, throwing it away, and taking that back.
  *
  * The window reaches these through the client, which passes them on whole. Each has a sibling for
- * several messages chosen together, which the core takes as one press: it looks every one of them
- * up before it writes any down, refuses the whole press where it would refuse one of them, writes
- * the press whole or not at all, and tells the server, and the counts beside the folders, once. A
- * press that files answers with the messages it filed: one already where the press would put it is
- * not among them.
+ * several messages chosen together, or takes several itself, and the core takes them as one press:
+ * it looks every one of them up before it writes any down, refuses the whole press where it would
+ * refuse one of them, writes the press whole or not at all, and tells the server, and the counts
+ * beside the folders, once. A press that files answers with the messages it filed: one already
+ * where the press would put it is not among them.
  */
 
 /**
@@ -36,6 +36,30 @@ export function markMessagesRead(
   read: boolean,
 ): Promise<number> {
   return invoke<number>("mark_messages_read", { chosen, read });
+}
+
+/**
+ * Flags the messages named, or takes their flags off, each alone whatever conversation it is in.
+ *
+ * Written down here and told to the server later, as marking read is. It answers with nothing: no
+ * count beside a folder moves with a flag.
+ */
+export function flagMessages(
+  chosen: ChosenDto[],
+  flagged: boolean,
+): Promise<void> {
+  return invoke<void>("flag_messages", { chosen, flagged });
+}
+
+/**
+ * Takes the flag off every message that marks the rows of these conversations, each named by the
+ * message its row shows, and answers with the messages it took it off.
+ *
+ * Which messages those are, is the core's business: a row says that its conversation is flagged,
+ * and not by which message of it.
+ */
+export function unflagConversations(chosen: ChosenDto[]): Promise<ChosenDto[]> {
+  return invoke<ChosenDto[]>("unflag_conversations", { chosen });
 }
 
 /**
@@ -76,6 +100,18 @@ export function archiveMessage(
 /** The same for several messages, each filed where its own account keeps finished mail. */
 export function archiveMessages(chosen: ChosenDto[]): Promise<ChosenDto[]> {
   return invoke<ChosenDto[]>("archive_messages", { chosen });
+}
+
+/**
+ * Moves messages to junk, each into the folder its own account's server marks for it, or out of
+ * junk, each into its account's inbox, and answers with the ones it moved: not one that is already
+ * what it is called. One message is a press of one.
+ */
+export function junkMessages(
+  chosen: ChosenDto[],
+  junk: boolean,
+): Promise<ChosenDto[]> {
+  return invoke<ChosenDto[]>("junk_messages", { chosen, junk });
 }
 
 /**

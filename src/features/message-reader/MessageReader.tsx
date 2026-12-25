@@ -4,8 +4,11 @@ import {
   Archive,
   ChevronDown,
   Download,
+  Flag,
   FolderInput,
   Forward,
+  Inbox,
+  OctagonAlert,
   Printer,
   Reply,
   ReplyAll,
@@ -33,13 +36,16 @@ import {
   moveMessage,
   getMessage,
   isCommandError,
+  junkMessages,
   printMessage,
   saveMessage,
   writeFromLink,
 } from "@/shared/ipc/client";
 import { ForGood } from "@/shared/ui/ForGood";
+import type { Asked } from "@/shared/ui/keys";
 import { Button } from "@/shared/ui/primitives/button";
 import { useForGood } from "@/shared/ui/useForGood";
+import { useMenuByKey } from "@/shared/ui/useMenuByKey";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -55,6 +61,7 @@ import { MessageBody } from "./MessageBody";
 import { printedHeading } from "./printed";
 import { Recipients } from "./Recipients";
 import { Sender } from "./Sender";
+import type { ChosenDto } from "@/shared/ipc/generated/ChosenDto";
 import type { CommandError } from "@/shared/ipc/generated/CommandError";
 import type { FolderDto } from "@/shared/ipc/generated/FolderDto";
 import type { MessageDetailsDto } from "@/shared/ipc/generated/MessageDetailsDto";
@@ -103,13 +110,12 @@ type State =
 export function MessageReader({
   messageId,
   folderId,
+  flagged,
+  asked = null,
   onReply,
-  askedToAnswer = 0,
-  askedToAnswerAll = 0,
   onForward,
   onWrite,
-  askedToForward = 0,
-  askedToThrowAway = 0,
+  onFlag,
   askedToPrint = 0,
   onPrintable,
   onFiled,
@@ -125,6 +131,19 @@ export function MessageReader({
    * them the server happened to name first.
    */
   folderId: FolderIdDto | null;
+  /**
+   * Whether it is flagged, as the list says now, or nothing until the list has said: what the
+   * message says of itself was true when it was opened, and the list hears of every change since.
+   */
+  flagged?: boolean;
+  /**
+   * What the shell heard a key ask of this message: a new one for each press, answered once.
+   *
+   * Handed down rather than called in here, because what it asks for can fail — who an answer goes
+   * to is asked of the core — and the shell has no way to say why nothing opened, where this
+   * reader has.
+   */
+  asked?: Asked | null;
   /**
    * Whether the list beside this holds nothing, and what of: nothing at all, or nothing unread
    * while it shows unread mail alone, when the folder or the search may hold read mail all the
@@ -150,15 +169,6 @@ export function MessageReader({
    */
   onReply?: (to: Answer) => void;
   /**
-   * Bumped by the shell when somebody pressed the key for answering.
-   *
-   * A number rather than a call into here, because who an answer goes to is asked for and can
-   * fail: the shell has no way to say why nothing opened, and this reader already does.
-   */
-  askedToAnswer?: number;
-  /** Bumped by the shell when somebody pressed the key for answering everybody on it. */
-  askedToAnswerAll?: number;
-  /**
    * Told when somebody wants to pass this message on, with everything the composer opens with:
    * the message and the files it carries, which the core already holds for it.
    */
@@ -168,10 +178,11 @@ export function MessageReader({
    * written from the account this one came to.
    */
   onWrite?: (answer: Answer) => void;
-  /** Bumped by the shell when somebody pressed the key for passing a message on. */
-  askedToForward?: number;
-  /** Bumped by the shell when somebody pressed the key for throwing it away. */
-  askedToThrowAway?: number;
+  /**
+   * Told when somebody flags this message, or takes its flag off. The list does it, because a flag
+   * is drawn on its rows, and says back through `flagged` what became of it.
+   */
+  onFlag?: (one: ChosenDto & { flagged: boolean }) => void;
   /** Bumped by the shell when somebody pressed the key for printing, or chose Print in the menu. */
   askedToPrint?: number;
   /**
@@ -188,8 +199,11 @@ export function MessageReader({
   onFiled?: (filed: {
     messageId: string;
     folderId: FolderIdDto;
-    /** `erased` is thrown away for good, from the trash, which nothing brings back. */
-    what: "archived" | "deleted" | "erased" | "moved";
+    /**
+     * `erased` is thrown away for good, from the trash, which nothing brings back, and `unjunked`
+     * is out of junk and into the inbox.
+     */
+    what: "archived" | "deleted" | "erased" | "junked" | "moved" | "unjunked";
   }) => void;
 }) {
   const { t, language, dir } = useI18n();
@@ -225,6 +239,8 @@ export function MessageReader({
   const [elsewhere, setElsewhere] = useState<FolderDto[] | CommandError | null>(
     null,
   );
+  /** The menu of those folders, which its button opens and a key. */
+  const places = useMenuByKey();
 
   useEffect(() => {
     if (messageId === null) {
@@ -237,6 +253,8 @@ export function MessageReader({
     // Forgotten with the message it belonged to: the next one may be in another account, and a
     // menu offering that account's folders would offer somewhere this message cannot go.
     setElsewhere(null);
+    // The menu goes with the message, and the next one's is not open.
+    places.onOpenChange(false);
     // What was saved was saved about the message that was open, and this is a different one.
     setSaving({ status: "idle" });
     setJustDone({ status: "nothing" });
@@ -267,40 +285,16 @@ export function MessageReader({
     };
   }, [messageId]);
 
-  // The key for answering, arriving from the shell. Held in a ref and read by an effect, because
-  // `answer` is declared past the early returns below, and a hook cannot be: every hook this
-  // component has must run on every render, including the ones that show nothing yet.
-  const answerNow = useRef<(everybody: boolean) => void>(() => {});
-  const asked = useRef(askedToAnswer);
+  // What a key asked, arriving from the shell. What does it is held in a ref and read by an
+  // effect, because each is declared past the early returns below, and a hook cannot be: every
+  // hook this component has must run on every render, including the ones that show nothing yet.
+  const doNow = useRef<Partial<Record<Asked["what"], () => void>>>({});
+  const answered = useRef(asked);
   useEffect(() => {
-    if (askedToAnswer === asked.current) return;
-    asked.current = askedToAnswer;
-    answerNow.current(false);
-  }, [askedToAnswer]);
-  const askedAll = useRef(askedToAnswerAll);
-  useEffect(() => {
-    if (askedToAnswerAll === askedAll.current) return;
-    askedAll.current = askedToAnswerAll;
-    answerNow.current(true);
-  }, [askedToAnswerAll]);
-
-  // The key for passing a message on, arriving the same way and for the same reason.
-  const forwardNow = useRef<() => void>(() => {});
-  const askedOn = useRef(askedToForward);
-  useEffect(() => {
-    if (askedToForward === askedOn.current) return;
-    askedOn.current = askedToForward;
-    forwardNow.current();
-  }, [askedToForward]);
-
-  // The key for throwing it away, arriving the same way and for the same reason.
-  const throwAwayNow = useRef<() => void>(() => {});
-  const askedAway = useRef(askedToThrowAway);
-  useEffect(() => {
-    if (askedToThrowAway === askedAway.current) return;
-    askedAway.current = askedToThrowAway;
-    throwAwayNow.current();
-  }, [askedToThrowAway]);
+    if (asked === answered.current) return;
+    answered.current = asked;
+    if (asked !== null) doNow.current[asked.what]?.();
+  }, [asked]);
 
   // The key for printing, and Print in the menu bar, arriving the same way and for the same reason.
   const printNow = useRef<() => void>(() => {});
@@ -331,12 +325,10 @@ export function MessageReader({
     [language],
   );
 
-  // Nothing to answer or pass on until the message is on screen, and then it is that message. A
-  // key pressed while the next one is still on its way is not about the one before it, whose
-  // answer the ref would otherwise still be holding.
-  answerNow.current = () => {};
-  forwardNow.current = () => {};
-  throwAwayNow.current = () => {};
+  // Nothing to do to a message until it is on screen, and then it is that message. A key pressed
+  // while the next one is still on its way is not about the one before it, which the refs would
+  // otherwise still be holding.
+  doNow.current = {};
   printNow.current = () => {};
 
   // Told apart, because they mean the opposite. "Nothing selected" in front of somebody who has
@@ -423,6 +415,23 @@ export function MessageReader({
   )?.folderRole;
   /** In its account's trash, where throwing away is for good. */
   const inTrash = roleHere === "trash";
+  /** In its account's junk, which is where it comes out of it, and whether the account keeps any. */
+  const inJunk = folderId !== null && message.junk.includes(folderId);
+  const keepsJunk = message.junk.length > 0;
+  /**
+   * Whether archiving would file anything: not on an account with nowhere to archive to, nor in the
+   * folder it files into, which on Gmail is All Mail.
+   */
+  const archivable = message.archive !== null && message.archive !== folderId;
+  /** Flagged in the folder it is read in, which is where a flag is put on it or taken off. */
+  const isFlagged =
+    flagged ?? (folderId !== null && message.flaggedIn.includes(folderId));
+
+  function toggleFlag() {
+    if (folderId === null || filing) return;
+    const { messageId } = message;
+    onFlag?.({ messageId, folderId, flagged: !isFlagged });
+  }
 
   function file(destination: FolderIdDto) {
     if (folderId === null || filing) return;
@@ -446,7 +455,7 @@ export function MessageReader({
       });
   }
 
-  function act(what: "archived" | "deleted") {
+  function act(what: "archived" | "deleted" | "junked" | "unjunked") {
     // The buttons keep their place while the message under them changes, and it changes within a
     // frame or two of the first click. Without this the second click of an ordinary double-click
     // files a message nobody has seen.
@@ -462,10 +471,16 @@ export function MessageReader({
           setFiling(false);
           return;
         }
+        const { messageId } = message;
         return (
           what === "archived"
-            ? archiveMessage(message.messageId, placed)
-            : deleteMessage(message.messageId, placed, erasing)
+            ? archiveMessage(messageId, placed)
+            : what === "deleted"
+              ? deleteMessage(messageId, placed, erasing)
+              : junkMessages(
+                  [{ messageId, folderId: placed }],
+                  what === "junked",
+                ).then((moved) => moved.length > 0)
         ).then((filed) => {
           // Nothing to play out where it was where the press would put it already.
           if (!filed) {
@@ -473,7 +488,7 @@ export function MessageReader({
             return;
           }
           onFiled?.({
-            messageId: message.messageId,
+            messageId,
             folderId: placed,
             what: erasing ? "erased" : what,
           });
@@ -488,6 +503,11 @@ export function MessageReader({
             : { code: "internal", message: "", path: null },
         });
       });
+  }
+
+  /** To junk, or out of it: what the button says and the key asks, where the account keeps any. */
+  function moveJunk() {
+    if (keepsJunk) act(inJunk ? "unjunked" : "junked");
   }
 
   /** Opens the new message a mail link followed in this one asks for. */
@@ -528,8 +548,6 @@ export function MessageReader({
       })
       .finally(() => setAnswering(false));
   }
-
-  answerNow.current = answer;
 
   /**
    * Opens this message to be passed on: as its text with the files it carries, or `whole`, as one
@@ -573,8 +591,20 @@ export function MessageReader({
       });
   }
 
-  forwardNow.current = () => forward(false);
-  throwAwayNow.current = () => act("deleted");
+  doNow.current = {
+    answer: () => answer(false),
+    answerAll: () => answer(true),
+    forward: () => forward(false),
+    throwAway: () => act("deleted"),
+    archive: () => archivable && act("archived"),
+    moveTo: () => {
+      if (folderId === null || filing) return;
+      findSomewhereToPutIt();
+      places.openByKey();
+    },
+    flag: toggleFlag,
+    junk: moveJunk,
+  };
 
   /**
    * Opens the system's dialog for printing this message: the body the frame draws, under the lines
@@ -735,13 +765,7 @@ export function MessageReader({
                       variant="ghost"
                       size="icon-sm"
                       aria-label={t("reading.archive")}
-                      // Greyed where archiving would file nothing: on an account with nowhere to
-                      // archive to, and in the folder it files into, which on Gmail is All Mail.
-                      disabled={
-                        filing ||
-                        message.archive === null ||
-                        message.archive === folderId
-                      }
+                      disabled={filing || !archivable}
                       onClick={() => act("archived")}
                     >
                       <Archive />
@@ -753,7 +777,11 @@ export function MessageReader({
                 {/* Only where there is somewhere to put it. A menu whose every entry is refused
                     is a promise the interface cannot keep. */}
                 <DropdownMenu
-                  onOpenChange={(open) => open && findSomewhereToPutIt()}
+                  open={places.open}
+                  onOpenChange={(open) => {
+                    places.onOpenChange(open);
+                    if (open) findSomewhereToPutIt();
+                  }}
                 >
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -773,6 +801,7 @@ export function MessageReader({
 
                   <DropdownMenuContent
                     align="end"
+                    onCloseAutoFocus={places.onCloseAutoFocus}
                     // As wide as its longest line rather than as the button, at whose width a
                     // folder's name has no room.
                     className="w-auto max-w-(--radix-dropdown-menu-content-available-width)"
@@ -804,6 +833,25 @@ export function MessageReader({
                       variant="ghost"
                       size="icon-sm"
                       aria-label={
+                        inJunk ? t("reading.notJunk") : t("reading.junk")
+                      }
+                      disabled={filing || !keepsJunk}
+                      onClick={moveJunk}
+                    >
+                      {inJunk ? <Inbox /> : <OctagonAlert />}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {inJunk ? t("reading.notJunk") : t("reading.junk")}
+                  </TooltipContent>
+                </Tooltip>
+
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={
                         inTrash
                           ? t("reading.deleteForGood")
                           : t("reading.delete")
@@ -816,6 +864,30 @@ export function MessageReader({
                   </TooltipTrigger>
                   <TooltipContent>
                     {inTrash ? t("reading.deleteForGood") : t("reading.delete")}
+                  </TooltipContent>
+                </Tooltip>
+
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={
+                        isFlagged ? t("reading.unflag") : t("reading.flag")
+                      }
+                      disabled={filing}
+                      onClick={toggleFlag}
+                    >
+                      {/* Filled and red while it is flagged, as the flag on its row is. */}
+                      <Flag
+                        className={
+                          isFlagged ? "fill-current text-flag" : undefined
+                        }
+                      />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {isFlagged ? t("reading.unflag") : t("reading.flag")}
                   </TooltipContent>
                 </Tooltip>
                 <ForGood

@@ -3,6 +3,7 @@ import type { BeingReadDto } from "./generated/BeingReadDto";
 import type { AttachingDto } from "./generated/AttachingDto";
 import type { ReopenedDraftDto } from "./generated/ReopenedDraftDto";
 import type { NewMailNoticeDto } from "./generated/NewMailNoticeDto";
+import type { NextUnreadDto } from "./generated/NextUnreadDto";
 import type { NoticeShowsDto } from "./generated/NoticeShowsDto";
 import type { ShowPicturesDto } from "./generated/ShowPicturesDto";
 import type { LookForUpdatesDto } from "./generated/LookForUpdatesDto";
@@ -49,6 +50,7 @@ import type { ForwardDto } from "./generated/ForwardDto";
 import type { DraftDto } from "./generated/DraftDto";
 import type { KeptDraftDto } from "./generated/KeptDraftDto";
 import type { SentHereDto } from "./generated/SentHereDto";
+import type { StoodAtDto } from "./generated/StoodAtDto";
 import type { SuggestedRecipientDto } from "./generated/SuggestedRecipientDto";
 import type { OutgoingDto } from "./generated/OutgoingDto";
 import type { SavedMessageDto } from "@/shared/ipc/generated/SavedMessageDto";
@@ -382,6 +384,22 @@ export function getViewMembers(request: {
   keeping: string | null;
 }): Promise<MemberDto[]> {
   return invoke<MemberDto[]>("get_view_members", request);
+}
+
+/**
+ * The first unread message of a view past where somebody stands, down the view or `up` it, or
+ * nothing where there is none that way: past any row the window holds, and inside conversations it
+ * has closed.
+ */
+export function getNextUnread(request: {
+  scope: ViewScopeDto;
+  unreadOnly: boolean;
+  /** The message read last, as `getViewWindow` keeps it. */
+  keeping: string | null;
+  from: StoodAtDto;
+  up: boolean;
+}): Promise<NextUnreadDto | null> {
+  return invoke<NextUnreadDto | null>("get_next_unread", request);
 }
 
 /**

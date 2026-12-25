@@ -13,8 +13,18 @@ import type { FolderIdDto } from "@/shared/ipc/generated/FolderIdDto";
 export interface Filed {
   messageId: string;
   folderId: FolderIdDto;
-  /** `erased` is thrown away for good, which nothing brings back. */
-  what: "archived" | "deleted" | "erased" | "moved" | "read";
+  /**
+   * `erased` is thrown away for good, which nothing brings back, and `unjunked` is out of junk and
+   * into the inbox.
+   */
+  what:
+    | "archived"
+    | "deleted"
+    | "erased"
+    | "junked"
+    | "moved"
+    | "read"
+    | "unjunked";
   /**
    * The others the same press filed, when several messages were chosen: each with the folder it
    * was filed from. None when one message was, which is most of the time.

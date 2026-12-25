@@ -1,7 +1,7 @@
 import { useRef, type KeyboardEvent } from "react";
 import { Select as SelectPrimitive } from "radix-ui";
 
-import { isPlainKey } from "@/shared/ui/keys";
+import { isPlainKey, mailLetter, windowSign } from "@/shared/ui/keys";
 import {
   Select,
   SelectItem,
@@ -87,8 +87,12 @@ export function Chooser<T extends string | null>({
    * the answer, as it always has; the open list moves there and waits for Enter.
    */
   const typeAhead = (event: KeyboardEvent<HTMLElement>, open: boolean) => {
-    if (event.key.length !== 1 || !isPlainKey(event) || event.nativeEvent.isComposing) return;
-    event.stopPropagation();
+    if (!isPlainKey(event) || event.nativeEvent.isComposing) return;
+    // A key that writes nothing yet finds no entry, but the window would read it by its place.
+    const written = event.key.length === 1;
+    const windowReads = mailLetter(event) !== null || windowSign(event) !== null;
+    if (written || windowReads) event.stopPropagation();
+    if (!written) return;
     const now = Date.now();
     const fresh = now - search.current.at > SEARCH_PAUSE_MS;
     // A space opens the list or picks the entry in focus, as it always has, unless it comes inside

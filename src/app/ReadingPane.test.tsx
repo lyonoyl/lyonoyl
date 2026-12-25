@@ -42,7 +42,9 @@ const DETAILS: MessageDetailsDto = {
   named: null,
   chain: [],
   placements: [{ folderId: "1", folderName: "INBOX", folderRole: "inbox" }],
+  flaggedIn: [],
   archive: null,
+  junk: [],
 };
 
 /** Print chosen in the menu bar, as the core tells the window. */
@@ -94,13 +96,11 @@ function pane({
         sentFrom={null}
         opened={opened}
         filed={null}
-        answerAsked={0}
-        answerAllAsked={0}
+        asked={null}
         onReply={vi.fn()}
-        forwardAsked={0}
-        throwAwayAsked={0}
         onForward={vi.fn()}
         onWrite={vi.fn()}
+        onFlag={vi.fn()}
         onFiled={vi.fn()}
         nothingToChoose={false}
         showPictures="whenAsked"

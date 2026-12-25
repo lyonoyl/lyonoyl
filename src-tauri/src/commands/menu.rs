@@ -15,8 +15,9 @@ use crate::commands::error::{CommandError, ErrorCode};
 use crate::infrastructure::menu_bar::{MenuWords, MessageOffered, Place};
 
 pub use crate::infrastructure::menu_bar::{
-    ABOUT, ARCHIVE, DELETE_FOR_GOOD, MARK_READ, MARK_UNREAD, MOVE_INTO, MOVE_TO_TRASH, ONLY_UNREAD,
-    PRINT, SETTINGS, UNDO,
+    ABOUT, ARCHIVE, DELETE_FOR_GOOD, FLAG, MARK_READ, MARK_UNREAD, MOVE_INTO, MOVE_TO_JUNK,
+    MOVE_TO_TRASH, NEXT_UNREAD, NOT_JUNK, ONLY_UNREAD, PREVIOUS_UNREAD, PRINT, SETTINGS, UNDO,
+    UNFLAG,
 };
 
 /// The event the window hears when the settings item is chosen.
@@ -46,10 +47,16 @@ pub const ONLY_UNREAD_ASKED: &str = "only-unread:asked";
 pub enum MessageAskedDto {
     Archive,
     MoveTo { folder: String },
+    MoveToJunk,
+    NotJunk,
     MoveToTrash,
     DeleteForGood,
     MarkRead,
     MarkUnread,
+    Flag,
+    Unflag,
+    NextUnread,
+    PreviousUnread,
 }
 
 /// What an item of the Message menu asks for, or nothing for an item of another menu.
@@ -68,10 +75,16 @@ pub fn message_asked(id: &str) -> Option<MessageAskedDto> {
 
     match id {
         ARCHIVE => Some(MessageAskedDto::Archive),
+        MOVE_TO_JUNK => Some(MessageAskedDto::MoveToJunk),
+        NOT_JUNK => Some(MessageAskedDto::NotJunk),
         MOVE_TO_TRASH => Some(MessageAskedDto::MoveToTrash),
         DELETE_FOR_GOOD => Some(MessageAskedDto::DeleteForGood),
         MARK_READ => Some(MessageAskedDto::MarkRead),
         MARK_UNREAD => Some(MessageAskedDto::MarkUnread),
+        FLAG => Some(MessageAskedDto::Flag),
+        UNFLAG => Some(MessageAskedDto::Unflag),
+        NEXT_UNREAD => Some(MessageAskedDto::NextUnread),
+        PREVIOUS_UNREAD => Some(MessageAskedDto::PreviousUnread),
         _ => None,
     }
 }
@@ -116,10 +129,16 @@ pub struct MenuWordsDto {
     pub message: String,
     pub archive: String,
     pub move_to: String,
+    pub move_to_junk: String,
+    pub not_junk: String,
     pub move_to_trash: String,
     pub delete_for_good: String,
     pub mark_read: String,
     pub mark_unread: String,
+    pub flag: String,
+    pub unflag: String,
+    pub next_unread: String,
+    pub previous_unread: String,
 }
 
 /// Hands over the words of the menu bar, which is made again in them.
@@ -184,10 +203,16 @@ fn checked(words: MenuWordsDto) -> Result<MenuWords, CommandError> {
         message: word(&words.message)?,
         archive: word(&words.archive)?,
         move_to: word(&words.move_to)?,
+        move_to_junk: word(&words.move_to_junk)?,
+        not_junk: word(&words.not_junk)?,
         move_to_trash: word(&words.move_to_trash)?,
         delete_for_good: word(&words.delete_for_good)?,
         mark_read: word(&words.mark_read)?,
         mark_unread: word(&words.mark_unread)?,
+        flag: word(&words.flag)?,
+        unflag: word(&words.unflag)?,
+        next_unread: word(&words.next_unread)?,
+        previous_unread: word(&words.previous_unread)?,
     })
 }
 
@@ -198,10 +223,16 @@ fn checked(words: MenuWordsDto) -> Result<MenuWords, CommandError> {
 #[ts(export, export_to = "../../src/shared/ipc/generated/")]
 pub struct MessageOfferedDto {
     pub archive: bool,
+    pub move_to_junk: bool,
+    pub not_junk: bool,
     pub move_to_trash: bool,
     pub delete_for_good: bool,
     pub mark_read: bool,
     pub mark_unread: bool,
+    pub flag: bool,
+    pub unflag: bool,
+    pub next_unread: bool,
+    pub previous_unread: bool,
     /// In the order the window lists them, each named as it names it; none greys Move To out.
     pub places: Vec<PlaceDto>,
 }
@@ -220,6 +251,24 @@ const AT_MOST_PLACES: usize = 10_000;
 
 /// The longest folder name Move To shows: the name is the server's, and longer than a menu word.
 const AT_MOST_IN_A_NAME: usize = 255;
+
+/// What the window said of each item, as the menu bar holds it.
+fn as_offered(offered: MessageOfferedDto) -> Result<MessageOffered, CommandError> {
+    Ok(MessageOffered {
+        archive: offered.archive,
+        move_to_junk: offered.move_to_junk,
+        not_junk: offered.not_junk,
+        move_to_trash: offered.move_to_trash,
+        delete_for_good: offered.delete_for_good,
+        mark_read: offered.mark_read,
+        mark_unread: offered.mark_unread,
+        flag: offered.flag,
+        unflag: offered.unflag,
+        next_unread: offered.next_unread,
+        previous_unread: offered.previous_unread,
+        places: placed(offered.places)?,
+    })
+}
 
 /// The folders Move To lists, checked rather than trusted.
 ///
@@ -268,14 +317,7 @@ pub async fn set_menu_message_offered(
     app: AppHandle,
     offered: MessageOfferedDto,
 ) -> Result<(), CommandError> {
-    let offered = MessageOffered {
-        archive: offered.archive,
-        move_to_trash: offered.move_to_trash,
-        delete_for_good: offered.delete_for_good,
-        mark_read: offered.mark_read,
-        mark_unread: offered.mark_unread,
-        places: placed(offered.places)?,
-    };
+    let offered = as_offered(offered)?;
 
     #[cfg(target_os = "macos")]
     {
@@ -429,10 +471,16 @@ mod tests {
             message: "Message".into(),
             archive: "Archive".into(),
             move_to: "Move to".into(),
+            move_to_junk: "Move to Junk".into(),
+            not_junk: "Not Junk".into(),
             move_to_trash: "Move to Trash".into(),
             delete_for_good: "Delete for Good…".into(),
             mark_read: "Mark as Read".into(),
             mark_unread: "Mark as Unread".into(),
+            flag: "Flag".into(),
+            unflag: "Unflag".into(),
+            next_unread: "Next Unread Message".into(),
+            previous_unread: "Previous Unread Message".into(),
             only_unread: "Only Unread Messages".into(),
         }
     }
@@ -473,10 +521,16 @@ mod tests {
                 message: "Message".into(),
                 archive: "Archive".into(),
                 move_to: "Move to".into(),
+                move_to_junk: "Move to Junk".into(),
+                not_junk: "Not Junk".into(),
                 move_to_trash: "Move to Trash".into(),
                 delete_for_good: "Delete for Good…".into(),
                 mark_read: "Mark as Read".into(),
                 mark_unread: "Mark as Unread".into(),
+                flag: "Flag".into(),
+                unflag: "Unflag".into(),
+                next_unread: "Next Unread Message".into(),
+                previous_unread: "Previous Unread Message".into(),
                 only_unread: "Only Unread Messages".into(),
             }
         );
@@ -498,8 +552,132 @@ mod tests {
             message_asked(MARK_UNREAD),
             Some(MessageAskedDto::MarkUnread)
         );
+        assert_eq!(
+            message_asked(MOVE_TO_JUNK),
+            Some(MessageAskedDto::MoveToJunk)
+        );
+        assert_eq!(message_asked(NOT_JUNK), Some(MessageAskedDto::NotJunk));
+        assert_eq!(message_asked(FLAG), Some(MessageAskedDto::Flag));
+        assert_eq!(message_asked(UNFLAG), Some(MessageAskedDto::Unflag));
+        assert_eq!(
+            message_asked(NEXT_UNREAD),
+            Some(MessageAskedDto::NextUnread)
+        );
+        assert_eq!(
+            message_asked(PREVIOUS_UNREAD),
+            Some(MessageAskedDto::PreviousUnread)
+        );
         for other in [UNDO, PRINT, SETTINGS, "", "message-move-to"] {
             assert_eq!(message_asked(other), None, "{other:?}");
+        }
+    }
+
+    #[test]
+    fn what_the_window_offers_reaches_the_item_it_was_said_of_and_no_other() {
+        let nothing = || MessageOfferedDto {
+            archive: false,
+            move_to_junk: false,
+            not_junk: false,
+            move_to_trash: false,
+            delete_for_good: false,
+            mark_read: false,
+            mark_unread: false,
+            flag: false,
+            unflag: false,
+            next_unread: false,
+            previous_unread: false,
+            places: Vec::new(),
+        };
+        let one_at_a_time = [
+            (
+                ARCHIVE,
+                MessageOfferedDto {
+                    archive: true,
+                    ..nothing()
+                },
+            ),
+            (
+                MOVE_TO_JUNK,
+                MessageOfferedDto {
+                    move_to_junk: true,
+                    ..nothing()
+                },
+            ),
+            (
+                NOT_JUNK,
+                MessageOfferedDto {
+                    not_junk: true,
+                    ..nothing()
+                },
+            ),
+            (
+                MOVE_TO_TRASH,
+                MessageOfferedDto {
+                    move_to_trash: true,
+                    ..nothing()
+                },
+            ),
+            (
+                DELETE_FOR_GOOD,
+                MessageOfferedDto {
+                    delete_for_good: true,
+                    ..nothing()
+                },
+            ),
+            (
+                MARK_READ,
+                MessageOfferedDto {
+                    mark_read: true,
+                    ..nothing()
+                },
+            ),
+            (
+                MARK_UNREAD,
+                MessageOfferedDto {
+                    mark_unread: true,
+                    ..nothing()
+                },
+            ),
+            (
+                FLAG,
+                MessageOfferedDto {
+                    flag: true,
+                    ..nothing()
+                },
+            ),
+            (
+                UNFLAG,
+                MessageOfferedDto {
+                    unflag: true,
+                    ..nothing()
+                },
+            ),
+            (
+                NEXT_UNREAD,
+                MessageOfferedDto {
+                    next_unread: true,
+                    ..nothing()
+                },
+            ),
+            (
+                PREVIOUS_UNREAD,
+                MessageOfferedDto {
+                    previous_unread: true,
+                    ..nothing()
+                },
+            ),
+        ];
+        let every_item = one_at_a_time.each_ref().map(|(item, _)| *item);
+
+        for (said_of, offered) in one_at_a_time {
+            let offered = as_offered(offered).expect("an offer the menu can hold");
+            for item in every_item {
+                assert_eq!(
+                    offered.of(item),
+                    Some(item == said_of),
+                    "{item} once {said_of} is offered"
+                );
+            }
         }
     }
 
@@ -533,19 +711,31 @@ mod tests {
                 MessageAskedDto::MoveTo {
                     folder: "14".into(),
                 },
+                MessageAskedDto::MoveToJunk,
+                MessageAskedDto::NotJunk,
                 MessageAskedDto::MoveToTrash,
                 MessageAskedDto::DeleteForGood,
                 MessageAskedDto::MarkRead,
                 MessageAskedDto::MarkUnread,
+                MessageAskedDto::Flag,
+                MessageAskedDto::Unflag,
+                MessageAskedDto::NextUnread,
+                MessageAskedDto::PreviousUnread,
             ])
             .expect("written"),
             serde_json::json!([
                 { "item": "archive" },
                 { "item": "moveTo", "folder": "14" },
+                { "item": "moveToJunk" },
+                { "item": "notJunk" },
                 { "item": "moveToTrash" },
                 { "item": "deleteForGood" },
                 { "item": "markRead" },
                 { "item": "markUnread" },
+                { "item": "flag" },
+                { "item": "unflag" },
+                { "item": "nextUnread" },
+                { "item": "previousUnread" },
             ])
         );
     }
@@ -646,6 +836,10 @@ mod tests {
             },
             MenuWordsDto {
                 mark_unread: "Mark as\nUnread".into(),
+                ..every_word()
+            },
+            MenuWordsDto {
+                unflag: String::new(),
                 ..every_word()
             },
         ] {

@@ -9,11 +9,12 @@ import { MessageReader } from "@/features/message-reader/MessageReader";
 import { SentHereReader } from "@/features/message-reader/SentHereReader";
 import { WhatChanged } from "@/features/updates/WhatChanged";
 import { onPrintAsked, setMenuPrintOffered } from "@/shared/ipc/client";
+import type { ChosenDto } from "@/shared/ipc/generated/ChosenDto";
 import type { FolderIdDto } from "@/shared/ipc/generated/FolderIdDto";
 import type { SentHereDto } from "@/shared/ipc/generated/SentHereDto";
 import type { ShowPicturesDto } from "@/shared/ipc/generated/ShowPicturesDto";
 import type { WhatChangedDto } from "@/shared/ipc/generated/WhatChangedDto";
-import { printsTheMessage } from "@/shared/ui/keys";
+import { printsTheMessage, type Asked } from "@/shared/ui/keys";
 
 /**
  * The place a message is read in, and the message leaving it.
@@ -39,13 +40,11 @@ export function ReadingPane({
   sentFrom,
   opened,
   filed,
-  answerAsked,
-  answerAllAsked,
+  asked,
   onReply,
-  forwardAsked,
-  throwAwayAsked,
   onForward,
   onWrite,
+  onFlag,
   onFiled,
   nothingToChoose,
   showPictures,
@@ -58,17 +57,22 @@ export function ReadingPane({
   sentHere: SentHereDto | null;
   /** The account the folder for sent mail being shown belongs to. */
   sentFrom: string | null;
-  opened: { messageId: string; folderId: FolderIdDto | null } | null;
+  opened: {
+    messageId: string;
+    folderId: FolderIdDto | null;
+    /** Whether it is flagged, once the list has said. */
+    flagged?: boolean;
+  } | null;
   /** The last message filed away anywhere in the window: by the reader, or by the list. */
   filed: Filed | null;
-  answerAsked: number;
-  answerAllAsked: number;
+  /** What a key asked of the message being read, or of the several selected, a new one each time. */
+  asked: Asked | null;
   onReply: (answer: Answer) => void;
-  forwardAsked: number;
-  throwAwayAsked: number;
   onForward: (forward: Answer) => void;
   /** Opens the new message a mail link followed in the message being read asks for. */
   onWrite: (answer: Answer) => void;
+  /** Flags the message being read, or takes its flag off. */
+  onFlag: (one: ChosenDto & { flagged: boolean }) => void;
   onFiled: (what: Filed) => void;
   /** Whether the list beside it holds nothing, and what of: nothing at all, or nothing unread. */
   nothingToChoose: false | "nothing" | "nothingUnread";
@@ -92,14 +96,10 @@ export function ReadingPane({
     key: number;
     messageId: string;
     folderId: FolderIdDto | null;
-    /** What it was asked to answer when it left, so a key pressed now is not its. */
-    asked: number;
-    /** What it was asked to pass on when it left, for the same reason. */
-    askedOn: number;
-    /** What it was asked to answer everybody on when it left, for the same reason. */
-    askedAll: number;
-    /** What it was asked to throw away when it left, for the same reason. */
-    askedAway: number;
+    /** Whether it was flagged when it left, so it leaves as it was drawn. */
+    flagged?: boolean;
+    /** What a key had asked of it when it left, so a key pressed now is not its. */
+    asked: Asked | null;
     /** What it was asked to print when it left, for the same reason. */
     askedPrint: number;
   } | null>(null);
@@ -125,10 +125,8 @@ export function ReadingPane({
       key: key.current,
       messageId: opened.messageId,
       folderId: opened.folderId,
-      asked: answerAsked,
-      askedOn: forwardAsked,
-      askedAll: answerAllAsked,
-      askedAway: throwAwayAsked,
+      flagged: opened.flagged,
+      asked,
       askedPrint: printAsked,
     });
     key.current += 1;
@@ -225,11 +223,9 @@ export function ReadingPane({
                 <MessageReader
                   messageId={leaving.messageId}
                   folderId={leaving.folderId}
+                  flagged={leaving.flagged}
+                  asked={leaving.asked}
                   onReply={() => {}}
-                  askedToAnswer={leaving.asked}
-                  askedToAnswerAll={leaving.askedAll}
-                  askedToForward={leaving.askedOn}
-                  askedToThrowAway={leaving.askedAway}
                   askedToPrint={leaving.askedPrint}
                   onFiled={() => {}}
                   nothingToChoose={false}
@@ -239,7 +235,7 @@ export function ReadingPane({
             ]),
         <div key={key.current} className="flex min-h-0 flex-1 flex-col">
           {choice !== null ? (
-            <ChosenMessages choice={choice} askedToThrowAway={throwAwayAsked} />
+            <ChosenMessages choice={choice} asked={asked} />
           ) : changed !== null && opened === null ? (
             <WhatChanged changed={changed} onClose={onChangesSeen} />
           ) : (
@@ -253,13 +249,12 @@ export function ReadingPane({
                   : (opened?.messageId ?? null)
               }
               folderId={opened?.folderId ?? null}
+              flagged={opened?.flagged}
+              asked={asked}
               onReply={onReply}
-              askedToAnswer={answerAsked}
-              askedToAnswerAll={answerAllAsked}
               onForward={onForward}
               onWrite={onWrite}
-              askedToForward={forwardAsked}
-              askedToThrowAway={throwAwayAsked}
+              onFlag={onFlag}
               askedToPrint={printAsked}
               onPrintable={setPrintable}
               onFiled={onFiled}

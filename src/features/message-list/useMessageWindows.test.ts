@@ -1,18 +1,24 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { ListRowDto } from "@/shared/ipc/generated/ListRowDto";
 import type { ViewWindowDto } from "@/shared/ipc/generated/ViewWindowDto";
-import { useMessageWindows, type FiledOut } from "./useMessageWindows";
+import {
+  useMessageWindows,
+  type FiledOut,
+  type Shown,
+} from "./useMessageWindows";
 
 vi.mock("@/shared/ipc/client", async () => {
   const actual = await vi.importActual<typeof import("@/shared/ipc/client")>(
     "@/shared/ipc/client",
   );
-  return { ...actual, getViewWindow: vi.fn() };
+  return { ...actual, getViewWindow: vi.fn(), getConversation: vi.fn() };
 });
 
-const { getViewWindow } = await import("@/shared/ipc/client");
+const { getViewWindow, getConversation } = await import("@/shared/ipc/client");
 const windowFor = vi.mocked(getViewWindow);
+const conversationFor = vi.mocked(getConversation);
 
 function windowOf(label: string, total: number): ViewWindowDto {
   return {
@@ -28,6 +34,8 @@ function windowOf(label: string, total: number): ViewWindowDto {
         preview: null,
         receivedAt: 1_700_000_000,
         unread: false,
+        flagged: false,
+        othersFlagged: false,
         leaving: false,
         arriving: false,
       },
@@ -40,6 +48,7 @@ function windowOf(label: string, total: number): ViewWindowDto {
 
 beforeEach(() => {
   windowFor.mockReset();
+  conversationFor.mockReset();
 });
 
 describe("useMessageWindows", () => {
@@ -162,6 +171,140 @@ describe("useMessageWindows", () => {
 
     await waitFor(() => expect(result.current.status).toBe("failed"));
     expect(result.current.error?.code).toBe("storageUnavailable");
+  });
+
+  describe("marks shown ahead of the core", () => {
+    const [ROW] = windowOf("Lunch", 2).rows as [ListRowDto];
+
+    /** A list of messages 1 and 2, as the core has them: neither flagged, unless said. */
+    async function list() {
+      const core = { flagged: false };
+      const answer = () => ({
+        ...windowOf("Lunch", 2),
+        rows: [
+          { ...ROW, ...core },
+          { ...ROW, messageId: "2" },
+        ],
+      });
+      windowFor.mockImplementation(async () => answer());
+      const { result, rerender } = renderHook(
+        ({ folderId }) =>
+          useMessageWindows({
+            scope: { kind: "folder", folderId },
+            unreadOnly: false,
+          }),
+        { initialProps: { folderId: "1" } },
+      );
+      await waitFor(() => expect(result.current.status).toBe("ready"));
+      return {
+        core,
+        answer,
+        windows: () => result.current,
+        flagged: () => result.current.rowAt(0)?.flagged,
+        press: (messageId: string, flagged: boolean) => {
+          let shown!: Shown;
+          act(() => {
+            shown = result.current.showMarks([messageId], { flagged });
+          });
+          return shown;
+        },
+        reread: () => act(async () => result.current.reread()),
+        goTo: (folderId: string) => act(async () => rerender({ folderId })),
+      };
+    }
+
+    // Flagged, unflagged and flagged again, each refused in turn: what shows is the last of them
+    // still standing, and what the core said once none is.
+    it.each([
+      { refused: [0, 1, 2], shows: [true, true, false] },
+      { refused: [2, 1, 0], shows: [false, true, false] },
+      { refused: [1, 0, 2], shows: [true, true, false] },
+    ])("go back past presses refused in the order $refused", async (one) => {
+      const { press, flagged } = await list();
+      const presses = [press("1", true), press("1", false), press("1", true)];
+
+      const shown = one.refused.map((at) => {
+        act(() => presses[at]?.refused());
+        return flagged();
+      });
+
+      expect(shown).toEqual(one.shows);
+    });
+
+    it("are laid over an answer on its way as the press was written down, and over none asked for after", async () => {
+      const { answer, press, flagged, reread } = await list();
+      const shown = press("1", true);
+      let arrive: () => void = () => {};
+      windowFor.mockImplementationOnce(
+        () => new Promise((done) => (arrive = () => done(answer()))),
+      );
+
+      await reread();
+      act(() => shown.written());
+      await act(async () => arrive());
+      expect(flagged()).toBe(true);
+
+      // Taken off since on another device, say.
+      await reread();
+      expect(flagged()).toBe(false);
+    });
+
+    it("give way to the core's word on a press refused, whatever it is by then", async () => {
+      const { core, press, flagged, reread } = await list();
+      const shown = press("1", false);
+      core.flagged = true;
+      await reread();
+      expect(flagged()).toBe(false);
+
+      act(() => shown.refused());
+
+      expect(flagged()).toBe(true);
+    });
+
+    it("are laid over nothing in another folder, whose copy of the message is another", async () => {
+      const { press, flagged, goTo } = await list();
+      press("1", true);
+
+      await goTo("2");
+
+      expect(flagged()).toBe(false);
+    });
+
+    it("leave every other row the one it was, and a row put back the one it had been", async () => {
+      // A row is drawn again only when it is another object.
+      const { windows, press } = await list();
+      const before = [windows().rowAt(0), windows().rowAt(1)];
+
+      const shown = press("1", true);
+      const marked = windows().rowAt(0);
+      expect(marked).not.toBe(before[0]);
+      expect(windows().rowAt(1)).toBe(before[1]);
+
+      press("2", true);
+      expect(windows().rowAt(0)).toBe(marked);
+
+      act(() => shown.refused());
+      expect(windows().rowAt(0)).toBe(before[0]);
+    });
+
+    it("are laid over the messages of a conversation too, still on their way or remembered closed", async () => {
+      const lines = () => windows().opened.get("c");
+      let arrive: (rows: ListRowDto[]) => void = () => {};
+      conversationFor.mockReturnValue(new Promise((done) => (arrive = done)));
+      const { windows, press } = await list();
+      const toggle = () => act(() => windows().toggleConversation("c", "1"));
+
+      toggle();
+      press("7", true);
+      await act(async () => arrive([{ ...ROW, messageId: "7" }]));
+      expect(lines()?.[0]?.flagged).toBe(true);
+
+      toggle();
+      press("7", false);
+      toggle();
+      expect(lines()?.[0]?.flagged).toBe(false);
+      expect(conversationFor).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("a press of several", () => {
@@ -609,8 +752,8 @@ describe("useMessageWindows", () => {
         leaving = ["5"];
         act(() => result.current.reread());
 
-        await waitFor(() => expect(result.current.isGone("5")).toBe(true));
-        expect(result.current.total).toBe(249);
+        await waitFor(() => expect(result.current.total).toBe(249));
+        expect(result.current.isGone("5")).toBe(true);
       });
 
       it("takes it out of a list made later, from what the window keeps above the lists", async () => {

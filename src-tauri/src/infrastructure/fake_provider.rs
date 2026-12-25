@@ -472,9 +472,22 @@ impl SeededIndex {
     /// an exception somebody remembers.
     #[cfg(test)]
     pub fn asked_to_mark(&self, message: u64, folder: u64, read: bool) {
-        let (add, remove) = match read {
-            true => (1, 0),
-            false => (0, 1),
+        self.asked_to_set(message, folder, read, 1);
+    }
+
+    /// The same for flagging a message, or taking its flag off.
+    #[cfg(test)]
+    pub fn asked_to_flag(&self, message: u64, folder: u64, flagged: bool) {
+        self.asked_to_set(message, folder, flagged, 4);
+    }
+
+    /// Asked again of the same copy, the later word is folded into the one still waiting, as the
+    /// queue folds it: there is one line for the two.
+    #[cfg(test)]
+    fn asked_to_set(&self, message: u64, folder: u64, on: bool, bit: i64) {
+        let (add, remove) = match on {
+            true => (bit, 0),
+            false => (0, bit),
         };
 
         self.profile
@@ -483,7 +496,10 @@ impl SeededIndex {
             .execute(
                 "INSERT INTO op_log
                      (account_id, message_id, folder_id, kind, flags_add, flags_remove, asked_at)
-                 VALUES ('acc-1', ?1, ?2, 'set_flags', ?3, ?4, 0)",
+                 VALUES ('acc-1', ?1, ?2, 'set_flags', ?3, ?4, 0)
+                 ON CONFLICT DO UPDATE SET
+                     flags_add = (flags_add & ~excluded.flags_remove) | excluded.flags_add,
+                     flags_remove = (flags_remove & ~excluded.flags_add) | excluded.flags_remove",
                 rusqlite::params![message as i64, folder as i64, add, remove],
             )
             .expect("it is written");
@@ -656,7 +672,9 @@ impl SeededIndex {
             .expect("readable")
     }
 
-    /// fixture that writes from there is the gate firing rather than the test running.
+    /// Marks the copies a folder holds of one message read. Here rather than beside the tests of the
+    /// read model, which writes nothing: a fixture that writes from there is the gate firing rather
+    /// than the test running.
     #[cfg(test)]
     pub fn every_copy_read(&self, folder: u64, message: u64) {
         self.pool
@@ -668,6 +686,41 @@ impl SeededIndex {
                 rusqlite::params![folder as i64, message as i64],
             )
             .expect("the copies are marked read");
+    }
+
+    /// Marks every copy the index holds read but those of these messages, the way a pass reads it
+    /// off the server.
+    #[cfg(test)]
+    pub fn only_these_are_unread(&self, unread: &[u64]) {
+        let connection = self.pool.get().expect("connection");
+        connection
+            .execute("UPDATE message_placements SET flags = 1", [])
+            .expect("every copy is marked read");
+        for id in unread {
+            let copies = connection
+                .execute(
+                    "UPDATE message_placements SET flags = 0 WHERE message_id = ?1",
+                    [*id as i64],
+                )
+                .expect("its copies are marked unread");
+            assert!(copies > 0, "the index holds no copy of {id}");
+        }
+    }
+
+    /// Flags the copies a folder holds of one message, the way a pass reads a flag off the server.
+    #[cfg(test)]
+    pub fn flagged_on_the_server(&self, folder: u64, message: u64) {
+        let flagged = self
+            .pool
+            .get()
+            .expect("connection")
+            .execute(
+                "UPDATE message_placements SET flags = flags | 4
+                 WHERE folder_id = ?1 AND message_id = ?2",
+                rusqlite::params![folder as i64, message as i64],
+            )
+            .expect("the copies are flagged");
+        assert!(flagged > 0, "the folder holds no copy to flag");
     }
 
     /// Dates a folder's copies two seconds apart by their numbers: the copy numbered `first` two

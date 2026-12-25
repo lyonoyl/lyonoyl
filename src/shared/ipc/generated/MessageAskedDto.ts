@@ -4,4 +4,4 @@
  * Which item of the Message menu was chosen, in the window's own words for what it does: a folder
  * of Move To with the folder it moves into, as the window named it.
  */
-export type MessageAskedDto = { "item": "archive" } | { "item": "moveTo", folder: string, } | { "item": "moveToTrash" } | { "item": "deleteForGood" } | { "item": "markRead" } | { "item": "markUnread" };
+export type MessageAskedDto = { "item": "archive" } | { "item": "moveTo", folder: string, } | { "item": "moveToJunk" } | { "item": "notJunk" } | { "item": "moveToTrash" } | { "item": "deleteForGood" } | { "item": "markRead" } | { "item": "markUnread" } | { "item": "flag" } | { "item": "unflag" } | { "item": "nextUnread" } | { "item": "previousUnread" };

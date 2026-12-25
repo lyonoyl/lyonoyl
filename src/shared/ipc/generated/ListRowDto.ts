@@ -47,6 +47,15 @@ preview: string | null,
  */
 receivedAt: number, unread: boolean, 
 /**
+ * Whether the message is flagged, in the folder this row stands for.
+ */
+flagged: boolean, 
+/**
+ * Whether another message of the conversation this row stands for is flagged in an inbox. The
+ * row is marked for either; what is done to the message being read is done to it alone.
+ */
+othersFlagged: boolean, 
+/**
  * Whether this message has been told to go somewhere else and the server has not answered yet.
  * The row is shown on its way out rather than removed — it is still counted where it is.
  */

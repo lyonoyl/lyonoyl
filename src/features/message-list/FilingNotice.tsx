@@ -27,8 +27,10 @@ const ONE = {
   archived: "list.archived",
   deleted: "list.deleted",
   erased: "list.erased",
+  junked: "list.junked",
   moved: "list.moved",
   read: "list.markedRead",
+  unjunked: "list.unjunked",
 } as const;
 
 /** What a press of several is said as, counted: in some languages the line for one is singular. */
@@ -36,7 +38,9 @@ const SEVERAL = {
   archived: "list.archivedSeveral",
   deleted: "list.deletedSeveral",
   erased: "list.erasedSeveral",
+  junked: "list.junkedSeveral",
   moved: "list.movedSeveral",
+  unjunked: "list.unjunkedSeveral",
 } as const;
 
 /** Whether the line offers nothing, and so is done with once it is taken out of the tree. */

@@ -6,6 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "@/shared/i18n";
@@ -14,6 +15,7 @@ import type { ForwardDto } from "@/shared/ipc/generated/ForwardDto";
 import type { MailboxTreeDto } from "@/shared/ipc/generated/MailboxTreeDto";
 import type { LinkAsked } from "@/shared/ipc/generated/LinkAsked";
 import type { MessageDetailsDto } from "@/shared/ipc/generated/MessageDetailsDto";
+import type { Asked } from "@/shared/ui/keys";
 import { MessageReader } from "./MessageReader";
 
 vi.mock("@/shared/ipc/client", async () => {
@@ -32,6 +34,7 @@ vi.mock("@/shared/ipc/client", async () => {
     archiveMessage: vi.fn(),
     deleteMessage: vi.fn(),
     moveMessage: vi.fn(),
+    junkMessages: vi.fn(),
     getMailboxTree: vi.fn(),
     undoAction: vi.fn(),
     onMessageLink: vi.fn(),
@@ -51,6 +54,7 @@ const {
   archiveMessage,
   deleteMessage,
   moveMessage,
+  junkMessages,
   getMailboxTree,
   undoAction,
   onMessageLink,
@@ -69,6 +73,7 @@ const forwarding = vi.mocked(forwardMessage);
 const lettingGo = vi.mocked(forgetAttachment);
 const archiving = vi.mocked(archiveMessage);
 const moving = vi.mocked(moveMessage);
+const junking = vi.mocked(junkMessages);
 const tree = vi.mocked(getMailboxTree);
 
 /** The sidebar as the core answers it, read before anything was asked for. */
@@ -99,7 +104,9 @@ const DETAILS: MessageDetailsDto = {
     { folderId: "1", folderName: "INBOX", folderRole: "inbox" },
     { folderId: "7", folderName: "Projects 2026", folderRole: "custom" },
   ],
+  flaggedIn: [],
   archive: "9",
+  junk: ["6"],
 };
 
 /** The value beside the term the header names it by. */
@@ -172,6 +179,8 @@ beforeEach(() => {
     attachments: [],
   });
   forget.mockResolvedValue(undefined);
+  junking.mockReset();
+  junking.mockImplementation(async (chosen) => chosen);
   message.mockReset();
   save.mockReset();
   save.mockResolvedValue({ name: "Quarterly report.eml" });
@@ -188,8 +197,9 @@ beforeEach(() => {
   });
   lettingGo.mockReset();
   lettingGo.mockResolvedValue(undefined);
-  archiving.mockResolvedValue(true);
   // Reset rather than left standing: a call another test made is not one this test caused.
+  archiving.mockReset();
+  archiving.mockResolvedValue(true);
   deleting.mockReset();
   deleting.mockResolvedValue(true);
   moving.mockReset();
@@ -787,7 +797,7 @@ describe("MessageReader", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Archive" }));
 
-    expect(archiving).toHaveBeenCalledWith("42", "1");
+    await waitFor(() => expect(archiving).toHaveBeenCalledWith("42", "1"));
   });
 
   it.each([
@@ -816,7 +826,177 @@ describe("MessageReader", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Archive" }));
 
-    expect(archiving).toHaveBeenCalledWith("42", "1");
+    await waitFor(() => expect(archiving).toHaveBeenCalledWith("42", "1"));
+  });
+
+  describe("the keys that file the message being read", () => {
+    const aWhile = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+    /** The reader beside a list that has the focus, and a way to press a key in the window. */
+    async function reading(
+      details: MessageDetailsDto = DETAILS,
+      folderId: string | null = "1",
+    ) {
+      message.mockImplementation(async (messageId) => ({
+        ...details,
+        messageId,
+        subject: `About ${messageId}`,
+      }));
+      let messageId = "42";
+      let readFrom = folderId;
+      let asked: Asked | null = null;
+      const drawn = () => (
+        <I18nProvider initial="en">
+          <div role="listbox" tabIndex={0} />
+          <MessageReader messageId={messageId} folderId={readFrom} asked={asked} />
+        </I18nProvider>
+      );
+      const view = render(drawn());
+      await screen.findByText("About 42");
+      const list = screen.getByRole("listbox");
+      act(() => list.focus());
+      return {
+        list,
+        press: (what: Asked["what"]) => {
+          asked = { what };
+          view.rerender(drawn());
+        },
+        open: async (another: string) => {
+          messageId = another;
+          view.rerender(drawn());
+          await screen.findByText(`About ${another}`);
+        },
+        /** The same message, read from this folder from now on. */
+        from: (folder: string) => {
+          readFrom = folder;
+          view.rerender(drawn());
+        },
+      };
+    }
+
+    it("archives it, as its button does", async () => {
+      const { press } = await reading();
+
+      press("archive");
+
+      await waitFor(() => expect(archiving).toHaveBeenCalledWith("42", "1"));
+      expect(archiving).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["an account that marks no folder for archiving", null],
+      ["the folder archiving files into, as All Mail is on Gmail", "1"],
+    ])("archives nothing in %s, where the button is greyed", async (_where, archive) => {
+      const { press } = await reading({ ...DETAILS, archive });
+
+      press("archive");
+      await act(aWhile);
+
+      expect(archiving).not.toHaveBeenCalled();
+    });
+
+    it("opens the menu of folders, where the first letters of a name find it and Enter moves there", async () => {
+      const { press } = await reading();
+      expect(screen.queryByRole("menu")).toBeNull();
+
+      press("moveTo");
+      const work = await screen.findByRole("menuitem", { name: "Work" });
+      const menu = screen.getByRole("menu");
+      await waitFor(() =>
+        expect(menu.contains(document.activeElement)).toBe(true),
+      );
+      fireEvent.keyDown(document.activeElement ?? menu, { key: "w" });
+      await waitFor(() => expect(document.activeElement).toBe(work));
+      fireEvent.keyDown(work, { key: "Enter" });
+
+      await waitFor(() => expect(moving).toHaveBeenCalledWith("42", "1", "8"));
+      expect(moving).toHaveBeenCalledTimes(1);
+    });
+
+    it("gives the focus back to where it was once the menu the key opened is closed", async () => {
+      const { list, press } = await reading();
+
+      press("moveTo");
+      const work = await screen.findByRole("menuitem", { name: "Work" });
+      await waitFor(() => expect(document.activeElement).not.toBe(list));
+      fireEvent.keyDown(work, { key: "Escape" });
+
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(list));
+      expect(moving).not.toHaveBeenCalled();
+    });
+
+    it("gives it to its button where the button opened it, even after a key did", async () => {
+      const { list, press } = await reading();
+      press("moveTo");
+      const first = await screen.findByRole("menuitem", { name: "Work" });
+      fireEvent.keyDown(first, { key: "Escape" });
+      await waitFor(() => expect(document.activeElement).toBe(list));
+
+      const button = screen.getByRole("button", { name: "Move to…" });
+      fireEvent.pointerDown(button, { button: 0, ctrlKey: false });
+      const again = await screen.findByRole("menuitem", { name: "Work" });
+      fireEvent.keyDown(again, { key: "Escape" });
+
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(button));
+    });
+
+    it("closes the menu with the message it was opened for", async () => {
+      const { press, open } = await reading();
+      press("moveTo");
+      await screen.findByRole("menuitem", { name: "Work" });
+
+      await open("43");
+
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await act(aWhile);
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    it("opens no menu for a message read from no folder, nor later once it is read from one", async () => {
+      const { press, from } = await reading(DETAILS, null);
+
+      press("moveTo");
+      press("archive");
+      await act(aWhile);
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(tree).not.toHaveBeenCalled();
+      expect(archiving).not.toHaveBeenCalled();
+
+      from("1");
+      await screen.findByRole("button", { name: "Move to…" });
+      await act(aWhile);
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    it("opens no menu while the message is being filed", async () => {
+      archiving.mockReturnValue(new Promise(() => {}));
+      const { press } = await reading();
+      press("archive");
+      await waitFor(() => expect(archiving).toHaveBeenCalledTimes(1));
+
+      press("moveTo");
+      press("archive");
+      await act(aWhile);
+
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(archiving).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["nextUnread", "previousUnread"] as const)(
+      "does nothing for %s, which is the list's to answer",
+      async (what) => {
+        const { press } = await reading();
+
+        press(what);
+        await act(aWhile);
+
+        expect(screen.queryByRole("menu")).toBeNull();
+        for (const did of [archiving, moving, deleting, asking, forwarding])
+          expect(did).not.toHaveBeenCalled();
+      },
+    );
   });
 
   it("throws a message away in the sense that can be taken back", async () => {
@@ -1215,21 +1395,21 @@ describe("MessageReader", () => {
   it("passes the message on when the window says the key was pressed", async () => {
     message.mockResolvedValue(DETAILS);
     const onForward = vi.fn();
-    const reader = (asked: number) => (
+    const reader = (asked: Asked | null) => (
       <I18nProvider initial="en">
         <MessageReader
           messageId="42"
           folderId="1"
           onForward={onForward}
-          askedToForward={asked}
+          asked={asked}
         />
       </I18nProvider>
     );
-    const { rerender } = render(reader(0));
+    const { rerender } = render(reader(null));
     await screen.findByText("Quarterly report");
     expect(forwarding).not.toHaveBeenCalled();
 
-    rerender(reader(1));
+    rerender(reader({ what: "forward" }));
 
     await waitFor(() => expect(onForward).toHaveBeenCalledTimes(1));
     expect(forwarding).toHaveBeenCalledWith("42", false);
@@ -1240,22 +1420,22 @@ describe("MessageReader", () => {
     // asked: two composers would open, the second over the first.
     forwarding.mockReturnValue(new Promise(() => {}));
     message.mockResolvedValue(DETAILS);
-    const reader = (asked: number) => (
+    const reader = (asked: Asked | null) => (
       <I18nProvider initial="en">
         <MessageReader
           messageId="42"
           folderId="1"
           onForward={vi.fn()}
-          askedToForward={asked}
+          asked={asked}
         />
       </I18nProvider>
     );
-    const { rerender } = render(reader(0));
+    const { rerender } = render(reader(null));
     await screen.findByText("Quarterly report");
 
-    rerender(reader(1));
+    rerender(reader({ what: "forward" }));
     await waitFor(() => expect(forwarding).toHaveBeenCalledTimes(1));
-    rerender(reader(2));
+    rerender(reader({ what: "forward" }));
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
     expect(forwarding).toHaveBeenCalledTimes(1);
@@ -1269,24 +1449,24 @@ describe("MessageReader", () => {
     message.mockReturnValueOnce(new Promise(() => {}));
     const onForward = vi.fn();
     const onReply = vi.fn();
-    const reader = (messageId: string, asked: number) => (
+    const reader = (messageId: string, asked: Asked | null) => (
       <I18nProvider initial="en">
         <MessageReader
           messageId={messageId}
           folderId="1"
           onReply={onReply}
-          askedToAnswer={asked}
           onForward={onForward}
-          askedToForward={asked}
+          asked={asked}
         />
       </I18nProvider>
     );
-    const { rerender } = render(reader("42", 0));
+    const { rerender } = render(reader("42", null));
     await screen.findByText("Quarterly report");
 
-    rerender(reader("43", 0));
+    rerender(reader("43", null));
     await screen.findByText("Fetching the message…");
-    rerender(reader("43", 1));
+    rerender(reader("43", { what: "answer" }));
+    rerender(reader("43", { what: "forward" }));
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
     expect(forwarding).not.toHaveBeenCalled();
@@ -1296,22 +1476,22 @@ describe("MessageReader", () => {
   it("answers everybody on the message when the window asks by key", async () => {
     message.mockResolvedValue(DETAILS);
     asking.mockReturnValue(new Promise(() => {}));
-    const reader = (asked: number) => (
+    const reader = (asked: Asked) => (
       <I18nProvider initial="en">
         <MessageReader
           messageId="42"
           folderId="1"
           onReply={() => {}}
-          askedToAnswerAll={asked}
+          asked={asked}
         />
       </I18nProvider>
     );
-    const { rerender } = render(reader(0));
+    const { rerender } = render(reader({ what: "answer" }));
     await screen.findByText("Quarterly report");
-    // Nothing on the first drawing: a count it was drawn with is not a key somebody pressed.
+    // Nothing on the first drawing: a press it was drawn with is one answered before it was.
     expect(asking).not.toHaveBeenCalled();
 
-    rerender(reader(1));
+    rerender(reader({ what: "answerAll" }));
 
     await waitFor(() => expect(asking).toHaveBeenCalledWith("42", true));
   });
@@ -1319,21 +1499,236 @@ describe("MessageReader", () => {
   it("throws the message away when the window asks by key", async () => {
     message.mockResolvedValue(DETAILS);
     deleting.mockReturnValue(new Promise(() => {}));
-    const reader = (asked: number) => (
+    const reader = (asked: Asked | null) => (
       <I18nProvider initial="en">
-        <MessageReader messageId="42" folderId="1" askedToThrowAway={asked} />
+        <MessageReader messageId="42" folderId="1" asked={asked} />
       </I18nProvider>
     );
-    const { rerender } = render(reader(0));
+    const { rerender } = render(reader(null));
     await screen.findByText("Quarterly report");
     expect(deleting).not.toHaveBeenCalled();
 
-    rerender(reader(1));
+    rerender(reader({ what: "throwAway" }));
 
     await waitFor(() =>
       expect(deleting).toHaveBeenCalledWith("42", "1", false),
     );
     expect(deleting).toHaveBeenCalledTimes(1);
+  });
+
+  describe("junk", () => {
+    const reader = (over: Partial<ComponentProps<typeof MessageReader>>) => (
+      <I18nProvider initial="en">
+        <MessageReader messageId="42" folderId="1" {...over} />
+      </I18nProvider>
+    );
+    const button = (name: string) =>
+      screen.getByRole("button", { name }) as HTMLButtonElement;
+
+    it("takes the message there, and says that it was", async () => {
+      message.mockResolvedValue(DETAILS);
+      const onFiled = vi.fn();
+      render(reader({ onFiled }));
+      await screen.findByText("Quarterly report");
+      expect(screen.queryByRole("button", { name: "Not junk" })).toBeNull();
+
+      fireEvent.click(button("Move to junk"));
+
+      const read = { messageId: "42", folderId: "1" };
+      await waitFor(() => expect(junking).toHaveBeenCalledWith([read], true));
+      await waitFor(() =>
+        expect(onFiled).toHaveBeenCalledWith({ ...read, what: "junked" }),
+      );
+    });
+
+    it("lets the message go to the inbox where it is read in junk, still on its way in or not", async () => {
+      // On its way into junk the message has no copy there yet, and it is read there all the same.
+      message.mockResolvedValue(DETAILS);
+      const onFiled = vi.fn();
+      render(reader({ folderId: "6", onFiled }));
+      await screen.findByText("Quarterly report");
+      expect(screen.queryByRole("button", { name: "Move to junk" })).toBeNull();
+
+      fireEvent.click(button("Not junk"));
+
+      const read = { messageId: "42", folderId: "6" };
+      await waitFor(() => expect(junking).toHaveBeenCalledWith([read], false));
+      await waitFor(() =>
+        expect(onFiled).toHaveBeenCalledWith({ ...read, what: "unjunked" }),
+      );
+    });
+
+    it.each([
+      ["to junk", "1", true],
+      ["out of junk", "6", false],
+    ])("is what the key asks, %s, once a press", async (_where, folderId, to) => {
+      message.mockResolvedValue(DETAILS);
+      const { rerender } = render(reader({ folderId }));
+      await screen.findByText("Quarterly report");
+      const asked: Asked = { what: "junk" };
+
+      rerender(reader({ folderId, asked }));
+      rerender(reader({ folderId, asked }));
+
+      await waitFor(() =>
+        expect(junking).toHaveBeenCalledWith([{ messageId: "42", folderId }], to),
+      );
+      expect(junking).toHaveBeenCalledTimes(1);
+    });
+
+    it("is greyed where the server marks no folder for it, and the key does nothing there", async () => {
+      message.mockResolvedValue({ ...DETAILS, junk: [] });
+      const { rerender } = render(reader({}));
+      await screen.findByText("Quarterly report");
+      expect(button("Move to junk").disabled).toBe(true);
+
+      // The call follows the press by a moment, so nothing asked is said once it has passed.
+      await act(async () => rerender(reader({ asked: { what: "junk" } })));
+
+      expect(junking).not.toHaveBeenCalled();
+    });
+
+    it("is told of as nothing where the core moved nothing, and is offered again", async () => {
+      message.mockResolvedValue(DETAILS);
+      junking.mockResolvedValue([]);
+      const onFiled = vi.fn();
+      render(reader({ onFiled }));
+      await screen.findByText("Quarterly report");
+
+      fireEvent.click(button("Move to junk"));
+      expect(button("Move to junk").disabled).toBe(true);
+
+      await waitFor(() => expect(button("Move to junk").disabled).toBe(false));
+      expect(junking).toHaveBeenCalledTimes(1);
+      expect(onFiled).not.toHaveBeenCalled();
+    });
+
+    it("says why when the core refuses, and is offered again", async () => {
+      message.mockResolvedValue(DETAILS);
+      junking.mockRejectedValue({ code: "noJunk", message: "", path: null });
+      const onFiled = vi.fn();
+      render(reader({ onFiled }));
+      await screen.findByText("Quarterly report");
+
+      fireEvent.click(button("Move to junk"));
+
+      expect(
+        await screen.findByText(
+          "Lyonoyl Mail cannot tell which folder is for junk, so it moved nothing",
+        ),
+      ).toBeTruthy();
+      expect(onFiled).not.toHaveBeenCalled();
+      expect(button("Move to junk").disabled).toBe(false);
+    });
+
+    it("is left alone while the message is being filed", async () => {
+      message.mockResolvedValue(DETAILS);
+      archiving.mockReturnValueOnce(new Promise(() => {}));
+      const { rerender } = render(reader({}));
+      await screen.findByText("Quarterly report");
+      fireEvent.click(button("Archive"));
+      expect(button("Move to junk").disabled).toBe(true);
+
+      // The call follows the press by a moment, so nothing asked is said once it has passed.
+      await act(async () => rerender(reader({ asked: { what: "junk" } })));
+
+      expect(junking).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the flag", () => {
+    const reader = (over: Partial<ComponentProps<typeof MessageReader>>) => (
+      <I18nProvider initial="en">
+        <MessageReader messageId="42" folderId="1" {...over} />
+      </I18nProvider>
+    );
+
+    it("goes by the folder the message is read in until the list has said, and by the list after", async () => {
+      // A flag is on the copy in a folder: the one on the copy in the other says nothing of this.
+      message.mockResolvedValue({ ...DETAILS, flaggedIn: ["7"] });
+      const { rerender } = render(reader({ folderId: "1" }));
+      await screen.findByRole("button", { name: "Flag" });
+
+      rerender(reader({ folderId: "7" }));
+      expect(screen.getByRole("button", { name: "Unflag" })).toBeTruthy();
+
+      // Unflagged since the message was read, here or on another device.
+      rerender(reader({ folderId: "7", flagged: false }));
+      expect(screen.getByRole("button", { name: "Flag" })).toBeTruthy();
+    });
+
+    it("is put on by the button and taken off by the key, where the message is read", async () => {
+      message.mockResolvedValue(DETAILS);
+      const onFlag = vi.fn();
+      const { rerender } = render(reader({ onFlag, flagged: false }));
+
+      fireEvent.click(await screen.findByRole("button", { name: "Flag" }));
+
+      const read = { messageId: "42", folderId: "1" };
+      expect(onFlag.mock.calls).toEqual([[{ ...read, flagged: true }]]);
+
+      rerender(reader({ onFlag, flagged: true }));
+      rerender(reader({ onFlag, flagged: true, asked: { what: "flag" } }));
+
+      expect(onFlag).toHaveBeenCalledTimes(2);
+      expect(onFlag).toHaveBeenLastCalledWith({ ...read, flagged: false });
+    });
+
+    it("looks as every other button does until there is a flag, and is red while there is", async () => {
+      message.mockResolvedValue(DETAILS);
+      const look = (name: string) =>
+        screen.getByRole("button", { name }).querySelector("svg")!.classList;
+      const { rerender } = render(reader({ flagged: false }));
+      await screen.findByRole("button", { name: "Flag" });
+
+      const plain = [...look("Archive")].filter((one) => !/archive/.test(one));
+      expect([...look("Flag")].filter((one) => !/flag/.test(one))).toEqual(plain);
+      expect(look("Flag").contains("text-flag")).toBe(false);
+
+      rerender(reader({ flagged: true }));
+      expect(look("Unflag").contains("text-flag")).toBe(true);
+      expect(look("Unflag").contains("fill-current")).toBe(true);
+
+      rerender(reader({ flagged: false }));
+      expect(look("Flag").contains("text-flag")).toBe(false);
+    });
+
+    it("is asked of nothing by the key until the message is on the screen", async () => {
+      message.mockReturnValue(new Promise(() => {}));
+      const onFlag = vi.fn();
+      const { rerender } = render(reader({ onFlag }));
+
+      rerender(reader({ onFlag, asked: { what: "flag" } }));
+
+      expect(onFlag).not.toHaveBeenCalled();
+    });
+
+    it("is neither offered nor put on by the key for a message in no folder", async () => {
+      message.mockResolvedValue(DETAILS);
+      const onFlag = vi.fn();
+      const { rerender } = render(reader({ onFlag, folderId: null }));
+      await screen.findByText("Quarterly report");
+
+      rerender(reader({ onFlag, folderId: null, asked: { what: "flag" } }));
+
+      expect(screen.queryByRole("button", { name: "Flag" })).toBeNull();
+      expect(onFlag).not.toHaveBeenCalled();
+    });
+
+    it("is left alone while the message is being filed", async () => {
+      // On its way out of the folder: the flag would be asked of a copy already leaving it.
+      message.mockResolvedValue(DETAILS);
+      archiving.mockReturnValueOnce(new Promise(() => {}));
+      const onFlag = vi.fn();
+      const { rerender } = render(reader({ onFlag }));
+      fireEvent.click(await screen.findByRole("button", { name: "Archive" }));
+
+      const button = screen.getByRole("button", { name: "Flag" });
+      expect((button as HTMLButtonElement).disabled).toBe(true);
+      rerender(reader({ onFlag, asked: { what: "flag" } }));
+
+      expect(onFlag).not.toHaveBeenCalled();
+    });
   });
 
   it("says so when the message cannot be read to pass it on", async () => {

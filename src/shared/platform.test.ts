@@ -7,6 +7,7 @@ import {
 } from "@/shared/i18n";
 
 import {
+  archiveChord,
   chordName,
   keyNames,
   secretStoreName,
@@ -72,6 +73,14 @@ describe("the names of the keys a shortcut is held with", () => {
     expect(chordName(windows, windows.delete, false, "linux")).toBe(
       "Ctrl+Delete",
     );
+  });
+
+  it("write archiving as each system presses it, which differs by more than Command and Control", () => {
+    const named = (system: "mac" | "windows" | "linux") =>
+      archiveChord(keyNames(createTranslator("en"), system), system);
+    expect(named("mac")).toBe("\u2303\u2318A");
+    expect(named("windows")).toBe("Ctrl+Shift+A");
+    expect(named("linux")).toBe("Ctrl+Shift+A");
   });
 
   it("write a key held with another as each system writes one", () => {

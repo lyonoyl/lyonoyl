@@ -102,6 +102,8 @@ pub enum ErrorCode {
     /// The account's server marks neither a folder it keeps archived mail in nor one holding all
     /// its mail, so nothing can be archived there.
     NoArchive,
+    /// The account's server marks no folder it keeps junk in, so nothing can be moved there.
+    NoJunk,
     /// There is no system dialog to ask in, so nobody can say where a file should go.
     NoPlaceToSave,
     /// Somewhere was chosen and the writing failed: a full disk, a read-only volume, a name the
@@ -210,6 +212,9 @@ impl From<UseCaseError> for CommandError {
                 ErrorCode::NoArchive,
                 "This account marks neither an archive nor All Mail.",
             ),
+            UseCaseError::NoJunk => {
+                Self::new(ErrorCode::NoJunk, "This account marks no folder for junk.")
+            }
             // The window offers it only in the trash; this is a window that asked for it anyway.
             UseCaseError::NotInTheTrash => Self::new(
                 ErrorCode::InvalidRequest,
@@ -394,5 +399,15 @@ mod tests {
             CommandError::from(UseCaseError::NoRoomForDrafts).code,
             ErrorCode::InvalidRequest
         );
+    }
+
+    #[test]
+    fn an_account_with_nowhere_to_file_says_which_folder_it_lacks() {
+        for (refused, code) in [
+            (UseCaseError::NoArchive, ErrorCode::NoArchive),
+            (UseCaseError::NoJunk, ErrorCode::NoJunk),
+        ] {
+            assert_eq!(CommandError::from(refused).code, code);
+        }
     }
 }

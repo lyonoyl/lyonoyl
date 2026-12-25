@@ -6,10 +6,14 @@ import type { CommandError } from "@/shared/ipc/generated/CommandError";
 import type { DensityDto } from "@/shared/ipc/generated/DensityDto";
 import type { FolderIdDto } from "@/shared/ipc/generated/FolderIdDto";
 import type { ViewScopeDto } from "@/shared/ipc/generated/ViewScopeDto";
+import type { Asked } from "@/shared/ui/keys";
 
 import type { Choice } from "./chosen";
 import type { Filed } from "./filed";
 import type { FiledOut } from "./useMessageWindows";
+
+/** A press that flags one message, or takes its flag off. */
+export type FlagAsked = ChosenDto & { flagged: boolean };
 
 /** What the message list is given, and what it tells whoever draws around it. */
 export interface MessageListProps {
@@ -59,6 +63,18 @@ export interface MessageListProps {
     /** The others of a press of several, which go, or come back, with it. */
     others?: ChosenDto[];
   } | null;
+  /**
+   * A press over the message being read that flags it, or takes its flag off: a new one for each
+   * press, answered once. The list does it, because a flag is drawn on its rows, and says through
+   * `onFlagShown` what became of it.
+   */
+  flagAsked?: FlagAsked | null;
+  /**
+   * Told whether the message being read is flagged, as the list shows it: when it is first shown,
+   * whenever that changes, and when a press here changes it with no row of it in the list. What
+   * the reader was told as it opened the message grows old, and this does not.
+   */
+  onFlagShown?: (messageIds: readonly string[], flagged: boolean) => void;
   /**
    * How many this list holds, once it knows.
    *
@@ -111,6 +127,11 @@ export interface MessageListProps {
    * nothing once they are not: the reading pane offers to act on them while nothing is being read.
    */
   onChoose?: (choice: Choice | null) => void;
+  /**
+   * What a key asked, a new one for each press: the list answers the two that go to the next unread
+   * message and the previous one, each press once, and leaves the rest to whoever shows the message.
+   */
+  asked?: Asked | null;
   /** Whether a panel covers the window, under which the menu bar acts on nothing here. */
   covered?: boolean;
   /** Told what the core refused a press on one message with, which the list has nowhere to say. */

@@ -46,7 +46,9 @@ The sidebar lists your mailboxes and their folders, with **All inboxes** and you
 
 When a mailbox stops updating, a line at the bottom of the sidebar says what is wrong. Press that line to see which mailboxes are not updating, why, and when each was last updated. Some of them have a button underneath. **Try again** asks the mailbox's server once more, and **Sign in again** or **Enter the password again** opens the mailbox's screen so you can sign in on Google's page or enter the password. When the sidebar is collapsed, a warning icon above the + replaces that line; press the icon to expand the sidebar.
 
-Select a message in the list to read it. The reader offers **Reply**, **Reply to everybody**, **Forward**, **Forward as attachment**, **Archive**, **Move to trash**, and **Move to…**, and shows a message **As sent**, as **Text**, or as its **Source**. The arrow keys ← and → expand and collapse a conversation.
+Select a message in the list to read it. The reader offers **Reply**, **Reply to everybody**, **Forward**, **Forward as attachment**, **Archive**, **Move to…**, **Move to junk**, **Move to trash**, and **Flag**, and shows a message **As sent**, as **Text**, or as its **Source**. The arrow keys ← and → expand and collapse a conversation.
+
+Press `n` to open the next unread message down the list, or `p` for the previous one, however far away it is. When it is inside a collapsed conversation, the conversation expands and the message opens there. On a Mac, **Next Unread Message** and **Previous Unread Message** in the **Message** menu do the same.
 
 - **Pictures from the web wait for you.** A message that points at pictures kept elsewhere says how many were not loaded, and **Show pictures** fetches them. Fetching one tells whoever keeps it that the message was opened just then.
 - **Links ask first.** Clicking a link to a website shows **Open this link?** with the real address it leads to, and when the name in it is spelled with letters that look like others, how the link itself writes it. **Copy link**, the button at the end of the address box, copies the whole address without opening it.
@@ -64,7 +66,11 @@ The filter at the foot of the list, **Show only unread messages**, hides read ma
 
 ## Sort and clear mail
 
-Select several messages with ⇧↑ and ⇧↓, with Space, or with ⌘A, and **Archive**, **Move to trash**, **Delete for good…**, **Mark as read**, **Mark as unread**, and **Move to…** act on all of them. After messages are moved, **Undo** in the notice that follows, or ⌘Z, puts them back. **Delete for good…** and **Empty the trash** ask before they act, because neither can be undone.
+Select several messages with ⇧↑ and ⇧↓, with Space, or with ⌘A, and **Archive**, **Move to…**, **Move to junk**, **Not junk**, **Move to trash**, **Delete for good…**, **Mark as read**, **Mark as unread**, **Flag**, and **Unflag** act on all of them. After messages are moved, **Undo** in the notice that follows, or ⌘Z, puts them back. **Delete for good…** and **Empty the trash** ask before they act, because neither can be undone.
+
+**Flag** puts a flag on a message you want to find again, and **Unflag** takes it off. The flag is kept on your mail server, so every device that reads the account shows it. Where a row of the list stands for a conversation, it shows the flag while any message of that conversation in the inbox is flagged, and **Unflag** in the row's menu takes the flag off all of them.
+
+**Move to junk** moves a message to the folder your mail server marks for junk, and in that folder **Not junk** moves it to the inbox. Neither blocks or trusts a sender: where the next message from them arrives is up to your mail server. Both are unavailable where your mail server marks no folder for junk.
 
 **Groups** keep mailboxes together in the sidebar and show their mail as one list. A mailbox is in one group at a time, and removing a group leaves its mailboxes in place.
 
@@ -74,7 +80,7 @@ Right-click a folder in the sidebar for **New folder in this account…**, **Ren
 
 Deleting a folder asks you to type its name, and takes the messages in it for good, from the mail server and from this device: a message that is also in another folder stays there. A folder with other folders inside it can be deleted only once they are out of it: delete them, or rename them so they are no longer inside it.
 
-To file mail in another folder of the same mailbox, drag it from the list onto that folder in the sidebar, or use **Move to…**. Picking up one of several messages selected in one folder carries them all, and picking up any other message carries it alone.
+To file mail in another folder of the same mailbox, drag it from the list onto that folder in the sidebar, or open **Move to…**, type the first letters of the folder's name, and press Enter. Picking up one of several messages selected in one folder carries them all, and picking up any other message carries it alone.
 
 ## Write mail
 
@@ -86,7 +92,7 @@ A signature belongs to a mailbox: set it with **Add signature…** in the compos
 
 ## Keyboard shortcuts
 
-`?` shows this list in the window.
+`?` shows this list in the window. If your keyboard writes another alphabet, such as Russian or Greek, a letter in this list is the key that types it on a US keyboard.
 
 | macOS | Windows and Linux | What it does |
 | --- | --- | --- |
@@ -97,6 +103,12 @@ A signature belongs to a mailbox: set it with **Add signature…** in the compos
 | `⌘P` | `Ctrl+P` | Print the message being read |
 | `/` | `/` | Search |
 | `u` | `u` | Mark read or unread |
+| `⇧⌘L` | `Ctrl+Shift+L` | Flag or unflag |
+| `⌃⌘A` | `Ctrl+Shift+A` | Archive the message |
+| `⇧⌘M` | `Ctrl+Shift+M` | Move the message to a folder you choose |
+| `⇧⌘J` | `Ctrl+Shift+J` | Move the message to junk, or from junk to the inbox |
+| `n` | `n` | Open the next unread message |
+| `p` | `p` | Open the previous unread message |
 | `↑` `↓` | `↑` `↓` | Move through the list |
 | `⇧↑` `⇧↓` | `Shift+↑` `Shift+↓` | Extend the selection up or down |
 | `⌥↑` `⌥↓` | `Alt+↑` `Alt+↓` | Move the outline without opening a message |

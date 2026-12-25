@@ -8,12 +8,16 @@ import {
   type KeyboardEvent,
 } from "react";
 
+import { listsConversations } from "@/entities/mailbox";
 import {
   archiveMessages,
   deleteMessages,
+  flagMessages,
   getViewMembers,
+  junkMessages,
   markMessagesRead,
   moveMessages,
+  unflagConversations,
 } from "@/shared/ipc/client";
 import type { CommandError } from "@/shared/ipc/generated/CommandError";
 import type { FolderIdDto } from "@/shared/ipc/generated/FolderIdDto";
@@ -21,6 +25,7 @@ import type { MailboxTreeDto } from "@/shared/ipc/generated/MailboxTreeDto";
 import {
   addsToTheChoice,
   isPlainKey,
+  marksRead,
   selectsEverything,
 } from "@/shared/ui/keys";
 
@@ -92,6 +97,7 @@ const FILED_AS = {
   delete: "deleted",
   deleteForGood: "erased",
   moveTo: "moved",
+  junk: "junked",
 } as const;
 
 /**
@@ -116,8 +122,7 @@ export function usePicked({
     positionOf,
     holdsAll,
     isGone,
-    showRead,
-    readWritten,
+    showMarks,
     total,
   },
   tree,
@@ -134,8 +139,7 @@ export function usePicked({
     | "positionOf"
     | "holdsAll"
     | "isGone"
-    | "showRead"
-    | "readWritten"
+    | "showMarks"
     | "total"
   >;
   /** The folders, which say what each control would do to the messages selected. */
@@ -333,48 +337,86 @@ export function usePicked({
   };
 
   /**
-   * Marks every message of a press read, or unread: only those it changes, each dot at once, with
-   * one change to the counts of each folder, and every one back if the writing fails.
+   * Changes one mark of every message of a press: only those it changes, each row at once, and
+   * every one back if the writing fails.
    */
   const markPress = useCallback(
-    async (several: Picked, read: boolean) => {
-      const changing = [...several.values()].filter(
-        (one) => one.unread === read,
-      );
+    async (
+      several: Picked,
+      mark: "unread" | "flagged",
+      is: boolean,
+      write: (changing: One[]) => Promise<unknown>,
+    ) => {
+      const changing = [...several.values()].filter((one) => one[mark] !== is);
       if (changing.length === 0) return;
       const ids = changing.map((one) => one.messageId);
       const changed = new Set(ids);
-      const marked = (unread: boolean) =>
+      const marked = (now: boolean) =>
         new Map(
           [...pickedNow.current].map(([id, one]) => [
             id,
-            changed.has(id) ? { ...one, unread } : one,
+            changed.has(id) ? { ...one, [mark]: now } : one,
           ]),
         );
 
-      showRead(ids, read);
-      const written = markMessagesRead(named(changing), read);
-      const byFolder = new Map<FolderIdDto, number>();
-      for (const one of changing) {
-        byFolder.set(one.folderId, (byFolder.get(one.folderId) ?? 0) + 1);
-      }
-      for (const [folderId, count] of byFolder) {
-        onMarking?.(folderId, read, written, count);
-      }
-      if (pickedNow.current === several) pick(marked(!read), false);
+      const shown = showMarks(ids, {
+        [mark]: is,
+        // A conversation's row is marked for any message of it, and is to say so of none.
+        ...(mark === "flagged" && !is && { othersFlagged: false }),
+      });
+      const written = write(changing);
+      if (pickedNow.current === several) pick(marked(is), false);
 
       try {
         await written;
+        shown.written();
       } catch (reason) {
-        showRead(ids, !read);
-        if (pickedNow.current.size > 1) pick(marked(read), false);
+        shown.refused();
+        if (pickedNow.current.size > 1) pick(marked(!is), false);
         setRefused(refusalOf(reason));
         throw reason;
-      } finally {
-        readWritten(ids);
       }
     },
-    [showRead, readWritten, onMarking, pick],
+    [showMarks, pick],
+  );
+
+  /** Marks them read, or unread, with one change to the counts of each folder. */
+  const readPress = useCallback(
+    (several: Picked, read: boolean) =>
+      markPress(several, "unread", !read, (changing) => {
+        const written = markMessagesRead(named(changing), read);
+        const byFolder = new Map<FolderIdDto, number>();
+        for (const one of changing) {
+          byFolder.set(one.folderId, (byFolder.get(one.folderId) ?? 0) + 1);
+        }
+        for (const [folderId, count] of byFolder) {
+          onMarking?.(folderId, read, written, count);
+        }
+        return written;
+      }),
+    [markPress, onMarking],
+  );
+
+  /**
+   * Flags them, or takes the mark off their rows: where a row stands for a conversation, that is
+   * taking the flag off every message it is marked for, which the core names.
+   */
+  const conversations = listsConversations(query.scope);
+  const flagPress = useCallback(
+    (several: Picked, flagged: boolean) =>
+      markPress(several, "flagged", flagged, async (changing) => {
+        if (flagged || !conversations) {
+          await flagMessages(named(changing), flagged);
+          return;
+        }
+        const unflagged = await unflagConversations(named(changing));
+        // The lines of the others, where a conversation is open.
+        const others = unflagged
+          .map((one) => one.messageId)
+          .filter((id) => !several.has(id));
+        showMarks(others, { flagged: false }).written();
+      }),
+    [markPress, conversations, showMarks],
   );
 
   /**
@@ -395,18 +437,25 @@ export function usePicked({
       if (asked.what === "markRead") {
         const read =
           asked.read ?? [...several.values()].some((one) => one.unread);
-        return markPress(several, read);
+        return readPress(several, read);
+      }
+      if (asked.what === "flag") {
+        const flagged =
+          asked.flagged ?? [...several.values()].some((one) => !one.flagged);
+        return flagPress(several, flagged);
       }
       // Decided again against what is selected now, which a selection still being gathered was
-      // not when the control was offered: for good only where every one is in the trash, and a
-      // move only into a folder they could all go to.
+      // not when the control was offered: for good only where every one is in the trash, out of junk
+      // where every one is in it, and a move only into a folder they could all go to.
       const facts = factsOf(treeNow.current, several.values());
       const action =
         asked.what === "throwAway" || asked.what === "deleteForGood"
           ? facts.inTrash
             ? ({ what: "deleteForGood" } as const)
             : ({ what: "delete" } as const)
-          : asked;
+          : asked.what === "junk"
+            ? { ...asked, junk: asked.junk ?? !facts.inJunk }
+            : asked;
       if (
         action.what === "moveTo" &&
         !facts.places?.some((place) => place.folderId === action.folderId)
@@ -430,10 +479,15 @@ export function usePicked({
             ? deleteMessages(press)
             : action.what === "deleteForGood"
               ? deleteMessages(press, true)
-              : moveMessages(press, action.folderId));
+              : action.what === "junk"
+                ? junkMessages(press, action.junk)
+                : moveMessages(press, action.folderId));
+        const what =
+          action.what === "junk" && !action.junk
+            ? "unjunked"
+            : FILED_AS[action.what];
         const [first, ...others] = filed;
-        if (first !== undefined)
-          onFiled?.({ ...first, what: FILED_AS[action.what], others });
+        if (first !== undefined) onFiled?.({ ...first, what, others });
       } catch (reason) {
         setRefused(refusalOf(reason));
         throw reason;
@@ -442,7 +496,7 @@ export function usePicked({
         setWriting(null);
       }
     },
-    [markPress, onFiled, askForGood],
+    [readPress, flagPress, onFiled, askForGood],
   );
 
   /**
@@ -476,6 +530,8 @@ export function usePicked({
       chosen,
       unread: chosen.some((one) => one.unread),
       read: chosen.some((one) => !one.unread),
+      flagged: chosen.some((one) => one.flagged),
+      unflagged: chosen.some((one) => !one.flagged),
       refused,
       act,
       ...facts,
@@ -538,8 +594,10 @@ export function usePicked({
       });
       return true;
     }
-    if (event.key === "u" || event.key === "U") {
+    if (marksRead(event)) {
       event.preventDefault();
+      // Held down, it would mark them read and unread for as long as it is held.
+      if (event.repeat) return true;
       act({ what: "markRead" }).catch(() => {
         /* Each dot is back as it was, and the pane says why. */
       });
@@ -596,6 +654,7 @@ export function usePicked({
     selection,
     picked,
     pickedNow,
+    chosenTimes,
     drop,
     choose,
     answerKey: answeringKey,

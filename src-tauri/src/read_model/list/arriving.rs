@@ -13,7 +13,7 @@ use lyonoyl_domain::as_asked::AsAsked;
 use lyonoyl_domain::folder::FolderRole;
 use lyonoyl_domain::message::{FolderId, MessageId};
 
-use super::statements::{read_row, unread_in_any_copy, Shape};
+use super::statements::{flagged_in_any_copy, others_flagged, read_row, unread_in_any_copy, Shape};
 use super::{ListReadModel, ListRow, ReadModelError, ViewQuery, ViewScope};
 use crate::infrastructure::sqlite::connection::SqlitePool;
 use crate::read_model::as_asked;
@@ -34,6 +34,10 @@ pub(super) struct Laid {
     pub(super) moved: Vec<Moved>,
     /// Rows the index does not hold, in the view's order.
     pub(super) arriving: Vec<Arrival>,
+    /// Everything asked of the accounts a view of inboxes spans, folded: what was asked of a
+    /// conversation's other messages is laid over its row from here. Nothing in any other view,
+    /// whose rows stand for a message each.
+    pub(super) folded: AsAsked,
 }
 
 /// A row the index holds that stands somewhere else in the view.
@@ -73,12 +77,19 @@ pub(super) fn standing(shape: &Shape<'_>, row: &ListRow) -> Standing {
     }
 }
 
-/// Read or unread as a copy on its way in will be once it is there: as asked of it on the way,
-/// and otherwise as it was where it came from.
-fn unread_as_it_arrives(folded: &AsAsked, row: &ListRow, into: FolderId) -> bool {
-    folded
-        .copy(row.message_id, into)
-        .map_or(row.unread, |shown| !shown.arrived_seen(row.unread))
+/// A row on its way into a folder, as it will be once it is there: in that folder, so anything
+/// else done to it is done where it is going, and read or unread as asked of it on the way, and
+/// otherwise as it was where it came from. A view of unread mail leaves out by that; what was
+/// asked of its flag is laid over it with every other row of the window.
+fn as_it_arrives(folded: &AsAsked, row: ListRow, into: FolderId) -> ListRow {
+    ListRow {
+        folder_id: Some(into),
+        arriving: true,
+        unread: folded
+            .copy(row.message_id, into)
+            .map_or(row.unread, |shown| !shown.arrived_seen(row.unread)),
+        ..row
+    }
 }
 
 impl Laid {
@@ -179,8 +190,8 @@ impl ListReadModel {
                     })
                     .collect();
                 Ok(Laid {
-                    moved: Vec::new(),
                     arriving,
+                    ..Laid::default()
                 })
             }
             ViewScope::Account(_) | ViewScope::Everything | ViewScope::Group(_) => {
@@ -241,12 +252,13 @@ impl ListReadModel {
             let mut statement = index
                 .prepare(&format!(
                     "SELECT m.id, m.subject, m.sender, m.preview, m.received_at, {unread},
-                            NULL, 1
+                            {flagged}, NULL, 1
                      FROM messages m
                      WHERE m.id IN ({places})
                        AND NOT EXISTS (SELECT 1 FROM message_placements p
                                        WHERE p.message_id = m.id AND p.folder_id = ?{destination})",
                     unread = unread_in_any_copy(),
+                    flagged = flagged_in_any_copy(),
                     places = places,
                     destination = slice.len() + 1,
                 ))
@@ -275,13 +287,7 @@ impl ListReadModel {
 
         Ok(rows
             .into_iter()
-            .map(|row| ListRow {
-                // The folder it is going to, so anything else done to it is done where it is going.
-                folder_id: Some(folder),
-                arriving: true,
-                unread: unread_as_it_arrives(&folded, &row, folder),
-                ..row
-            })
+            .map(|row| as_it_arrives(&folded, row, folder))
             .collect())
     }
 
@@ -300,7 +306,10 @@ impl ListReadModel {
         let folded = as_asked::folded(&queued, |account| self.trash_of(account));
         let arrivals = folded.arrivals();
         if arrivals.is_empty() {
-            return Ok(Laid::default());
+            return Ok(Laid {
+                folded,
+                ..Laid::default()
+            });
         }
 
         let files: Vec<(i64, &SqlitePool)> = match &shape.query.scope {
@@ -352,6 +361,7 @@ impl ListReadModel {
         }
         laid.arriving
             .sort_by_key(|arrival| std::cmp::Reverse(arrival.standing));
+        laid.folded = folded;
 
         Ok(laid)
     }
@@ -419,11 +429,14 @@ impl ListReadModel {
             let statement = match conversations {
                 true => format!(
                     "SELECT m.id, m.subject, m.sender, m.preview, m.received_at, {unread},
-                            NULL, c.messages, c.thread_id, c.newest_at, c.newest_message
+                            {flagged}, NULL, c.messages, c.thread_id, {others},
+                            c.newest_at, c.newest_message
                      FROM messages m
                      JOIN conversations c ON c.thread_id = m.thread_id
                      WHERE m.id IN ({places}) AND m.arrived_at IS NULL{narrowed}",
                     unread = unread_in_any_copy(),
+                    flagged = flagged_in_any_copy(),
+                    others = others_flagged(),
                     narrowed = match only_this_account {
                         true => format!(" AND m.account_id = ?{}", slice.len() + 1),
                         false => String::new(),
@@ -431,10 +444,11 @@ impl ListReadModel {
                 ),
                 false => format!(
                     "SELECT m.id, m.subject, m.sender, m.preview, m.received_at, {unread},
-                            NULL, 1, NULL, 0, 0
+                            {flagged}, NULL, 1, NULL, 0, 0, 0
                      FROM messages m
                      WHERE m.id IN ({places}) AND m.arrived_at IS NULL{narrowed}",
                     unread = unread_in_any_copy(),
+                    flagged = flagged_in_any_copy(),
                     narrowed = match only_this_account {
                         true => format!(" AND m.account_id = ?{}", slice.len() + 1),
                         false => String::new(),
@@ -452,7 +466,11 @@ impl ListReadModel {
                 .map_err(|_| ReadModelError::Unavailable)?;
             let rows = prepared
                 .query_map(rusqlite::params_from_iter(&asked), |row| {
-                    Ok((read_row(row), row.get::<_, i64>(9)?, row.get::<_, i64>(10)?))
+                    Ok((
+                        read_row(row),
+                        row.get::<_, i64>(11)?,
+                        row.get::<_, i64>(12)?,
+                    ))
                 })
                 .map_err(|_| ReadModelError::Unavailable)?
                 .collect::<Result<Vec<_>, _>>()
@@ -471,13 +489,7 @@ impl ListReadModel {
             let Some(folder) = into.get(&(row.message_id.get() as i64)).copied() else {
                 continue;
             };
-            let row = ListRow {
-                // The inbox it is going to, so anything else done to it is done where it is going.
-                folder_id: Some(folder),
-                arriving: true,
-                unread: unread_as_it_arrives(folded, &row, folder),
-                ..row
-            };
+            let row = as_it_arrives(folded, row, folder);
 
             match (conversations, row.conversation_id) {
                 (true, Some(thread)) => {

@@ -85,6 +85,19 @@ export function chordName(
 }
 
 /**
+ * The chord that archives, which differs by more than Cmd and Ctrl: `⌃⌘A` on a Mac, as its own Mail
+ * writes it, and `Ctrl+Shift+A` everywhere else. `mailChord` reads it so.
+ */
+export function archiveChord(
+  named: KeyNames,
+  system: System = systemHere(),
+): string {
+  return system === "mac"
+    ? `\u2303${named.command}A`
+    : chordName(named, "A", true, system);
+}
+
+/**
  * A key held with another, as each system writes it: `⇧↓` and `⌥↓` on a Mac, `Shift+↓` and
  * `Alt+↓` everywhere else.
  */

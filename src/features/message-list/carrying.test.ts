@@ -58,9 +58,13 @@ function together(places: FolderDto[] | null): Choice {
     ],
     unread: false,
     read: true,
+    flagged: false,
+    unflagged: true,
     refused: null,
     inTrash: false,
     archive: true,
+    inJunk: false,
+    junk: true,
     places,
     act: vi.fn().mockResolvedValue(undefined),
   };
