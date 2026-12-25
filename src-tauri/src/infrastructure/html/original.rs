@@ -18,14 +18,16 @@ use dom_query::{Document, NodeData, NodeRef, SerializableNodeRef};
 use html5ever::serialize::{serialize, SerializeOpts, TraversalScope};
 use mail_builder::headers::content_type::ContentType;
 use mail_builder::mime::{BodyPart, MimePart};
-use mail_parser::{Message, MimeHeaders, PartType};
+use mail_parser::{Message, PartKind};
 
 use lyonoyl_domain::outgoing::{Original, OriginalPicture, HEAVIEST_MESSAGE};
 
+use super::files::as_it_was_sent;
 use super::guards::Writing;
 use super::nesting::{bound_passed, ReadAs};
 use super::styling::{filtered_style, pictures_pointed_at, ThePicture};
 use super::typed::Colours;
+use super::words::{said_in, shown_part};
 use super::{picture_served_as, LARGEST_BODY};
 
 /// The longest name a picture may be drawn by and still be passed on with it.
@@ -47,14 +49,10 @@ const LONGEST_PICTURE_NAME: usize = 250;
 /// be written back into a header as it was. Any other part stays a file beside the message, as it
 /// is when a message is passed on as text, and that includes an attachment carrying such a name.
 pub(super) fn cut_down(parsed: &Message<'_>, text: &str) -> Option<(Original, HashSet<u32>)> {
-    let markup =
-        parsed
-            .html_body
-            .iter()
-            .find_map(|&at| match parsed.part(at).map(|part| &part.body) {
-                Some(PartType::Html(html)) => Some(html.as_ref()),
-                _ => None,
-            })?;
+    let markup = shown_part(parsed)
+        .filter(|part| matches!(part.kind(), PartKind::Html))
+        .and_then(|part| said_in(&part))?;
+    let markup = markup.as_ref();
 
     if super::typed::is_the_markup_of(markup, text) {
         return None;
@@ -71,11 +69,10 @@ pub(super) fn cut_down(parsed: &Message<'_>, text: &str) -> Option<(Original, Ha
     let mut inside = HashSet::new();
     let mut taken: std::collections::HashMap<&str, (usize, u32)> = std::collections::HashMap::new();
     let mut pictures: Vec<OriginalPicture> = Vec::new();
-    for (at, part) in parsed.parts.iter().enumerate() {
-        let bytes: &[u8] = match &part.body {
-            PartType::Binary(bytes) | PartType::InlineBinary(bytes) => bytes,
-            _ => continue,
-        };
+    for part in parsed.root().parts() {
+        if !matches!(part.kind(), PartKind::Binary | PartKind::InlineBinary) {
+            continue;
+        }
         let Some(named) = part
             .content_id()
             .map(|named| named.trim_matches(|c| c == '<' || c == '>'))
@@ -91,24 +88,29 @@ pub(super) fn cut_down(parsed: &Message<'_>, text: &str) -> Option<(Original, Ha
         else {
             continue;
         };
+        // Damaged, it is one the reader does not draw either.
+        let Some(bytes) = as_it_was_sent(&part) else {
+            continue;
+        };
         let picture = OriginalPicture {
             named: named.to_owned(),
             content_type: content_type.to_owned(),
-            bytes: bytes.to_vec(),
+            bytes: bytes.into_owned(),
         };
+        let at = part.id();
         // The last part under a name is the one the reader draws, so it is the one that goes.
         match taken.get(named).copied() {
             Some((position, earlier)) => {
                 inside.remove(&earlier);
                 pictures[position] = picture;
-                taken.insert(named, (position, at as u32));
+                taken.insert(named, (position, at));
             }
             None => {
-                taken.insert(named, (pictures.len(), at as u32));
+                taken.insert(named, (pictures.len(), at));
                 pictures.push(picture);
             }
         }
-        inside.insert(at as u32);
+        inside.insert(at);
     }
 
     let original = Original {

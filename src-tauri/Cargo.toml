@@ -87,8 +87,8 @@ ring = "0.17"
 # opaque account identifiers.
 uuid = { version = "1", features = ["v4"] }
 # The message parser. Envelopes arrive MIME-encoded and addresses arrive as raw bytes; decoding
-# either by hand is writing a parser for hostile input. Used for bodies from 0.5 as well.
-mail-parser = { version = "0.11", features = ["full_encoding"] }
+# either by hand is writing a parser for hostile input. Bodies are read with it as well.
+mail-parser = { version = "1.0.6", features = ["full_encoding"] }
 
 # Sending. `default-features = false` on purpose, twice over: the default pulls `aws-lc-rs`, which
 # is the crypto backend this project deliberately does not use — it needs cmake and NASM to build

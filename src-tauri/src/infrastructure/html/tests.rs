@@ -710,6 +710,82 @@ fn a_document_that_is_not_one_is_shown_as_text_rather_than_parsed() {
 }
 
 #[test]
+fn markup_a_message_stops_inside_gives_way_to_the_same_words_beside_it() {
+    let shown = |text: &str, rest: &str| {
+        let message = format!(
+            "From: zeta@example.com\r\nContent-Type: multipart/alternative; boundary=alt\r\n\r\n\
+             --alt\r\nContent-Type: text/plain\r\n\r\n{text}\r\n\
+             --alt\r\nContent-Type: text/html\r\n{rest}"
+        );
+        body_of(message.as_bytes(), Viewing::plainly())
+    };
+
+    let whole = shown(
+        "All the words.",
+        "\r\n<p>All the <b>words</b>.</p>\r\n--alt--\r\n",
+    );
+    assert_eq!(whole.kind, BodyKind::Html);
+
+    // Inside its words, right after its headers, and inside those.
+    for rest in ["\r\n<p>All the", "\r\n", "X-Cut: "] {
+        let cut = shown("All the words.", rest);
+        assert_eq!(cut.kind, BodyKind::PlainText, "{rest:?}");
+        assert!(cut.html.contains("All the words."), "{rest:?}");
+    }
+
+    // With nothing said beside it, it is shown as far as it goes.
+    for nothing in ["", "  \r\n "] {
+        let alone = shown(nothing, "\r\n<p>All the");
+        assert_eq!(alone.kind, BodyKind::Html, "{nothing:?}");
+        assert!(alone.html.contains("All the"), "{nothing:?}");
+    }
+}
+
+#[test]
+fn a_part_with_nothing_in_it_does_not_stand_for_the_message() {
+    // Each boundary written twice, as a broken relay leaves them: a part of no bytes comes first.
+    for (kind, written, is_shown_as) in [
+        ("plain", "The words.", BodyKind::PlainText),
+        ("html", "<p>The words.</p>", BodyKind::Html),
+    ] {
+        let headers = format!("Content-Type: text/{kind}\r\n");
+        let message = format!(
+            "From: zeta@example.com\r\nContent-Type: multipart/mixed; boundary=m\r\n\r\n\
+             --m\r\n{headers}--m\r\n{headers}\r\n{written}\r\n--m--\r\n"
+        );
+        let shown = body_of(message.as_bytes(), Viewing::plainly());
+
+        assert_eq!(shown.kind, is_shown_as, "{kind}");
+        assert!(shown.html.contains("The words."), "{kind}");
+    }
+}
+
+#[test]
+fn a_file_sent_with_no_words_beside_it_comes_in_an_empty_message() {
+    // Said to have nothing that can be shown, it would read as a message nobody could make safe.
+    for (kind, blank, is_shown_as) in [
+        ("plain", "", BodyKind::PlainText),
+        ("plain", "\r\n \r\n", BodyKind::PlainText),
+        ("html", "", BodyKind::Html),
+    ] {
+        let raw = format!(
+            "From: zeta@example.com\r\nContent-Type: multipart/mixed; boundary=m\r\n\r\n\
+             --m\r\nContent-Type: text/{kind}\r\n\r\n{blank}\r\n\
+             --m\r\nContent-Type: application/pdf\r\n\
+             Content-Disposition: attachment; filename=\"report.pdf\"\r\n\r\n%PDF-1.7\r\n--m--\r\n"
+        );
+        let shown = body_of(raw.as_bytes(), Viewing::plainly());
+
+        assert_eq!(shown.kind, is_shown_as, "{kind} {blank:?}");
+        assert_eq!(shown.attachments.len(), 1, "{kind} {blank:?}");
+        assert_eq!(
+            super::text_to_index(raw.as_bytes()),
+            super::Read::SaidNothing
+        );
+    }
+}
+
+#[test]
 fn a_message_that_stops_in_the_middle_still_gives_back_what_it_had() {
     // Naming the words rather than the shape. A kind other than `Nothing` is satisfied by an empty
     // body, because an empty string renders as a paragraph like any other — so the assertion said
@@ -720,7 +796,7 @@ fn a_message_that_stops_in_the_middle_still_gives_back_what_it_had() {
         ("hostile-broken-boundary.eml", "The text part."),
         (
             "hostile-truncated-base64.eml",
-            "This is a paragraph that was cut off in the m",
+            "This is a paragraph that was cut off in the mid",
         ),
     ] {
         let rendered = body_of(&named(name), Viewing::plainly());
@@ -1254,6 +1330,159 @@ fn the_html_part_is_preferred_over_the_text_one() {
     let raw = named("html-and-text.eml");
 
     assert_eq!(body_of(&raw, Viewing::plainly()).kind, BodyKind::Html);
+}
+
+#[test]
+fn a_name_on_the_markup_of_a_message_makes_no_file_of_it() {
+    let written_as = |markup: &[&str]| {
+        let mut parts = vec![
+            "--alt",
+            "Content-Type: text/plain; charset=utf-8",
+            "",
+            "The words.",
+            "--alt",
+        ];
+        parts.extend_from_slice(markup);
+        parts.extend_from_slice(&["", "<p>The <b>words</b>.</p>", "--alt--"]);
+        let raw = message(
+            &[
+                "From: zeta@example.com",
+                "MIME-Version: 1.0",
+                "Content-Type: multipart/alternative; boundary=\"alt\"",
+            ],
+            &parts,
+        );
+        let shown = body_of(&raw, Viewing::plainly());
+        let files: Vec<String> = shown
+            .attachments
+            .into_iter()
+            .map(|file| file.name)
+            .collect();
+        (shown.kind, files)
+    };
+
+    for markup in [
+        &["Content-Type: text/html; name=\"letter.html\""][..],
+        &[
+            "Content-Type: text/html",
+            "Content-Disposition: inline; filename=\"letter.html\"",
+        ],
+    ] {
+        assert_eq!(written_as(markup), (BodyKind::Html, vec![]), "{markup:?}");
+    }
+
+    // Saying that it is an attachment does.
+    assert_eq!(
+        written_as(&[
+            "Content-Type: text/html",
+            "Content-Disposition: attachment; filename=\"letter.html\"",
+        ]),
+        (BodyKind::PlainText, vec!["letter.html".to_owned()])
+    );
+}
+
+#[test]
+fn a_message_is_read_as_text_from_the_first_of_it_that_says_anything() {
+    let blank = "Content-Type: text/plain\n\n\n\n";
+    let page = "Content-Type: text/html\n\n<p>The page.</p>";
+    let photograph = "Content-Type: image/png; name=\"a.png\"\nContent-Disposition: inline; filename=\"a.png\"\n\nPNG";
+
+    for (kind, parts, says) in [
+        ("mixed", vec![photograph, page], "The page."),
+        // A list adds its footer under the page it passes on.
+        (
+            "mixed",
+            vec![
+                page,
+                "Content-Type: text/plain\n\nTo leave the list, write to it.",
+            ],
+            "The page.",
+        ),
+        // A telephone puts two empty lines above a photograph.
+        (
+            "mixed",
+            vec![blank, photograph, "Content-Type: text/plain\n\nThe words."],
+            "The words.",
+        ),
+        // A sender of pages leaves the text beside one empty.
+        ("alternative", vec![blank, page], "The page."),
+    ] {
+        let parts: String = parts.iter().map(|part| format!("--b\n{part}\n")).collect();
+        let raw = format!(
+            "From: zeta@example.com\nMIME-Version: 1.0\n\
+             Content-Type: multipart/{kind}; boundary=b\n\n{parts}--b--\n"
+        );
+        let raw = raw.as_bytes();
+
+        assert_eq!(
+            super::text_of(raw).as_deref().map(str::trim),
+            Some(says),
+            "quoted: {parts}"
+        );
+        assert_eq!(
+            super::text_to_index(raw),
+            super::Read::Said(says.to_owned()),
+            "searched: {parts}"
+        );
+        assert!(
+            body_of(raw, Viewing::plainly()).html.contains(says),
+            "shown: {parts}"
+        );
+    }
+}
+
+#[test]
+fn words_sent_under_a_base64_nobody_applied_are_read_as_they_are_written() {
+    let raw = |kind: &str, written: &str| {
+        format!(
+            "From: zeta@example.com\r\nContent-Type: {kind}\r\n\
+             Content-Transfer-Encoding: base64\r\n\r\n{written}\r\n"
+        )
+    };
+    let shown = |raw: &str| body_of(raw.as_bytes(), Viewing::plainly());
+
+    for words in [
+        "Hi Zeta, see you at 14:00.",
+        "Привет, Зета! Встреча в 14:00.",
+    ] {
+        let raw = raw("text/plain; charset=utf-8", words);
+
+        assert!(shown(&raw).html.contains(words), "shown: {words}");
+        assert_eq!(
+            super::text_of(raw.as_bytes()).as_deref().map(str::trim),
+            Some(words)
+        );
+        assert_eq!(
+            super::text_to_index(raw.as_bytes()),
+            super::Read::Said(words.to_owned())
+        );
+    }
+    let page = shown(&raw(
+        "text/html; charset=utf-8",
+        "<p>See you <b>soon</b>.</p>",
+    ));
+    assert_eq!(page.kind, BodyKind::Html);
+    assert!(page.html.contains("<b>soon</b>"), "{}", page.html);
+
+    // In the charset the part names, whichever it is.
+    let mut cyrillic = raw("text/plain; charset=windows-1251", "").into_bytes();
+    cyrillic.extend([
+        0xC7, 0xE5, 0xF2, 0xE0, b' ', 0xEA, b' ', 0xE4, 0xE2, 0xF3, 0xEC,
+    ]);
+    assert!(body_of(&cyrillic, Viewing::plainly())
+        .html
+        .contains("Зета к двум"));
+
+    // Base64 that a list wrote its footer under is base64.
+    let under_a_footer = shown(&raw(
+        "text/plain; charset=utf-8",
+        "SGkgWmV0YSwgc2VlIHlvdSBhdCAxNDowMC4h\r\n\r\n--\r\nTo leave the list, write to it.",
+    ));
+    assert!(
+        under_a_footer.html.contains("Hi Zeta, see you at 14:00."),
+        "{}",
+        under_a_footer.html
+    );
 }
 
 #[test]
@@ -1822,6 +2051,125 @@ mod files_a_message_carries {
     }
 
     #[test]
+    fn what_a_message_carried_inside_holds_is_not_a_file_of_this_one() {
+        // The places in a message are counted through the messages inside it as well.
+        use crate::ports::message_parts::MessageParts;
+
+        let raw = message(
+            &[
+                "From: zeta@example.com",
+                "MIME-Version: 1.0",
+                "Content-Type: multipart/mixed; boundary=\"m6\"",
+            ],
+            &[
+                "--m6",
+                "Content-Type: message/rfc822",
+                "",
+                "Subject: Carried",
+                "Content-Type: multipart/mixed; boundary=\"in\"",
+                "",
+                "--in",
+                "Content-Type: application/pdf",
+                "Content-Disposition: attachment; filename=\"inner.pdf\"",
+                "",
+                "%PDF-1.7",
+                "--in--",
+                "--m6",
+                "Content-Type: application/pdf",
+                "Content-Disposition: attachment; filename=\"outer.pdf\"",
+                "",
+                "%PDF-1.7",
+                "--m6--",
+            ],
+        );
+        let ours = vec!["Carried.eml", "outer.pdf"];
+
+        let listed = body_of(&raw, Viewing::plainly()).attachments;
+        assert_eq!(
+            listed.iter().map(|file| &file.name).collect::<Vec<_>>(),
+            ours
+        );
+        let taken: Vec<String> = (0..8)
+            .filter_map(|at| {
+                MimeParts
+                    .file_at(&raw, at)
+                    .expect("the message is read now")
+            })
+            .map(|file| file.name)
+            .collect();
+        assert_eq!(taken, ours, "taken out from any place there is");
+    }
+
+    #[test]
+    fn a_file_said_to_be_encoded_and_sent_as_it_was_is_still_a_file() {
+        // It says quoted-printable, and the `=` in its link stands for no letter.
+        use crate::ports::message_parts::MessageParts;
+
+        let link = "<a href=\"https://www.example.com/?id=x\">x</a>";
+        let raw = message(
+            &[
+                "From: zeta@example.com",
+                "MIME-Version: 1.0",
+                "Content-Type: multipart/mixed; boundary=\"q1\"",
+            ],
+            &[
+                "--q1",
+                "Content-Type: text/plain",
+                "",
+                "See the file.",
+                "--q1",
+                "Content-Type: text/html",
+                "Content-Disposition: attachment; filename=\"links.html\"",
+                "Content-Transfer-Encoding: quoted-printable",
+                "",
+                link,
+                "--q1--",
+            ],
+        );
+
+        let listed = body_of(&raw, Viewing::plainly()).attachments;
+        assert_eq!(listed.len(), 1, "{listed:?}");
+        let taken = MimeParts
+            .file_at(&raw, listed[0].at)
+            .expect("the message is read now")
+            .expect("the file is where the listing said");
+        assert_eq!(taken.bytes, link.as_bytes());
+    }
+
+    #[test]
+    fn a_page_or_a_note_sent_under_a_name_beside_the_text_is_a_file() {
+        // Sent to be shown where it stands, and still a file. Read as the message, a page would take
+        // the place of the words above it, and a note would be nowhere at all.
+        use crate::ports::message_parts::MessageParts;
+
+        for (kind, name, written) in [
+            ("html", "page.html", "<p>A page.</p>"),
+            ("plain", "note.txt", "A note."),
+        ] {
+            let raw = format!(
+                "From: zeta@example.com\nMIME-Version: 1.0\n\
+                 Content-Type: multipart/mixed; boundary=m7\n\n\
+                 --m7\nContent-Type: text/plain\n\nSee the file.\n\
+                 --m7\nContent-Type: text/{kind}\n\
+                 Content-Disposition: inline; filename=\"{name}\"\n\n{written}\n--m7--\n"
+            );
+            let shown = body_of(raw.as_bytes(), Viewing::plainly());
+
+            assert_eq!(shown.kind, BodyKind::PlainText, "{name}");
+            assert!(shown.html.contains("See the file."), "{name}");
+            let [listed] = &shown.attachments[..] else {
+                panic!("{name}: {:?}", shown.attachments);
+            };
+            let taken = MimeParts
+                .file_at(raw.as_bytes(), listed.at)
+                .expect("the message is read now")
+                .expect("the file is where the listing said");
+            assert_eq!(taken.name, name);
+            assert_eq!(taken.bytes, written.as_bytes());
+        }
+    }
+
+    #[test]
     fn a_message_carried_inside_goes_with_one_passed_on() {
         use crate::ports::message_parts::MessageParts;
 
@@ -1885,17 +2233,16 @@ mod files_a_message_carries {
             .parse(&raw)
             .expect("a message");
         assert!(
-            parsed.parts.iter().any(|part| part.is_encoding_problem),
+            parsed
+                .parts()
+                .any(|part| !part.decoded_checked().1.is_empty()),
             "the fixture no longer makes the parser give up on a part"
         );
 
         assert!(body_of(&raw, Viewing::plainly())
             .attachments
             .iter()
-            .all(|file| !matches!(
-                parsed.parts.get(file.at as usize).map(|part| &part.body),
-                Some(PartType::Text(_))
-            )));
+            .all(|file| file.name != "chart.png"));
     }
 
     #[test]
@@ -1949,6 +2296,18 @@ mod passing_a_message_on {
             "and the photograph itself"
         );
         assert_eq!(passed.files[1].1.len(), 331);
+    }
+
+    #[test]
+    fn a_message_that_stops_inside_its_markup_goes_as_the_text_beside_it() {
+        let passed = passed(
+            b"From: zeta@example.com\r\nContent-Type: multipart/alternative; boundary=alt\r\n\r\n\
+              --alt\r\nContent-Type: text/plain\r\n\r\nAll the words.\r\n\
+              --alt\r\nContent-Type: text/html\r\n\r\n<p>All the",
+        );
+
+        assert_eq!(passed.text, "All the words.");
+        assert!(passed.original.is_none(), "it goes as what was seen of it");
     }
 
     #[test]

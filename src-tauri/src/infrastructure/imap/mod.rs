@@ -33,9 +33,7 @@ use std::time::Duration;
 
 use async_imap::imap_proto::{Capability, Response, Status};
 use async_imap::types::{NameAttribute, UnsolicitedResponse};
-use mail_parser::decoders::base64::base64_decode;
-use mail_parser::decoders::quoted_printable::quoted_printable_decode;
-use mail_parser::{Address, HeaderValue, Message, MessageParser};
+use mail_parser::{AddressList, Encoding, Message, MessageParser};
 use secrecy::ExposeSecret;
 use tokio::runtime::Handle;
 

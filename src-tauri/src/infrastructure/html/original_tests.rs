@@ -363,6 +363,19 @@ fn a_picture_a_style_draws_goes_inside() {
 }
 
 #[test]
+fn a_picture_damaged_on_its_way_does_not_go_inside() {
+    let whole = with_a_picture("image/png", "chart@example.com");
+    let damaged = String::from_utf8(whole)
+        .expect("text")
+        .replace("iVBORw0KGgo=", "iVBO!w0KGgo=");
+
+    let (original, inside) = cut(damaged.as_bytes()).expect("markup to draw");
+
+    assert!(original.pictures.is_empty(), "{:?}", original.pictures);
+    assert!(inside.is_empty(), "{inside:?}");
+}
+
+#[test]
 fn a_picture_of_a_kind_this_build_does_not_draw_stays_a_file() {
     let (original, inside) =
         cut(&with_a_picture("image/tiff", "chart@example.com")).expect("markup to draw");

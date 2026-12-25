@@ -83,7 +83,7 @@ The window and the save port never learn where the file went: the port answers w
 
 ### 6. Denial of service through a message
 
-A message past 32 MiB is refused. Its markup is read first by the parser that draws it into a tree of names alone, and the reading stops at the first bound the tree passes: 512 levels, 8,000 elements, 2 MiB in their attributes, or a second. A message past one of them is shown as text, and so is one that takes more than a second to write out. At most four are parsed at once, each on its own thread with a 16 MiB stack, under a five-second timeout and `catch_unwind`, with `panic = "unwind"`. An answer from a mail server holds at most 256 MiB.
+A message past 32 MiB is refused, and taking one apart costs what its length costs, whatever its parts and their parameters are. Its markup is read first by the parser that draws it into a tree of names alone, and the reading stops at the first bound the tree passes: 512 levels, 8,000 elements, 2 MiB in their attributes, or a second. A message past one of them is shown as text, and so is one that takes more than a second to write out. At most four are parsed at once, each on its own thread with a 16 MiB stack, under a five-second timeout and `catch_unwind`, with `panic = "unwind"`. An answer from a mail server holds at most 256 MiB.
 
 A message that will not render can still be read as text or as its source, and saved as a file.
 

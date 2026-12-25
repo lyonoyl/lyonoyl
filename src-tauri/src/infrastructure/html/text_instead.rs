@@ -5,7 +5,7 @@
 //! it hands back is text, which `from_text` escapes before anybody sees it — a mistake in here costs
 //! a word its place on the page and can never turn text into markup.
 
-use mail_parser::{Message, MimeHeaders, PartType};
+use mail_parser::{MessagePart, PartKind};
 
 use super::nesting::cut_at_character;
 
@@ -15,55 +15,38 @@ use super::nesting::cut_at_character;
 /// the sender wrote for a client that shows no HTML. A text part anywhere else in the message — a
 /// list's footer, a note attached as text — is not this body said another way, and showing it in
 /// the body's place would lose the body.
-pub(super) fn written_beside<'a>(parsed: &'a Message<'a>, html_at: u32) -> Option<&'a str> {
-    // Which part holds which, worked out once. Searching down from every multipart instead costs
-    // the square of how deeply a message nests them, and that depth is the sender's choice.
-    let mut holder: Vec<Option<u32>> = vec![None; parsed.parts.len()];
-    for (at, part) in parsed.parts.iter().enumerate() {
-        for &inside in part.sub_parts().unwrap_or_default() {
-            if let Some(slot) = holder.get_mut(inside as usize) {
-                *slot = Some(at as u32);
-            }
+pub(super) fn written_beside<'m>(html: &MessagePart<'m>) -> Option<MessagePart<'m>> {
+    let mut within = html.parent();
+
+    while let Some(holder) = within {
+        if holder.is_content_type("multipart", "alternative") {
+            return holder
+                .children()
+                .find(|part| is_plain_text(part) && says_anything(part));
         }
-    }
-
-    // One step up per part at most: what the parser builds is a tree, and the bound means that even
-    // a message that was not one could cost no more than a walk over its parts.
-    let mut at = html_at;
-    for _ in 0..parsed.parts.len() {
-        let above = holder.get(at as usize).copied().flatten()?;
-        let part = parsed.part(above)?;
-
-        if part.content_type().is_some_and(|kind| {
-            kind.ctype().eq_ignore_ascii_case("multipart")
-                && kind
-                    .subtype()
-                    .is_some_and(|subtype| subtype.eq_ignore_ascii_case("alternative"))
-        }) {
-            return part.sub_parts()?.iter().find_map(|&branch| {
-                let branch = parsed.part(branch)?;
-                let PartType::Text(text) = &branch.body else {
-                    return None;
-                };
-
-                // Only the plain-text alternative. `mail-parser` also files `text/x-amp-html`,
-                // `text/calendar`, `text/enriched` and `text/watch-html` as text, and showing one of
-                // those in the body's place would put its own markup, or a raw calendar, on the page
-                // — which is the thing this fallback exists to keep off it. A part with no type of
-                // its own is plain text, which is what a bare `text/` defaults to.
-                let plain = branch.content_type().is_none_or(|kind| {
-                    kind.subtype()
-                        .is_none_or(|subtype| subtype.eq_ignore_ascii_case("plain"))
-                });
-
-                plain.then(|| text.as_ref())
-            });
-        }
-
-        at = above;
+        within = holder.parent();
     }
 
     None
+}
+
+/// Whether there is anything in a part but blank space.
+pub(super) fn says_anything(part: &MessagePart<'_>) -> bool {
+    !part.raw_body().trim_ascii().is_empty()
+}
+
+/// Whether a part is plain text and no other kind of it.
+///
+/// `mail-parser` also files `text/x-amp-html`, `text/calendar`, `text/enriched` and
+/// `text/watch-html` as text, and showing one of those in the body's place would put its own
+/// markup, or a raw calendar, on the page — which is the thing this fallback exists to keep off it.
+/// A part with no type of its own is plain text, which is what a bare `text/` defaults to.
+pub(super) fn is_plain_text(part: &MessagePart<'_>) -> bool {
+    matches!(part.kind(), PartKind::Text)
+        && part.content_type().is_none_or(|kind| {
+            kind.subtype()
+                .is_none_or(|subtype| subtype.eq_ignore_ascii_case("plain"))
+        })
 }
 
 /// Elements whose content a parser reads as text rather than as markup, dropped with it.

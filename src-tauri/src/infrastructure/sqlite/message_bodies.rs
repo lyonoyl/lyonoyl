@@ -389,10 +389,10 @@ fn addressed(raw: &[u8]) -> Option<Addressed> {
         .and_then(|address| address.address())
         .map(str::to_owned);
 
-    let listed = |named: Option<&mail_parser::Address<'_>>| {
+    let listed = |named: Option<mail_parser::AddressList<'_>>| {
         named
             .map(|list| {
-                list.iter()
+                list.mailboxes()
                     .filter_map(|address| address.address())
                     .collect::<Vec<_>>()
                     .join("\n")
@@ -402,21 +402,12 @@ fn addressed(raw: &[u8]) -> Option<Addressed> {
 
     // Oldest first, with the one this message answers last: that is the order a thread is read
     // in, and the order the outbox writes a `References` header in.
-    let mut chain: Vec<String> = parsed
+    let chain: Vec<&str> = parsed
         .references()
-        .as_text_list()
-        .unwrap_or_default()
-        .iter()
-        .map(|name| name.to_string())
+        .into_iter()
+        .chain(parsed.in_reply_to())
+        .flat_map(|names| names.iter())
         .collect();
-    chain.extend(
-        parsed
-            .in_reply_to()
-            .as_text_list()
-            .unwrap_or_default()
-            .iter()
-            .map(|name| name.to_string()),
-    );
 
     // Described the way the pass describes a message it reads, by the code it uses, so a row it
     // could not describe ends up the same as one it could.
@@ -645,6 +636,58 @@ said";
                 .any(|(waiting, _)| waiting == message),
             "unrecorded, it is asked for at the head of every round for ever"
         );
+    }
+
+    #[test]
+    fn a_message_is_read_in_time_whatever_its_parts_and_parameters_are() {
+        // Nothing here limits the time a reading takes: it runs on whoever asked, over every message
+        // of an account. So what it costs has to grow with the message, and not with its square.
+        use std::time::{Duration, Instant};
+
+        fn a_megabyte(of: impl Fn(usize) -> String) -> String {
+            let mut made = String::new();
+            for n in 0.. {
+                if made.len() >= 1_000_000 {
+                    break;
+                }
+                made.push_str(&of(n));
+            }
+            made
+        }
+        let of_parameters = |one: fn(usize) -> String| {
+            format!("Content-Type: text/plain; {}\r\n\r\nsaid", a_megabyte(one))
+        };
+
+        for (made_of, message) in [
+            (
+                "parts inside parts",
+                format!(
+                    "Content-Type: multipart/mixed; boundary=b\r\n\r\n{}--b--\r\n",
+                    a_megabyte(|n| format!(
+                        "--b\r\nContent-Type: multipart/x; boundary=c{n}\r\n\r\n"
+                    ))
+                ),
+            ),
+            (
+                "pieces of one parameter",
+                of_parameters(|n| format!("a*{}=b;", n + 1)),
+            ),
+            (
+                "pieces of many parameters",
+                of_parameters(|n| format!("a{n}*1=b;")),
+            ),
+            (
+                "parameters in a language",
+                of_parameters(|n| format!("a{n}*=u'l'b;")),
+            ),
+        ] {
+            let started = Instant::now();
+            let read = addressed(message.as_bytes());
+            let took = started.elapsed();
+
+            assert!(read.is_some(), "{made_of}: not read as a message");
+            assert!(took < Duration::from_secs(5), "{made_of}: {took:?}");
+        }
     }
 
     #[test]

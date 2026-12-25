@@ -5,13 +5,14 @@
 //! is made safe to *save*, or to go on with the message passed on to somebody else. The two share
 //! a parser and nothing else.
 
-use std::collections::HashSet;
+use std::borrow::Cow;
 
-use mail_parser::{Encoding, Message, MessageParser, MessagePart, MimeHeaders, PartType};
+use mail_parser::{DecodeProblems, Encoding, Message, MessageParser, MessagePart, PartKind};
 
 use lyonoyl_domain::attachment::opens::opens_as;
 
 use super::guards::{behind_the_guards, Asking, Guarded};
+use super::words::is_the_message_itself;
 use super::{picture_served_as, serving, LARGEST_PICTURE};
 use crate::ports::body::{Attached, InlinePart};
 use crate::ports::message_parts::{FileTakenOut, NotReadNow, PassedOn};
@@ -29,14 +30,14 @@ impl crate::ports::message_parts::MessageParts for MimeParts {
             Asking::SomebodyIsWaiting,
             move |message| {
                 let parsed = MessageParser::default().parse(message)?;
-                let part = parsed.parts.get(at as usize)?;
-                let bytes = bytes_of(&parsed, part)?;
+                let part = part_at(&parsed, at)?;
+                let bytes = bytes_of(&part)?.into_owned();
 
                 // The same rules the listing followed, applied again rather than trusted from
                 // there: what arrives here is a number the window sent, and the message may have
                 // been fetched again since the listing was made.
-                let (name, a_message) = match &part.body {
-                    PartType::Message(nested) => (
+                let (name, a_message) = match part.kind() {
+                    PartKind::Message(nested) => (
                         message_named(part.attachment_name(), nested.subject()),
                         true,
                     ),
@@ -143,8 +144,8 @@ fn to_pass_on(parsed: &Message<'_>) -> PassedOn {
         files: carried
             .into_iter()
             .filter_map(|one| {
-                let bytes = bytes_of(parsed, parsed.parts.get(one.at as usize)?)?;
-                Some((one.name, bytes))
+                let part = part_at(parsed, one.at)?;
+                Some((one.name, bytes_of(&part)?.into_owned()))
             })
             .collect(),
         original: original.map(|(original, _)| original),
@@ -156,31 +157,28 @@ fn to_pass_on(parsed: &Message<'_>) -> PassedOn {
 ///
 /// Text parts too: a message can attach a `.txt` or a `.csv`, and refusing to save it because it
 /// happens to be readable would be an odd rule to explain.
-fn bytes_of(parsed: &Message<'_>, part: &MessagePart<'_>) -> Option<Vec<u8>> {
-    match &part.body {
-        PartType::Binary(bytes) | PartType::InlineBinary(bytes) => Some(bytes.to_vec()),
-        PartType::Text(text) | PartType::Html(text) => Some(text.as_bytes().to_vec()),
-        PartType::Message(_) => carried(parsed, part).map(<[u8]>::to_vec),
-        _ => None,
+///
+/// A message carried inside this one is the bytes it was carried as: those it was written in, or
+/// where it was carried encoded, those the encoding stands for.
+fn bytes_of<'m>(part: &MessagePart<'m>) -> Option<Cow<'m, [u8]>> {
+    match part.kind() {
+        PartKind::Binary | PartKind::InlineBinary | PartKind::Message(_) => Some(part.decoded()),
+        PartKind::Text | PartKind::Html => part.text().map(|text| match text {
+            Cow::Borrowed(text) => Cow::Borrowed(text.as_bytes()),
+            Cow::Owned(text) => Cow::Owned(text.into_bytes()),
+        }),
+        PartKind::Multipart => None,
     }
 }
 
-/// The bytes of a message carried inside this one, whole.
+/// The part of this message at a place in it.
 ///
-/// Carried as it was written, it is read in place: what the parser keeps as its bytes is the whole
-/// of the message carrying it, and where it lies in there is the part's to say. Carried encoded,
-/// it was decoded first, and the bytes it was read from are its own.
-fn carried<'a>(parsed: &'a Message<'_>, part: &'a MessagePart<'_>) -> Option<&'a [u8]> {
-    let PartType::Message(nested) = &part.body else {
-        return None;
-    };
-
-    match part.encoding {
-        Encoding::None => parsed
-            .raw_message
-            .get(part.offset_body as usize..part.offset_end as usize),
-        _ => Some(&nested.raw_message),
-    }
+/// The places are counted through the messages carried inside this one as well. A part of one of
+/// those is not a file of this message: the message carrying it is.
+fn part_at<'m>(parsed: &'m Message<'_>, at: u32) -> Option<MessagePart<'m>> {
+    parsed
+        .part(at)
+        .filter(|part| part.message().container().is_none())
 }
 
 /// The files a message carries that its body does not refer to.
@@ -191,7 +189,8 @@ fn carried<'a>(parsed: &'a Message<'_>, part: &'a MessagePart<'_>) -> Option<&'a
 ///
 /// A part is a file here when it has a filename of its own, or says it is an attachment. A part
 /// the body points at is a picture and belongs to the body; a part with neither a name nor a
-/// disposition is the message's own text in one of its forms.
+/// disposition is the message's own text in one of its forms, and inside a
+/// `multipart/alternative` it is that under any name.
 ///
 /// A message carried inside it is one, whatever it says about itself. A file written in text — a
 /// table, a note, an invitation — is one too. The parser reads every text part as text, whatever
@@ -200,16 +199,15 @@ fn carried<'a>(parsed: &'a Message<'_>, part: &'a MessagePart<'_>) -> Option<&'a
 /// what was sent.
 pub(crate) fn files_inside(parsed: &Message<'_>) -> Vec<Attached> {
     let mut found = Vec::new();
-    let set_aside: HashSet<u32> = parsed.attachments.iter().copied().collect();
 
-    for (at, part) in parsed.parts.iter().enumerate() {
+    for part in parsed.root().parts() {
         // A message carried inside this one is a file whatever it says about itself: it is not
         // this message's text in any of its forms. Named so a system opens it as a message.
-        if let PartType::Message(nested) = &part.body {
+        if let PartKind::Message(nested) = part.kind() {
             found.push(Attached {
-                at: at as u32,
+                at: part.id(),
                 name: message_named(part.attachment_name(), nested.subject()),
-                bytes: carried(parsed, part).map_or(0, <[u8]>::len) as u64,
+                bytes: part.decoded_len() as u64,
                 // A message, saved as one whatever its bytes begin with, and named `.eml`, which
                 // opening refuses too.
                 opens: false,
@@ -217,15 +215,12 @@ pub(crate) fn files_inside(parsed: &Message<'_>) -> Vec<Attached> {
             continue;
         }
 
-        let bytes: &[u8] = match &part.body {
-            PartType::Binary(bytes) | PartType::InlineBinary(bytes) => bytes,
-            PartType::Text(text) | PartType::Html(text)
-                if set_aside.contains(&(at as u32)) && !part.is_encoding_problem =>
-            {
-                text.as_bytes()
-            }
+        match part.kind() {
+            PartKind::Binary | PartKind::InlineBinary => {}
+            PartKind::Text | PartKind::Html
+                if part.is_attachment() && !is_the_message_itself(&part) => {}
             _ => continue,
-        };
+        }
 
         // A part the body refers to is a picture in it, not a file beside it. Shown twice, it
         // would be a photograph a person saves and then finds already in the message.
@@ -242,20 +237,43 @@ pub(crate) fn files_inside(parsed: &Message<'_>) -> Vec<Attached> {
             continue;
         }
 
+        let Some(bytes) = as_it_was_sent(&part) else {
+            continue;
+        };
+
         // Never the string the message carried: it is written by whoever sent it, and it is about
         // to reach a save panel.
         let name = lyonoyl_domain::attachment::safe_name(named.unwrap_or_default());
         found.push(Attached {
-            at: at as u32,
+            at: part.id(),
             // Read from the bytes saving it would write and the name it is offered under, by the
             // rule opening it reads them by again.
-            opens: opens_as(&name, bytes).is_some(),
+            opens: opens_as(&name, &bytes).is_some(),
             name,
             bytes: bytes.len() as u64,
         });
     }
 
     found
+}
+
+/// What a part holds, as `bytes_of` reads it, and nothing where its base64 was damaged on its way:
+/// what is left of it is not what was sent.
+///
+/// An `=` that stands for nothing in quoted-printable is no damage. The sender wrote the file as it
+/// was and only said that it was encoded, and the parser leaves the mark where it stands.
+pub(super) fn as_it_was_sent<'m>(part: &MessagePart<'m>) -> Option<Cow<'m, [u8]>> {
+    let (bytes, problems) = part.decoded_checked();
+    if part.encoding() == Encoding::Base64
+        && problems.contains(DecodeProblems::MALFORMED_TRANSFER_ENCODING)
+    {
+        return None;
+    }
+
+    match is_bytes(part) {
+        true => Some(bytes),
+        false => bytes_of(part),
+    }
 }
 
 /// The name a message carried inside another goes by: the name it was given, made safe and ending as
@@ -284,21 +302,19 @@ fn message_named(given: Option<&str>, subject: Option<&str>) -> String {
 pub(crate) fn pictures_as_files(parsed: &Message<'_>) -> Vec<Attached> {
     let mut found = Vec::new();
 
-    for (at, part) in parsed.parts.iter().enumerate() {
-        let bytes: &[u8] = match &part.body {
-            PartType::Binary(bytes) | PartType::InlineBinary(bytes) => bytes,
-            _ => continue,
-        };
-
-        if part.content_id().is_none() {
+    for part in parsed.root().parts() {
+        if !is_bytes(&part) || part.content_id().is_none() {
             continue;
         }
+        let Some(bytes) = as_it_was_sent(&part) else {
+            continue;
+        };
 
         let name =
             lyonoyl_domain::attachment::safe_name(part.attachment_name().unwrap_or_default());
         found.push(Attached {
-            at: at as u32,
-            opens: opens_as(&name, bytes).is_some(),
+            at: part.id(),
+            opens: opens_as(&name, &bytes).is_some(),
             name,
             bytes: bytes.len() as u64,
         });
@@ -327,8 +343,8 @@ pub(crate) fn pictures_declined(
         taken.iter().map(|(name, _)| name.as_str()).collect();
     let mut declined = std::collections::HashSet::new();
 
-    for part in parsed.parts.iter() {
-        if !matches!(&part.body, PartType::Binary(_) | PartType::InlineBinary(_)) {
+    for part in parsed.root().parts() {
+        if !is_bytes(&part) {
             continue;
         }
 
@@ -348,15 +364,16 @@ pub(crate) fn pictures_declined(
     declined
 }
 
+/// Whether a part is neither text nor made of other parts.
+fn is_bytes(part: &MessagePart<'_>) -> bool {
+    matches!(part.kind(), PartKind::Binary | PartKind::InlineBinary)
+}
+
 pub(crate) fn pictures_inside(parsed: &Message<'_>) -> Vec<(String, InlinePart)> {
     let mut found = Vec::new();
 
-    for part in parsed.parts.iter() {
-        let bytes: &[u8] = match &part.body {
-            PartType::Binary(bytes) | PartType::InlineBinary(bytes) => bytes,
-            _ => continue,
-        };
-        if bytes.len() > LARGEST_PICTURE {
+    for part in parsed.root().parts() {
+        if !is_bytes(&part) || part.decoded_len() > LARGEST_PICTURE {
             continue;
         }
 
@@ -373,6 +390,9 @@ pub(crate) fn pictures_inside(parsed: &Message<'_>) -> Vec<(String, InlinePart)>
             continue;
         };
 
+        let Some(bytes) = as_it_was_sent(&part) else {
+            continue;
+        };
         let Some(name) = serving::random_name() else {
             continue;
         };
@@ -383,7 +403,7 @@ pub(crate) fn pictures_inside(parsed: &Message<'_>) -> Vec<(String, InlinePart)>
             InlinePart {
                 name,
                 content_type,
-                bytes: bytes.to_vec(),
+                bytes: bytes.into_owned(),
             },
         ));
     }

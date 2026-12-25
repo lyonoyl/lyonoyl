@@ -34,6 +34,7 @@ mod written_in;
 
 // The module is one subject from outside: what a message turns into, whether that is
 // something to show or something to search by.
+pub(crate) use words::{only_says_base64, read_part, said_in};
 pub use words::{text_of, text_to_index, Read};
 
 use guards::{behind_the_guards, Writing};
@@ -48,7 +49,7 @@ use std::sync::Arc;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use mail_parser::{MessageParser, PartType};
+use mail_parser::{MessageParser, PartKind};
 
 use crate::infrastructure::html::serving::LINKS;
 use crate::ports::body::{
@@ -230,50 +231,45 @@ fn rendered_from(raw: &[u8], viewing: Viewing) -> RenderedBody {
     // The text alone, when that is what was asked for: a message whose HTML renders as nothing
     // often has a text part that says the same thing.
     if viewing.form == BodyForm::Text {
-        return match parsed.text_bodies().find_map(|part| match &part.body {
-            PartType::Text(text) => Some(text),
-            _ => None,
-        }) {
-            Some(text) => from_text(text, Addresses::Linked),
+        return match words::text_part(&parsed).and_then(|part| words::said_in(&part)) {
+            Some(text) => from_text(&text, Addresses::Linked),
             None => RenderedBody::nothing(),
         };
     }
 
-    let pictures = pictures_inside(&parsed);
-
-    for &at in &parsed.html_body {
-        if let Some(PartType::Html(html)) = parsed.part(at).map(|part| &part.body) {
-            let declined = pictures_declined(&parsed, &pictures);
-
-            return from_html(
-                html,
-                text_instead::written_beside(&parsed, at),
-                pictures,
-                declined,
-                viewing.pictures,
-                files_inside(&parsed),
-                pictures_as_files(&parsed),
-            );
-        }
-    }
+    let Some((part, written)) =
+        words::shown_part(&parsed).and_then(|part| Some((part, words::said_in(&part)?)))
+    else {
+        // Nothing to read, and possibly something to save: a message whose whole content is a file
+        // is a message this application must still hand over.
+        return RenderedBody {
+            attachments: files_inside(&parsed),
+            ..RenderedBody::nothing()
+        };
+    };
 
     // A message that is only text still carries what came with it. Listed here as well as in the
     // markup path, because most messages with an invoice attached say so in one line of text.
-    for part in parsed.text_bodies() {
-        if let PartType::Text(text) = &part.body {
-            return RenderedBody {
-                attachments: files_inside(&parsed),
-                ..from_text(text, Addresses::Linked)
-            };
-        }
+    if !matches!(part.kind(), PartKind::Html) {
+        return RenderedBody {
+            attachments: files_inside(&parsed),
+            ..from_text(&written, Addresses::Linked)
+        };
     }
 
-    // Nothing to read, and possibly something to save: a message whose whole content is a file is
-    // a message this application must still hand over.
-    RenderedBody {
-        attachments: files_inside(&parsed),
-        ..RenderedBody::nothing()
-    }
+    let pictures = pictures_inside(&parsed);
+    let declined = pictures_declined(&parsed, &pictures);
+    let beside = text_instead::written_beside(&part).and_then(|beside| words::said_in(&beside));
+
+    from_html(
+        &written,
+        beside.as_deref(),
+        pictures,
+        declined,
+        viewing.pictures,
+        files_inside(&parsed),
+        pictures_as_files(&parsed),
+    )
 }
 
 /// The schemes a link may be offered in.

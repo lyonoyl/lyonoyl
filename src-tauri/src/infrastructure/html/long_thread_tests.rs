@@ -470,11 +470,9 @@ fn the_document_written_to_be_hostile_about_depth_is_shown_as_its_one_word() {
         .parse(&raw)
         .expect("the corpus file parses as a message");
     let html = parsed
-        .html_bodies()
-        .find_map(|part| match &part.body {
-            PartType::Html(html) => Some(html.to_string()),
-            _ => None,
-        })
+        .html_body()
+        .find(|part| matches!(part.kind(), PartKind::Html))
+        .and_then(|part| part.text())
         .expect("it is an HTML message");
 
     assert_eq!(bound_passed(&html, ReadAs::Body), Some(Bound::Depth));
@@ -661,10 +659,11 @@ fn one_depth_behind_the_guards() {
         guards::Asking::SomebodyIsWaiting,
         move |message| {
             let parsed = MessageParser::default().parse(message)?;
-            let html = parsed.html_bodies().find_map(|part| match &part.body {
-                PartType::Html(html) => Some(html.to_string()),
-                _ => None,
-            })?;
+            let html = parsed
+                .html_body()
+                .find(|part| matches!(part.kind(), PartKind::Html))?
+                .text()?
+                .into_owned();
             drop(parsed);
 
             let body = drawn(

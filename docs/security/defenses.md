@@ -137,6 +137,7 @@ Every defense Lyonoyl Mail has, each beside what holds it: a test that fails wit
 | Defense | Held by |
 | --- | --- |
 | A message larger than this build reads is refused before it is parsed | `a_message_larger_than_this_build_reads_is_refused_rather_than_parsed` |
+| Taking a message apart costs what its length costs, whatever its parts and their parameters are | `a_message_is_read_in_time_whatever_its_parts_and_parameters_are` |
 | A file is taken out of a message, to be saved or opened, within the bounds a body is drawn within, and a message the index measured past them is refused before it is fetched | `a_file_is_taken_out_of_a_message_behind_the_guards_showing_it_passes`, `no_file_is_taken_out_of_a_message_past_what_this_build_reads`, `a_message_measured_past_what_is_read_is_refused_before_a_file_is_taken_out_of_it` |
 | What the window asks to print above a message is bounded: so many lines, each label and each line so long, counted in letters | `a_heading_at_its_bounds_is_printed_and_one_past_them_is_refused`, `bounds_count_letters_and_not_bytes` |
 | What a message's markup comes to is measured before anything draws it, by the parser that draws it and not by a scan of its tags | `the_tree_measured_is_the_tree_a_reader_builds`, `a_message_is_measured_with_the_parser_the_sanitizer_reads_with` |

@@ -9,7 +9,6 @@
 
 use std::time::{Duration, Instant};
 
-use mail_parser::MimeHeaders;
 use secrecy::SecretString;
 
 use crate::application::deliver_outbox::{DeliverOutbox, Delivered};
@@ -381,7 +380,7 @@ fn a_message_handed_to_the_development_server_arrives_whole_in_the_recipients_in
     assert_eq!(files.len(), 1, "one file went, and one file arrived");
     assert_eq!(files[0].attachment_name(), Some("ledger.bin"));
     assert!(
-        files[0].contents() == a_binary_file().as_slice(),
+        files[0].decoded().as_ref() == a_binary_file().as_slice(),
         "the file arrived with different bytes from the ones attached"
     );
 
@@ -396,7 +395,7 @@ fn a_message_handed_to_the_development_server_arrives_whole_in_the_recipients_in
     for listed in [parsed.to(), parsed.cc()].into_iter().flatten() {
         assert!(
             listed
-                .iter()
+                .mailboxes()
                 .all(|one| one.address() != Some("sigma@example.org")),
             "the blind copy is named in a header everybody reads"
         );
