@@ -18,8 +18,9 @@
 // Before it builds, it asks the machine for every tool a build needs, through
 // `scripts/checks/machine.mjs`, which names what is missing and how to get it. After, it asks each
 // file what it is rather than taking the build's word: the version and the processor read from the
-// file itself, and the program inside, which must not carry the directory it was built in. Then it
-// lays them out where everything of a version is, `publish/<version>/` at the root of the tree,
+// file itself, the program inside, which must not carry the directory it was built in, and all the
+// installer holds, unpacked, which must not name this machine or whoever built on it. Then it lays
+// them out where everything of a version is, `publish/<version>/` at the root of the tree,
 // which git leaves out: in `files/`, named `lyonoyl-mail-<system>-<processor>` as every file of a
 // release is, beside `SHA256SUMS` over every file there; and in `logs/`, the whole of what it
 // printed and `<system>-<processor>.json`: each file it laid out, its size, its digest, and whether
@@ -37,16 +38,18 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { homedir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 import { buildEnvironment, COMPILED_IN, RELEASED_IN, signsInToGoogle, UPDATE_KEY, updatesItself, valuesIn } from "../lib/build-inputs.mjs";
 import { processorOf, tripleFor } from "../lib/processors.mjs";
 import { progress as track, span } from "../lib/progress.mjs";
+import { unpackedInstaller } from "./nsis.mjs";
+import { filesUnder, heldIn, thisMachine, timesCarried } from "./traces.mjs";
 
 /**
  * The systems this makes installers on, as Node names them, and what each makes. `update` names what
@@ -273,19 +276,6 @@ export function gatekeeperSaid(text) {
   return { signed: accepted && /Developer ID/.test(source), notarized: accepted && /^Notarized /.test(source) };
 }
 
-/** How many times a file holds `home`, as written either way round, in any letter case, and in UTF-16. */
-export function timesCarried(bytes, home) {
-  const text = bytes.toString("latin1").toLowerCase();
-  const forms = new Set([home, home.replaceAll("\\", "/"), home.replaceAll("\\", "\\\\")].map((form) => form.toLowerCase()));
-  let count = 0;
-  for (const form of forms) {
-    for (const written of [form, Buffer.from(form, "utf16le").toString("latin1")]) {
-      for (let at = text.indexOf(written); at >= 0; at = text.indexOf(written, at + written.length)) count += 1;
-    }
-  }
-  return count;
-}
-
 /** `SHA256SUMS` for the files named, as `shasum -a 256` writes it, sorted by name. */
 export function sumsOf(digests) {
   return [...digests.entries()]
@@ -427,6 +417,66 @@ export function asked(kind, bytes, { version, processor, program }) {
     }
   }
   return { problems, facts };
+}
+
+/**
+ * An AppImage's bytes as every machine that builds one starts them. Rosetta, like QEMU, starts a
+ * program for another processor only where the padding in its ELF header is zero, and an AppImage has
+ * its mark there, which says to a desktop what the file is and is read by nothing that unpacks it.
+ */
+export function unmarked(bytes) {
+  const copy = Buffer.from(bytes);
+  if (isAppImage(bytes)) copy.fill(0, 8, 11);
+  return copy;
+}
+
+/** Every file of the AppImage at `path`, and their names, as it unpacks itself into a folder beside it, which is gone once they are read. */
+function* appImageFiles(path, bytes) {
+  const folder = mkdtempSync(join(dirname(path), "unpacked-"));
+  try {
+    const copy = join(folder, "image");
+    writeFileSync(copy, unmarked(bytes), { mode: 0o755 });
+    // Bounded, since an AppImage that did not take the word would start the application instead.
+    const ran = spawnSync(copy, ["--appimage-extract"], { cwd: folder, stdio: "ignore", timeout: 5 * 60_000 });
+    const root = join(folder, "squashfs-root");
+    if (ran.status !== 0 || !existsSync(join(root, "usr", "bin", "lyonoyl"))) throw new Error("it did not unpack itself whole, with the program in it");
+    const names = [];
+    for (const file of filesUnder(root)) {
+      names.push(file.path);
+      yield file;
+    }
+    yield { path: "the list of its files", bytes: Buffer.from(names.join("\n")) };
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/** What an installer holds, piece by piece: the file as it is, then everything packed in it, unpacked. */
+function* piecesOf(kind, path, bytes) {
+  yield { path: "the file itself", bytes };
+  if (kind === "nsis") yield { path: "what it unpacks", bytes: unpackedInstaller(bytes) };
+  if (kind === "appimage") yield* appImageFiles(path, bytes);
+  if (kind === "deb") {
+    for (const member of (arMembers(bytes) ?? []).filter(({ name }) => /^(control|data)\.tar/.test(name))) {
+      const archive = unpacked(member);
+      if (!archive) throw new Error(`${member.name} is packed in a way this does not read`);
+      yield { path: member.name, bytes: archive };
+    }
+  }
+}
+
+/**
+ * What the installer at `path` holds that names this machine or whoever built on it, `traces`: how
+ * many pieces of it were read, and a sentence for each that holds any. One that cannot be opened is a
+ * sentence too, since what it holds is then unknown.
+ */
+export function namesHeld(kind, path, bytes, traces = thisMachine()) {
+  try {
+    const { read, sentences } = heldIn(piecesOf(kind, path, bytes), traces);
+    return { read, sentences };
+  } catch (error) {
+    return { read: 0, sentences: [`whether it names this machine is unknown: ${error.message}`] };
+  }
 }
 
 /** The name a build's record is kept under in `logs/`, beside its log. */
@@ -640,8 +690,10 @@ async function elsewhere({ system, version, processor, host, files, logs, tests,
     const bytes = readFileSync(file.path);
     const answer = asked(kind, bytes, { version, processor, program });
     const signed = signedOf(kind, bytes);
-    problems.push(...answer.problems.map((problem) => `${file.name}: ${problem}`));
+    const named = namesHeld(kind, file.path, bytes);
+    problems.push(...[...answer.problems, ...named.sentences].map((problem) => `${file.name}: ${problem}`));
     say(`${file.name}: ${[...answer.facts, signed ? "signed" : "not signed"].join(", ")}\n`);
+    if (named.sentences.length === 0) say(`${file.name}: nothing in it names this machine or whoever built on it, read in ${named.read} pieces\n`);
     laid.push({ from: file.path, named: KINDS[kind].named(processor), facts: [...answer.facts, signed ? "signed" : "not signed"], signed });
   }
   if (problems.length) return stop(STEP_ASKED, problems);
@@ -649,6 +701,7 @@ async function elsewhere({ system, version, processor, host, files, logs, tests,
     step: STEP_ASKED,
     ok: true,
     lines: [
+      "nothing in an installer names this machine or whoever built on it",
       signsInToGoogle(environment) ? "the Google client compiled in" : "no Google client: the identity file gave this build none, so it adds every account with a password",
       updates ? "the update key compiled in, so a copy installed from this updates itself" : "no update key: the identity file gave this build none, so a copy installed from this never looks for updates",
     ],

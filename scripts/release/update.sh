@@ -278,6 +278,9 @@ for image in "${images[@]}"; do
   # A run repeated after its archive was uploaded then changes nothing that is already published.
   COPYFILE_DISABLE=1 tar --options 'gzip:!timestamp' --no-mac-metadata --no-xattrs --no-acls \
     --no-fflags --uid 0 --gid 0 --numeric-owner -czf "$archive" -C "$mounted" "Lyonoyl Mail.app"
+  # And read back for anything that names this Mac or whoever built on it, as the image was:
+  # scripts/release/traces.mjs.
+  node scripts/release/traces.mjs "$archive"
   bytes=$(stat -f '%z' "$archive")
   sha256=$(shasum -a 256 "$archive" | cut -d' ' -f1)
   echo "$out/$stem.dmg"

@@ -138,6 +138,8 @@ fi
 . scripts/lib/progress.sh
 # shellcheck source=scripts/release/notarize.sh
 . scripts/release/notarize.sh
+# shellcheck source=scripts/release/image-window.sh
+. scripts/release/image-window.sh
 trap 'progress_end $?' EXIT
 
 STAGE_IDENTITY="The signing identity"
@@ -178,7 +180,7 @@ progress_step "$STAGE_FINDER"
 # a terminal that may not fails that step at the end of the build, where Tauri says only that its
 # script failed. Asked here first, macOS puts its question while somebody is watching, and a
 # refusal stops the release before anything is built.
-if ! osascript -e 'tell application "Finder" to get name' >/dev/null 2>&1; then
+if ! finder_answers; then
   printf '\033[31m%s\033[0m\n' "This terminal may not control Finder, which arranges the disk image's window. Allow it under System Settings, Privacy & Security, Automation, then run this again." >&2
   exit 1
 fi
@@ -246,26 +248,20 @@ export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME/.cargo=/cargo --remap
 # The window Finder opens to lay the image out looks finished, and dragging the application out of it
 # keeps the volume busy, which fails the build at its last step.
 echo "Near the end Finder opens the disk image's window by itself, to lay it out. Leave it alone until this says Done."
-progress_ticker_start
-npx tauri build ${target_flags[@]+"${target_flags[@]}"} 2>&1 | sed -l -E \
-  's/(Developer ID Application:)[^"]*/\1 <this team>/g; s/(TeamIdentifier=)[A-Z0-9]*/\1<this team>/g' \
-  | progress_relay
-progress_ticker_stop
+tauri_build() {
+  progress_ticker_start
+  npx tauri build ${target_flags[@]+"${target_flags[@]}"} 2>&1 | sed -l -E \
+    's/(Developer ID Application:)[^"]*/\1 <this team>/g; s/(TeamIdentifier=)[A-Z0-9]*/\1<this team>/g' \
+    | progress_relay
+  progress_ticker_stop
+}
+# The window the image opens in is read back off the image, and an image whose window came out
+# without what tauri.conf.json asks of it is made again; then the window's layout is written again
+# without what Finder wrote there of this Mac: scripts/release/image-window.sh.
+made_with_its_window "$bundles" tauri_build
+laid_out_again "$image"
 
 progress_step "$STAGE_GATEKEEPER"
-
-# Found where this kind of build writes, not assumed: this Mac's own kind under `target/release/` and
-# another under its own name, so one path for every kind points at whichever an earlier build
-# happened to leave behind -- a check that passes on a stale artifact while the new one goes out
-# unexamined. The newest there is the one this run just made, because this run is what built it, and
-# the code it holds is asked about below as well.
-image=$(find "$bundles" -type f -name '*.dmg' -print0 2>/dev/null \
-  | xargs -0 ls -t 2>/dev/null | head -1)
-
-if [ -z "$image" ]; then
-  printf '\033[31m%s\033[0m\n' "The build made no disk image, so there is nothing to release." >&2
-  exit 1
-fi
 
 echo "$image"
 
@@ -276,7 +272,9 @@ codesign --verify --strict --verbose=2 "$image"
 
 mounted=$(mktemp -d)
 hdiutil attach -nobrowse -quiet -mountpoint "$mounted" "$image"
-trap 'progress_end $?; hdiutil detach -quiet "$mounted" 2>/dev/null; rmdir "$mounted" 2>/dev/null' EXIT
+# Each step of the trap is taken whether the one before it failed: under `set -e` a trap stops at the
+# first command that fails.
+trap 'progress_end $?; hdiutil detach -quiet "$mounted" 2>/dev/null || true; rmdir "$mounted" 2>/dev/null || true' EXIT
 
 app="$mounted/Lyonoyl Mail.app"
 if [ ! -d "$app" ]; then
@@ -303,24 +301,33 @@ echo "code for ${held% }"
 scripts/lib/holds-still.sh "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 
-# Asked of the binary rather than assumed of the flag. Some paths reach a build from a dependency
-# that compiles C of its own, where a Rust compiler flag does not go -- so the only thing that says
-# whether a home directory shipped is looking in what shipped.
-inside="$app/Contents/MacOS"
-# `-a` because this is a binary, and without it `grep` reports nothing at all on one rather than
-# reporting no match -- a check that says what a person wants to hear whatever is in the file. A
-# `grep` that finds nothing exits 1, and under `pipefail` that ended the script there without a word,
-# on exactly the binary that passes: so its finding nothing is taken as the answer it is.
-carried=$({ grep -raoiF "$HOME" "$inside" 2>/dev/null || true; } | wc -l | tr -d ' ')
-if [ "$carried" != "0" ]; then
-  printf '\033[31m%s\033[0m\n' "The application carries the directory it was built in, $carried times." >&2
+# Asked of what shipped rather than assumed of the flags. Some paths reach a build from a dependency
+# that compiles C of its own, where a Rust compiler flag does not go, and Finder writes what it knows
+# of this Mac into the window's layout -- so the only thing that says whether any of it shipped is
+# looking in what shipped: every file in the image, the application's every file among them, and
+# every sector of its volume, where a block a file gave up keeps what it held.
+# scripts/release/traces.mjs says what it looks for.
+sectors=$(mktemp -d)
+if ! hdiutil convert -quiet "$image" -format UDTO -o "$sectors/volume"; then
+  rm -rf "$sectors"
+  printf '\033[31m%s\033[0m\n' "The disk image's sectors could not be read for anything naming this Mac." >&2
   exit 1
 fi
+traced=0
+node scripts/release/traces.mjs "$mounted" "$sectors/volume.cdr" || traced=$?
+rm -rf "$sectors"
+if [ "$traced" -ne 0 ]; then exit 1; fi
 
-# The Google client, asked of the binary the same way. It is compiled in through `option_env!`, so a
-# build whose compiler never saw it is not refused by anything: it signs nobody in, and every Google
-# account added with an earlier release stops fetching its mail. Whether each half is there is what
-# is said, and never what it is.
+# The Google client, asked of the binary. It is compiled in through `option_env!`, so a build whose
+# compiler never saw it is not refused by anything: it signs nobody in, and every Google account added
+# with an earlier release stops fetching its mail. Whether each half is there is what is said, and
+# never what it is.
+#
+# `-a` because this is a binary, and without it `grep` reports nothing at all on one rather than
+# reporting no match -- a check that says what a person wants to hear whatever is in the file. A
+# `grep` that finds nothing exits 1, and under `pipefail` that ended the script there without a word:
+# so its finding nothing is taken as the answer it is.
+inside="$app/Contents/MacOS"
 for half in LYONOYL_GOOGLE_CLIENT_ID LYONOYL_GOOGLE_CLIENT_SECRET; do
   carried=$({ grep -raoF "${!half}" "$inside" 2>/dev/null || true; } | wc -l | tr -d ' ')
   if [ "$carried" = "0" ]; then
