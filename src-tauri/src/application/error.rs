@@ -104,6 +104,10 @@ pub enum UseCaseError {
     /// build guesses at.
     #[error("the account marks neither an archive nor All Mail")]
     NoArchive,
+    /// The account's server marks no folder it keeps junk in, so there is nowhere to move junk to; a
+    /// folder merely called Junk or Spam is not one this build guesses at.
+    #[error("the account marks no folder for junk")]
+    NoJunk,
     /// Throwing away for good asked of a message that is not in its account's trash, which is the
     /// one place a way back is given up on purpose.
     #[error("only what is in the trash is thrown away for good")]

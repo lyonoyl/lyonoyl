@@ -13,6 +13,8 @@ import { factsOf, type Choice, type ChosenAction, type One } from "./chosen";
 /** Nothing the Message menu could act on: none read, none selected, or the window covered. */
 export const NOTHING_OFFERED: MessageOfferedDto = {
   archive: false,
+  moveToJunk: false,
+  notJunk: false,
   moveToTrash: false,
   deleteForGood: false,
   markRead: false,
@@ -29,6 +31,10 @@ function asking(asked: MessageAskedDto): ChosenAction {
       return { what: "archive" };
     case "moveTo":
       return { what: "moveTo", folderId: asked.folder };
+    case "moveToJunk":
+      return { what: "junk", junk: true };
+    case "notJunk":
+      return { what: "junk", junk: false };
     case "moveToTrash":
       return { what: "delete" };
     case "deleteForGood":
@@ -60,7 +66,8 @@ function offeredNow(offered: MessageOfferedDto, asked: MessageAskedDto) {
  * offered only where it would change something, by what the folders say: marking read is greyed
  * over mail already read, flagging over mail already flagged, archiving where the account has
  * nowhere to archive to or every message is there already, moving lists the folders of the one
- * folder they are in, and in the trash throwing away is for good and asks first.
+ * folder they are in, junk is offered outside it and Not Junk in it, where the account keeps any,
+ * and in the trash throwing away is for good and asks first.
  *
  * A hook of the list's because it is the list that knows both, and it goes with the list: while a
  * screen stands over the list there is no list, and the menu is told there is nothing to act on.
@@ -100,6 +107,8 @@ export function useMessageMenu({
     ? NOTHING_OFFERED
     : {
         archive: facts?.archive ?? false,
+        moveToJunk: facts !== null && facts.junk && !facts.inJunk,
+        notJunk: facts?.inJunk ?? false,
         moveToTrash: facts !== null && !facts.inTrash,
         deleteForGood: facts?.inTrash ?? false,
         markRead: choice?.unread ?? reading?.unread ?? false,

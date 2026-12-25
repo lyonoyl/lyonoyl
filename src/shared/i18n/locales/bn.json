@@ -164,10 +164,12 @@
   "chosen.delete": "ট্র্যাশে সরান",
   "chosen.deleteForGood": "চিরতরে মুছে ফেলুন…",
   "chosen.flag": "ফ্ল্যাগ করুন",
+  "chosen.junk": "স্প্যামে সরান",
   "chosen.markRead": "পঠিত হিসেবে চিহ্নিত করুন",
   "chosen.markUnread": "অপঠিত হিসেবে চিহ্নিত করুন",
   "chosen.moveNowhere": "অন্য কোনো ফোল্ডারে বার্তা সরানো যায় না",
   "chosen.moveTo": "ফোল্ডারে সরান…",
+  "chosen.notJunk": "স্প্যাম নয়",
   "chosen.title": {
     "one": "{count}টি বার্তা বেছে নেওয়া হয়েছে",
     "other": "{count}টি বার্তা বেছে নেওয়া হয়েছে"
@@ -246,6 +248,7 @@
   "error.messagesStillLeaving": "Lyonoyl Mail এখনো এই ফোল্ডার থেকে কিছু বার্তা সরাচ্ছে বা মুছে ফেলছে। একটু পরে আবার চেষ্টা করুন",
   "error.noArchive": "Lyonoyl Mail বুঝতে পারছে না কোন ফোল্ডারটি আর্কাইভ, তাই কিছুই আর্কাইভ করেনি",
   "error.noBrowser": "Lyonoyl Mail আপনার ব্রাউজার খুলতে পারেনি",
+  "error.noJunk": "Lyonoyl Mail বুঝতে পারছে না কোন ফোল্ডারটি স্প্যামের জন্য, তাই কিছুই সরায়নি",
   "error.noNumbersLeftForAnAccount": "এই ডিভাইসে আর কোনো অ্যাকাউন্ট যোগ করা যাবে না। যেটি আর ব্যবহার করেন না, সেটি সরিয়ে দিন",
   "error.noPlaceToSave": "ফাইল কোথায় রাখা হবে, তা জিজ্ঞেস করার কোনো উপায় এই সিস্টেমে নেই",
   "error.offline": "মেল সার্ভারের সঙ্গে যোগাযোগ করা যায়নি",
@@ -345,6 +348,7 @@
   "keys.conversation": "কথোপকথন খুলুন বা গুটিয়ে নিন",
   "keys.flag": "ফ্ল্যাগ করুন বা ফ্ল্যাগ সরান",
   "keys.forward": "যে বার্তাটি পড়ছেন, সেটি ফরোয়ার্ড করুন",
+  "keys.junk": "বার্তাটি স্প্যামে সরান, বা আগে থেকেই সেখানে থাকলে ইনবক্সে সরান",
   "keys.leave": "খোলা স্ক্রিনটি বন্ধ করুন",
   "keys.markRead": "পঠিত বা অপঠিত হিসেবে চিহ্নিত করুন",
   "keys.move": "তালিকায় উপর-নিচে যান",
@@ -409,6 +413,12 @@
     "one": "এই কথোপকথনে {count}টি বার্তা",
     "other": "এই কথোপকথনে {count}টি বার্তা"
   },
+  "list.junk": "স্প্যামে সরান",
+  "list.junked": "স্প্যামে সরানো হয়েছে",
+  "list.junkedSeveral": {
+    "one": "{count}টি বার্তা স্প্যামে সরানো হয়েছে",
+    "other": "{count}টি বার্তা স্প্যামে সরানো হয়েছে"
+  },
   "list.label": "বার্তা",
   "list.labelUnread": "অপঠিত বার্তা",
   "list.loadingRow": "লোড হচ্ছে…",
@@ -435,6 +445,7 @@
     "other": "{count}টি বার্তা সরানো হয়েছে"
   },
   "list.noSubject": "(কোনো বিষয় নেই)",
+  "list.notJunk": "স্প্যাম নয়",
   "list.nothingUnread": "এখানে অপঠিত কিছু নেই",
   "list.showAllMessages": "সব বার্তা দেখান",
   "list.showOnlyUnread": "শুধু অপঠিত বার্তা দেখান",
@@ -445,6 +456,11 @@
   "list.tryAgain": "আবার চেষ্টা করুন",
   "list.undo": "পূর্বাবস্থায় ফেরান",
   "list.unflag": "ফ্ল্যাগ সরান",
+  "list.unjunked": "ইনবক্সে সরানো হয়েছে",
+  "list.unjunkedSeveral": {
+    "one": "{count}টি বার্তা ইনবক্সে সরানো হয়েছে",
+    "other": "{count}টি বার্তা ইনবক্সে সরানো হয়েছে"
+  },
   "list.unknownSender": "অজানা প্রেরক",
   "mailLinks.decline": "না, ধন্যবাদ",
   "mailLinks.notTaken": "Lyonoyl Mail আপনার ডিফল্ট ইমেল অ্যাপ হয়নি",
@@ -463,12 +479,14 @@
   "menu.help": "সহায়তা",
   "menu.hide": "Lyonoyl Mail লুকান",
   "menu.hideOthers": "অন্য অ্যাপগুলো লুকান",
+  "menu.junk": "স্প্যামে সরান",
   "menu.markRead": "পঠিত হিসেবে চিহ্নিত করুন",
   "menu.markUnread": "অপঠিত হিসেবে চিহ্নিত করুন",
   "menu.message": "বার্তা",
   "menu.minimize": "ছোট করুন",
   "menu.moveTo": "ফোল্ডারে সরান",
   "menu.moveToTrash": "ট্র্যাশে সরান",
+  "menu.notJunk": "স্প্যাম নয়",
   "menu.onlyUnread": "শুধু অপঠিত বার্তা",
   "menu.paste": "পেস্ট করুন",
   "menu.print": "প্রিন্ট করুন…",
@@ -575,6 +593,7 @@
     "one": "{count}টি ছবি লোড করা হয়নি",
     "other": "{count}টি ছবি লোড করা হয়নি"
   },
+  "reading.junk": "স্প্যামে সরান",
   "reading.mailbox": "অ্যাকাউন্ট",
   "reading.missing": "এই বার্তাটি আর স্থানীয় সূচিতে নেই",
   "reading.moreRecipients": {
@@ -583,6 +602,7 @@
   },
   "reading.moveNowhere": "অন্য কোনো ফোল্ডারে বার্তা সরানো যায় না",
   "reading.moveTo": "ফোল্ডারে সরান…",
+  "reading.notJunk": "স্প্যাম নয়",
   "reading.nothingSelected": "পড়ার জন্য একটি বার্তা বেছে নিন",
   "reading.nothingToRead": "এখানে পড়ার মতো কিছু নেই",
   "reading.openAttachment": "{name} খুলুন",

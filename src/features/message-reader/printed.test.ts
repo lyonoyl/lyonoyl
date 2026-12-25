@@ -22,6 +22,7 @@ const MESSAGE: MessageDetailsDto = {
   placements: [{ folderId: "1", folderName: "INBOX", folderRole: "inbox" }],
   flaggedIn: [],
   archive: null,
+  junk: [],
 };
 
 /** Set apart as the reader sets a name or an address apart. */

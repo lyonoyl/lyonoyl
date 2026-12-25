@@ -7,6 +7,7 @@ import {
   LONGEST_FOLDER_NAME,
   archiveFor,
   folderBadge,
+  keepsJunk,
   unreadBadge,
   whereItCanGo,
   withReadChanges,
@@ -211,6 +212,42 @@ describe("where archiving files a message", () => {
 
   it("answers nothing for a folder no account here holds", () => {
     expect(archiveFor(tree, "99")).toBeNull();
+  });
+});
+
+describe("whether an account keeps junk", () => {
+  // The second has a folder named Junk that its server marks for nothing.
+  const folder = (folderId: string, name: string, role: FolderRoleDto) => ({
+    folderId,
+    name,
+    role,
+  });
+  const tree = {
+    accounts: [
+      {
+        folders: [
+          folder("1", "INBOX", "inbox"),
+          folder("2", "Spam", "junk"),
+        ],
+      },
+      {
+        folders: [
+          folder("11", "INBOX", "inbox"),
+          folder("12", "Junk", "custom"),
+        ],
+      },
+    ],
+  } as unknown as Parameters<typeof keepsJunk>[0];
+
+  it("goes by what the server marks a folder for in the account the message is in, never by a name", () => {
+    expect(keepsJunk(tree, "1")).toBe(true);
+    expect(keepsJunk(tree, "2")).toBe(true);
+    expect(keepsJunk(tree, "11")).toBe(false);
+    expect(keepsJunk(tree, "12")).toBe(false);
+  });
+
+  it("is not so for a folder no account here holds", () => {
+    expect(keepsJunk(tree, "99")).toBe(false);
   });
 });
 

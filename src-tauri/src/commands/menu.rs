@@ -15,8 +15,8 @@ use crate::commands::error::{CommandError, ErrorCode};
 use crate::infrastructure::menu_bar::{MenuWords, MessageOffered, Place};
 
 pub use crate::infrastructure::menu_bar::{
-    ABOUT, ARCHIVE, DELETE_FOR_GOOD, FLAG, MARK_READ, MARK_UNREAD, MOVE_INTO, MOVE_TO_TRASH,
-    ONLY_UNREAD, PRINT, SETTINGS, UNDO, UNFLAG,
+    ABOUT, ARCHIVE, DELETE_FOR_GOOD, FLAG, MARK_READ, MARK_UNREAD, MOVE_INTO, MOVE_TO_JUNK,
+    MOVE_TO_TRASH, NOT_JUNK, ONLY_UNREAD, PRINT, SETTINGS, UNDO, UNFLAG,
 };
 
 /// The event the window hears when the settings item is chosen.
@@ -46,6 +46,8 @@ pub const ONLY_UNREAD_ASKED: &str = "only-unread:asked";
 pub enum MessageAskedDto {
     Archive,
     MoveTo { folder: String },
+    MoveToJunk,
+    NotJunk,
     MoveToTrash,
     DeleteForGood,
     MarkRead,
@@ -70,6 +72,8 @@ pub fn message_asked(id: &str) -> Option<MessageAskedDto> {
 
     match id {
         ARCHIVE => Some(MessageAskedDto::Archive),
+        MOVE_TO_JUNK => Some(MessageAskedDto::MoveToJunk),
+        NOT_JUNK => Some(MessageAskedDto::NotJunk),
         MOVE_TO_TRASH => Some(MessageAskedDto::MoveToTrash),
         DELETE_FOR_GOOD => Some(MessageAskedDto::DeleteForGood),
         MARK_READ => Some(MessageAskedDto::MarkRead),
@@ -120,6 +124,8 @@ pub struct MenuWordsDto {
     pub message: String,
     pub archive: String,
     pub move_to: String,
+    pub move_to_junk: String,
+    pub not_junk: String,
     pub move_to_trash: String,
     pub delete_for_good: String,
     pub mark_read: String,
@@ -190,6 +196,8 @@ fn checked(words: MenuWordsDto) -> Result<MenuWords, CommandError> {
         message: word(&words.message)?,
         archive: word(&words.archive)?,
         move_to: word(&words.move_to)?,
+        move_to_junk: word(&words.move_to_junk)?,
+        not_junk: word(&words.not_junk)?,
         move_to_trash: word(&words.move_to_trash)?,
         delete_for_good: word(&words.delete_for_good)?,
         mark_read: word(&words.mark_read)?,
@@ -206,6 +214,8 @@ fn checked(words: MenuWordsDto) -> Result<MenuWords, CommandError> {
 #[ts(export, export_to = "../../src/shared/ipc/generated/")]
 pub struct MessageOfferedDto {
     pub archive: bool,
+    pub move_to_junk: bool,
+    pub not_junk: bool,
     pub move_to_trash: bool,
     pub delete_for_good: bool,
     pub mark_read: bool,
@@ -235,6 +245,8 @@ const AT_MOST_IN_A_NAME: usize = 255;
 fn as_offered(offered: MessageOfferedDto) -> Result<MessageOffered, CommandError> {
     Ok(MessageOffered {
         archive: offered.archive,
+        move_to_junk: offered.move_to_junk,
+        not_junk: offered.not_junk,
         move_to_trash: offered.move_to_trash,
         delete_for_good: offered.delete_for_good,
         mark_read: offered.mark_read,
@@ -446,6 +458,8 @@ mod tests {
             message: "Message".into(),
             archive: "Archive".into(),
             move_to: "Move to".into(),
+            move_to_junk: "Move to Junk".into(),
+            not_junk: "Not Junk".into(),
             move_to_trash: "Move to Trash".into(),
             delete_for_good: "Delete for Good…".into(),
             mark_read: "Mark as Read".into(),
@@ -492,6 +506,8 @@ mod tests {
                 message: "Message".into(),
                 archive: "Archive".into(),
                 move_to: "Move to".into(),
+                move_to_junk: "Move to Junk".into(),
+                not_junk: "Not Junk".into(),
                 move_to_trash: "Move to Trash".into(),
                 delete_for_good: "Delete for Good…".into(),
                 mark_read: "Mark as Read".into(),
@@ -519,6 +535,11 @@ mod tests {
             message_asked(MARK_UNREAD),
             Some(MessageAskedDto::MarkUnread)
         );
+        assert_eq!(
+            message_asked(MOVE_TO_JUNK),
+            Some(MessageAskedDto::MoveToJunk)
+        );
+        assert_eq!(message_asked(NOT_JUNK), Some(MessageAskedDto::NotJunk));
         assert_eq!(message_asked(FLAG), Some(MessageAskedDto::Flag));
         assert_eq!(message_asked(UNFLAG), Some(MessageAskedDto::Unflag));
         for other in [UNDO, PRINT, SETTINGS, "", "message-move-to"] {
@@ -530,6 +551,8 @@ mod tests {
     fn what_the_window_offers_reaches_the_item_it_was_said_of_and_no_other() {
         let nothing = || MessageOfferedDto {
             archive: false,
+            move_to_junk: false,
+            not_junk: false,
             move_to_trash: false,
             delete_for_good: false,
             mark_read: false,
@@ -543,6 +566,20 @@ mod tests {
                 ARCHIVE,
                 MessageOfferedDto {
                     archive: true,
+                    ..nothing()
+                },
+            ),
+            (
+                MOVE_TO_JUNK,
+                MessageOfferedDto {
+                    move_to_junk: true,
+                    ..nothing()
+                },
+            ),
+            (
+                NOT_JUNK,
+                MessageOfferedDto {
+                    not_junk: true,
                     ..nothing()
                 },
             ),
@@ -633,6 +670,8 @@ mod tests {
                 MessageAskedDto::MoveTo {
                     folder: "14".into(),
                 },
+                MessageAskedDto::MoveToJunk,
+                MessageAskedDto::NotJunk,
                 MessageAskedDto::MoveToTrash,
                 MessageAskedDto::DeleteForGood,
                 MessageAskedDto::MarkRead,
@@ -644,6 +683,8 @@ mod tests {
             serde_json::json!([
                 { "item": "archive" },
                 { "item": "moveTo", "folder": "14" },
+                { "item": "moveToJunk" },
+                { "item": "notJunk" },
                 { "item": "moveToTrash" },
                 { "item": "deleteForGood" },
                 { "item": "markRead" },

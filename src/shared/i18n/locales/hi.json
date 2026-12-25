@@ -164,10 +164,12 @@
   "chosen.delete": "ट्रैश में ले जाएं",
   "chosen.deleteForGood": "हमेशा के लिए मिटाएं…",
   "chosen.flag": "फ़्लैग करें",
+  "chosen.junk": "स्पैम में ले जाएं",
   "chosen.markRead": "पढ़ा हुआ मार्क करें",
   "chosen.markUnread": "बिना पढ़ा मार्क करें",
   "chosen.moveNowhere": "ले जाने के लिए कोई दूसरा फ़ोल्डर नहीं है",
   "chosen.moveTo": "फ़ोल्डर में ले जाएं…",
+  "chosen.notJunk": "स्पैम नहीं है",
   "chosen.title": {
     "one": "{count} संदेश चुना गया",
     "other": "{count} संदेश चुने गए"
@@ -246,6 +248,7 @@
   "error.messagesStillLeaving": "Lyonoyl Mail अभी भी इस फ़ोल्डर के कुछ संदेश दूसरे फ़ोल्डर में ले जा रहा है या मिटा रहा है। थोड़ी देर बाद फिर से कोशिश करें",
   "error.noArchive": "Lyonoyl Mail यह पता नहीं लगा सकता कि कौन-सा फ़ोल्डर आर्काइव है, इसलिए उसने कुछ भी आर्काइव नहीं किया",
   "error.noBrowser": "Lyonoyl Mail आपका ब्राउज़र नहीं खोल सका",
+  "error.noJunk": "Lyonoyl Mail यह पता नहीं लगा सकता कि कौन-सा फ़ोल्डर स्पैम के लिए है, इसलिए कोई भी संदेश स्पैम में नहीं ले जाया गया",
   "error.noNumbersLeftForAnAccount": "इस डिवाइस पर अब और खाते नहीं जोड़े जा सकते। कोई ऐसा खाता हटाएं जिसका आप अब इस्तेमाल नहीं करते",
   "error.noPlaceToSave": "इस सिस्टम में यह पूछने का कोई तरीका नहीं है कि फ़ाइल कहाँ रखी जाए",
   "error.offline": "मेल सर्वर तक नहीं पहुँचा जा सका",
@@ -345,6 +348,7 @@
   "keys.conversation": "बातचीत को फैलाएं या समेटें",
   "keys.flag": "फ़्लैग करें या फ़्लैग हटाएं",
   "keys.forward": "खुले हुए संदेश को फ़ॉरवर्ड करें",
+  "keys.junk": "संदेश को स्पैम में ले जाएं, या पहले से स्पैम में हो तो इनबॉक्स में ले जाएं",
   "keys.leave": "खुली हुई स्क्रीन बंद करें",
   "keys.markRead": "पढ़ा हुआ या बिना पढ़ा मार्क करें",
   "keys.move": "सूची में ऊपर-नीचे जाएं",
@@ -409,6 +413,12 @@
     "one": "इस बातचीत में {count} संदेश",
     "other": "इस बातचीत में {count} संदेश"
   },
+  "list.junk": "स्पैम में ले जाएं",
+  "list.junked": "स्पैम में ले जाया गया",
+  "list.junkedSeveral": {
+    "one": "{count} संदेश स्पैम में ले जाया गया",
+    "other": "{count} संदेश स्पैम में ले जाए गए"
+  },
   "list.label": "संदेश",
   "list.labelUnread": "बिना पढ़े संदेश",
   "list.loadingRow": "लोड हो रहा है…",
@@ -435,6 +445,7 @@
     "other": "{count} संदेश दूसरे फ़ोल्डर में ले जाए गए"
   },
   "list.noSubject": "(कोई विषय नहीं)",
+  "list.notJunk": "स्पैम नहीं है",
   "list.nothingUnread": "यहाँ कोई बिना पढ़ा संदेश नहीं है",
   "list.showAllMessages": "सभी संदेश दिखाएं",
   "list.showOnlyUnread": "सिर्फ़ बिना पढ़े संदेश दिखाएं",
@@ -445,6 +456,11 @@
   "list.tryAgain": "फिर से कोशिश करें",
   "list.undo": "पहले जैसा करें",
   "list.unflag": "फ़्लैग हटाएं",
+  "list.unjunked": "इनबॉक्स में ले जाया गया",
+  "list.unjunkedSeveral": {
+    "one": "{count} संदेश इनबॉक्स में ले जाया गया",
+    "other": "{count} संदेश इनबॉक्स में ले जाए गए"
+  },
   "list.unknownSender": "अज्ञात प्रेषक",
   "mailLinks.decline": "नहीं, धन्यवाद",
   "mailLinks.notTaken": "Lyonoyl Mail आपका डिफ़ॉल्ट ईमेल ऐप नहीं बन सका",
@@ -463,12 +479,14 @@
   "menu.help": "सहायता",
   "menu.hide": "Lyonoyl Mail छिपाएँ",
   "menu.hideOthers": "अन्य छिपाएँ",
+  "menu.junk": "स्पैम में ले जाएँ",
   "menu.markRead": "पढ़ा हुआ मार्क करें",
   "menu.markUnread": "बिना पढ़ा मार्क करें",
   "menu.message": "संदेश",
   "menu.minimize": "मिनिमाइज़ करें",
   "menu.moveTo": "फ़ोल्डर में ले जाएँ",
   "menu.moveToTrash": "ट्रैश में ले जाएँ",
+  "menu.notJunk": "स्पैम नहीं है",
   "menu.onlyUnread": "सिर्फ़ बिना पढ़े संदेश",
   "menu.paste": "पेस्ट",
   "menu.print": "प्रिंट करें…",
@@ -575,6 +593,7 @@
     "one": "{count} इमेज लोड नहीं की गई",
     "other": "{count} इमेज लोड नहीं की गईं"
   },
+  "reading.junk": "स्पैम में ले जाएं",
   "reading.mailbox": "खाता",
   "reading.missing": "यह संदेश अब स्थानीय इंडेक्स में नहीं है",
   "reading.moreRecipients": {
@@ -583,6 +602,7 @@
   },
   "reading.moveNowhere": "ले जाने के लिए कोई दूसरा फ़ोल्डर नहीं है",
   "reading.moveTo": "फ़ोल्डर में ले जाएं…",
+  "reading.notJunk": "स्पैम नहीं है",
   "reading.nothingSelected": "पढ़ने के लिए कोई संदेश चुनें",
   "reading.nothingToRead": "यहाँ पढ़ने के लिए कुछ नहीं है",
   "reading.openAttachment": "{name} खोलें",

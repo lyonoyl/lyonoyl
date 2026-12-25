@@ -14,6 +14,7 @@ import {
   deleteMessages,
   flagMessages,
   getViewMembers,
+  junkMessages,
   markMessagesRead,
   moveMessages,
   unflagConversations,
@@ -95,6 +96,7 @@ const FILED_AS = {
   delete: "deleted",
   deleteForGood: "erased",
   moveTo: "moved",
+  junk: "junked",
 } as const;
 
 /**
@@ -442,15 +444,17 @@ export function usePicked({
         return flagPress(several, flagged);
       }
       // Decided again against what is selected now, which a selection still being gathered was
-      // not when the control was offered: for good only where every one is in the trash, and a
-      // move only into a folder they could all go to.
+      // not when the control was offered: for good only where every one is in the trash, out of junk
+      // where every one is in it, and a move only into a folder they could all go to.
       const facts = factsOf(treeNow.current, several.values());
       const action =
         asked.what === "throwAway" || asked.what === "deleteForGood"
           ? facts.inTrash
             ? ({ what: "deleteForGood" } as const)
             : ({ what: "delete" } as const)
-          : asked;
+          : asked.what === "junk"
+            ? { ...asked, junk: asked.junk ?? !facts.inJunk }
+            : asked;
       if (
         action.what === "moveTo" &&
         !facts.places?.some((place) => place.folderId === action.folderId)
@@ -474,10 +478,15 @@ export function usePicked({
             ? deleteMessages(press)
             : action.what === "deleteForGood"
               ? deleteMessages(press, true)
-              : moveMessages(press, action.folderId));
+              : action.what === "junk"
+                ? junkMessages(press, action.junk)
+                : moveMessages(press, action.folderId));
+        const what =
+          action.what === "junk" && !action.junk
+            ? "unjunked"
+            : FILED_AS[action.what];
         const [first, ...others] = filed;
-        if (first !== undefined)
-          onFiled?.({ ...first, what: FILED_AS[action.what], others });
+        if (first !== undefined) onFiled?.({ ...first, what, others });
       } catch (reason) {
         setRefused(refusalOf(reason));
         throw reason;

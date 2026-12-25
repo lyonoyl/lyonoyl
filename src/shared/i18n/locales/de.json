@@ -164,10 +164,12 @@
   "chosen.delete": "In den Papierkorb verschieben",
   "chosen.deleteForGood": "Endgültig löschen…",
   "chosen.flag": "Markieren",
+  "chosen.junk": "In den Spam-Ordner verschieben",
   "chosen.markRead": "Als gelesen markieren",
   "chosen.markUnread": "Als ungelesen markieren",
   "chosen.moveNowhere": "Kein anderer Ordner nimmt Nachrichten auf",
   "chosen.moveTo": "Verschieben nach…",
+  "chosen.notJunk": "Kein Spam",
   "chosen.title": {
     "one": "{count} Nachricht ausgewählt",
     "other": "{count} Nachrichten ausgewählt"
@@ -246,6 +248,7 @@
   "error.messagesStillLeaving": "Lyonoyl Mail verschiebt oder löscht noch einige Nachrichten aus diesem Ordner. Versuchen Sie es gleich erneut",
   "error.noArchive": "Lyonoyl Mail kann nicht erkennen, welcher Ordner das Archiv ist, und hat daher nichts archiviert",
   "error.noBrowser": "Lyonoyl Mail konnte Ihren Browser nicht öffnen",
+  "error.noJunk": "Lyonoyl Mail kann nicht erkennen, welcher Ordner für Spam vorgesehen ist, und hat daher nichts verschoben",
   "error.noNumbersLeftForAnAccount": "Auf diesem Gerät lassen sich keine weiteren Postfächer hinzufügen. Entfernen Sie eines, das Sie nicht mehr nutzen",
   "error.noPlaceToSave": "Dieses System kann nicht nachfragen, wo eine Datei gespeichert werden soll",
   "error.offline": "Der Mailserver war nicht erreichbar",
@@ -345,6 +348,7 @@
   "keys.conversation": "Konversation auf- oder zuklappen",
   "keys.flag": "Markierung setzen oder entfernen",
   "keys.forward": "Die geöffnete Nachricht weiterleiten",
+  "keys.junk": "Nachricht in den Spam-Ordner oder von dort in den Posteingang verschieben",
   "keys.leave": "Geöffnete Ansicht schließen",
   "keys.markRead": "Als gelesen oder ungelesen markieren",
   "keys.move": "In der Liste navigieren",
@@ -409,6 +413,12 @@
     "one": "{count} Nachricht in dieser Konversation",
     "other": "{count} Nachrichten in dieser Konversation"
   },
+  "list.junk": "In den Spam-Ordner verschieben",
+  "list.junked": "In den Spam-Ordner verschoben",
+  "list.junkedSeveral": {
+    "one": "Eine Nachricht in den Spam-Ordner verschoben",
+    "other": "{count} Nachrichten in den Spam-Ordner verschoben"
+  },
   "list.label": "Nachrichten",
   "list.labelUnread": "Ungelesene Nachrichten",
   "list.loadingRow": "Wird geladen…",
@@ -435,6 +445,7 @@
     "other": "{count} Nachrichten verschoben"
   },
   "list.noSubject": "(kein Betreff)",
+  "list.notJunk": "Kein Spam",
   "list.nothingUnread": "Hier ist alles gelesen",
   "list.showAllMessages": "Auch gelesene Nachrichten anzeigen",
   "list.showOnlyUnread": "Nur ungelesene Nachrichten anzeigen",
@@ -445,6 +456,11 @@
   "list.tryAgain": "Erneut versuchen",
   "list.undo": "Rückgängig",
   "list.unflag": "Markierung entfernen",
+  "list.unjunked": "In den Posteingang verschoben",
+  "list.unjunkedSeveral": {
+    "one": "Eine Nachricht in den Posteingang verschoben",
+    "other": "{count} Nachrichten in den Posteingang verschoben"
+  },
   "list.unknownSender": "Unbekannter Absender",
   "mailLinks.decline": "Nein, danke",
   "mailLinks.notTaken": "Lyonoyl Mail wurde nicht als Standard-E-Mail-App festgelegt",
@@ -463,12 +479,14 @@
   "menu.help": "Hilfe",
   "menu.hide": "„Lyonoyl Mail“ ausblenden",
   "menu.hideOthers": "Andere ausblenden",
+  "menu.junk": "In den Spam-Ordner bewegen",
   "menu.markRead": "Als gelesen markieren",
   "menu.markUnread": "Als ungelesen markieren",
   "menu.message": "E-Mail",
   "menu.minimize": "Im Dock ablegen",
   "menu.moveTo": "Bewegen in",
   "menu.moveToTrash": "In den Papierkorb legen",
+  "menu.notJunk": "Kein Spam",
   "menu.onlyUnread": "Nur ungelesene Nachrichten",
   "menu.paste": "Einsetzen",
   "menu.print": "Drucken …",
@@ -575,6 +593,7 @@
     "one": "Ein Bild wurde nicht geladen",
     "other": "{count} Bilder wurden nicht geladen"
   },
+  "reading.junk": "In den Spam-Ordner verschieben",
   "reading.mailbox": "Postfach",
   "reading.missing": "Diese Nachricht ist nicht mehr im lokalen Index",
   "reading.moreRecipients": {
@@ -583,6 +602,7 @@
   },
   "reading.moveNowhere": "Kein anderer Ordner nimmt Nachrichten auf",
   "reading.moveTo": "Verschieben nach…",
+  "reading.notJunk": "Kein Spam",
   "reading.nothingSelected": "Wählen Sie eine Nachricht aus, um sie zu lesen",
   "reading.nothingToRead": "Hier gibt es nichts zu lesen",
   "reading.openAttachment": "{name} öffnen",

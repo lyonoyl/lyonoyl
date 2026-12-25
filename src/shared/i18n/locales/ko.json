@@ -158,10 +158,12 @@
   "chosen.delete": "휴지통으로 이동",
   "chosen.deleteForGood": "영구 삭제…",
   "chosen.flag": "깃발 추가",
+  "chosen.junk": "스팸함으로 이동",
   "chosen.markRead": "읽음으로 표시",
   "chosen.markUnread": "읽지 않음으로 표시",
   "chosen.moveNowhere": "이동할 수 있는 다른 폴더가 없습니다",
   "chosen.moveTo": "폴더로 이동…",
+  "chosen.notJunk": "스팸 아님",
   "chosen.title": {
     "other": "메일 {count}개 선택됨"
   },
@@ -239,6 +241,7 @@
   "error.messagesStillLeaving": "Lyonoyl Mail이 아직 이 폴더에서 일부 메일을 이동하거나 삭제하는 중입니다. 잠시 후 다시 시도하세요",
   "error.noArchive": "Lyonoyl Mail은 어느 폴더가 보관함인지 알 수 없어서 아무것도 보관하지 않았습니다",
   "error.noBrowser": "Lyonoyl Mail이 브라우저를 열지 못했습니다",
+  "error.noJunk": "Lyonoyl Mail은 어느 폴더가 스팸함인지 알 수 없어서 아무것도 이동하지 않았습니다",
   "error.noNumbersLeftForAnAccount": "이 기기에는 더 이상 계정을 추가할 수 없습니다. 쓰지 않는 계정을 제거하세요",
   "error.noPlaceToSave": "이 시스템에서는 파일을 저장할 위치를 물어볼 방법이 없습니다",
   "error.offline": "메일 서버에 연결할 수 없습니다",
@@ -335,6 +338,7 @@
   "keys.conversation": "대화 펼치기 또는 접기",
   "keys.flag": "깃발 추가 또는 제거",
   "keys.forward": "읽고 있는 메일 전달",
+  "keys.junk": "메일을 스팸함으로 이동하거나, 이미 스팸함에 있으면 받은 편지함으로 이동",
   "keys.leave": "열려 있는 화면 닫기",
   "keys.markRead": "읽음 또는 읽지 않음으로 표시",
   "keys.move": "목록에서 이동",
@@ -394,6 +398,11 @@
   "list.inConversation": {
     "other": "이 대화의 메일 {count}개"
   },
+  "list.junk": "스팸함으로 이동",
+  "list.junked": "스팸함으로 이동했습니다",
+  "list.junkedSeveral": {
+    "other": "메일 {count}개를 스팸함으로 이동했습니다"
+  },
   "list.label": "메일 목록",
   "list.labelUnread": "읽지 않은 메일 목록",
   "list.loadingRow": "불러오는 중…",
@@ -417,6 +426,7 @@
     "other": "메일 {count}개를 이동했습니다"
   },
   "list.noSubject": "(제목 없음)",
+  "list.notJunk": "스팸 아님",
   "list.nothingUnread": "읽지 않은 메일이 없습니다",
   "list.showAllMessages": "모든 메일 표시",
   "list.showOnlyUnread": "읽지 않은 메일만 표시",
@@ -427,6 +437,10 @@
   "list.tryAgain": "다시 시도",
   "list.undo": "실행 취소",
   "list.unflag": "깃발 제거",
+  "list.unjunked": "받은 편지함으로 이동했습니다",
+  "list.unjunkedSeveral": {
+    "other": "메일 {count}개를 받은 편지함으로 이동했습니다"
+  },
   "list.unknownSender": "알 수 없는 발신자",
   "mailLinks.decline": "괜찮습니다",
   "mailLinks.notTaken": "Lyonoyl Mail이 기본 이메일 앱으로 설정되지 않았습니다",
@@ -445,12 +459,14 @@
   "menu.help": "도움말",
   "menu.hide": "Lyonoyl Mail 가리기",
   "menu.hideOthers": "기타 가리기",
+  "menu.junk": "스팸함으로 이동",
   "menu.markRead": "읽음으로 표시",
   "menu.markUnread": "읽지 않음으로 표시",
   "menu.message": "메시지",
   "menu.minimize": "최소화",
   "menu.moveTo": "폴더로 이동",
   "menu.moveToTrash": "휴지통으로 이동",
+  "menu.notJunk": "스팸 아님",
   "menu.onlyUnread": "읽지 않은 메일만",
   "menu.paste": "붙여넣기",
   "menu.print": "프린트…",
@@ -555,6 +571,7 @@
   "reading.imagesBlocked": {
     "other": "이미지 {count}개를 불러오지 않았습니다"
   },
+  "reading.junk": "스팸함으로 이동",
   "reading.mailbox": "계정",
   "reading.missing": "이 메일은 더 이상 로컬 색인에 없습니다",
   "reading.moreRecipients": {
@@ -562,6 +579,7 @@
   },
   "reading.moveNowhere": "이동할 수 있는 다른 폴더가 없습니다",
   "reading.moveTo": "폴더로 이동…",
+  "reading.notJunk": "스팸 아님",
   "reading.nothingSelected": "읽을 메일을 선택하세요",
   "reading.nothingToRead": "읽을 메일이 없습니다",
   "reading.openAttachment": "{name} 열기",

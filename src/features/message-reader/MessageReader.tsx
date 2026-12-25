@@ -7,6 +7,8 @@ import {
   Flag,
   FolderInput,
   Forward,
+  Inbox,
+  OctagonAlert,
   Printer,
   Reply,
   ReplyAll,
@@ -34,6 +36,7 @@ import {
   moveMessage,
   getMessage,
   isCommandError,
+  junkMessages,
   printMessage,
   saveMessage,
   writeFromLink,
@@ -195,8 +198,11 @@ export function MessageReader({
   onFiled?: (filed: {
     messageId: string;
     folderId: FolderIdDto;
-    /** `erased` is thrown away for good, from the trash, which nothing brings back. */
-    what: "archived" | "deleted" | "erased" | "moved";
+    /**
+     * `erased` is thrown away for good, from the trash, which nothing brings back, and `unjunked`
+     * is out of junk and into the inbox.
+     */
+    what: "archived" | "deleted" | "erased" | "junked" | "moved" | "unjunked";
   }) => void;
 }) {
   const { t, language, dir } = useI18n();
@@ -404,6 +410,9 @@ export function MessageReader({
   )?.folderRole;
   /** In its account's trash, where throwing away is for good. */
   const inTrash = roleHere === "trash";
+  /** In its account's junk, which is where it comes out of it, and whether the account keeps any. */
+  const inJunk = folderId !== null && message.junk.includes(folderId);
+  const keepsJunk = message.junk.length > 0;
   /** Flagged in the folder it is read in, which is where a flag is put on it or taken off. */
   const isFlagged =
     flagged ?? (folderId !== null && message.flaggedIn.includes(folderId));
@@ -436,7 +445,7 @@ export function MessageReader({
       });
   }
 
-  function act(what: "archived" | "deleted") {
+  function act(what: "archived" | "deleted" | "junked" | "unjunked") {
     // The buttons keep their place while the message under them changes, and it changes within a
     // frame or two of the first click. Without this the second click of an ordinary double-click
     // files a message nobody has seen.
@@ -452,10 +461,16 @@ export function MessageReader({
           setFiling(false);
           return;
         }
+        const { messageId } = message;
         return (
           what === "archived"
-            ? archiveMessage(message.messageId, placed)
-            : deleteMessage(message.messageId, placed, erasing)
+            ? archiveMessage(messageId, placed)
+            : what === "deleted"
+              ? deleteMessage(messageId, placed, erasing)
+              : junkMessages(
+                  [{ messageId, folderId: placed }],
+                  what === "junked",
+                ).then((moved) => moved.length > 0)
         ).then((filed) => {
           // Nothing to play out where it was where the press would put it already.
           if (!filed) {
@@ -463,7 +478,7 @@ export function MessageReader({
             return;
           }
           onFiled?.({
-            messageId: message.messageId,
+            messageId,
             folderId: placed,
             what: erasing ? "erased" : what,
           });
@@ -478,6 +493,11 @@ export function MessageReader({
             : { code: "internal", message: "", path: null },
         });
       });
+  }
+
+  /** To junk, or out of it: what the button says and the key asks, where the account keeps any. */
+  function moveJunk() {
+    if (keepsJunk) act(inJunk ? "unjunked" : "junked");
   }
 
   /** Opens the new message a mail link followed in this one asks for. */
@@ -567,6 +587,7 @@ export function MessageReader({
     forward: () => forward(false),
     throwAway: () => act("deleted"),
     flag: toggleFlag,
+    junk: moveJunk,
   };
 
   /**
@@ -790,6 +811,25 @@ export function MessageReader({
                     )}
                   </DropdownMenuContent>
                 </DropdownMenu>
+
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={
+                        inJunk ? t("reading.notJunk") : t("reading.junk")
+                      }
+                      disabled={filing || !keepsJunk}
+                      onClick={moveJunk}
+                    >
+                      {inJunk ? <Inbox /> : <OctagonAlert />}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {inJunk ? t("reading.notJunk") : t("reading.junk")}
+                  </TooltipContent>
+                </Tooltip>
 
                 <Tooltip>
                   <TooltipTrigger asChild>

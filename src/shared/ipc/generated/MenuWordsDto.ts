@@ -23,4 +23,4 @@ windowClose: string, help: string,
 /**
  * The Message menu, and its items.
  */
-message: string, archive: string, moveTo: string, moveToTrash: string, deleteForGood: string, markRead: string, markUnread: string, flag: string, unflag: string, };
+message: string, archive: string, moveTo: string, moveToJunk: string, notJunk: string, moveToTrash: string, deleteForGood: string, markRead: string, markUnread: string, flag: string, unflag: string, };

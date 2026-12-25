@@ -47,6 +47,7 @@ vi.mock("@/shared/ipc/client", async () => {
     getConversation: vi.fn(),
     flagMessages: vi.fn(),
     unflagConversations: vi.fn(),
+    junkMessages: vi.fn(),
     markMessageRead: vi.fn(),
     tryActionAgain: vi.fn(),
     deleteMessage: vi.fn(),
@@ -68,6 +69,7 @@ const {
   getConversation,
   flagMessages,
   unflagConversations,
+  junkMessages,
   markMessageRead,
   tryActionAgain,
   archiveMessage,
@@ -86,6 +88,7 @@ const windowFor = vi.mocked(getViewWindow);
 const conversationFor = vi.mocked(getConversation);
 const flagging = vi.mocked(flagMessages);
 const unflagging = vi.mocked(unflagConversations);
+const junking = vi.mocked(junkMessages);
 const marking = vi.mocked(markMessageRead);
 const asking = vi.mocked(tryActionAgain);
 const deleting = vi.mocked(deleteMessage);
@@ -249,6 +252,8 @@ beforeEach(() => {
   flagging.mockResolvedValue(undefined);
   unflagging.mockReset();
   unflagging.mockImplementation(async (chosen: ChosenDto[]) => chosen);
+  junking.mockReset();
+  junking.mockImplementation(async (chosen: ChosenDto[]) => chosen);
   asking.mockReset();
   asking.mockResolvedValue(undefined);
   deleting.mockReset();
@@ -4893,6 +4898,8 @@ describe("selecting several messages", () => {
   describe("the menu bar's Message menu", () => {
     const OFF = {
       archive: false,
+      moveToJunk: false,
+      notJunk: false,
       moveToTrash: false,
       deleteForGood: false,
       markRead: false,
@@ -4923,6 +4930,8 @@ describe("selecting several messages", () => {
       await waitFor(() =>
         expect(lastOffered()).toEqual({
           archive: true,
+          moveToJunk: false,
+          notJunk: false,
           moveToTrash: true,
           deleteForGood: false,
           markRead: false,
@@ -4965,6 +4974,8 @@ describe("selecting several messages", () => {
       await waitFor(() =>
         expect(lastOffered()).toEqual({
           archive: true,
+          moveToJunk: false,
+          notJunk: false,
           moveToTrash: true,
           deleteForGood: false,
           markRead: true,
@@ -4996,6 +5007,8 @@ describe("selecting several messages", () => {
       await waitFor(() =>
         expect(lastOffered()).toEqual({
           archive: true,
+          moveToJunk: false,
+          notJunk: false,
           moveToTrash: true,
           deleteForGood: false,
           markRead: true,
@@ -5271,6 +5284,354 @@ describe("the unread view, and the message read in it", () => {
     expect(askedLast()).toMatchObject({
       scope: { kind: "folder", folderId: "2" },
       keeping: null,
+    });
+  });
+});
+
+describe("junk", () => {
+  const INBOX = { kind: "folder", folderId: "1" } as const;
+  const JUNK = { kind: "folder", folderId: "6" } as const;
+  /** A search, which finds mail in any folder. */
+  const LOOKING = { kind: "looking", typed: "subject" } as const;
+  /** A list where a row stands for a conversation. */
+  const CONVERSATIONS = { kind: "everything" } as const;
+  const ADDING = systemHere() === "mac" ? { metaKey: true } : { ctrlKey: true };
+  const REFUSED = { code: "noJunk", message: "", path: null };
+
+  /** One account with an inbox and a folder called Junk, which its server marks for it or not. */
+  function keeping(marked: boolean) {
+    const folder = (folderId: string, name: string, role: string) => ({
+      folderId,
+      name,
+      role,
+      total: 4,
+      unread: 0,
+      draftsHere: 0,
+      canReceive: true,
+      canBeChanged: false,
+    });
+    tree.mockResolvedValue({
+      askedThrough: 0,
+      accounts: [
+        {
+          accountId: "acc-1",
+          email: "zeta@example.com",
+          displayName: "Zeta Quorin",
+          collapsed: false,
+          place: 0,
+          signsIn: "password" as const,
+          answered: true,
+          archive: null,
+          unread: 0,
+          folders: [
+            folder("1", "INBOX", "inbox"),
+            folder("6", "Junk", marked ? "junk" : "custom"),
+          ],
+        },
+      ],
+    } as never);
+  }
+
+  /** Four rows, those named in junk and the rest in the inbox, over the folders read. */
+  async function renderJunk({
+    scope = INBOX,
+    inJunk = [],
+    marked = true,
+    first = {},
+  }: {
+    scope?: typeof INBOX | typeof JUNK | typeof LOOKING | typeof CONVERSATIONS;
+    inJunk?: number[];
+    marked?: boolean;
+    first?: Partial<ListRowDto>;
+  } = {}) {
+    keeping(marked);
+    windowFor.mockImplementation(async (request) => {
+      const built = page(request.offset, 4);
+      return {
+        ...built,
+        rows: built.rows.map((row, at) => ({
+          ...row,
+          folderId: inJunk.includes(at) ? "6" : "1",
+          ...(at === 0 ? first : {}),
+        })),
+      };
+    });
+    const filedOut = vi.fn();
+    const refused = vi.fn();
+    const chose = vi.fn();
+    render(
+      <I18nProvider initial="en">
+        <MessageList
+          scope={scope}
+          onFiled={filedOut}
+          onRefused={refused}
+          onChoose={chose}
+        />
+      </I18nProvider>,
+    );
+    await settled();
+    await waitFor(() => expect(tree).toHaveBeenCalled());
+    await act(async () => {});
+    return {
+      filedOut,
+      refused,
+      choice: () => chose.mock.lastCall?.[0] as Choice | null,
+    };
+  }
+
+  function select(...rows: number[]) {
+    rows.forEach((at, place) =>
+      fireEvent.click(
+        screen.getByText(`Subject ${at}`),
+        place === 0 ? {} : ADDING,
+      ),
+    );
+  }
+
+  async function menuOf(subject: string) {
+    fireEvent.contextMenu(screen.getByText(subject));
+    return await screen.findByRole("menu");
+  }
+
+  const one = (messageId: string, folderId = "1") => ({ messageId, folderId });
+
+  it("moves a message to junk from its row's menu, and tells that it was", async () => {
+    const { filedOut } = await renderJunk();
+
+    const menu = await menuOf("Subject 1");
+    expect(within(menu).queryByRole("menuitem", { name: "Not junk" })).toBeNull();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Move to junk" }));
+
+    expect(junking).toHaveBeenCalledWith([one("2")], true);
+    await waitFor(() =>
+      expect(filedOut).toHaveBeenCalledWith({ ...one("2"), what: "junked" }),
+    );
+  });
+
+  it("takes a message out of junk from its row's menu in the junk folder", async () => {
+    const { filedOut } = await renderJunk({
+      scope: JUNK,
+      inJunk: [0, 1, 2, 3],
+    });
+
+    const menu = await menuOf("Subject 1");
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Move to junk" }),
+    ).toBeNull();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Not junk" }));
+
+    expect(junking).toHaveBeenCalledWith([one("2", "6")], false);
+    await waitFor(() =>
+      expect(filedOut).toHaveBeenCalledWith({
+        ...one("2", "6"),
+        what: "unjunked",
+      }),
+    );
+  });
+
+  it("greys junk out where the server marks no folder for it, whatever one is called", async () => {
+    await renderJunk({ marked: false });
+
+    const menu = await menuOf("Subject 1");
+    const item = within(menu).getByRole("menuitem", { name: "Move to junk" });
+
+    expect(item.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("tells of nothing when the core moved nothing", async () => {
+    junking.mockResolvedValue([]);
+    const { filedOut, refused } = await renderJunk();
+
+    const menu = await menuOf("Subject 1");
+    await act(async () => {
+      fireEvent.click(
+        within(menu).getByRole("menuitem", { name: "Move to junk" }),
+      );
+    });
+
+    expect(junking).toHaveBeenCalledTimes(1);
+    expect(filedOut).not.toHaveBeenCalled();
+    expect(refused).not.toHaveBeenCalled();
+  });
+
+  it("hands what the core refused to whoever says it under the list", async () => {
+    junking.mockRejectedValue(REFUSED);
+    const { filedOut, refused } = await renderJunk();
+
+    const menu = await menuOf("Subject 1");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Move to junk" }));
+
+    await waitFor(() => expect(refused).toHaveBeenCalledWith(REFUSED));
+    expect(filedOut).not.toHaveBeenCalled();
+  });
+
+  describe("on several selected", () => {
+    it("moves them all as one press, and tells which were moved", async () => {
+      const { filedOut, choice } = await renderJunk();
+      select(1, 2);
+
+      await act(async () => choice()?.act({ what: "junk" }));
+
+      expect(junking).toHaveBeenCalledTimes(1);
+      expect(junking).toHaveBeenCalledWith([one("2"), one("3")], true);
+      expect(filedOut).toHaveBeenCalledWith({
+        ...one("2"),
+        what: "junked",
+        others: [one("3")],
+      });
+    });
+
+    it("takes them out of junk once every one of them is in it", async () => {
+      const { filedOut, choice } = await renderJunk({
+        scope: JUNK,
+        inJunk: [0, 1, 2, 3],
+      });
+      select(1, 2);
+
+      await act(async () => choice()?.act({ what: "junk" }));
+
+      expect(junking).toHaveBeenCalledWith(
+        [one("2", "6"), one("3", "6")],
+        false,
+      );
+      expect(filedOut).toHaveBeenCalledWith({
+        ...one("2", "6"),
+        what: "unjunked",
+        others: [one("3", "6")],
+      });
+    });
+
+    it("does what its control said, whatever has changed under the pointer since", async () => {
+      const { choice } = await renderJunk({
+        scope: JUNK,
+        inJunk: [0, 1, 2, 3],
+      });
+      select(1, 2);
+
+      await act(async () => choice()?.act({ what: "junk", junk: true }));
+
+      expect(junking).toHaveBeenCalledWith([one("2", "6"), one("3", "6")], true);
+    });
+
+    it("moves them to junk while any of them is not in it, and tells of those that moved", async () => {
+      junking.mockResolvedValue([one("3")]);
+      const { filedOut, choice } = await renderJunk({
+        scope: LOOKING,
+        inJunk: [1],
+      });
+      select(1, 2);
+
+      await act(async () => choice()?.act({ what: "junk" }));
+
+      expect(junking).toHaveBeenCalledWith([one("2", "6"), one("3")], true);
+      expect(filedOut).toHaveBeenCalledWith({
+        ...one("3"),
+        what: "junked",
+        others: [],
+      });
+    });
+
+    it("moves them all from the menu of one", async () => {
+      await renderJunk();
+      select(1, 2);
+
+      const menu = await menuOf("Subject 2");
+      fireEvent.click(
+        within(menu).getByRole("menuitem", { name: "Move to junk" }),
+      );
+
+      await waitFor(() =>
+        expect(junking).toHaveBeenCalledWith([one("2"), one("3")], true),
+      );
+      expect(junking).toHaveBeenCalledTimes(1);
+    });
+
+    it("says why when the press is refused, and tells of nothing moved", async () => {
+      junking.mockRejectedValue(REFUSED);
+      const { filedOut, choice } = await renderJunk();
+      select(1, 2);
+
+      await act(async () => choice()?.act({ what: "junk" }).catch(() => {}));
+
+      expect(choice()?.refused).toEqual(REFUSED);
+      expect(filedOut).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("from the menu bar", () => {
+    const offered = () => menuOffers.mock.lastCall?.[0];
+
+    it("moves the message being read to junk, and offers no way out of where it is not", async () => {
+      await renderJunk();
+      select(1);
+      await waitFor(() =>
+        expect(offered()).toMatchObject({ moveToJunk: true, notJunk: false }),
+      );
+
+      act(() => chooseInTheMenu({ item: "notJunk" }));
+      expect(junking).not.toHaveBeenCalled();
+      act(() => chooseInTheMenu({ item: "moveToJunk" }));
+
+      expect(junking).toHaveBeenCalledWith([one("2")], true);
+    });
+
+    it("takes the message being read out of junk", async () => {
+      await renderJunk({ scope: JUNK, inJunk: [0, 1, 2, 3] });
+      select(1);
+      await waitFor(() =>
+        expect(offered()).toMatchObject({ moveToJunk: false, notJunk: true }),
+      );
+
+      act(() => chooseInTheMenu({ item: "notJunk" }));
+
+      expect(junking).toHaveBeenCalledWith([one("2", "6")], false);
+    });
+
+    it("moves every selected message, as one press", async () => {
+      await renderJunk();
+      select(1, 2);
+      await waitFor(() =>
+        expect(offered()).toMatchObject({ moveToJunk: true, notJunk: false }),
+      );
+
+      act(() => chooseInTheMenu({ item: "moveToJunk" }));
+
+      await waitFor(() =>
+        expect(junking).toHaveBeenCalledWith([one("2"), one("3")], true),
+      );
+    });
+
+    it("offers neither where the server marks no folder for junk", async () => {
+      await renderJunk({ marked: false });
+      select(1);
+      await waitFor(() =>
+        expect(offered()).toMatchObject({
+          moveToTrash: true,
+          moveToJunk: false,
+          notJunk: false,
+        }),
+      );
+    });
+
+    it("offers neither for a message read inside an open conversation, which nothing files there", async () => {
+      conversationFor.mockResolvedValue([
+        { ...page(0, 1).rows[0], messageId: "older", subject: "Older reply" },
+        { ...page(0, 1).rows[0], subject: "Newest reply" },
+      ]);
+      await renderJunk({
+        scope: CONVERSATIONS,
+        first: { inConversation: 2, conversationId: "older" },
+      });
+      fireEvent.click(screen.getByLabelText("2 messages in this conversation"));
+      fireEvent.click(await screen.findByText("Older reply"));
+
+      await waitFor(() =>
+        expect(offered()).toMatchObject({
+          flag: true,
+          moveToJunk: false,
+          notJunk: false,
+        }),
+      );
     });
   });
 });

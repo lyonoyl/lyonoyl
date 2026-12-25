@@ -656,6 +656,7 @@ pub(crate) fn for_the_schedule(why: &UseCaseError) -> AccountSyncError {
         | UseCaseError::NotOnThisDevice
         | UseCaseError::FolderCannotReceive
         | UseCaseError::NoArchive
+        | UseCaseError::NoJunk
         | UseCaseError::NotInTheTrash
         | UseCaseError::MessageHasNoRecipients
         | UseCaseError::MessageIsTooLarge

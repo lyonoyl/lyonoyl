@@ -778,12 +778,27 @@ describe("FilingNotice, about several messages filed by one press", () => {
   it.each([
     ["archived", "3 messages moved to the archive"],
     ["deleted", "3 messages moved to the trash"],
+    ["junked", "3 messages moved to junk"],
     ["moved", "3 messages moved"],
+    ["unjunked", "3 messages moved to the inbox"],
   ] as const)(
     "says how many were %s, in words counted for them, and offers them back",
     (what, said) => {
       // Counted rather than the line for one: in several languages that line is singular.
       showPress({ ...PRESS, what });
+
+      expect(screen.getByText(said)).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+    },
+  );
+
+  it.each([
+    ["junked", "Moved to junk"],
+    ["unjunked", "Moved to the inbox"],
+  ] as const)(
+    "says of one message that was %s where it went, and offers it back",
+    (what, said) => {
+      showPress({ messageId: "42", folderId: "1", what });
 
       expect(screen.getByText(said)).toBeTruthy();
       expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();

@@ -54,6 +54,8 @@ function choosing(over: Partial<Choice> = {}): Choice {
     refused: null,
     inTrash: false,
     archive: true,
+    inJunk: false,
+    junk: true,
     places: PLACES,
     act: vi.fn((_: ChosenAction) => Promise.resolve()),
     ...over,
@@ -179,6 +181,7 @@ describe("ChosenMessages", () => {
 
     fireEvent.click(button("Archive"));
     expect(button("Move to trash").disabled).toBe(true);
+    expect(button("Move to junk").disabled).toBe(true);
     fireEvent.click(button("Mark as read"));
     expect(choice.act).toHaveBeenCalledTimes(1);
 
@@ -220,7 +223,33 @@ describe("ChosenMessages", () => {
     expect(all.act).toHaveBeenCalledWith({ what: "flag", flagged: false });
   });
 
-  it.each(["throwAway", "flag"] as const)(
+  it("offers to move them to junk, and out of it once every one of them is there", () => {
+    // Each press says which it is, as its button does, whatever has changed under the pointer.
+    const outside = choosing();
+    show(outside);
+    expect(screen.queryByRole("button", { name: "Not junk" })).toBeNull();
+    fireEvent.click(button("Move to junk"));
+    expect(outside.act).toHaveBeenCalledWith({ what: "junk", junk: true });
+    cleanup();
+
+    const inside = choosing({ inJunk: true });
+    show(inside);
+    expect(screen.queryByRole("button", { name: "Move to junk" })).toBeNull();
+    fireEvent.click(button("Not junk"));
+    expect(inside.act).toHaveBeenCalledWith({ what: "junk", junk: false });
+  });
+
+  it("greys junk out where one of the accounts keeps none, and its key does nothing there", () => {
+    const choice = choosing({ junk: false });
+    const { again } = show(choice);
+    expect(button("Move to junk").disabled).toBe(true);
+
+    again(choice, { what: "junk" });
+
+    expect(choice.act).not.toHaveBeenCalled();
+  });
+
+  it.each(["throwAway", "flag", "junk"] as const)(
     "does what the key for %s asks to all of them, once a press",
     (what) => {
       const choice = choosing();

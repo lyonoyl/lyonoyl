@@ -158,10 +158,12 @@
   "chosen.delete": "移到废纸篓",
   "chosen.deleteForGood": "永久删除…",
   "chosen.flag": "添加旗标",
+  "chosen.junk": "移到垃圾邮件",
   "chosen.markRead": "标为已读",
   "chosen.markUnread": "标为未读",
   "chosen.moveNowhere": "没有其他可移入的文件夹",
   "chosen.moveTo": "移到…",
+  "chosen.notJunk": "非垃圾邮件",
   "chosen.title": {
     "other": "已选择 {count} 封邮件"
   },
@@ -239,6 +241,7 @@
   "error.messagesStillLeaving": "Lyonoyl Mail 仍在移动或删除此文件夹中的部分邮件，请稍后再试",
   "error.noArchive": "Lyonoyl Mail 无法确定哪个文件夹用于归档，因此未归档任何邮件",
   "error.noBrowser": "Lyonoyl Mail 未能打开浏览器",
+  "error.noJunk": "Lyonoyl Mail 无法确定哪个文件夹用于存放垃圾邮件，因此未移动任何邮件",
   "error.noNumbersLeftForAnAccount": "此设备上无法再添加邮箱。可以先移除一个不再使用的邮箱",
   "error.noPlaceToSave": "此系统无法询问文件应保存到哪里",
   "error.offline": "无法连接到邮件服务器",
@@ -335,6 +338,7 @@
   "keys.conversation": "展开或收起会话",
   "keys.flag": "添加或取消旗标",
   "keys.forward": "转发正在阅读的邮件",
+  "keys.junk": "将邮件移到垃圾邮件，如已在其中则移到收件箱",
   "keys.leave": "关闭当前页面",
   "keys.markRead": "标为已读或未读",
   "keys.move": "在列表中移动",
@@ -394,6 +398,11 @@
   "list.inConversation": {
     "other": "此会话中有 {count} 封邮件"
   },
+  "list.junk": "移到垃圾邮件",
+  "list.junked": "已移到垃圾邮件",
+  "list.junkedSeveral": {
+    "other": "已将 {count} 封邮件移到垃圾邮件"
+  },
   "list.label": "邮件",
   "list.labelUnread": "未读邮件",
   "list.loadingRow": "正在加载…",
@@ -417,6 +426,7 @@
     "other": "已移动 {count} 封邮件"
   },
   "list.noSubject": "（无主题）",
+  "list.notJunk": "非垃圾邮件",
   "list.nothingUnread": "这里没有未读邮件",
   "list.showAllMessages": "显示全部邮件",
   "list.showOnlyUnread": "仅显示未读邮件",
@@ -427,6 +437,10 @@
   "list.tryAgain": "重试",
   "list.undo": "撤销",
   "list.unflag": "取消旗标",
+  "list.unjunked": "已移到收件箱",
+  "list.unjunkedSeveral": {
+    "other": "已将 {count} 封邮件移到收件箱"
+  },
   "list.unknownSender": "未知发件人",
   "mailLinks.decline": "不用了",
   "mailLinks.notTaken": "Lyonoyl Mail 未能成为默认邮件应用",
@@ -445,12 +459,14 @@
   "menu.help": "帮助",
   "menu.hide": "隐藏Lyonoyl Mail",
   "menu.hideOthers": "隐藏其他",
+  "menu.junk": "移到垃圾邮件",
   "menu.markRead": "标为已读",
   "menu.markUnread": "标为未读",
   "menu.message": "邮件",
   "menu.minimize": "最小化",
   "menu.moveTo": "移到",
   "menu.moveToTrash": "移到废纸篓",
+  "menu.notJunk": "非垃圾邮件",
   "menu.onlyUnread": "仅未读邮件",
   "menu.paste": "粘贴",
   "menu.print": "打印…",
@@ -555,6 +571,7 @@
   "reading.imagesBlocked": {
     "other": "{count} 张图片未加载"
   },
+  "reading.junk": "移到垃圾邮件",
   "reading.mailbox": "所在邮箱",
   "reading.missing": "此邮件已不在本地索引中",
   "reading.moreRecipients": {
@@ -562,6 +579,7 @@
   },
   "reading.moveNowhere": "没有其他可移入的文件夹",
   "reading.moveTo": "移到…",
+  "reading.notJunk": "非垃圾邮件",
   "reading.nothingSelected": "选择要阅读的邮件",
   "reading.nothingToRead": "这里没有可阅读的邮件",
   "reading.openAttachment": "打开附件“{name}”",

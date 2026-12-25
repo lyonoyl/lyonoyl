@@ -34,6 +34,7 @@ vi.mock("@/shared/ipc/client", async () => {
     archiveMessage: vi.fn(),
     deleteMessage: vi.fn(),
     moveMessage: vi.fn(),
+    junkMessages: vi.fn(),
     getMailboxTree: vi.fn(),
     undoAction: vi.fn(),
     onMessageLink: vi.fn(),
@@ -53,6 +54,7 @@ const {
   archiveMessage,
   deleteMessage,
   moveMessage,
+  junkMessages,
   getMailboxTree,
   undoAction,
   onMessageLink,
@@ -71,6 +73,7 @@ const forwarding = vi.mocked(forwardMessage);
 const lettingGo = vi.mocked(forgetAttachment);
 const archiving = vi.mocked(archiveMessage);
 const moving = vi.mocked(moveMessage);
+const junking = vi.mocked(junkMessages);
 const tree = vi.mocked(getMailboxTree);
 
 /** The sidebar as the core answers it, read before anything was asked for. */
@@ -103,6 +106,7 @@ const DETAILS: MessageDetailsDto = {
   ],
   flaggedIn: [],
   archive: "9",
+  junk: ["6"],
 };
 
 /** The value beside the term the header names it by. */
@@ -175,6 +179,8 @@ beforeEach(() => {
     attachments: [],
   });
   forget.mockResolvedValue(undefined);
+  junking.mockReset();
+  junking.mockImplementation(async (chosen) => chosen);
   message.mockReset();
   save.mockReset();
   save.mockResolvedValue({ name: "Quarterly report.eml" });
@@ -191,8 +197,9 @@ beforeEach(() => {
   });
   lettingGo.mockReset();
   lettingGo.mockResolvedValue(undefined);
-  archiving.mockResolvedValue(true);
   // Reset rather than left standing: a call another test made is not one this test caused.
+  archiving.mockReset();
+  archiving.mockResolvedValue(true);
   deleting.mockReset();
   deleting.mockResolvedValue(true);
   moving.mockReset();
@@ -790,7 +797,7 @@ describe("MessageReader", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Archive" }));
 
-    expect(archiving).toHaveBeenCalledWith("42", "1");
+    await waitFor(() => expect(archiving).toHaveBeenCalledWith("42", "1"));
   });
 
   it.each([
@@ -819,7 +826,7 @@ describe("MessageReader", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Archive" }));
 
-    expect(archiving).toHaveBeenCalledWith("42", "1");
+    await waitFor(() => expect(archiving).toHaveBeenCalledWith("42", "1"));
   });
 
   it("throws a message away in the sense that can be taken back", async () => {
@@ -1337,6 +1344,126 @@ describe("MessageReader", () => {
       expect(deleting).toHaveBeenCalledWith("42", "1", false),
     );
     expect(deleting).toHaveBeenCalledTimes(1);
+  });
+
+  describe("junk", () => {
+    const reader = (over: Partial<ComponentProps<typeof MessageReader>>) => (
+      <I18nProvider initial="en">
+        <MessageReader messageId="42" folderId="1" {...over} />
+      </I18nProvider>
+    );
+    const button = (name: string) =>
+      screen.getByRole("button", { name }) as HTMLButtonElement;
+
+    it("takes the message there, and says that it was", async () => {
+      message.mockResolvedValue(DETAILS);
+      const onFiled = vi.fn();
+      render(reader({ onFiled }));
+      await screen.findByText("Quarterly report");
+      expect(screen.queryByRole("button", { name: "Not junk" })).toBeNull();
+
+      fireEvent.click(button("Move to junk"));
+
+      const read = { messageId: "42", folderId: "1" };
+      await waitFor(() => expect(junking).toHaveBeenCalledWith([read], true));
+      await waitFor(() =>
+        expect(onFiled).toHaveBeenCalledWith({ ...read, what: "junked" }),
+      );
+    });
+
+    it("lets the message go to the inbox where it is read in junk, still on its way in or not", async () => {
+      // On its way into junk the message has no copy there yet, and it is read there all the same.
+      message.mockResolvedValue(DETAILS);
+      const onFiled = vi.fn();
+      render(reader({ folderId: "6", onFiled }));
+      await screen.findByText("Quarterly report");
+      expect(screen.queryByRole("button", { name: "Move to junk" })).toBeNull();
+
+      fireEvent.click(button("Not junk"));
+
+      const read = { messageId: "42", folderId: "6" };
+      await waitFor(() => expect(junking).toHaveBeenCalledWith([read], false));
+      await waitFor(() =>
+        expect(onFiled).toHaveBeenCalledWith({ ...read, what: "unjunked" }),
+      );
+    });
+
+    it.each([
+      ["to junk", "1", true],
+      ["out of junk", "6", false],
+    ])("is what the key asks, %s, once a press", async (_where, folderId, to) => {
+      message.mockResolvedValue(DETAILS);
+      const { rerender } = render(reader({ folderId }));
+      await screen.findByText("Quarterly report");
+      const asked: Asked = { what: "junk" };
+
+      rerender(reader({ folderId, asked }));
+      rerender(reader({ folderId, asked }));
+
+      await waitFor(() =>
+        expect(junking).toHaveBeenCalledWith([{ messageId: "42", folderId }], to),
+      );
+      expect(junking).toHaveBeenCalledTimes(1);
+    });
+
+    it("is greyed where the server marks no folder for it, and the key does nothing there", async () => {
+      message.mockResolvedValue({ ...DETAILS, junk: [] });
+      const { rerender } = render(reader({}));
+      await screen.findByText("Quarterly report");
+      expect(button("Move to junk").disabled).toBe(true);
+
+      // The call follows the press by a moment, so nothing asked is said once it has passed.
+      await act(async () => rerender(reader({ asked: { what: "junk" } })));
+
+      expect(junking).not.toHaveBeenCalled();
+    });
+
+    it("is told of as nothing where the core moved nothing, and is offered again", async () => {
+      message.mockResolvedValue(DETAILS);
+      junking.mockResolvedValue([]);
+      const onFiled = vi.fn();
+      render(reader({ onFiled }));
+      await screen.findByText("Quarterly report");
+
+      fireEvent.click(button("Move to junk"));
+      expect(button("Move to junk").disabled).toBe(true);
+
+      await waitFor(() => expect(button("Move to junk").disabled).toBe(false));
+      expect(junking).toHaveBeenCalledTimes(1);
+      expect(onFiled).not.toHaveBeenCalled();
+    });
+
+    it("says why when the core refuses, and is offered again", async () => {
+      message.mockResolvedValue(DETAILS);
+      junking.mockRejectedValue({ code: "noJunk", message: "", path: null });
+      const onFiled = vi.fn();
+      render(reader({ onFiled }));
+      await screen.findByText("Quarterly report");
+
+      fireEvent.click(button("Move to junk"));
+
+      expect(
+        await screen.findByText(
+          "Lyonoyl Mail cannot tell which folder is for junk, so it moved nothing",
+        ),
+      ).toBeTruthy();
+      expect(onFiled).not.toHaveBeenCalled();
+      expect(button("Move to junk").disabled).toBe(false);
+    });
+
+    it("is left alone while the message is being filed", async () => {
+      message.mockResolvedValue(DETAILS);
+      archiving.mockReturnValueOnce(new Promise(() => {}));
+      const { rerender } = render(reader({}));
+      await screen.findByText("Quarterly report");
+      fireEvent.click(button("Archive"));
+      expect(button("Move to junk").disabled).toBe(true);
+
+      // The call follows the press by a moment, so nothing asked is said once it has passed.
+      await act(async () => rerender(reader({ asked: { what: "junk" } })));
+
+      expect(junking).not.toHaveBeenCalled();
+    });
   });
 
   describe("the flag", () => {

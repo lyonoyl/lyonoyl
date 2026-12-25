@@ -62,13 +62,8 @@ fn of_nobody(message_id: u64, folder_id: u64) -> Chosen {
     }
 }
 
-/// One account's folders, as its own index knows them.
-struct Places {
-    archive: Option<FolderId>,
-    all_mail: Option<FolderId>,
-    trash: Option<FolderId>,
-    roles: HashMap<FolderId, FolderRole>,
-}
+/// One account's folders and what each is for, as its own index knows them.
+struct Places(HashMap<FolderId, FolderRole>);
 
 impl Placements for Places {
     fn where_it_sits(&self, _: FolderId, _: MessageId) -> Result<Option<Position>, PlacementError> {
@@ -84,16 +79,16 @@ impl Placements for Places {
     }
 
     fn folder_for(&self, _: i64, role: FolderRole) -> Result<Option<FolderId>, PlacementError> {
-        Ok(match role {
-            FolderRole::Archive => self.archive,
-            FolderRole::AllMail => self.all_mail,
-            FolderRole::Trash => self.trash,
-            _ => None,
-        })
+        Ok(self
+            .0
+            .iter()
+            .filter(|(_, is)| **is == role)
+            .map(|(folder, _)| *folder)
+            .min())
     }
 
     fn role_of(&self, _: i64, folder: FolderId) -> Result<Option<FolderRole>, PlacementError> {
-        Ok(self.roles.get(&folder).copied())
+        Ok(self.0.get(&folder).copied())
     }
 
     fn confirmed_flags(
@@ -108,43 +103,36 @@ impl Placements for Places {
 }
 
 fn places() -> HashMap<i64, Places> {
+    let keeping = |folders: &[(u64, FolderRole)]| {
+        Places(
+            folders
+                .iter()
+                .map(|(id, role)| (folder(*id), *role))
+                .collect(),
+        )
+    };
     HashMap::from([
         (
             1,
-            Places {
-                archive: Some(folder(11)),
-                all_mail: Some(folder(15)),
-                trash: Some(folder(12)),
-                roles: HashMap::from([
-                    (folder(10), FolderRole::Inbox),
-                    (folder(11), FolderRole::Archive),
-                    (folder(12), FolderRole::Trash),
-                    (folder(13), FolderRole::Drafts),
-                    (folder(14), FolderRole::Custom),
-                    (folder(15), FolderRole::AllMail),
-                ]),
-            },
+            keeping(&[
+                (10, FolderRole::Inbox),
+                (11, FolderRole::Archive),
+                (12, FolderRole::Trash),
+                (13, FolderRole::Drafts),
+                (14, FolderRole::Custom),
+                (15, FolderRole::AllMail),
+                (16, FolderRole::Junk),
+                (17, FolderRole::Junk),
+            ]),
         ),
-        (
-            2,
-            Places {
-                archive: None,
-                all_mail: None,
-                trash: None,
-                roles: HashMap::from([(folder(20), FolderRole::Inbox)]),
-            },
-        ),
+        (2, keeping(&[(20, FolderRole::Inbox)])),
         (
             3,
-            Places {
-                archive: None,
-                all_mail: Some(folder(31)),
-                trash: None,
-                roles: HashMap::from([
-                    (folder(30), FolderRole::Inbox),
-                    (folder(31), FolderRole::AllMail),
-                ]),
-            },
+            keeping(&[
+                (30, FolderRole::Inbox),
+                (31, FolderRole::AllMail),
+                (32, FolderRole::Junk),
+            ]),
         ),
     ])
 }
@@ -565,6 +553,95 @@ fn a_message_in_all_mail_of_an_account_that_marks_no_archive_is_archived_already
         said(&queue),
         vec![(2, 30, Some(OperationKind::MoveTo { folder: folder(31) }))]
     );
+}
+
+#[test]
+fn junk_goes_into_the_folder_its_own_account_marks_for_it_from_wherever_it_is() {
+    let queue = Queue::default();
+
+    let pressed = acting(&queue)
+        .press(&[of_a(1, 10), of_c(2, 30), of_a(3, 12)], Press::Junk(true))
+        .expect("written");
+
+    assert_eq!(
+        pressed.filed,
+        vec![target(1, 10), target(2, 30), target(3, 12)]
+    );
+    assert_eq!(
+        said(&queue),
+        vec![
+            (1, 10, Some(OperationKind::MoveTo { folder: folder(16) })),
+            (2, 30, Some(OperationKind::MoveTo { folder: folder(32) })),
+            (3, 12, Some(OperationKind::MoveTo { folder: folder(16) })),
+        ]
+    );
+}
+
+#[test]
+fn what_is_not_junk_goes_out_of_the_junk_folder_into_its_own_accounts_inbox() {
+    let queue = Queue::default();
+
+    let pressed = acting(&queue)
+        .press(&[of_a(1, 16), of_c(2, 32)], Press::Junk(false))
+        .expect("written");
+
+    assert_eq!(pressed.filed, vec![target(1, 16), target(2, 32)]);
+    assert_eq!(
+        said(&queue),
+        vec![
+            (1, 16, Some(OperationKind::MoveTo { folder: folder(10) })),
+            (2, 32, Some(OperationKind::MoveTo { folder: folder(30) })),
+        ]
+    );
+}
+
+#[test]
+fn a_message_that_is_already_what_it_is_called_stays_where_it_is() {
+    // Junk in any folder its server marks for it, of which an account can have two; and what is in
+    // the archive was never junk, so calling it so does not bring it back to the inbox.
+    let queue = Queue::default();
+    let pressed = acting(&queue)
+        .press(&[of_a(1, 16), of_a(2, 17), of_a(3, 10)], Press::Junk(true))
+        .expect("written");
+    assert_eq!(pressed.filed, vec![target(3, 10)]);
+
+    let queue = Queue::default();
+    let pressed = acting(&queue)
+        .press(
+            &[of_a(1, 11), of_a(2, 10), of_b(3, 20), of_a(4, 17)],
+            Press::Junk(false),
+        )
+        .expect("an account that marks no folder for junk has none to take out of one");
+    assert_eq!(pressed.filed, vec![target(4, 17)]);
+    assert_eq!(
+        said(&queue),
+        vec![(4, 17, Some(OperationKind::MoveTo { folder: folder(10) }))]
+    );
+}
+
+#[test]
+fn junk_reaching_an_account_that_marks_no_folder_for_it_is_refused_whole() {
+    let queue = Queue::default();
+
+    let refused = acting(&queue)
+        .press(&[of_a(1, 10), of_b(2, 20)], Press::Junk(true))
+        .expect_err("refused");
+
+    assert!(matches!(refused, UseCaseError::NoJunk));
+    assert!(queue.writes().is_empty());
+}
+
+#[test]
+fn what_is_not_junk_is_refused_where_its_account_has_no_inbox_to_take_it() {
+    let queue = Queue::default();
+    let no_inbox = Places(HashMap::from([(folder(16), FolderRole::Junk)]));
+
+    let refused = ActOnSeveral::new(&queue, HashMap::from([(1, no_inbox)]))
+        .press(&[of_a(1, 16)], Press::Junk(false))
+        .expect_err("refused");
+
+    assert!(matches!(refused, UseCaseError::NotOnThisDevice));
+    assert!(queue.writes().is_empty());
 }
 
 #[test]

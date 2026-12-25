@@ -670,8 +670,10 @@ function App() {
       if (chord !== null) {
         if (somebodyIsTyping(event.target) || event.defaultPrevented) return;
         event.preventDefault();
-        // Held down, it would put a flag on and take it off again for as long as it is held.
-        if (chord !== "flag" || !event.repeat) ask(chord);
+        // Held down, the one would put a flag on and take it off again, and the other take message
+        // after message, for as long as it is held.
+        const once = chord === "flag" || chord === "junk";
+        if (!once || !event.repeat) ask(chord);
         return;
       }
 

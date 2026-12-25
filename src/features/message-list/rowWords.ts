@@ -49,6 +49,8 @@ export function rowWords(t: Translator): RowWords {
       flag: t("list.flag"),
       unflag: t("list.unflag"),
       archive: t("reading.archive"),
+      junk: t("list.junk"),
+      notJunk: t("list.notJunk"),
       throwAway: t("reading.delete"),
       deleteForGood: t("list.deleteForGood"),
     },
@@ -66,6 +68,8 @@ export type RowMenuWords = {
   flag: string;
   unflag: string;
   archive: string;
+  junk: string;
+  notJunk: string;
   throwAway: string;
   deleteForGood: string;
 };

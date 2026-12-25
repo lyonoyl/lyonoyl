@@ -5,7 +5,7 @@ import type { PlaceDto } from "./PlaceDto";
  * Which items of the Message menu would do anything now, as the window sees it, and the folders
  * Move To would take what it acts on into.
  */
-export type MessageOfferedDto = { archive: boolean, moveToTrash: boolean, deleteForGood: boolean, markRead: boolean, markUnread: boolean, flag: boolean, unflag: boolean, 
+export type MessageOfferedDto = { archive: boolean, moveToJunk: boolean, notJunk: boolean, moveToTrash: boolean, deleteForGood: boolean, markRead: boolean, markUnread: boolean, flag: boolean, unflag: boolean, 
 /**
  * In the order the window lists them, each named as it names it; none greys Move To out.
  */

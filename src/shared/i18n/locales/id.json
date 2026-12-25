@@ -158,10 +158,12 @@
   "chosen.delete": "Pindahkan ke sampah",
   "chosen.deleteForGood": "Hapus selamanya…",
   "chosen.flag": "Beri bendera",
+  "chosen.junk": "Pindahkan ke spam",
   "chosen.markRead": "Tandai sudah dibaca",
   "chosen.markUnread": "Tandai belum dibaca",
   "chosen.moveNowhere": "Tidak ada folder lain yang dapat menerima pesan",
   "chosen.moveTo": "Pindahkan ke…",
+  "chosen.notJunk": "Bukan spam",
   "chosen.title": {
     "other": "{count} pesan dipilih"
   },
@@ -239,6 +241,7 @@
   "error.messagesStillLeaving": "Lyonoyl Mail masih memindahkan atau menghapus beberapa pesan dari folder ini. Tunggu sebentar, lalu coba lagi",
   "error.noArchive": "Lyonoyl Mail tidak dapat memastikan folder mana yang merupakan arsip, sehingga tidak mengarsipkan apa pun",
   "error.noBrowser": "Lyonoyl Mail tidak dapat membuka browser Anda",
+  "error.noJunk": "Lyonoyl Mail tidak dapat memastikan folder mana yang digunakan untuk spam, sehingga tidak memindahkan apa pun",
   "error.noNumbersLeftForAnAccount": "Tidak ada akun lain yang dapat ditambahkan di perangkat ini. Hapus akun yang tidak lagi Anda gunakan",
   "error.noPlaceToSave": "Sistem ini tidak dapat menanyakan lokasi penyimpanan file",
   "error.offline": "Server email tidak dapat dihubungi",
@@ -335,6 +338,7 @@
   "keys.conversation": "Luaskan atau ciutkan percakapan",
   "keys.flag": "Beri atau hapus bendera",
   "keys.forward": "Teruskan pesan yang sedang dibaca",
+  "keys.junk": "Pindahkan pesan ke spam, atau dari spam ke kotak masuk",
   "keys.leave": "Tutup layar yang terbuka",
   "keys.markRead": "Tandai sudah atau belum dibaca",
   "keys.move": "Berpindah dalam daftar",
@@ -394,6 +398,11 @@
   "list.inConversation": {
     "other": "{count} pesan dalam percakapan ini"
   },
+  "list.junk": "Pindahkan ke spam",
+  "list.junked": "Dipindahkan ke spam",
+  "list.junkedSeveral": {
+    "other": "{count} pesan dipindahkan ke spam"
+  },
   "list.label": "Pesan",
   "list.labelUnread": "Pesan yang belum dibaca",
   "list.loadingRow": "Memuat…",
@@ -417,6 +426,7 @@
     "other": "{count} pesan dipindahkan"
   },
   "list.noSubject": "(tanpa subjek)",
+  "list.notJunk": "Bukan spam",
   "list.nothingUnread": "Tidak ada pesan yang belum dibaca di sini",
   "list.showAllMessages": "Tampilkan semua pesan",
   "list.showOnlyUnread": "Tampilkan hanya pesan yang belum dibaca",
@@ -427,6 +437,10 @@
   "list.tryAgain": "Coba lagi",
   "list.undo": "Urungkan",
   "list.unflag": "Hapus bendera",
+  "list.unjunked": "Dipindahkan ke kotak masuk",
+  "list.unjunkedSeveral": {
+    "other": "{count} pesan dipindahkan ke kotak masuk"
+  },
   "list.unknownSender": "Pengirim tidak dikenal",
   "mailLinks.decline": "Tidak, terima kasih",
   "mailLinks.notTaken": "Lyonoyl Mail belum menjadi aplikasi email default Anda",
@@ -445,12 +459,14 @@
   "menu.help": "Bantuan",
   "menu.hide": "Sembunyikan Lyonoyl Mail",
   "menu.hideOthers": "Sembunyikan Lainnya",
+  "menu.junk": "Pindahkan ke Spam",
   "menu.markRead": "Tandai sebagai Dibaca",
   "menu.markUnread": "Tandai sebagai Belum Dibaca",
   "menu.message": "Pesan",
   "menu.minimize": "Minikan",
   "menu.moveTo": "Pindahkan ke",
   "menu.moveToTrash": "Pindahkan ke Sampah",
+  "menu.notJunk": "Bukan Spam",
   "menu.onlyUnread": "Hanya Pesan yang Belum Dibaca",
   "menu.paste": "Tempel",
   "menu.print": "Cetak…",
@@ -555,6 +571,7 @@
   "reading.imagesBlocked": {
     "other": "{count} gambar tidak dimuat"
   },
+  "reading.junk": "Pindahkan ke spam",
   "reading.mailbox": "Akun",
   "reading.missing": "Pesan ini sudah tidak ada di indeks lokal",
   "reading.moreRecipients": {
@@ -562,6 +579,7 @@
   },
   "reading.moveNowhere": "Tidak ada folder lain yang dapat menerima pesan",
   "reading.moveTo": "Pindahkan ke…",
+  "reading.notJunk": "Bukan spam",
   "reading.nothingSelected": "Pilih pesan untuk membacanya",
   "reading.nothingToRead": "Tidak ada yang dapat dibaca di sini",
   "reading.openAttachment": "Buka {name}",

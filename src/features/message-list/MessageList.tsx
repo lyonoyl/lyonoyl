@@ -142,7 +142,7 @@ export function MessageList({
     onChoose,
     askForGood: forGood.ask,
   });
-  const { toggleRead, flagRow, throwAway, move, archive, act, tryAgain } =
+  const { toggleRead, flagRow, throwAway, move, archive, junk, act, tryAgain } =
     useRowActions({
       windows,
       tree,
@@ -1148,6 +1148,7 @@ export function MessageList({
                 onToggleRead={toggleRead}
                 onFlag={flagRow}
                 onArchive={archive}
+                onJunk={junk}
                 onMove={move}
                 onThrowAway={throwAway}
                 words={words}

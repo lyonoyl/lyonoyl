@@ -164,10 +164,12 @@
   "chosen.delete": "Çöp kutusuna taşı",
   "chosen.deleteForGood": "Kalıcı olarak sil…",
   "chosen.flag": "Bayrak ekle",
+  "chosen.junk": "Gereksiz klasörüne taşı",
   "chosen.markRead": "Okundu olarak işaretle",
   "chosen.markUnread": "Okunmadı olarak işaretle",
   "chosen.moveNowhere": "İletilerin taşınabileceği başka klasör yok",
   "chosen.moveTo": "Klasöre taşı…",
+  "chosen.notJunk": "Gereksiz değil",
   "chosen.title": {
     "one": "{count} ileti seçildi",
     "other": "{count} ileti seçildi"
@@ -246,6 +248,7 @@
   "error.messagesStillLeaving": "Lyonoyl Mail bu klasördeki bazı iletileri hâlâ taşıyor ya da siliyor. Biraz sonra yeniden deneyin",
   "error.noArchive": "Lyonoyl Mail hangi klasörün arşiv olduğunu anlayamıyor, bu yüzden hiçbir şey arşivlemedi",
   "error.noBrowser": "Lyonoyl Mail tarayıcınızı açamadı",
+  "error.noJunk": "Lyonoyl Mail hangi klasörün gereksiz iletiler için olduğunu anlayamıyor, bu yüzden hiçbir iletiyi taşımadı",
   "error.noNumbersLeftForAnAccount": "Bu cihaza daha fazla hesap eklenemez. Artık kullanmadığınız bir hesabı kaldırın",
   "error.noPlaceToSave": "Bu sistemde dosyanın nereye kaydedileceğini sormanın bir yolu yok",
   "error.offline": "Posta sunucusuna ulaşılamadı",
@@ -345,6 +348,7 @@
   "keys.conversation": "Yazışmayı genişlet ya da daralt",
   "keys.flag": "Bayrak ekle ya da kaldır",
   "keys.forward": "Açık iletiyi ilet",
+  "keys.junk": "İletiyi Gereksiz klasörüne ya da zaten oradaysa gelen kutusuna taşı",
   "keys.leave": "Açık ekranı kapat",
   "keys.markRead": "Okundu ya da okunmadı olarak işaretle",
   "keys.move": "Listede gezin",
@@ -409,6 +413,12 @@
     "one": "Bu yazışmada {count} ileti",
     "other": "Bu yazışmada {count} ileti"
   },
+  "list.junk": "Gereksiz klasörüne taşı",
+  "list.junked": "Gereksiz klasörüne taşındı",
+  "list.junkedSeveral": {
+    "one": "Bir ileti Gereksiz klasörüne taşındı",
+    "other": "{count} ileti Gereksiz klasörüne taşındı"
+  },
   "list.label": "İletiler",
   "list.labelUnread": "Okunmamış iletiler",
   "list.loadingRow": "Yükleniyor…",
@@ -435,6 +445,7 @@
     "other": "{count} ileti taşındı"
   },
   "list.noSubject": "(konu yok)",
+  "list.notJunk": "Gereksiz değil",
   "list.nothingUnread": "Burada okunmamış ileti yok",
   "list.showAllMessages": "Tüm iletileri göster",
   "list.showOnlyUnread": "Yalnızca okunmamış iletileri göster",
@@ -445,6 +456,11 @@
   "list.tryAgain": "Yeniden dene",
   "list.undo": "Geri al",
   "list.unflag": "Bayrağı kaldır",
+  "list.unjunked": "Gelen kutusuna taşındı",
+  "list.unjunkedSeveral": {
+    "one": "Bir ileti gelen kutusuna taşındı",
+    "other": "{count} ileti gelen kutusuna taşındı"
+  },
   "list.unknownSender": "Bilinmeyen gönderen",
   "mailLinks.decline": "Hayır, teşekkürler",
   "mailLinks.notTaken": "Lyonoyl Mail varsayılan e-posta uygulamanız olarak ayarlanmadı",
@@ -463,12 +479,14 @@
   "menu.help": "Yardım",
   "menu.hide": "Gizle: Lyonoyl Mail",
   "menu.hideOthers": "Diğerlerini Gizle",
+  "menu.junk": "Gereksiz Klasörüne Taşı",
   "menu.markRead": "Okunmuş Olarak İşaretle",
   "menu.markUnread": "Okunmamış Olarak İşaretle",
   "menu.message": "İleti",
   "menu.minimize": "Simge Durumuna Küçült",
   "menu.moveTo": "Şuraya Taşı:",
   "menu.moveToTrash": "Çöp Kutusuna Taşı",
+  "menu.notJunk": "Gereksiz Değil",
   "menu.onlyUnread": "Yalnızca Okunmamış İletiler",
   "menu.paste": "Yapıştır",
   "menu.print": "Yazdır…",
@@ -575,6 +593,7 @@
     "one": "Bir resim yüklenmedi",
     "other": "{count} resim yüklenmedi"
   },
+  "reading.junk": "Gereksiz klasörüne taşı",
   "reading.mailbox": "Hesap",
   "reading.missing": "Bu ileti artık yerel dizinde yok",
   "reading.moreRecipients": {
@@ -583,6 +602,7 @@
   },
   "reading.moveNowhere": "İletinin taşınabileceği başka klasör yok",
   "reading.moveTo": "Klasöre taşı…",
+  "reading.notJunk": "Gereksiz değil",
   "reading.nothingSelected": "Okumak için bir ileti seçin",
   "reading.nothingToRead": "Burada okunacak bir şey yok",
   "reading.openAttachment": "{name} dosyasını aç",

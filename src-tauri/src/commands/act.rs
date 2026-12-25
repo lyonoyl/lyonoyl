@@ -185,6 +185,21 @@ pub async fn archive_messages(
     filed(press(app, targets_of(&chosen)?, Press::Archive).await?)
 }
 
+/// Moves the messages it names into the folder each one's account's server marks for junk, or out of
+/// it into the account's inbox, with one press, and answers with the ones it moved: not one that is
+/// already what it is called, in that folder or outside it.
+///
+/// One message is a press of one. Nothing but the message is touched: no sender is remembered, and
+/// what the server makes of a message moved there or back is the server's.
+#[tauri::command]
+pub async fn junk_messages(
+    app: tauri::AppHandle,
+    chosen: Vec<ChosenDto>,
+    junk: bool,
+) -> Result<Vec<ChosenDto>, CommandError> {
+    filed(press(app, targets_of(&chosen)?, Press::Junk(junk)).await?)
+}
+
 /// Throws a message away, in the sense the person meant, and answers whether it did: not into the
 /// trash when it is there already.
 ///
@@ -371,8 +386,8 @@ pub struct PutAwayFromANotice {
 pub enum FiledAs {
     /// In the trash.
     Deleted,
-    /// In another folder: the junk.
-    Moved,
+    /// In the junk folder.
+    Junked,
 }
 
 /// Puts away the message a notification named, where its button said, with the window nowhere in
@@ -404,7 +419,7 @@ pub fn put_away_from_a_notice(app: &tauri::AppHandle, message: OperationTarget, 
 
         let (account_id, what) = match put_away(&state, message, into) {
             Ok((account_id, PutAwayOutcome::Deleted)) => (account_id, FiledAs::Deleted),
-            Ok((account_id, PutAwayOutcome::Moved)) => (account_id, FiledAs::Moved),
+            Ok((account_id, PutAwayOutcome::Junked)) => (account_id, FiledAs::Junked),
             Ok((_, PutAwayOutcome::NotThere)) => return not_put_away("notice.notThere"),
             Ok((_, PutAwayOutcome::NowhereToPut)) => return not_put_away("notice.nowhereToPut"),
             Err(_) => return not_put_away("notice.notPutAway"),
@@ -721,8 +736,8 @@ mod tests {
             })
         );
         assert_eq!(
-            serde_json::to_value(FiledAs::Moved).expect("written"),
-            serde_json::json!("moved")
+            serde_json::to_value(FiledAs::Junked).expect("written"),
+            serde_json::json!("junked")
         );
     }
 

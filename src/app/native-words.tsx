@@ -55,6 +55,8 @@ export function NativeWords() {
       message: t("menu.message"),
       archive: t("menu.archive"),
       moveTo: t("menu.moveTo"),
+      moveToJunk: t("menu.junk"),
+      notJunk: t("menu.notJunk"),
       moveToTrash: t("menu.moveToTrash"),
       deleteForGood: t("menu.deleteForGood"),
       markRead: t("menu.markRead"),

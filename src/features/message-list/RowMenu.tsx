@@ -29,7 +29,8 @@ import type { RowMenuWords } from "./rowWords";
  * way the reading pane's buttons do, marking reads them all once any of them is unread, and
  * flagging flags them all once any of them is not. What the folders say decides the rest: archiving
  * is greyed where it would file nothing, moving lists the folders of the one folder they are in,
- * and in the trash throwing away is for good.
+ * junk is greyed where an account keeps none and taken out of it where they all are in it, and in
+ * the trash throwing away is for good.
  *
  * The entries alone: drawn only while the menu is open, so a list of rows asks the folders nothing
  * until somebody opens one.
@@ -42,6 +43,7 @@ export function RowMenu({
   onToggleRead,
   onFlag,
   onArchive,
+  onJunk,
   onMove,
   onThrowAway,
   together,
@@ -60,6 +62,7 @@ export function RowMenu({
   ) => void;
   onFlag: (flagged: boolean) => void;
   onArchive: (messageId: string, folderId: FolderIdDto) => void;
+  onJunk: (messageId: string, folderId: FolderIdDto, junk: boolean) => void;
   onMove: (messageId: string, folderId: FolderIdDto, to: FolderIdDto) => void;
   onThrowAway: (messageId: string, folderId: FolderIdDto) => void;
   together: Choice | null;
@@ -138,6 +141,16 @@ export function RowMenu({
           </ContextMenuSubContent>
         </ContextMenuSub>
       )}
+      <ContextMenuItem
+        disabled={!facts.junk}
+        onSelect={() =>
+          together === null
+            ? onJunk(messageId, folderId, !facts.inJunk)
+            : toAll({ what: "junk", junk: !facts.inJunk })
+        }
+      >
+        {facts.inJunk ? words.notJunk : words.junk}
+      </ContextMenuItem>
       <ContextMenuSeparator />
       <DangerMenuItem
         onSelect={() =>

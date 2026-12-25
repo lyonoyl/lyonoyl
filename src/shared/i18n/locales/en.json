@@ -164,10 +164,12 @@
   "chosen.delete": "Move to trash",
   "chosen.deleteForGood": "Delete for good…",
   "chosen.flag": "Flag",
+  "chosen.junk": "Move to junk",
   "chosen.markRead": "Mark as read",
   "chosen.markUnread": "Mark as unread",
   "chosen.moveNowhere": "No other folder takes messages",
   "chosen.moveTo": "Move to…",
+  "chosen.notJunk": "Not junk",
   "chosen.title": {
     "one": "{count} message selected",
     "other": "{count} messages selected"
@@ -246,6 +248,7 @@
   "error.messagesStillLeaving": "Lyonoyl Mail is still moving or deleting some messages from this folder. Try again in a moment",
   "error.noArchive": "Lyonoyl Mail cannot tell which folder is the archive, so it archived nothing",
   "error.noBrowser": "Lyonoyl Mail could not open your browser",
+  "error.noJunk": "Lyonoyl Mail cannot tell which folder is for junk, so it moved nothing",
   "error.noNumbersLeftForAnAccount": "No more accounts can be added on this device. Remove one you no longer use",
   "error.noPlaceToSave": "This system has no way to ask where a file should go",
   "error.offline": "The mail server could not be reached",
@@ -345,6 +348,7 @@
   "keys.conversation": "Expand or collapse a conversation",
   "keys.flag": "Flag or unflag",
   "keys.forward": "Forward the message being read",
+  "keys.junk": "Move the message to junk, or from junk to the inbox",
   "keys.leave": "Close the open screen",
   "keys.markRead": "Mark read or unread",
   "keys.move": "Move through the list",
@@ -409,6 +413,12 @@
     "one": "{count} message in this conversation",
     "other": "{count} messages in this conversation"
   },
+  "list.junk": "Move to junk",
+  "list.junked": "Moved to junk",
+  "list.junkedSeveral": {
+    "one": "One message moved to junk",
+    "other": "{count} messages moved to junk"
+  },
   "list.label": "Messages",
   "list.labelUnread": "Unread messages",
   "list.loadingRow": "Loading…",
@@ -435,6 +445,7 @@
     "other": "{count} messages moved"
   },
   "list.noSubject": "(no subject)",
+  "list.notJunk": "Not junk",
   "list.nothingUnread": "Nothing unread here",
   "list.showAllMessages": "Show all messages",
   "list.showOnlyUnread": "Show only unread messages",
@@ -445,6 +456,11 @@
   "list.tryAgain": "Try again",
   "list.undo": "Undo",
   "list.unflag": "Unflag",
+  "list.unjunked": "Moved to the inbox",
+  "list.unjunkedSeveral": {
+    "one": "One message moved to the inbox",
+    "other": "{count} messages moved to the inbox"
+  },
   "list.unknownSender": "Unknown sender",
   "mailLinks.decline": "No thanks",
   "mailLinks.notTaken": "Lyonoyl Mail did not become your default email app",
@@ -463,12 +479,14 @@
   "menu.help": "Help",
   "menu.hide": "Hide Lyonoyl Mail",
   "menu.hideOthers": "Hide Others",
+  "menu.junk": "Move to Junk",
   "menu.markRead": "Mark as Read",
   "menu.markUnread": "Mark as Unread",
   "menu.message": "Message",
   "menu.minimize": "Minimize",
   "menu.moveTo": "Move to",
   "menu.moveToTrash": "Move to Trash",
+  "menu.notJunk": "Not Junk",
   "menu.onlyUnread": "Only Unread Messages",
   "menu.paste": "Paste",
   "menu.print": "Print…",
@@ -575,6 +593,7 @@
     "one": "One picture was not loaded",
     "other": "{count} pictures were not loaded"
   },
+  "reading.junk": "Move to junk",
   "reading.mailbox": "Mailbox",
   "reading.missing": "This message is no longer in the local index",
   "reading.moreRecipients": {
@@ -583,6 +602,7 @@
   },
   "reading.moveNowhere": "No other folder takes messages",
   "reading.moveTo": "Move to…",
+  "reading.notJunk": "Not junk",
   "reading.nothingSelected": "Select a message to read it",
   "reading.nothingToRead": "Nothing here to read",
   "reading.openAttachment": "Open {name}",

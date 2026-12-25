@@ -24,7 +24,7 @@ pub enum PutAwayOutcome {
     /// Asked for into the trash, as the window's trash button asks.
     Deleted,
     /// Asked for into the account's junk folder.
-    Moved,
+    Junked,
     /// Nothing asked for: the message is no longer where the notice saw it, or a delete is taking it
     /// away. Filed or deleted since — in the window, by an earlier press, or on another device — and
     /// an instruction about it now would stop for want of the message, on a row of a folder it is no
@@ -95,7 +95,7 @@ impl<L: OperationLog, P: Placements> PutAway<L, P> {
                 .map(|()| PutAwayOutcome::Deleted),
             PutInto::Junk => acting
                 .move_to(account_id, message, place)
-                .map(|()| PutAwayOutcome::Moved),
+                .map(|()| PutAwayOutcome::Junked),
         }
     }
 }

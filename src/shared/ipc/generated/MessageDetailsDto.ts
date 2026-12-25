@@ -68,4 +68,9 @@ flaggedIn: Array<FolderIdDto>,
  * none, as on Gmail, and nothing where it marks neither. Told rather than worked out from the
  * folders, as `can_receive` is: the press files into the folder named here.
  */
-archive: FolderIdDto | null, };
+archive: FolderIdDto | null, 
+/**
+ * The folders its account's server marks for junk, one as a rule: read in one of them the
+ * message is junk, and where there is none it has nowhere to go as junk.
+ */
+junk: Array<FolderIdDto>, };

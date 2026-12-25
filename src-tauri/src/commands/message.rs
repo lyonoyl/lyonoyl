@@ -133,6 +133,9 @@ pub struct MessageDetailsDto {
     /// none, as on Gmail, and nothing where it marks neither. Told rather than worked out from the
     /// folders, as `can_receive` is: the press files into the folder named here.
     pub archive: Option<FolderIdDto>,
+    /// The folders its account's server marks for junk, one as a rule: read in one of them the
+    /// message is junk, and where there is none it has nowhere to go as junk.
+    pub junk: Vec<FolderIdDto>,
 }
 
 impl From<BodyState> for BodyStateDto {
@@ -170,6 +173,7 @@ impl MessageDetailsDto {
         account_id: Option<String>,
         mailbox: Option<String>,
     ) -> Result<Self, CommandError> {
+        let named = |folder: FolderId| FolderIdDto(folder.get().to_string());
         Ok(Self {
             account_id,
             mailbox,
@@ -190,13 +194,9 @@ impl MessageDetailsDto {
                 .into_iter()
                 .map(MessagePlacementDto::from)
                 .collect(),
-            flagged_in: flagged_in
-                .into_iter()
-                .map(|folder| FolderIdDto(folder.get().to_string()))
-                .collect(),
-            archive: details
-                .archive
-                .map(|folder| FolderIdDto(folder.get().to_string())),
+            flagged_in: flagged_in.into_iter().map(named).collect(),
+            archive: details.archive.map(named),
+            junk: details.junk.into_iter().map(named).collect(),
         })
     }
 }
@@ -581,6 +581,7 @@ mod tests {
             chain: Vec::new(),
             placements: Vec::new(),
             archive: None,
+            junk: Vec::new(),
         }
     }
 
@@ -590,19 +591,25 @@ mod tests {
     }
 
     #[test]
-    fn the_folders_a_message_is_flagged_in_cross_as_text() {
-        // The second is past what a JavaScript number can hold.
-        let folders = [2, 9_007_199_254_740_993].map(|id| FolderId::new(id).expect("non-zero"));
+    fn the_folders_a_message_is_flagged_in_and_is_junk_in_cross_as_text() {
+        // Each apart from the other, and past what a JavaScript number can hold.
+        let folder = |id: u64| FolderId::new(id).expect("non-zero");
+        let dto = MessageDetailsDto::of(
+            MessageDetails {
+                junk: vec![folder(3), folder(9_007_199_254_740_995)],
+                ..details(&[], &[])
+            },
+            vec![folder(2), folder(9_007_199_254_740_993)],
+            None,
+            None,
+        )
+        .expect("a readable message");
 
-        let dto = MessageDetailsDto::of(details(&[], &[]), folders.to_vec(), None, None)
-            .expect("a readable message");
-
-        let named: Vec<&str> = dto
-            .flagged_in
-            .iter()
-            .map(|folder| folder.0.as_str())
-            .collect();
-        assert_eq!(named, ["2", "9007199254740993"]);
+        let named = |folders: &[FolderIdDto]| -> Vec<String> {
+            folders.iter().map(|folder| folder.0.clone()).collect()
+        };
+        assert_eq!(named(&dto.flagged_in), ["2", "9007199254740993"]);
+        assert_eq!(named(&dto.junk), ["3", "9007199254740995"]);
     }
 
     #[test]

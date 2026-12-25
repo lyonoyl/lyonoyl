@@ -158,10 +158,12 @@
   "chosen.delete": "Chuyển vào thùng rác",
   "chosen.deleteForGood": "Xóa vĩnh viễn…",
   "chosen.flag": "Gắn cờ",
+  "chosen.junk": "Chuyển vào thư rác",
   "chosen.markRead": "Đánh dấu là đã đọc",
   "chosen.markUnread": "Đánh dấu là chưa đọc",
   "chosen.moveNowhere": "Không có thư mục nào khác để chuyển tới",
   "chosen.moveTo": "Di chuyển tới…",
+  "chosen.notJunk": "Không phải thư rác",
   "chosen.title": {
     "other": "Đã chọn {count} thư"
   },
@@ -239,6 +241,7 @@
   "error.messagesStillLeaving": "Lyonoyl Mail vẫn đang di chuyển hoặc xóa một số thư khỏi thư mục này. Hãy thử lại sau một lát",
   "error.noArchive": "Lyonoyl Mail không xác định được đâu là thư mục lưu trữ, nên không lưu trữ thư nào",
   "error.noBrowser": "Lyonoyl Mail không mở được trình duyệt của bạn",
+  "error.noJunk": "Lyonoyl Mail không xác định được đâu là thư mục thư rác, nên không di chuyển thư nào",
   "error.noNumbersLeftForAnAccount": "Không thể thêm tài khoản nào nữa trên thiết bị này. Hãy xóa một tài khoản bạn không còn dùng",
   "error.noPlaceToSave": "Hệ thống này không có cách nào để hỏi nên lưu tệp ở đâu",
   "error.offline": "Không kết nối được tới máy chủ thư",
@@ -335,6 +338,7 @@
   "keys.conversation": "Mở rộng hoặc thu gọn cuộc hội thoại",
   "keys.flag": "Gắn cờ hoặc bỏ gắn cờ",
   "keys.forward": "Chuyển tiếp thư đang xem",
+  "keys.junk": "Chuyển thư vào thư rác, hoặc từ thư rác vào hộp thư đến",
   "keys.leave": "Đóng màn hình đang mở",
   "keys.markRead": "Đánh dấu đã đọc hoặc chưa đọc",
   "keys.move": "Di chuyển trong danh sách",
@@ -394,6 +398,11 @@
   "list.inConversation": {
     "other": "{count} thư trong cuộc hội thoại này"
   },
+  "list.junk": "Chuyển vào thư rác",
+  "list.junked": "Đã chuyển vào thư rác",
+  "list.junkedSeveral": {
+    "other": "Đã chuyển {count} thư vào thư rác"
+  },
   "list.label": "Danh sách thư",
   "list.labelUnread": "Danh sách thư chưa đọc",
   "list.loadingRow": "Đang tải…",
@@ -417,6 +426,7 @@
     "other": "Đã di chuyển {count} thư"
   },
   "list.noSubject": "(không có tiêu đề)",
+  "list.notJunk": "Không phải thư rác",
   "list.nothingUnread": "Không có thư chưa đọc nào ở đây",
   "list.showAllMessages": "Hiện tất cả thư",
   "list.showOnlyUnread": "Chỉ hiện thư chưa đọc",
@@ -427,6 +437,10 @@
   "list.tryAgain": "Thử lại",
   "list.undo": "Hoàn tác",
   "list.unflag": "Bỏ gắn cờ",
+  "list.unjunked": "Đã chuyển vào hộp thư đến",
+  "list.unjunkedSeveral": {
+    "other": "Đã chuyển {count} thư vào hộp thư đến"
+  },
   "list.unknownSender": "Người gửi không xác định",
   "mailLinks.decline": "Không, cảm ơn",
   "mailLinks.notTaken": "Lyonoyl Mail chưa trở thành ứng dụng email mặc định",
@@ -445,12 +459,14 @@
   "menu.help": "Trợ giúp",
   "menu.hide": "Ẩn Lyonoyl Mail",
   "menu.hideOthers": "Ẩn các mục khác",
+  "menu.junk": "Chuyển vào Thư rác",
   "menu.markRead": "Đánh dấu là đã đọc",
   "menu.markUnread": "Đánh dấu là chưa đọc",
   "menu.message": "Thư",
   "menu.minimize": "Thu nhỏ",
   "menu.moveTo": "Di chuyển đến",
   "menu.moveToTrash": "Chuyển vào Thùng rác",
+  "menu.notJunk": "Không phải thư rác",
   "menu.onlyUnread": "Chỉ thư chưa đọc",
   "menu.paste": "Dán",
   "menu.print": "In…",
@@ -555,6 +571,7 @@
   "reading.imagesBlocked": {
     "other": "{count} hình ảnh chưa được tải"
   },
+  "reading.junk": "Chuyển vào thư rác",
   "reading.mailbox": "Tài khoản",
   "reading.missing": "Thư này không còn trong chỉ mục cục bộ",
   "reading.moreRecipients": {
@@ -562,6 +579,7 @@
   },
   "reading.moveNowhere": "Không có thư mục nào khác để chuyển tới",
   "reading.moveTo": "Di chuyển tới…",
+  "reading.notJunk": "Không phải thư rác",
   "reading.nothingSelected": "Chọn một thư để đọc",
   "reading.nothingToRead": "Không có gì để đọc ở đây",
   "reading.openAttachment": "Mở {name}",

@@ -165,6 +165,7 @@ fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::act::move_messages,
         commands::act::archive_message,
         commands::act::archive_messages,
+        commands::act::junk_messages,
         commands::act::delete_message,
         commands::act::delete_messages,
         commands::act::empty_folder,

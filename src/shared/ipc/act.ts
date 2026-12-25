@@ -103,6 +103,18 @@ export function archiveMessages(chosen: ChosenDto[]): Promise<ChosenDto[]> {
 }
 
 /**
+ * Moves messages to junk, each into the folder its own account's server marks for it, or out of
+ * junk, each into its account's inbox, and answers with the ones it moved: not one that is already
+ * what it is called. One message is a press of one.
+ */
+export function junkMessages(
+  chosen: ChosenDto[],
+  junk: boolean,
+): Promise<ChosenDto[]> {
+  return invoke<ChosenDto[]>("junk_messages", { chosen, junk });
+}
+
+/**
  * Throws away everything one folder holds, for good, and answers with the messages it threw away,
  * which the list takes out at once.
  *

@@ -225,6 +225,7 @@ describe("mailChord", () => {
       expect(mailChord(held("KeyR", { ...command, shift: true }))).toBe("answerAll");
       expect(mailChord(held("KeyF", { ...command, shift: true }))).toBe("forward");
       expect(mailChord(held("KeyL", { ...command, shift: true }))).toBe("flag");
+      expect(mailChord(held("KeyJ", { ...command, shift: true }))).toBe("junk");
       expect(mailChord(held("Backspace", command))).toBe("throwAway");
       expect(mailChord(held("Delete", command))).toBe("throwAway");
     }
@@ -244,6 +245,8 @@ describe("mailChord", () => {
     expect(mailChord(held("KeyL", { meta: true }))).toBeNull();
     expect(mailChord(held("KeyL", { shift: true }))).toBeNull();
     expect(mailChord(held("KeyL", { meta: true, shift: true, alt: true }))).toBeNull();
+    expect(mailChord(held("KeyJ", { meta: true }))).toBeNull();
+    expect(mailChord(held("KeyJ", { shift: true }))).toBeNull();
     expect(mailChord(held("KeyR", { meta: true, alt: true }))).toBeNull();
     expect(mailChord(held("Backspace", { meta: true, shift: true }))).toBeNull();
     expect(mailChord(held("KeyC", { meta: true }))).toBeNull();

@@ -65,6 +65,7 @@ vi.mock("@/shared/ipc/client", async () => {
     markMessageRead: vi.fn(),
     flagMessages: vi.fn(),
     unflagConversations: vi.fn(),
+    junkMessages: vi.fn(),
     archiveMessage: vi.fn(),
     answerAudience: vi.fn(),
     forwardMessage: vi.fn(),
@@ -157,6 +158,7 @@ const keyArrived = vi.mocked(client.onTheKeyArrived);
 const marking = vi.mocked(client.markMessageRead);
 const flagging = vi.mocked(client.flagMessages);
 const unflagging = vi.mocked(client.unflagConversations);
+const junking = vi.mocked(client.junkMessages);
 const deleting = vi.mocked(client.deleteMessage);
 const archiving = vi.mocked(client.archiveMessage);
 const answering = vi.mocked(client.answerAudience);
@@ -371,6 +373,8 @@ beforeEach(() => {
   marking.mockResolvedValue(1);
   flagging.mockReset();
   flagging.mockResolvedValue(undefined);
+  junking.mockReset();
+  junking.mockImplementation(async (chosen) => chosen);
   reading.mockReset();
   reading.mockResolvedValue(null as never);
   opening.mockReset();
@@ -3469,6 +3473,20 @@ describe("reading, as the window does it", () => {
     canBeChanged: false,
   };
 
+  /** The folder its account's server marks for junk. */
+  const JUNK = {
+    ...ARCHIVE,
+    folderId: "6",
+    name: "Junk",
+    role: "junk" as const,
+  };
+  const JUNK_KEY = {
+    key: "J",
+    code: "KeyJ",
+    metaKey: true,
+    shiftKey: true,
+  };
+
   /** A row of the list, unread, under the subject given. */
   function row(messageId: string, folderId: string) {
     return {
@@ -3579,6 +3597,7 @@ describe("reading, as the window does it", () => {
       placements: [{ folderId: "1", folderName: "INBOX", folderRole: "inbox" }],
       flaggedIn: [],
       archive: ARCHIVE.folderId,
+      junk: [JUNK.folderId],
     };
   }
 
@@ -3997,6 +4016,68 @@ describe("reading, as the window does it", () => {
 
     expect(deleting).not.toHaveBeenCalledWith("m-1", expect.anything());
     expect(answering).not.toHaveBeenCalledWith("m-1", expect.anything());
+  });
+
+  describe("the key for junk, over the message being read", () => {
+    async function openIn(folderId: string) {
+      tree.mockResolvedValue(
+        sidebar([{ ...ACCOUNT, folders: [INBOX, ARCHIVE, JUNK] }]),
+      );
+      window_.mockImplementation(async () => {
+        const rows = [row("m-1", folderId), row("m-2", folderId)];
+        return { rows, total: rows.length, viewEpoch: "1", notAnswering: [] };
+      });
+      reading.mockImplementation(async (messageId: string) =>
+        details(messageId),
+      );
+      renderApp();
+      fireEvent.click(await screen.findByText("About m-1"));
+      await screen.findByRole("heading", { name: "About m-1" });
+      (document.activeElement as HTMLElement | null)?.blur();
+    }
+
+    it.each([
+      ["moves it to junk", "1", true, "Moved to junk"],
+      ["lets it out of junk into the inbox", JUNK.folderId, false, "Moved to the inbox"],
+    ])("%s, and says so under the list", async (_what, folderId, to, said) => {
+      await openIn(folderId);
+
+      fireEvent.keyDown(window, JUNK_KEY);
+
+      await waitFor(() =>
+        expect(junking).toHaveBeenCalledWith(
+          [{ messageId: "m-1", folderId }],
+          to,
+        ),
+      );
+      expect(await screen.findByText(said)).toBeTruthy();
+      await waitFor(() => expect(screen.queryByText("About m-1")).toBeNull());
+      expect(junking).toHaveBeenCalledTimes(1);
+    });
+
+    it("moves one message however long it is held down", async () => {
+      await openIn("1");
+
+      fireEvent.keyDown(window, JUNK_KEY);
+      await screen.findByRole("heading", { name: "About m-2" });
+      await act(async () => {
+        fireEvent.keyDown(window, { ...JUNK_KEY, repeat: true });
+      });
+
+      expect(junking).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves it where it is while somebody types", async () => {
+      await openIn("1");
+      const field = screen.getByPlaceholderText("Search mail");
+      field.focus();
+
+      await act(async () => {
+        fireEvent.keyDown(field, JUNK_KEY);
+      });
+
+      expect(junking).not.toHaveBeenCalled();
+    });
   });
 
   describe("the flag of the message being read", () => {
@@ -4419,7 +4500,10 @@ describe("reading, as the window does it", () => {
       expect(marking).not.toHaveBeenCalled();
     });
 
-    it("takes back a message a notification's button put away, as one put away here", async () => {
+    it.each([
+      ["deleted", "Moved to the trash"],
+      ["junked", "Moved to junk"],
+    ] as const)("takes back a message a notification's button %s, as one put away here", async (what, said) => {
       // Pressed with the window behind everything else: by the time somebody comes to the window
       // and presses the key, the message has gone from the list like any other put away.
       let heard: (put: PutAwayFromANotice) => void = () => {};
@@ -4431,9 +4515,9 @@ describe("reading, as the window does it", () => {
       await screen.findByText("About m-1");
       await waitFor(() => expect(fromNotices).toHaveBeenCalled());
 
-      act(() => heard({ messageId: "m-1", folderId: "1", what: "deleted" }));
+      act(() => heard({ messageId: "m-1", folderId: "1", what }));
 
-      await screen.findByText("Moved to the trash");
+      await screen.findByText(said);
       await waitFor(() => expect(screen.queryByText("About m-1")).toBeNull());
       expect(deleting).not.toHaveBeenCalled();
 
@@ -5194,6 +5278,28 @@ describe("reading, as the window does it", () => {
       await press();
       expect(flagging).toHaveBeenLastCalledWith(BOTH, false);
       expect(screen.getByRole("button", { name: "Flag" })).toBeTruthy();
+    });
+
+    it("moves them all to junk by the key for junk, as one press", async () => {
+      tree.mockResolvedValue(
+        sidebar([{ ...ACCOUNT, folders: [INBOX, ARCHIVE, JUNK] }]),
+      );
+      reading.mockImplementation(async (messageId: string) =>
+        details(messageId),
+      );
+      renderApp();
+      fireEvent.click(await screen.findByText("About m-1"));
+      await screen.findByRole("heading", { name: "About m-1" });
+      fireEvent.click(screen.getByText("About m-2"), ADDING);
+      await screen.findByRole("heading", { name: "2 messages selected" });
+
+      await act(async () => {
+        fireEvent.keyDown(window, JUNK_KEY);
+      });
+
+      expect(junking).toHaveBeenCalledTimes(1);
+      expect(junking).toHaveBeenCalledWith(BOTH, true);
+      expect(await screen.findByText("2 messages moved to junk")).toBeTruthy();
     });
 
     it("takes the whole press back with Cmd+Z, as one", async () => {

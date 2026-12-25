@@ -35,6 +35,7 @@ function details(over: Partial<MessageDetailsDto> = {}): MessageDetailsDto {
     placements: [],
     flaggedIn: [],
     archive: null,
+    junk: [],
     ...over,
   };
 }

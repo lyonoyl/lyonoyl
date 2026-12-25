@@ -31,6 +31,8 @@ pub const ONLY_UNREAD: &str = "view-only-unread";
 
 /// What the Message menu's items are known by when they are chosen.
 pub const ARCHIVE: &str = "message-archive";
+pub const MOVE_TO_JUNK: &str = "message-move-to-junk";
+pub const NOT_JUNK: &str = "message-not-junk";
 pub const MOVE_TO_TRASH: &str = "message-move-to-trash";
 pub const DELETE_FOR_GOOD: &str = "message-delete-for-good";
 pub const MARK_READ: &str = "message-mark-read";
@@ -66,6 +68,8 @@ pub struct Place {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct MessageOffered {
     pub archive: bool,
+    pub move_to_junk: bool,
+    pub not_junk: bool,
     pub move_to_trash: bool,
     pub delete_for_good: bool,
     pub mark_read: bool,
@@ -82,6 +86,8 @@ impl MessageOffered {
     pub fn of(&self, id: &str) -> Option<bool> {
         match id {
             ARCHIVE => Some(self.archive),
+            MOVE_TO_JUNK => Some(self.move_to_junk),
+            NOT_JUNK => Some(self.not_junk),
             MOVE_TO => Some(!self.places.is_empty()),
             MOVE_TO_TRASH => Some(self.move_to_trash),
             DELETE_FOR_GOOD => Some(self.delete_for_good),
@@ -99,6 +105,8 @@ impl MessageOffered {
 #[cfg(target_os = "macos")]
 static MESSAGE_OFFERED: std::sync::Mutex<MessageOffered> = std::sync::Mutex::new(MessageOffered {
     archive: false,
+    move_to_junk: false,
+    not_junk: false,
     move_to_trash: false,
     delete_for_good: false,
     mark_read: false,
@@ -203,6 +211,8 @@ pub struct MenuWords {
     pub message: String,
     pub archive: String,
     pub move_to: String,
+    pub move_to_junk: String,
+    pub not_junk: String,
     pub move_to_trash: String,
     pub delete_for_good: String,
     pub mark_read: String,
@@ -337,6 +347,8 @@ pub fn name_the_menu_bar<R: Runtime>(app: &AppHandle<R>, words: &MenuWords) -> t
         &[
             &about_a_message(ARCHIVE, &words.archive, offered.archive)?,
             &move_to,
+            &about_a_message(MOVE_TO_JUNK, &words.move_to_junk, offered.move_to_junk)?,
+            &about_a_message(NOT_JUNK, &words.not_junk, offered.not_junk)?,
             &about_a_message(MOVE_TO_TRASH, &words.move_to_trash, offered.move_to_trash)?,
             &about_a_message(
                 DELETE_FOR_GOOD,
@@ -648,6 +660,8 @@ mod tests {
     fn each_item_of_the_message_menu_is_offered_as_the_window_said_and_no_other_item_is_its() {
         let offered = MessageOffered {
             archive: true,
+            move_to_junk: false,
+            not_junk: true,
             move_to_trash: false,
             delete_for_good: true,
             mark_read: true,
@@ -662,6 +676,8 @@ mod tests {
 
         assert_eq!(offered.of(ARCHIVE), Some(true));
         assert_eq!(offered.of(MOVE_TO), Some(true));
+        assert_eq!(offered.of(MOVE_TO_JUNK), Some(false));
+        assert_eq!(offered.of(NOT_JUNK), Some(true));
         assert_eq!(offered.of(MOVE_TO_TRASH), Some(false));
         assert_eq!(offered.of(DELETE_FOR_GOOD), Some(true));
         assert_eq!(offered.of(MARK_READ), Some(true));
@@ -693,6 +709,8 @@ mod tests {
         assert_eq!(MessageOffered::default().of(ARCHIVE), Some(false));
         assert_eq!(MessageOffered::default().of(MOVE_TO), Some(false));
         assert_eq!(MessageOffered::default().of(MARK_UNREAD), Some(false));
+        assert_eq!(MessageOffered::default().of(MOVE_TO_JUNK), Some(false));
+        assert_eq!(MessageOffered::default().of(NOT_JUNK), Some(false));
         assert_eq!(MessageOffered::default().of(FLAG), Some(false));
         assert_eq!(MessageOffered::default().of(UNFLAG), Some(false));
     }

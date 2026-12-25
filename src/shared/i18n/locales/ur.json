@@ -164,10 +164,12 @@
   "chosen.delete": "کوڑے دان میں منتقل کریں",
   "chosen.deleteForGood": "ہمیشہ کے لیے حذف کریں…",
   "chosen.flag": "پرچم لگائیں",
+  "chosen.junk": "اسپام میں منتقل کریں",
   "chosen.markRead": "پڑھا ہوا نشان زد کریں",
   "chosen.markUnread": "بغیر پڑھا ہوا نشان زد کریں",
   "chosen.moveNowhere": "کوئی اور فولڈر پیغامات قبول نہیں کرتا",
   "chosen.moveTo": "منتقل کریں…",
+  "chosen.notJunk": "اسپام نہیں",
   "chosen.title": {
     "one": "{count} پیغام منتخب ہے",
     "other": "{count} پیغامات منتخب ہیں"
@@ -246,6 +248,7 @@
   "error.messagesStillLeaving": "Lyonoyl Mail ابھی تک اس فولڈر سے کچھ پیغامات منتقل یا حذف کر رہا ہے۔ تھوڑی دیر بعد دوبارہ کوشش کریں",
   "error.noArchive": "Lyonoyl Mail یہ نہیں پہچان سکتا کہ آرکائیو کا فولڈر کون سا ہے، اس لیے اس نے کچھ بھی آرکائیو نہیں کیا",
   "error.noBrowser": "Lyonoyl Mail آپ کا براؤزر نہیں کھول سکا",
+  "error.noJunk": "Lyonoyl Mail یہ نہیں پہچان سکتا کہ اسپام کا فولڈر کون سا ہے، اس لیے اس نے کچھ بھی منتقل نہیں کیا",
   "error.noNumbersLeftForAnAccount": "اس آلے پر مزید اکاؤنٹ شامل نہیں کیے جا سکتے۔ کوئی ایسا اکاؤنٹ ہٹا دیں جو آپ اب استعمال نہیں کرتے",
   "error.noPlaceToSave": "اس سسٹم میں یہ پوچھنے کا کوئی طریقہ نہیں کہ فائل کہاں رکھی جائے",
   "error.offline": "میل سرور تک رسائی نہیں ہو سکی",
@@ -345,6 +348,7 @@
   "keys.conversation": "گفتگو پھیلائیں یا سمیٹیں",
   "keys.flag": "پرچم لگائیں یا ہٹائیں",
   "keys.forward": "کھلے ہوئے پیغام کو آگے بھیجیں",
+  "keys.junk": "پیغام کو اسپام میں منتقل کریں، یا اگر پہلے ہی وہاں ہو تو ان باکس میں",
   "keys.leave": "کھلی ہوئی اسکرین بند کریں",
   "keys.markRead": "پڑھا ہوا یا بغیر پڑھا ہوا نشان زد کریں",
   "keys.move": "فہرست میں اوپر نیچے جائیں",
@@ -409,6 +413,12 @@
     "one": "اس گفتگو میں {count} پیغام",
     "other": "اس گفتگو میں {count} پیغامات"
   },
+  "list.junk": "اسپام میں منتقل کریں",
+  "list.junked": "اسپام میں منتقل ہو گیا",
+  "list.junkedSeveral": {
+    "one": "ایک پیغام اسپام میں منتقل ہو گیا",
+    "other": "{count} پیغامات اسپام میں منتقل ہو گئے"
+  },
   "list.label": "پیغامات",
   "list.labelUnread": "بغیر پڑھے پیغامات",
   "list.loadingRow": "لوڈ ہو رہا ہے…",
@@ -435,6 +445,7 @@
     "other": "{count} پیغامات منتقل ہو گئے"
   },
   "list.noSubject": "(کوئی موضوع نہیں)",
+  "list.notJunk": "اسپام نہیں",
   "list.nothingUnread": "یہاں سب کچھ پڑھا جا چکا ہے",
   "list.showAllMessages": "تمام پیغامات دکھائیں",
   "list.showOnlyUnread": "صرف بغیر پڑھے پیغامات دکھائیں",
@@ -445,6 +456,11 @@
   "list.tryAgain": "دوبارہ کوشش کریں",
   "list.undo": "کالعدم کریں",
   "list.unflag": "پرچم ہٹائیں",
+  "list.unjunked": "ان باکس میں منتقل ہو گیا",
+  "list.unjunkedSeveral": {
+    "one": "ایک پیغام ان باکس میں منتقل ہو گیا",
+    "other": "{count} پیغامات ان باکس میں منتقل ہو گئے"
+  },
   "list.unknownSender": "نامعلوم بھیجنے والا",
   "mailLinks.decline": "نہیں، شکریہ",
   "mailLinks.notTaken": "Lyonoyl Mail آپ کی ڈیفالٹ ای میل ایپ نہیں بنا",
@@ -463,12 +479,14 @@
   "menu.help": "مدد",
   "menu.hide": "\u200fLyonoyl Mail چھپائیں",
   "menu.hideOthers": "دوسری ایپس چھپائیں",
+  "menu.junk": "اسپام میں منتقل کریں",
   "menu.markRead": "پڑھا ہوا نشان زد کریں",
   "menu.markUnread": "بغیر پڑھا ہوا نشان زد کریں",
   "menu.message": "پیغام",
   "menu.minimize": "چھوٹا کریں",
   "menu.moveTo": "منتقل کریں",
   "menu.moveToTrash": "کوڑے دان میں منتقل کریں",
+  "menu.notJunk": "اسپام نہیں",
   "menu.onlyUnread": "صرف بغیر پڑھے پیغامات",
   "menu.paste": "پیسٹ کریں",
   "menu.print": "پرنٹ کریں…",
@@ -575,6 +593,7 @@
     "one": "ایک تصویر لوڈ نہیں کی گئی",
     "other": "{count} تصاویر لوڈ نہیں کی گئیں"
   },
+  "reading.junk": "اسپام میں منتقل کریں",
   "reading.mailbox": "اکاؤنٹ",
   "reading.missing": "یہ پیغام اب مقامی انڈیکس میں نہیں ہے",
   "reading.moreRecipients": {
@@ -583,6 +602,7 @@
   },
   "reading.moveNowhere": "کوئی اور فولڈر پیغامات قبول نہیں کرتا",
   "reading.moveTo": "منتقل کریں…",
+  "reading.notJunk": "اسپام نہیں",
   "reading.nothingSelected": "پڑھنے کے لیے کوئی پیغام منتخب کریں",
   "reading.nothingToRead": "یہاں پڑھنے کو کچھ نہیں",
   "reading.openAttachment": "{name} کھولیں",

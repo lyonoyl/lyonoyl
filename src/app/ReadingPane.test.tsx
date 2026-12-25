@@ -44,6 +44,7 @@ const DETAILS: MessageDetailsDto = {
   placements: [{ folderId: "1", folderName: "INBOX", folderRole: "inbox" }],
   flaggedIn: [],
   archive: null,
+  junk: [],
 };
 
 /** Print chosen in the menu bar, as the core tells the window. */

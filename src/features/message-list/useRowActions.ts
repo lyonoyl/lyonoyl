@@ -4,6 +4,7 @@ import {
   archiveMessage,
   deleteMessage,
   flagMessages,
+  junkMessages,
   markMessageRead,
   moveMessage,
   tryActionAgain,
@@ -196,6 +197,21 @@ export function useRowActions({
     [onFiled, refused],
   );
 
+  /** The same, for moving a message to junk, or out of it into the inbox. */
+  const junk = useCallback(
+    (messageId: string, folderId: FolderIdDto, isJunk: boolean) => {
+      junkMessages([{ messageId, folderId }], isJunk).then((moved) => {
+        if (moved.length > 0)
+          onFiled?.({
+            messageId,
+            folderId,
+            what: isJunk ? "junked" : "unjunked",
+          });
+      }, refused);
+    },
+    [onFiled, refused],
+  );
+
   /** Does to the message being read what an item of the menu bar asks. */
   const act = useCallback(
     (action: ChosenAction, { messageId, folderId }: ChosenDto) => {
@@ -206,9 +222,11 @@ export function useRowActions({
         toggleRead(messageId, folderId, action.read ?? true);
       else if (action.what === "flag")
         toggleFlag(messageId, folderId, action.flagged ?? true);
+      else if (action.what === "junk")
+        junk(messageId, folderId, action.junk ?? true);
       else void throwAway(messageId, folderId);
     },
-    [archive, move, toggleRead, toggleFlag, throwAway],
+    [archive, move, toggleRead, toggleFlag, junk, throwAway],
   );
 
   // What a person does with the explanation on a row. The window is not told the outcome: the row
@@ -226,5 +244,14 @@ export function useRowActions({
     [reread],
   );
 
-  return { toggleRead, flagRow, throwAway, move, archive, act, tryAgain };
+  return {
+    toggleRead,
+    flagRow,
+    throwAway,
+    move,
+    archive,
+    junk,
+    act,
+    tryAgain,
+  };
 }

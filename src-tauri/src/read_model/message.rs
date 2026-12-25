@@ -43,6 +43,9 @@ pub struct MessageDetails {
     /// Where archiving would file it: its account's archive, or All Mail where the account marks
     /// none, and nothing where it marks neither.
     pub archive: Option<FolderId>,
+    /// The folders its account's server marks for junk, one as a rule: read in one of them the
+    /// message is junk, and where there is none it has nowhere to go as junk.
+    pub junk: Vec<FolderId>,
 }
 
 /// A column holding a list back into the list it holds.
@@ -275,10 +278,11 @@ impl MessageReadModel {
         }
 
         let mut statement = connection
-            .prepare("SELECT id, role FROM folders WHERE role IN (?1, ?2)")
+            .prepare("SELECT id, role FROM folders WHERE role IN (?1, ?2, ?3) ORDER BY id")
             .map_err(|_| ReadModelError::Unavailable)?;
+        let [archive, all_mail] = ARCHIVE_ROLES.map(FolderRole::stored);
         let marked = statement
-            .query_map(ARCHIVE_ROLES.map(FolderRole::stored), |row| {
+            .query_map([archive, all_mail, FolderRole::Junk.stored()], |row| {
                 Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
             })
             .map_err(|_| ReadModelError::Unavailable)?
@@ -306,6 +310,11 @@ impl MessageReadModel {
             unread: Flags::from_bits(u32::try_from(flags).unwrap_or(0)).is_unread(),
             body_state: BodyState::from_stored(body_state),
             placements,
+            junk: marked
+                .iter()
+                .filter(|(_, role)| *role == FolderRole::Junk)
+                .map(|(folder, _)| *folder)
+                .collect(),
             archive: archive_among(marked),
         }))
     }
@@ -448,6 +457,27 @@ mod tests {
         assert_eq!(archive(), Some(folder(2)));
         db.add_folder(3, "Archive", FolderRole::Archive);
         assert_eq!(archive(), Some(folder(3)));
+    }
+
+    #[test]
+    fn says_which_folders_its_account_keeps_junk_in() {
+        // The ones the server marks: a folder somebody called Junk is not one of them.
+        let db = SeededIndex::with("message-junk", folder(1), 1);
+        db.add_folder(2, "Junk", FolderRole::Custom);
+        db.add_folder(3, "Archive", FolderRole::Archive);
+        let details = || {
+            MessageReadModel::new(db.pool.clone())
+                .get_message(message(1))
+                .expect("readable")
+                .expect("the message is in the index")
+        };
+
+        assert_eq!(details().junk, []);
+        db.add_folder(4, "Spam", FolderRole::Junk);
+        assert_eq!(details().junk, [folder(4)]);
+        db.add_folder(5, "Bulk", FolderRole::Junk);
+        assert_eq!(details().junk, [folder(4), folder(5)]);
+        assert_eq!(details().archive, Some(folder(3)));
     }
 
     /// Puts one message in the index the way a pass does, with what it said about its conversation.

@@ -2,8 +2,10 @@ import {
   Archive,
   Flag,
   FolderInput,
+  Inbox,
   Mail,
   MailOpen,
+  OctagonAlert,
   Trash2,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -28,9 +30,9 @@ import type { Choice, ChosenAction } from "./chosen";
  * Each button asks the list to do it, the way the list's own keys and menu do, so a press from
  * here and one from there are the same press: the rows leave together, the line under the list
  * says what became of them, and Cmd+Z brings them all back. What the folders say decides what is
- * offered — archiving greyed where it would file nothing, moving only from one folder, throwing
- * away for good in the trash — and what the core refused, from here or from any of those, is said
- * here, under the selection it was about.
+ * offered — archiving greyed where it would file nothing, moving only from one folder, junk greyed
+ * where an account keeps none, throwing away for good in the trash — and what the core refused,
+ * from here or from any of those, is said here, under the selection it was about.
  */
 export function ChosenMessages({
   choice,
@@ -39,8 +41,8 @@ export function ChosenMessages({
   choice: Choice;
   /**
    * What a key asked, a new one for each press: the one mail applications throw away with, pressed
-   * with the focus away from the list, and the one that flags do to all of them what the buttons
-   * do. The rest are asked of one message, and there is none here.
+   * with the focus away from the list, the one that flags and the one for junk do to all of them
+   * what the buttons do. The rest are asked of one message, and there is none here.
    */
   asked?: Asked | null;
 }) {
@@ -67,6 +69,7 @@ export function ChosenMessages({
     if (asked?.what === "throwAway" || asked?.what === "flag") {
       act({ what: asked.what });
     }
+    if (asked?.what === "junk" && choice.junk) act({ what: "junk" });
     // Only a press is answered; what is selected is read as it stands then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asked]);
@@ -121,6 +124,16 @@ export function ChosenMessages({
             </DropdownMenuContent>
           </DropdownMenu>
         )}
+
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={busy || !choice.junk}
+          onClick={() => act({ what: "junk", junk: !choice.inJunk })}
+        >
+          {choice.inJunk ? <Inbox /> : <OctagonAlert />}
+          {choice.inJunk ? t("chosen.notJunk") : t("chosen.junk")}
+        </Button>
 
         <Button
           variant="outline"

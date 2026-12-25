@@ -158,10 +158,12 @@
   "chosen.delete": "ย้ายไปที่ถังขยะ",
   "chosen.deleteForGood": "ลบถาวร…",
   "chosen.flag": "ติดธง",
+  "chosen.junk": "ย้ายไปที่อีเมลขยะ",
   "chosen.markRead": "ทำเครื่องหมายว่าอ่านแล้ว",
   "chosen.markUnread": "ทำเครื่องหมายว่ายังไม่ได้อ่าน",
   "chosen.moveNowhere": "ไม่มีโฟลเดอร์อื่นให้ย้ายไป",
   "chosen.moveTo": "ย้ายไปที่…",
+  "chosen.notJunk": "ไม่ใช่อีเมลขยะ",
   "chosen.title": {
     "other": "เลือกอีเมลไว้ {count} ฉบับ"
   },
@@ -239,6 +241,7 @@
   "error.messagesStillLeaving": "Lyonoyl Mail ยังย้ายหรือลบอีเมลบางฉบับออกจากโฟลเดอร์นี้ไม่เสร็จ รอสักครู่แล้วลองอีกครั้ง",
   "error.noArchive": "Lyonoyl Mail ระบุไม่ได้ว่าโฟลเดอร์ใดเป็นโฟลเดอร์เก็บถาวร จึงไม่ได้เก็บถาวรอีเมลใดเลย",
   "error.noBrowser": "Lyonoyl Mail เปิดเบราว์เซอร์ของคุณไม่ได้",
+  "error.noJunk": "Lyonoyl Mail ระบุไม่ได้ว่าโฟลเดอร์ใดเป็นโฟลเดอร์อีเมลขยะ จึงไม่ได้ย้ายอีเมลใดเลย",
   "error.noNumbersLeftForAnAccount": "เพิ่มบัญชีบนอุปกรณ์นี้ไม่ได้อีกแล้ว นำบัญชีที่ไม่ได้ใช้แล้วออกสักบัญชี",
   "error.noPlaceToSave": "ระบบนี้ไม่มีวิธีถามว่าจะบันทึกไฟล์ไว้ที่ใด",
   "error.offline": "ติดต่อเซิร์ฟเวอร์อีเมลไม่ได้",
@@ -335,6 +338,7 @@
   "keys.conversation": "ขยายหรือยุบการสนทนา",
   "keys.flag": "ติดธงหรือเลิกติดธง",
   "keys.forward": "ส่งต่ออีเมลที่กำลังอ่าน",
+  "keys.junk": "ย้ายอีเมลไปที่อีเมลขยะ หรือย้ายจากอีเมลขยะไปที่กล่องขาเข้า",
   "keys.leave": "ปิดหน้าจอที่เปิดอยู่",
   "keys.markRead": "ทำเครื่องหมายว่าอ่านแล้วหรือยังไม่ได้อ่าน",
   "keys.move": "เลื่อนไปมาในรายการ",
@@ -394,6 +398,11 @@
   "list.inConversation": {
     "other": "อีเมล {count} ฉบับในการสนทนานี้"
   },
+  "list.junk": "ย้ายไปที่อีเมลขยะ",
+  "list.junked": "ย้ายไปที่อีเมลขยะแล้ว",
+  "list.junkedSeveral": {
+    "other": "ย้ายอีเมล {count} ฉบับไปที่อีเมลขยะแล้ว"
+  },
   "list.label": "รายการอีเมล",
   "list.labelUnread": "รายการอีเมลที่ยังไม่ได้อ่าน",
   "list.loadingRow": "กำลังโหลด…",
@@ -417,6 +426,7 @@
     "other": "ย้ายอีเมล {count} ฉบับแล้ว"
   },
   "list.noSubject": "(ไม่มีหัวเรื่อง)",
+  "list.notJunk": "ไม่ใช่อีเมลขยะ",
   "list.nothingUnread": "ที่นี่ไม่มีอีเมลที่ยังไม่ได้อ่าน",
   "list.showAllMessages": "แสดงอีเมลทุกฉบับ",
   "list.showOnlyUnread": "แสดงเฉพาะอีเมลที่ยังไม่ได้อ่าน",
@@ -427,6 +437,10 @@
   "list.tryAgain": "ลองอีกครั้ง",
   "list.undo": "เลิกทำ",
   "list.unflag": "เลิกติดธง",
+  "list.unjunked": "ย้ายไปที่กล่องขาเข้าแล้ว",
+  "list.unjunkedSeveral": {
+    "other": "ย้ายอีเมล {count} ฉบับไปที่กล่องขาเข้าแล้ว"
+  },
   "list.unknownSender": "ไม่ทราบผู้ส่ง",
   "mailLinks.decline": "ไม่เป็นไร ขอบคุณ",
   "mailLinks.notTaken": "Lyonoyl Mail ยังไม่ได้เป็นแอปอีเมลเริ่มต้น",
@@ -445,12 +459,14 @@
   "menu.help": "วิธีใช้",
   "menu.hide": "ซ่อน Lyonoyl Mail",
   "menu.hideOthers": "ซ่อนอื่นๆ",
+  "menu.junk": "ย้ายไปที่อีเมลขยะ",
   "menu.markRead": "ทำเครื่องหมายว่าอ่านแล้ว",
   "menu.markUnread": "ทำเครื่องหมายว่ายังไม่ได้อ่าน",
   "menu.message": "ข้อความ",
   "menu.minimize": "ย่อ",
   "menu.moveTo": "ย้ายไปยัง",
   "menu.moveToTrash": "ย้ายไปที่ถังขยะ",
+  "menu.notJunk": "ไม่ใช่อีเมลขยะ",
   "menu.onlyUnread": "เฉพาะอีเมลที่ยังไม่ได้อ่าน",
   "menu.paste": "วาง",
   "menu.print": "พิมพ์…",
@@ -555,6 +571,7 @@
   "reading.imagesBlocked": {
     "other": "ยังไม่ได้โหลดรูปภาพ {count} รูป"
   },
+  "reading.junk": "ย้ายไปที่อีเมลขยะ",
   "reading.mailbox": "บัญชี",
   "reading.missing": "อีเมลนี้ไม่อยู่ในดัชนีในเครื่องแล้ว",
   "reading.moreRecipients": {
@@ -562,6 +579,7 @@
   },
   "reading.moveNowhere": "ไม่มีโฟลเดอร์อื่นให้ย้ายไป",
   "reading.moveTo": "ย้ายไปที่…",
+  "reading.notJunk": "ไม่ใช่อีเมลขยะ",
   "reading.nothingSelected": "เลือกอีเมลเพื่ออ่าน",
   "reading.nothingToRead": "ไม่มีอะไรให้อ่านที่นี่",
   "reading.openAttachment": "เปิด {name}",

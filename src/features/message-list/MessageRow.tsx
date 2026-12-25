@@ -56,6 +56,7 @@ export const MessageRow = memo(function MessageRow({
   onToggleRead,
   onFlag,
   onArchive,
+  onJunk,
   onMove,
   onThrowAway,
   going,
@@ -108,6 +109,7 @@ export const MessageRow = memo(function MessageRow({
   /** Whether its messages are showing under it. */
   unfolded: boolean;
   onArchive: (messageId: string, folderId: FolderIdDto) => void;
+  onJunk: (messageId: string, folderId: FolderIdDto, junk: boolean) => void;
   onMove: (messageId: string, folderId: FolderIdDto, to: FolderIdDto) => void;
   onThrowAway: (messageId: string, folderId: FolderIdDto) => void;
 }) {
@@ -450,6 +452,7 @@ export const MessageRow = memo(function MessageRow({
           onToggleRead={onToggleRead}
           onFlag={(flagging) => onFlag(row, flagging)}
           onArchive={onArchive}
+          onJunk={onJunk}
           onMove={onMove}
           onThrowAway={onThrowAway}
           together={together}

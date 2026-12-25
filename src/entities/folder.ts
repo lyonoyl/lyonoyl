@@ -181,6 +181,23 @@ export function archiveFor(
 }
 
 /**
+ * Whether the account a folder is in has somewhere to put junk: a folder its server marks for it.
+ * One merely called Junk or Spam is a folder like any other.
+ */
+export function keepsJunk(
+  tree: { accounts: Pick<AccountNodeDto, "folders">[] },
+  folderId: FolderIdDto,
+): boolean {
+  return (
+    tree.accounts
+      .find((account) =>
+        account.folders.some((folder) => folder.folderId === folderId),
+      )
+      ?.folders.some((folder) => folder.role === "junk") ?? false
+  );
+}
+
+/**
  * Where a message in a folder can be moved: the other folders of its account that take messages,
  * which the core decides and the tree carries as a flag. A folder of another account is never one:
  * moving there would be a copy and a delete rather than a move, and nothing here does either.
