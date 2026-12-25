@@ -92,6 +92,8 @@ function onTheServer(
       preview: null,
       receivedAt: receivedAt ?? 1_700_000_000 - index * 60,
       unread: false,
+      flagged: false,
+      othersFlagged: false,
       leaving: false,
       arriving: false,
     })),

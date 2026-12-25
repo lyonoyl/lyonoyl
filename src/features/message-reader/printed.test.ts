@@ -20,6 +20,7 @@ const MESSAGE: MessageDetailsDto = {
   named: null,
   chain: [],
   placements: [{ folderId: "1", folderName: "INBOX", folderRole: "inbox" }],
+  flaggedIn: [],
   archive: null,
 };
 

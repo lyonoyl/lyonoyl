@@ -11,6 +11,9 @@ import type { Choice } from "./chosen";
 import type { Filed } from "./filed";
 import type { FiledOut } from "./useMessageWindows";
 
+/** A press that flags one message, or takes its flag off. */
+export type FlagAsked = ChosenDto & { flagged: boolean };
+
 /** What the message list is given, and what it tells whoever draws around it. */
 export interface MessageListProps {
   scope: ViewScopeDto;
@@ -59,6 +62,18 @@ export interface MessageListProps {
     /** The others of a press of several, which go, or come back, with it. */
     others?: ChosenDto[];
   } | null;
+  /**
+   * A press over the message being read that flags it, or takes its flag off: a new one for each
+   * press, answered once. The list does it, because a flag is drawn on its rows, and says through
+   * `onFlagShown` what became of it.
+   */
+  flagAsked?: FlagAsked | null;
+  /**
+   * Told whether the message being read is flagged, as the list shows it: when it is first shown,
+   * whenever that changes, and when a press here changes it with no row of it in the list. What
+   * the reader was told as it opened the message grows old, and this does not.
+   */
+  onFlagShown?: (messageIds: readonly string[], flagged: boolean) => void;
   /**
    * How many this list holds, once it knows.
    *

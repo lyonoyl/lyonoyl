@@ -26,9 +26,10 @@ import type { RowMenuWords } from "./rowWords";
  * second answer to a question the row has already answered.
  *
  * On a row among several selected together, every entry does what it says to all of them, the
- * way the reading pane's buttons do, and marking reads them all once any of them is unread. What
- * the folders say decides the rest: archiving is greyed where it would file nothing, moving lists
- * the folders of the one folder they are in, and in the trash throwing away is for good.
+ * way the reading pane's buttons do, marking reads them all once any of them is unread, and
+ * flagging flags them all once any of them is not. What the folders say decides the rest: archiving
+ * is greyed where it would file nothing, moving lists the folders of the one folder they are in,
+ * and in the trash throwing away is for good.
  *
  * The entries alone: drawn only while the menu is open, so a list of rows asks the folders nothing
  * until somebody opens one.
@@ -37,7 +38,9 @@ export function RowMenu({
   messageId,
   folderId,
   unread,
+  flagged,
   onToggleRead,
+  onFlag,
   onArchive,
   onMove,
   onThrowAway,
@@ -48,11 +51,14 @@ export function RowMenu({
   messageId: string;
   folderId: FolderIdDto;
   unread: boolean;
+  /** Whether the row is marked with a flag, which the entry then takes off. */
+  flagged: boolean;
   onToggleRead: (
     messageId: string,
     folderId: FolderIdDto,
     read: boolean,
   ) => void;
+  onFlag: (flagged: boolean) => void;
   onArchive: (messageId: string, folderId: FolderIdDto) => void;
   onMove: (messageId: string, folderId: FolderIdDto, to: FolderIdDto) => void;
   onThrowAway: (messageId: string, folderId: FolderIdDto) => void;
@@ -67,6 +73,7 @@ export function RowMenu({
       /* Said in the reading pane, which shows the selection and what the core said. */
     });
   const markingRead = together === null ? unread : together.unread;
+  const flagging = together === null ? !flagged : together.unflagged;
   const facts = together ?? factsOf(tree, [{ messageId, folderId }]);
 
   return (
@@ -79,6 +86,15 @@ export function RowMenu({
         }
       >
         {markingRead ? words.markRead : words.markUnread}
+      </ContextMenuItem>
+      <ContextMenuItem
+        onSelect={() =>
+          together === null
+            ? onFlag(flagging)
+            : toAll({ what: "flag", flagged: flagging })
+        }
+      >
+        {flagging ? words.flag : words.unflag}
       </ContextMenuItem>
       <ContextMenuItem
         disabled={!facts.archive}

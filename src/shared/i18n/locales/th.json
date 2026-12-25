@@ -157,6 +157,7 @@
   "chosen.archive": "เก็บถาวร",
   "chosen.delete": "ย้ายไปที่ถังขยะ",
   "chosen.deleteForGood": "ลบถาวร…",
+  "chosen.flag": "ติดธง",
   "chosen.markRead": "ทำเครื่องหมายว่าอ่านแล้ว",
   "chosen.markUnread": "ทำเครื่องหมายว่ายังไม่ได้อ่าน",
   "chosen.moveNowhere": "ไม่มีโฟลเดอร์อื่นให้ย้ายไป",
@@ -164,6 +165,7 @@
   "chosen.title": {
     "other": "เลือกอีเมลไว้ {count} ฉบับ"
   },
+  "chosen.unflag": "เลิกติดธง",
   "compose.addCopies": "เพิ่มสำเนา",
   "compose.addSignature": "เพิ่มลายเซ็น…",
   "compose.answering": "เมื่อ {when} {who} เขียนว่า:",
@@ -331,6 +333,7 @@
   "keys.close": "ปิด",
   "keys.compose": "เขียนอีเมล",
   "keys.conversation": "ขยายหรือยุบการสนทนา",
+  "keys.flag": "ติดธงหรือเลิกติดธง",
   "keys.forward": "ส่งต่ออีเมลที่กำลังอ่าน",
   "keys.leave": "ปิดหน้าจอที่เปิดอยู่",
   "keys.markRead": "ทำเครื่องหมายว่าอ่านแล้วหรือยังไม่ได้อ่าน",
@@ -386,6 +389,8 @@
     "other": "ลบอีเมล {count} ฉบับอย่างถาวรแล้ว"
   },
   "list.erasingCannotBeUndone": "การลบอย่างถาวรย้อนกลับไม่ได้",
+  "list.flag": "ติดธง",
+  "list.flagged": "ติดธงไว้",
   "list.inConversation": {
     "other": "อีเมล {count} ฉบับในการสนทนานี้"
   },
@@ -421,6 +426,7 @@
   "list.stopped.theServerRefused": "เซิร์ฟเวอร์ไม่ยอมดำเนินการ",
   "list.tryAgain": "ลองอีกครั้ง",
   "list.undo": "เลิกทำ",
+  "list.unflag": "เลิกติดธง",
   "list.unknownSender": "ไม่ทราบผู้ส่ง",
   "mailLinks.decline": "ไม่เป็นไร ขอบคุณ",
   "mailLinks.notTaken": "Lyonoyl Mail ยังไม่ได้เป็นแอปอีเมลเริ่มต้น",
@@ -435,6 +441,7 @@
   "menu.edit": "แก้ไข",
   "menu.file": "ไฟล์",
   "menu.fileClose": "ปิดหน้าต่าง",
+  "menu.flag": "ติดธง",
   "menu.help": "วิธีใช้",
   "menu.hide": "ซ่อน Lyonoyl Mail",
   "menu.hideOthers": "ซ่อนอื่นๆ",
@@ -453,6 +460,7 @@
   "menu.services": "บริการ",
   "menu.settings": "การตั้งค่า…",
   "menu.undo": "เลิกทำ",
+  "menu.unflag": "เลิกติดธง",
   "menu.view": "มุมมอง",
   "menu.window": "หน้าต่าง",
   "menu.windowClose": "ปิดหน้าต่าง",
@@ -533,6 +541,7 @@
   "reading.deleteForGood": "ลบถาวร…",
   "reading.fetchingPictures": "กำลังโหลดรูปภาพ…",
   "reading.fewerRecipients": "แสดงน้อยลง",
+  "reading.flag": "ติดธง",
   "reading.folders": "ในโฟลเดอร์",
   "reading.forward": "ส่งต่อ",
   "reading.forwardWays": "ตัวเลือกการส่งต่อ",
@@ -576,6 +585,7 @@
   "reading.showPictures": "แสดงรูปภาพ",
   "reading.to": "ถึง",
   "reading.tryPicturesAgain": "ลองอีกครั้ง",
+  "reading.unflag": "เลิกติดธง",
   "recovery.body": "ดาวน์โหลดอีเมลซ้ำจากเซิร์ฟเวอร์ได้ แต่การตั้งค่าบัญชีและอีเมลที่ยังไม่ได้ส่งมีอยู่บนอุปกรณ์นี้เท่านั้น ออกจากแอปแล้วตรวจสอบว่าไฟล์ด้านบนอ่านได้ ก่อนลองอีกครั้ง",
   "recovery.couldNotMove": "ย้ายไฟล์ไม่ได้ ตรวจสอบว่าเขียนลงในโฟลเดอร์ด้านบนได้",
   "recovery.keyNotInTheFile": "กุญแจที่ใช้ปลดล็อกไฟล์ด้านบนไม่อยู่ในไฟล์ที่เปิดด้วยรหัสผ่านหลักของคุณ และอุปกรณ์นี้ไม่ค้นหากุญแจนี้จากที่อื่น คุณย้ายไฟล์ไปเก็บไว้ต่างหากแล้วเริ่มต้นใหม่ได้",

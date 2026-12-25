@@ -6,6 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "@/shared/i18n";
@@ -14,6 +15,7 @@ import type { ForwardDto } from "@/shared/ipc/generated/ForwardDto";
 import type { MailboxTreeDto } from "@/shared/ipc/generated/MailboxTreeDto";
 import type { LinkAsked } from "@/shared/ipc/generated/LinkAsked";
 import type { MessageDetailsDto } from "@/shared/ipc/generated/MessageDetailsDto";
+import type { Asked } from "@/shared/ui/keys";
 import { MessageReader } from "./MessageReader";
 
 vi.mock("@/shared/ipc/client", async () => {
@@ -99,6 +101,7 @@ const DETAILS: MessageDetailsDto = {
     { folderId: "1", folderName: "INBOX", folderRole: "inbox" },
     { folderId: "7", folderName: "Projects 2026", folderRole: "custom" },
   ],
+  flaggedIn: [],
   archive: "9",
 };
 
@@ -1215,21 +1218,21 @@ describe("MessageReader", () => {
   it("passes the message on when the window says the key was pressed", async () => {
     message.mockResolvedValue(DETAILS);
     const onForward = vi.fn();
-    const reader = (asked: number) => (
+    const reader = (asked: Asked | null) => (
       <I18nProvider initial="en">
         <MessageReader
           messageId="42"
           folderId="1"
           onForward={onForward}
-          askedToForward={asked}
+          asked={asked}
         />
       </I18nProvider>
     );
-    const { rerender } = render(reader(0));
+    const { rerender } = render(reader(null));
     await screen.findByText("Quarterly report");
     expect(forwarding).not.toHaveBeenCalled();
 
-    rerender(reader(1));
+    rerender(reader({ what: "forward" }));
 
     await waitFor(() => expect(onForward).toHaveBeenCalledTimes(1));
     expect(forwarding).toHaveBeenCalledWith("42", false);
@@ -1240,22 +1243,22 @@ describe("MessageReader", () => {
     // asked: two composers would open, the second over the first.
     forwarding.mockReturnValue(new Promise(() => {}));
     message.mockResolvedValue(DETAILS);
-    const reader = (asked: number) => (
+    const reader = (asked: Asked | null) => (
       <I18nProvider initial="en">
         <MessageReader
           messageId="42"
           folderId="1"
           onForward={vi.fn()}
-          askedToForward={asked}
+          asked={asked}
         />
       </I18nProvider>
     );
-    const { rerender } = render(reader(0));
+    const { rerender } = render(reader(null));
     await screen.findByText("Quarterly report");
 
-    rerender(reader(1));
+    rerender(reader({ what: "forward" }));
     await waitFor(() => expect(forwarding).toHaveBeenCalledTimes(1));
-    rerender(reader(2));
+    rerender(reader({ what: "forward" }));
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
     expect(forwarding).toHaveBeenCalledTimes(1);
@@ -1269,24 +1272,24 @@ describe("MessageReader", () => {
     message.mockReturnValueOnce(new Promise(() => {}));
     const onForward = vi.fn();
     const onReply = vi.fn();
-    const reader = (messageId: string, asked: number) => (
+    const reader = (messageId: string, asked: Asked | null) => (
       <I18nProvider initial="en">
         <MessageReader
           messageId={messageId}
           folderId="1"
           onReply={onReply}
-          askedToAnswer={asked}
           onForward={onForward}
-          askedToForward={asked}
+          asked={asked}
         />
       </I18nProvider>
     );
-    const { rerender } = render(reader("42", 0));
+    const { rerender } = render(reader("42", null));
     await screen.findByText("Quarterly report");
 
-    rerender(reader("43", 0));
+    rerender(reader("43", null));
     await screen.findByText("Fetching the message…");
-    rerender(reader("43", 1));
+    rerender(reader("43", { what: "answer" }));
+    rerender(reader("43", { what: "forward" }));
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
     expect(forwarding).not.toHaveBeenCalled();
@@ -1296,22 +1299,22 @@ describe("MessageReader", () => {
   it("answers everybody on the message when the window asks by key", async () => {
     message.mockResolvedValue(DETAILS);
     asking.mockReturnValue(new Promise(() => {}));
-    const reader = (asked: number) => (
+    const reader = (asked: Asked) => (
       <I18nProvider initial="en">
         <MessageReader
           messageId="42"
           folderId="1"
           onReply={() => {}}
-          askedToAnswerAll={asked}
+          asked={asked}
         />
       </I18nProvider>
     );
-    const { rerender } = render(reader(0));
+    const { rerender } = render(reader({ what: "answer" }));
     await screen.findByText("Quarterly report");
-    // Nothing on the first drawing: a count it was drawn with is not a key somebody pressed.
+    // Nothing on the first drawing: a press it was drawn with is one answered before it was.
     expect(asking).not.toHaveBeenCalled();
 
-    rerender(reader(1));
+    rerender(reader({ what: "answerAll" }));
 
     await waitFor(() => expect(asking).toHaveBeenCalledWith("42", true));
   });
@@ -1319,21 +1322,116 @@ describe("MessageReader", () => {
   it("throws the message away when the window asks by key", async () => {
     message.mockResolvedValue(DETAILS);
     deleting.mockReturnValue(new Promise(() => {}));
-    const reader = (asked: number) => (
+    const reader = (asked: Asked | null) => (
       <I18nProvider initial="en">
-        <MessageReader messageId="42" folderId="1" askedToThrowAway={asked} />
+        <MessageReader messageId="42" folderId="1" asked={asked} />
       </I18nProvider>
     );
-    const { rerender } = render(reader(0));
+    const { rerender } = render(reader(null));
     await screen.findByText("Quarterly report");
     expect(deleting).not.toHaveBeenCalled();
 
-    rerender(reader(1));
+    rerender(reader({ what: "throwAway" }));
 
     await waitFor(() =>
       expect(deleting).toHaveBeenCalledWith("42", "1", false),
     );
     expect(deleting).toHaveBeenCalledTimes(1);
+  });
+
+  describe("the flag", () => {
+    const reader = (over: Partial<ComponentProps<typeof MessageReader>>) => (
+      <I18nProvider initial="en">
+        <MessageReader messageId="42" folderId="1" {...over} />
+      </I18nProvider>
+    );
+
+    it("goes by the folder the message is read in until the list has said, and by the list after", async () => {
+      // A flag is on the copy in a folder: the one on the copy in the other says nothing of this.
+      message.mockResolvedValue({ ...DETAILS, flaggedIn: ["7"] });
+      const { rerender } = render(reader({ folderId: "1" }));
+      await screen.findByRole("button", { name: "Flag" });
+
+      rerender(reader({ folderId: "7" }));
+      expect(screen.getByRole("button", { name: "Unflag" })).toBeTruthy();
+
+      // Unflagged since the message was read, here or on another device.
+      rerender(reader({ folderId: "7", flagged: false }));
+      expect(screen.getByRole("button", { name: "Flag" })).toBeTruthy();
+    });
+
+    it("is put on by the button and taken off by the key, where the message is read", async () => {
+      message.mockResolvedValue(DETAILS);
+      const onFlag = vi.fn();
+      const { rerender } = render(reader({ onFlag, flagged: false }));
+
+      fireEvent.click(await screen.findByRole("button", { name: "Flag" }));
+
+      const read = { messageId: "42", folderId: "1" };
+      expect(onFlag.mock.calls).toEqual([[{ ...read, flagged: true }]]);
+
+      rerender(reader({ onFlag, flagged: true }));
+      rerender(reader({ onFlag, flagged: true, asked: { what: "flag" } }));
+
+      expect(onFlag).toHaveBeenCalledTimes(2);
+      expect(onFlag).toHaveBeenLastCalledWith({ ...read, flagged: false });
+    });
+
+    it("looks as every other button does until there is a flag, and is red while there is", async () => {
+      message.mockResolvedValue(DETAILS);
+      const look = (name: string) =>
+        screen.getByRole("button", { name }).querySelector("svg")!.classList;
+      const { rerender } = render(reader({ flagged: false }));
+      await screen.findByRole("button", { name: "Flag" });
+
+      const plain = [...look("Archive")].filter((one) => !/archive/.test(one));
+      expect([...look("Flag")].filter((one) => !/flag/.test(one))).toEqual(plain);
+      expect(look("Flag").contains("text-flag")).toBe(false);
+
+      rerender(reader({ flagged: true }));
+      expect(look("Unflag").contains("text-flag")).toBe(true);
+      expect(look("Unflag").contains("fill-current")).toBe(true);
+
+      rerender(reader({ flagged: false }));
+      expect(look("Flag").contains("text-flag")).toBe(false);
+    });
+
+    it("is asked of nothing by the key until the message is on the screen", async () => {
+      message.mockReturnValue(new Promise(() => {}));
+      const onFlag = vi.fn();
+      const { rerender } = render(reader({ onFlag }));
+
+      rerender(reader({ onFlag, asked: { what: "flag" } }));
+
+      expect(onFlag).not.toHaveBeenCalled();
+    });
+
+    it("is neither offered nor put on by the key for a message in no folder", async () => {
+      message.mockResolvedValue(DETAILS);
+      const onFlag = vi.fn();
+      const { rerender } = render(reader({ onFlag, folderId: null }));
+      await screen.findByText("Quarterly report");
+
+      rerender(reader({ onFlag, folderId: null, asked: { what: "flag" } }));
+
+      expect(screen.queryByRole("button", { name: "Flag" })).toBeNull();
+      expect(onFlag).not.toHaveBeenCalled();
+    });
+
+    it("is left alone while the message is being filed", async () => {
+      // On its way out of the folder: the flag would be asked of a copy already leaving it.
+      message.mockResolvedValue(DETAILS);
+      archiving.mockReturnValueOnce(new Promise(() => {}));
+      const onFlag = vi.fn();
+      const { rerender } = render(reader({ onFlag }));
+      fireEvent.click(await screen.findByRole("button", { name: "Archive" }));
+
+      const button = screen.getByRole("button", { name: "Flag" });
+      expect((button as HTMLButtonElement).disabled).toBe(true);
+      rerender(reader({ onFlag, asked: { what: "flag" } }));
+
+      expect(onFlag).not.toHaveBeenCalled();
+    });
   });
 
   it("says so when the message cannot be read to pass it on", async () => {

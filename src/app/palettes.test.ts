@@ -173,6 +173,8 @@ function palettes(): Array<[string, Map<string, string>]> {
 
 /** AA for text of an ordinary size. */
 const READABLE = 4.5;
+/** AA for what is drawn and is not text. */
+const SEEN = 3;
 
 describe("the palettes keep text readable", () => {
   // The pairs text is read on everywhere: the page, cards and menus, a row lit by the pointer or
@@ -233,6 +235,25 @@ describe("the palettes keep text readable", () => {
       measured,
       `destructive on a lit button is ${measured.toFixed(2)}`,
     ).toBeGreaterThanOrEqual(READABLE);
+  });
+
+  // The dot of unread mail and the flag: on the page, and on a chosen row.
+  it.each(palettes())("%s, the marks on a row of the list", (_name, palette) => {
+    for (const mark of ["primary", "flag"]) {
+      for (const ground of ["background", "muted"]) {
+        const measured = contrast(palette.get(mark)!, palette.get(ground)!);
+        expect(
+          measured,
+          `${mark} on ${ground} is ${measured.toFixed(2)}`,
+        ).toBeGreaterThanOrEqual(SEEN);
+      }
+    }
+  });
+
+  it.each(palettes())("%s, a flag that is red and no shade of grey", (_name, palette) => {
+    const [, chroma, hue] = oklchOf(palette.get("flag")!);
+    expect(chroma, `its colour is ${chroma.toFixed(3)} strong`).toBeGreaterThan(0.1);
+    expect(Math.min(hue, 360 - hue), `its hue is ${hue.toFixed(0)}`).toBeLessThan(40);
   });
 
   it("draws a button that does damage on the grounds measured above", () => {

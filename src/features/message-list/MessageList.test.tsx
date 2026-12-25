@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import {
   afterAll,
@@ -21,6 +22,7 @@ import { useState } from "react";
 import { applyNativeFeel } from "@/app/native-feel";
 import { I18nProvider } from "@/shared/i18n";
 import type { ChosenDto } from "@/shared/ipc/generated/ChosenDto";
+import type { ListRowDto } from "@/shared/ipc/generated/ListRowDto";
 import type { MessageAskedDto } from "@/shared/ipc/generated/MessageAskedDto";
 import type { ViewWindowDto } from "@/shared/ipc/generated/ViewWindowDto";
 import { systemHere } from "@/shared/platform";
@@ -31,6 +33,7 @@ import {
 } from "@/shared/ui/carriedMail";
 import type { Choice } from "./chosen";
 import { MessageList } from "./MessageList";
+import type { FlagAsked } from "./MessageListProps";
 import { LEAVING_MS, LIST_GUTTER, ROW_HEIGHT } from "./rows";
 import { PAGE_SIZE } from "./useMessageWindows";
 
@@ -42,6 +45,8 @@ vi.mock("@/shared/ipc/client", async () => {
     ...actual,
     getViewWindow: vi.fn(),
     getConversation: vi.fn(),
+    flagMessages: vi.fn(),
+    unflagConversations: vi.fn(),
     markMessageRead: vi.fn(),
     tryActionAgain: vi.fn(),
     deleteMessage: vi.fn(),
@@ -61,6 +66,8 @@ vi.mock("@/shared/ipc/client", async () => {
 const {
   getViewWindow,
   getConversation,
+  flagMessages,
+  unflagConversations,
   markMessageRead,
   tryActionAgain,
   archiveMessage,
@@ -77,6 +84,8 @@ const {
 } = await import("@/shared/ipc/client");
 const windowFor = vi.mocked(getViewWindow);
 const conversationFor = vi.mocked(getConversation);
+const flagging = vi.mocked(flagMessages);
+const unflagging = vi.mocked(unflagConversations);
 const marking = vi.mocked(markMessageRead);
 const asking = vi.mocked(tryActionAgain);
 const deleting = vi.mocked(deleteMessage);
@@ -160,6 +169,8 @@ function page(offset: number, total: number, count = PAGE_SIZE): ViewWindowDto {
           preview: null,
           receivedAt: 1_700_000_000 - index * 60,
           unread: index % 5 === 0,
+          flagged: false,
+          othersFlagged: false,
           leaving: false,
           arriving: false,
         };
@@ -234,6 +245,10 @@ beforeEach(() => {
   // and one that is red about the order its own effects happened to fire in.
   marking.mockReset();
   marking.mockResolvedValue(1);
+  flagging.mockReset();
+  flagging.mockResolvedValue(undefined);
+  unflagging.mockReset();
+  unflagging.mockImplementation(async (chosen: ChosenDto[]) => chosen);
   asking.mockReset();
   asking.mockResolvedValue(undefined);
   deleting.mockReset();
@@ -279,6 +294,7 @@ beforeEach(() => {
               messageId: row.messageId,
               folderId: row.folderId,
               unread: row.unread,
+              flagged: row.flagged || row.othersFlagged,
             },
           ],
     );
@@ -1360,6 +1376,8 @@ describe("MessageList", () => {
           preview: "Numbers are up. Details inside.",
           receivedAt: 1_700_000_000,
           unread: true,
+          flagged: false,
+          othersFlagged: false,
           leaving: false,
           arriving: false,
         },
@@ -1389,6 +1407,8 @@ describe("MessageList", () => {
           preview: null,
           receivedAt: 1_700_000_000,
           unread: false,
+          flagged: false,
+          othersFlagged: false,
           leaving: false,
           arriving: false,
         },
@@ -1418,6 +1438,8 @@ describe("MessageList", () => {
           preview: "Numbers are up.",
           receivedAt: 1_700_000_000,
           unread: false,
+          flagged: false,
+          othersFlagged: false,
           leaving: false,
           arriving: false,
         },
@@ -2512,6 +2534,8 @@ describe("when the index changes underneath", () => {
                   preview: null,
                   receivedAt: 1_700_000_100,
                   unread: true,
+                  flagged: false,
+                  othersFlagged: false,
                   leaving: false,
                   arriving: false,
                 }
@@ -2526,6 +2550,8 @@ describe("when the index changes underneath", () => {
                   preview: null,
                   receivedAt: 1_700_000_000 - before * 60,
                   unread: true,
+                  flagged: false,
+                  othersFlagged: false,
                   leaving: false,
                   arriving: false,
                 };
@@ -2974,6 +3000,8 @@ describe("following the message being read", () => {
       preview: null,
       receivedAt: 1_700_000_000 - at * 60,
       unread: false,
+      flagged: false,
+      othersFlagged: false,
       leaving: false,
       arriving: false,
     };
@@ -3456,6 +3484,7 @@ describe("selecting several messages", () => {
       messageId: "2",
       folderId: "1",
       unread: false,
+      flagged: false,
     });
     expect(opened).toHaveBeenLastCalledWith(null);
     expect(marking).not.toHaveBeenCalled();
@@ -4426,8 +4455,14 @@ describe("selecting several messages", () => {
                   messageId: row.messageId,
                   folderId: "1",
                   unread: row.unread,
+                  flagged: row.flagged,
                 })),
-                { messageId: "elsewhere", folderId: "4", unread: false },
+                {
+                  messageId: "elsewhere",
+                  folderId: "4",
+                  unread: false,
+                  flagged: false,
+                },
               ]);
           }),
       );
@@ -4862,6 +4897,8 @@ describe("selecting several messages", () => {
       deleteForGood: false,
       markRead: false,
       markUnread: false,
+      flag: false,
+      unflag: false,
       places: [],
     };
     /** Where a message of the inbox could be moved, as the menu names the folders. */
@@ -4890,6 +4927,8 @@ describe("selecting several messages", () => {
           deleteForGood: false,
           markRead: false,
           markUnread: true,
+          flag: true,
+          unflag: false,
           places: PLACES,
         }),
       );
@@ -4930,6 +4969,8 @@ describe("selecting several messages", () => {
           deleteForGood: false,
           markRead: true,
           markUnread: false,
+          flag: true,
+          unflag: false,
           places: PLACES,
         }),
       );
@@ -4959,6 +5000,8 @@ describe("selecting several messages", () => {
           deleteForGood: false,
           markRead: true,
           markUnread: true,
+          flag: true,
+          unflag: false,
           places: PLACES,
         }),
       );
@@ -5228,6 +5271,576 @@ describe("the unread view, and the message read in it", () => {
     expect(askedLast()).toMatchObject({
       scope: { kind: "folder", folderId: "2" },
       keeping: null,
+    });
+  });
+});
+
+describe("flags", () => {
+  const INBOX = { kind: "folder", folderId: "1" } as const;
+  /** A list where a row stands for a conversation. */
+  const CONVERSATIONS = { kind: "everything" } as const;
+  const ADDING = systemHere() === "mac" ? { metaKey: true } : { ctrlKey: true };
+  const REFUSED = { code: "storageUnavailable", message: "", path: null };
+
+  /** The core answering with four rows, those named changed. */
+  function answering(changed: Record<number, Partial<ListRowDto>>) {
+    windowFor.mockImplementation(async (request) => {
+      const built = page(request.offset, 4);
+      return {
+        ...built,
+        rows: built.rows.map((row, at) => ({ ...row, ...changed[at] })),
+      };
+    });
+  }
+
+  /** The list over those rows, and what it says of the message being read. */
+  async function renderFlags(
+    changed: Record<number, Partial<ListRowDto>> = {},
+    {
+      scope = INBOX,
+      flagAsked = null,
+      density = "comfortable",
+    }: {
+      scope?: typeof INBOX | typeof CONVERSATIONS;
+      flagAsked?: FlagAsked | null;
+      density?: "comfortable" | "compact";
+    } = {},
+  ) {
+    answering(changed);
+    const said = vi.fn();
+    const chose = vi.fn();
+    let generation = 0;
+    let asked = flagAsked;
+    let unreadOnly = false;
+    const drawn = () => (
+      <I18nProvider initial="en">
+        <MessageList
+          scope={scope}
+          density={density}
+          unreadOnly={unreadOnly}
+          generation={generation}
+          flagAsked={asked}
+          onFlagShown={said}
+          onChoose={chose}
+        />
+      </I18nProvider>
+    );
+    const view = render(drawn());
+    await settled();
+    return {
+      said,
+      choice: () => chose.mock.lastCall?.[0] as Choice | null,
+      /** The press over the message being read, as the window hands it down. */
+      ask: (next: FlagAsked) => {
+        asked = next;
+        view.rerender(drawn());
+      },
+      /** The same mail, unread alone. */
+      narrow: async () => {
+        unreadOnly = true;
+        view.rerender(drawn());
+        await settled();
+      },
+      /** The core saying the index changed, and the list reading its rows again. */
+      passed: (next: Record<number, Partial<ListRowDto>>) => {
+        answering(next);
+        generation += 1;
+        view.rerender(drawn());
+      },
+    };
+  }
+
+  /** Whether the row, or the line of an open conversation, that shows this subject has a flag. */
+  function isFlagged(subject: string) {
+    const row = screen.getByText(subject).closest<HTMLElement>("[role=option]");
+    if (row === null) throw new Error(`no row shows ${subject}`);
+    return within(row).queryByRole("img", { name: "Flagged" }) !== null;
+  }
+
+  async function choose(subject: string, item: string) {
+    fireEvent.contextMenu(screen.getByText(subject));
+    fireEvent.click(await screen.findByRole("menuitem", { name: item }));
+  }
+
+  /** A write that is answered when the test says so. */
+  function held() {
+    let settle: { done: () => void; refuse: () => void } = {
+      done: () => {},
+      refuse: () => {},
+    };
+    const promise = new Promise<void>((done, refuse) => {
+      settle = { done, refuse: () => refuse(REFUSED) };
+    });
+    return {
+      promise,
+      done: () => act(async () => settle.done()),
+      refuse: () => act(async () => settle.refuse()),
+    };
+  }
+
+  const one = (messageId: string) => ({ messageId, folderId: "1" });
+
+  it.each(["comfortable", "compact"] as const)(
+    "draws a flag on a flagged message and on a conversation with a flagged message in it, in a %s list",
+    async (density) => {
+      await renderFlags(
+        { 1: { flagged: true }, 2: { othersFlagged: true } },
+        { density },
+      );
+
+      expect([0, 1, 2, 3].map((at) => isFlagged(`Subject ${at}`))).toEqual([
+        false,
+        true,
+        true,
+        false,
+      ]);
+    },
+  );
+
+  it("flags a message from its row's menu, shown before the core has written it down", async () => {
+    const write = held();
+    flagging.mockReturnValue(write.promise);
+    await renderFlags();
+
+    await choose("Subject 1", "Flag");
+
+    expect(flagging).toHaveBeenCalledWith([one("2")], true);
+    expect(isFlagged("Subject 1")).toBe(true);
+    await write.done();
+    expect(isFlagged("Subject 1")).toBe(true);
+  });
+
+  it("takes the flag off a flagged message from its row's menu", async () => {
+    await renderFlags({ 1: { flagged: true } });
+
+    await choose("Subject 1", "Unflag");
+
+    expect(flagging).toHaveBeenCalledWith([one("2")], false);
+    expect(isFlagged("Subject 1")).toBe(false);
+  });
+
+  it("takes the flag back off a row when it could not be written down", async () => {
+    flagging.mockRejectedValue(REFUSED);
+    await renderFlags();
+
+    await choose("Subject 1", "Flag");
+
+    await waitFor(() => expect(isFlagged("Subject 1")).toBe(false));
+  });
+
+  it("keeps the flag over an answer asked for before it was written, and takes the core's word after", async () => {
+    const write = held();
+    flagging.mockReturnValue(write.promise);
+    const { passed } = await renderFlags();
+    await choose("Subject 1", "Flag");
+
+    passed({ 3: { subject: "Asked before the write" } });
+    await screen.findByText("Asked before the write");
+    expect(isFlagged("Subject 1")).toBe(true);
+
+    await write.done();
+    passed({ 3: { subject: "Asked after the write" } });
+    await screen.findByText("Asked after the write");
+    expect(isFlagged("Subject 1")).toBe(false);
+  });
+
+  it("goes by the last press when an earlier one is refused, and back past both when both are", async () => {
+    const [first, second] = [held(), held()];
+    flagging.mockReturnValueOnce(first.promise);
+    flagging.mockReturnValueOnce(second.promise);
+    await renderFlags({ 1: { flagged: true } });
+
+    await choose("Subject 1", "Unflag");
+    await choose("Subject 1", "Flag");
+    await first.refuse();
+    expect(isFlagged("Subject 1")).toBe(true);
+    await second.refuse();
+    expect(isFlagged("Subject 1")).toBe(true);
+
+    const [third, fourth] = [held(), held()];
+    flagging.mockReturnValueOnce(third.promise);
+    flagging.mockReturnValueOnce(fourth.promise);
+    await choose("Subject 2", "Flag");
+    await choose("Subject 2", "Unflag");
+    await third.refuse();
+    expect(isFlagged("Subject 2")).toBe(false);
+    await fourth.refuse();
+    expect(isFlagged("Subject 2")).toBe(false);
+  });
+
+  it("leaves the dot of a message as it was when only its flag is refused", async () => {
+    // Read and flagged are two marks of one row, and what becomes of one says nothing of the other.
+    const write = held();
+    flagging.mockReturnValue(write.promise);
+    await renderFlags({ 1: { unread: true } });
+    await choose("Subject 1", "Flag");
+    await choose("Subject 1", "Mark as read");
+
+    await write.refuse();
+
+    expect(isFlagged("Subject 1")).toBe(false);
+    fireEvent.contextMenu(screen.getByText("Subject 1"));
+    expect(
+      await screen.findByRole("menuitem", { name: "Mark as unread" }),
+    ).toBeTruthy();
+  });
+
+  describe("on a conversation's row", () => {
+    const OLDER = { subject: "Older reply", messageId: "older", flagged: true };
+    /** The first row a conversation of two, opened, its older message inside it. */
+    async function opened(row: Partial<ListRowDto>) {
+      conversationFor.mockResolvedValue([
+        { ...page(0, 1).rows[0], ...OLDER },
+        { ...page(0, 1).rows[0], subject: "Newest reply" },
+      ]);
+      const list = await renderFlags(
+        { 0: { inConversation: 2, conversationId: "older", ...row } },
+        { scope: CONVERSATIONS },
+      );
+      fireEvent.click(screen.getByLabelText("2 messages in this conversation"));
+      await screen.findByText("Older reply");
+      return list;
+    }
+
+    it("flags the message the row shows", async () => {
+      await renderFlags(
+        { 0: { inConversation: 2, conversationId: "older" } },
+        { scope: CONVERSATIONS },
+      );
+
+      await choose("Subject 0", "Flag");
+
+      expect(flagging).toHaveBeenCalledWith([one("1")], true);
+      expect(unflagging).not.toHaveBeenCalled();
+    });
+
+    it("takes the flag off every message that marks it, their own lines and the message being read included", async () => {
+      unflagging.mockResolvedValue([one("older")]);
+      const { said } = await opened({ othersFlagged: true });
+      expect(isFlagged("Older reply")).toBe(true);
+      expect(isFlagged("Newest reply")).toBe(false);
+
+      await choose("Subject 0", "Unflag");
+
+      expect(unflagging).toHaveBeenCalledWith([one("1")]);
+      expect(flagging).not.toHaveBeenCalled();
+      expect(isFlagged("Subject 0")).toBe(false);
+      await waitFor(() => expect(isFlagged("Older reply")).toBe(false));
+      expect(said).toHaveBeenCalledWith(["older"], false);
+    });
+
+    it("keeps the flag put on its message while the core was still taking the others off", async () => {
+      let answer: (unflagged: ChosenDto[]) => void = () => {};
+      unflagging.mockReturnValue(new Promise((done) => (answer = done)));
+      const { said } = await opened({ flagged: true, othersFlagged: true });
+      await choose("Subject 0", "Unflag");
+      await choose("Subject 0", "Flag");
+
+      await act(async () => answer([one("older"), one("1")]));
+
+      expect(isFlagged("Subject 0")).toBe(true);
+      expect(isFlagged("Older reply")).toBe(false);
+      expect(said).not.toHaveBeenCalledWith(
+        expect.arrayContaining(["1"]),
+        false,
+      );
+    });
+
+    it("marks it again when the flags could not be taken off", async () => {
+      unflagging.mockRejectedValue(REFUSED);
+      await opened({ othersFlagged: true });
+
+      await choose("Subject 0", "Unflag");
+
+      await waitFor(() => expect(isFlagged("Subject 0")).toBe(true));
+      expect(isFlagged("Older reply")).toBe(true);
+    });
+
+    it("asks the core whether the row is still marked after a message inside it is flagged or not", async () => {
+      // The row shows another message, and may be marked for a third: only the core knows.
+      const { ask } = await opened({ othersFlagged: true });
+      answering({ 0: { inConversation: 2, conversationId: "older" } });
+      fireEvent.click(screen.getByText("Older reply"));
+
+      ask({ ...one("older"), flagged: false });
+
+      expect(flagging).toHaveBeenCalledWith([one("older")], false);
+      expect(isFlagged("Older reply")).toBe(false);
+      await waitFor(() => expect(isFlagged("Subject 0")).toBe(false));
+    });
+  });
+
+  describe("asked for over the message being read", () => {
+    it("does each press once, on the message it names, whatever the list shows after", async () => {
+      const { ask, said, narrow } = await renderFlags();
+      fireEvent.click(screen.getByText("Subject 1"));
+      const press = { ...one("2"), flagged: true };
+
+      ask(press);
+      ask(press);
+
+      expect(flagging).toHaveBeenCalledTimes(1);
+      expect(flagging).toHaveBeenCalledWith([one("2")], true);
+      expect(isFlagged("Subject 1")).toBe(true);
+      expect(said).toHaveBeenLastCalledWith(["2"], true);
+
+      await narrow();
+      expect(flagging).toHaveBeenCalledTimes(1);
+
+      ask({ ...press });
+      expect(flagging).toHaveBeenCalledTimes(2);
+    });
+
+    it("does nothing about a press made before the list was there", async () => {
+      await renderFlags({}, { flagAsked: { ...one("2"), flagged: true } });
+
+      expect(flagging).not.toHaveBeenCalled();
+      expect(isFlagged("Subject 1")).toBe(false);
+    });
+
+    it("reads no page again for a message its own row shows", async () => {
+      const { ask } = await renderFlags();
+      const asked = windowFor.mock.calls.length;
+
+      ask({ ...one("2"), flagged: true });
+      await act(async () => {});
+
+      expect(windowFor.mock.calls.length).toBe(asked);
+    });
+
+    it("says it is not flagged after all when it could not be written down", async () => {
+      flagging.mockRejectedValue(REFUSED);
+      const { ask, said } = await renderFlags();
+      fireEvent.click(screen.getByText("Subject 1"));
+
+      ask({ ...one("2"), flagged: true });
+
+      await waitFor(() =>
+        expect(said).toHaveBeenLastCalledWith(["2"], false),
+      );
+    });
+
+    it("says the same of a message the list does not hold", async () => {
+      flagging.mockRejectedValue(REFUSED);
+      const { ask, said } = await renderFlags();
+
+      ask({ messageId: "elsewhere", folderId: "4", flagged: true });
+
+      await waitFor(() =>
+        expect(said).toHaveBeenCalledWith(["elsewhere"], false),
+      );
+      expect(said.mock.calls[0]).toEqual([["elsewhere"], true]);
+    });
+  });
+
+  it("says whether the message being read is flagged as it is chosen, and when that changes elsewhere", async () => {
+    const { said, passed } = await renderFlags({ 1: { flagged: true } });
+
+    fireEvent.click(screen.getByText("Subject 1"));
+    await waitFor(() => expect(said).toHaveBeenLastCalledWith(["2"], true));
+    fireEvent.click(screen.getByText("Subject 2"));
+    await waitFor(() =>
+      expect(said).toHaveBeenLastCalledWith(["3"], false),
+    );
+
+    // Another device flags it, and a pass brings that here.
+    passed({ 2: { flagged: true } });
+    await waitFor(() => expect(said).toHaveBeenLastCalledWith(["3"], true));
+  });
+
+  it("says a message is not flagged when it is another of its conversation that is", async () => {
+    // What is said is about the message being read, and its row is marked for the whole of it.
+    const { said } = await renderFlags(
+      { 1: { othersFlagged: true, inConversation: 2, conversationId: "c" } },
+      { scope: CONVERSATIONS },
+    );
+
+    fireEvent.click(screen.getByText("Subject 1"));
+
+    await waitFor(() =>
+      expect(said).toHaveBeenLastCalledWith(["2"], false),
+    );
+  });
+
+  describe("on several selected", () => {
+    function select(...rows: number[]) {
+      rows.forEach((at, place) =>
+        fireEvent.click(
+          screen.getByText(`Subject ${at}`),
+          place === 0 ? {} : ADDING,
+        ),
+      );
+    }
+
+    it("flags those that are not, and once all are takes every flag off", async () => {
+      const { choice } = await renderFlags({ 1: { flagged: true } });
+      select(1, 2, 3);
+      expect(choice()).toMatchObject({ flagged: true, unflagged: true });
+
+      await act(async () => choice()?.act({ what: "flag" }));
+
+      expect(flagging).toHaveBeenLastCalledWith([one("3"), one("4")], true);
+      expect(isFlagged("Subject 2") && isFlagged("Subject 3")).toBe(true);
+      expect(choice()).toMatchObject({ flagged: true, unflagged: false });
+
+      await act(async () => choice()?.act({ what: "flag" }));
+
+      expect(flagging).toHaveBeenLastCalledWith(
+        [one("2"), one("3"), one("4")],
+        false,
+      );
+      expect(choice()).toMatchObject({ flagged: false, unflagged: true });
+      expect(unflagging).not.toHaveBeenCalled();
+    });
+
+    it("takes the flags off whole conversations where the rows stand for them", async () => {
+      const { choice } = await renderFlags(
+        { 1: { othersFlagged: true }, 2: { flagged: true } },
+        { scope: CONVERSATIONS },
+      );
+      select(1, 2);
+
+      await act(async () => choice()?.act({ what: "flag" }));
+
+      expect(unflagging).toHaveBeenCalledWith([one("2"), one("3")]);
+      expect(flagging).not.toHaveBeenCalled();
+      expect(isFlagged("Subject 1") || isFlagged("Subject 2")).toBe(false);
+    });
+
+    it("takes them off the lines of an open conversation among them", async () => {
+      unflagging.mockResolvedValue([one("older"), one("2")]);
+      conversationFor.mockResolvedValue([
+        {
+          ...page(0, 1).rows[0],
+          messageId: "older",
+          subject: "Older reply",
+          flagged: true,
+        },
+        { ...page(0, 1).rows[0], subject: "Newest reply" },
+      ]);
+      const { choice } = await renderFlags(
+        {
+          0: { inConversation: 2, conversationId: "c", othersFlagged: true },
+          1: { flagged: true },
+        },
+        { scope: CONVERSATIONS },
+      );
+      fireEvent.click(screen.getByLabelText("2 messages in this conversation"));
+      await screen.findByText("Older reply");
+      select(0, 1);
+
+      await act(async () => choice()?.act({ what: "flag" }));
+
+      expect(unflagging).toHaveBeenCalledWith([one("1"), one("2")]);
+      expect(isFlagged("Older reply")).toBe(false);
+    });
+
+    it("shows them as they were when the press is refused, and says why", async () => {
+      flagging.mockRejectedValue(REFUSED);
+      const { choice } = await renderFlags();
+      select(1, 2);
+
+      await act(async () => choice()?.act({ what: "flag" }).catch(() => {}));
+
+      expect(isFlagged("Subject 1") || isFlagged("Subject 2")).toBe(false);
+      expect(choice()).toMatchObject({
+        flagged: false,
+        unflagged: true,
+        refused: { code: "storageUnavailable" },
+      });
+    });
+
+    it("flags all of them from the menu of one, whatever that one is", async () => {
+      await renderFlags({ 1: { flagged: true } });
+      select(1, 2);
+
+      await choose("Subject 1", "Flag");
+
+      await waitFor(() =>
+        expect(flagging).toHaveBeenCalledWith([one("3")], true),
+      );
+    });
+  });
+
+  describe("from the menu bar", () => {
+    const offered = () => menuOffers.mock.lastCall?.[0];
+
+    it("flags the message being read, and then offers to take the flag off", async () => {
+      await renderFlags();
+      fireEvent.click(screen.getByText("Subject 1"));
+      await waitFor(() =>
+        expect(offered()).toMatchObject({ flag: true, unflag: false }),
+      );
+
+      act(() => chooseInTheMenu({ item: "flag" }));
+
+      expect(flagging).toHaveBeenCalledWith([one("2")], true);
+      await waitFor(() =>
+        expect(offered()).toMatchObject({ flag: false, unflag: true }),
+      );
+      act(() => chooseInTheMenu({ item: "flag" }));
+      expect(flagging).toHaveBeenCalledTimes(1);
+
+      act(() => chooseInTheMenu({ item: "unflag" }));
+      expect(flagging).toHaveBeenLastCalledWith([one("2")], false);
+    });
+
+    it("goes by the message being read alone, whatever its conversation's row is marked for", async () => {
+      await renderFlags(
+        { 1: { othersFlagged: true, inConversation: 2, conversationId: "c" } },
+        { scope: CONVERSATIONS },
+      );
+      fireEvent.click(screen.getByText("Subject 1"));
+      await waitFor(() =>
+        expect(offered()).toMatchObject({ flag: true, unflag: false }),
+      );
+
+      act(() => chooseInTheMenu({ item: "flag" }));
+
+      expect(flagging).toHaveBeenCalledWith([one("2")], true);
+    });
+
+    it("marks a message read inside an open conversation, and files nothing there", async () => {
+      conversationFor.mockResolvedValue([
+        { ...page(0, 1).rows[0], messageId: "older", subject: "Older reply" },
+        { ...page(0, 1).rows[0], subject: "Newest reply" },
+      ]);
+      await renderFlags(
+        { 0: { inConversation: 2, conversationId: "older" } },
+        { scope: CONVERSATIONS },
+      );
+      fireEvent.click(screen.getByLabelText("2 messages in this conversation"));
+      fireEvent.click(await screen.findByText("Older reply"));
+
+      await waitFor(() =>
+        expect(offered()).toMatchObject({
+          archive: false,
+          moveToTrash: false,
+          deleteForGood: false,
+          places: [],
+          markUnread: true,
+          flag: true,
+        }),
+      );
+      act(() => chooseInTheMenu({ item: "flag" }));
+
+      expect(flagging).toHaveBeenCalledWith([one("older")], true);
+      expect(isFlagged("Older reply")).toBe(true);
+    });
+
+    it("flags all that are selected, and only what the press changes is offered", async () => {
+      await renderFlags({ 1: { flagged: true }, 2: { flagged: true } });
+      fireEvent.click(screen.getByText("Subject 1"));
+      fireEvent.click(screen.getByText("Subject 2"), ADDING);
+      await waitFor(() =>
+        expect(offered()).toMatchObject({ flag: false, unflag: true }),
+      );
+
+      act(() => chooseInTheMenu({ item: "unflag" }));
+
+      await waitFor(() =>
+        expect(flagging).toHaveBeenCalledWith([one("2"), one("3")], false),
+      );
     });
   });
 });

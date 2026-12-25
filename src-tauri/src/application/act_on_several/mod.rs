@@ -1,5 +1,5 @@
-//! Acting on several messages with one press: archiving, moving, throwing away or marking every
-//! message selected together, and taking a press back.
+//! Acting on several messages with one press: archiving, moving, throwing away, flagging or marking
+//! read every message selected together, and taking a press back.
 //!
 //! A press is one decision, so it is written down as one: every message's instruction is folded
 //! into what is already waiting about it, as one message's is, read and written inside one
@@ -54,6 +54,8 @@ pub enum Press {
     MoveTo(FolderId),
     /// Read, or unread.
     MarkRead(bool),
+    /// Flagged, or not.
+    Flag(bool),
 }
 
 /// What a press wrote down.
@@ -113,10 +115,8 @@ impl<L: OperationLog + Clone, P: Placements> ActOnSeveral<L, P> {
             let places = self.places_of(owner.number)?;
 
             let kind = match press {
-                Press::MarkRead(read) => Some(OperationKind::SetFlags {
-                    add: if read { Flags::SEEN } else { Flags::NONE },
-                    remove: if read { Flags::NONE } else { Flags::SEEN },
-                }),
+                Press::MarkRead(read) => Some(marking(Flags::SEEN, read)),
+                Press::Flag(flagged) => Some(marking(Flags::FLAGGED, flagged)),
                 Press::Delete(DeleteIntent::Permanently) => {
                     // From the trash only, the one place a way back is given up on purpose: a
                     // window that took mail anywhere else for mail in the trash would throw it
@@ -275,6 +275,15 @@ impl<L: OperationLog + Clone, P: Placements> ActOnSeveral<L, P> {
             .get(&number)
             .ok_or(UseCaseError::StorageUnavailable)
     }
+}
+
+/// Putting a mark on a message, or taking it off.
+fn marking(mark: Flags, on: bool) -> OperationKind {
+    let (add, remove) = match on {
+        true => (mark, Flags::NONE),
+        false => (Flags::NONE, mark),
+    };
+    OperationKind::SetFlags { add, remove }
 }
 
 #[cfg(test)]

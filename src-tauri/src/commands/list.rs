@@ -70,6 +70,11 @@ pub struct ListRowDto {
     #[ts(type = "number")]
     pub received_at: i64,
     pub unread: bool,
+    /// Whether the message is flagged, in the folder this row stands for.
+    pub flagged: bool,
+    /// Whether another message of the conversation this row stands for is flagged in an inbox. The
+    /// row is marked for either; what is done to the message being read is done to it alone.
+    pub others_flagged: bool,
     /// Whether this message has been told to go somewhere else and the server has not answered yet.
     /// The row is shown on its way out rather than removed — it is still counted where it is.
     pub leaving: bool,
@@ -114,6 +119,8 @@ impl From<ListRow> for ListRowDto {
             preview: row.preview,
             received_at: row.received_at,
             unread: row.unread,
+            flagged: row.flagged,
+            others_flagged: row.others_flagged,
             leaving: row.leaving,
             arriving: row.arriving,
         }
@@ -291,7 +298,8 @@ pub async fn get_view_window(
 }
 
 /// One message of a view, as selecting every message of it names it: the message, the folder it
-/// is in, and whether it is unread.
+/// is in, whether it is unread, and whether its row is marked with a flag, its own or another
+/// message's of its conversation.
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/shared/ipc/generated/")]
@@ -299,6 +307,7 @@ pub struct MemberDto {
     pub message_id: MessageIdDto,
     pub folder_id: FolderIdDto,
     pub unread: bool,
+    pub flagged: bool,
 }
 
 impl From<Member> for MemberDto {
@@ -307,6 +316,7 @@ impl From<Member> for MemberDto {
             message_id: MessageIdDto(member.message.get().to_string()),
             folder_id: FolderIdDto(member.folder.get().to_string()),
             unread: member.unread,
+            flagged: member.flagged,
         }
     }
 }
@@ -400,6 +410,27 @@ fn resolve(
 mod tests {
     use super::*;
 
+    /// An unread message in no folder, with nothing else said of it.
+    fn a_row() -> ListRow {
+        ListRow {
+            conversation_id: None,
+            in_conversation: 1,
+            message_id: lyonoyl_domain::message::MessageId::new(1).expect("non-zero"),
+            folder_id: None,
+            mailbox: None,
+            stopped: None,
+            subject: None,
+            sender: None,
+            preview: None,
+            received_at: 0,
+            unread: true,
+            flagged: false,
+            others_flagged: false,
+            leaving: false,
+            arriving: false,
+        }
+    }
+
     #[test]
     fn a_window_of_nothing_is_refused() {
         // `limit == 0` asks the read model for a page of no rows, which is a caller mistake rather
@@ -432,20 +463,8 @@ mod tests {
         // 2^53 + 1 cannot be represented by a JavaScript number, and identifiers are allowed to
         // reach that size.
         let row = ListRow {
-            conversation_id: None,
-            in_conversation: 1,
-            message_id: lyonoyl_domain::message::MessageId::new(9_007_199_254_740_993)
-                .expect("non-zero"),
-            folder_id: None,
-            mailbox: None,
-            stopped: None,
-            subject: None,
-            sender: None,
-            preview: None,
-            received_at: 0,
-            unread: true,
-            leaving: false,
-            arriving: false,
+            message_id: MessageId::new(9_007_199_254_740_993).expect("non-zero"),
+            ..a_row()
         };
 
         let dto = ListRowDto::from(row);
@@ -458,19 +477,8 @@ mod tests {
         // outgrows a 32-bit field. Losing it takes the row's read toggle and its retry link with
         // it, and losing it quietly is worse than refusing to answer.
         let row = ListRow {
-            conversation_id: None,
-            in_conversation: 1,
-            message_id: lyonoyl_domain::message::MessageId::new(1).expect("non-zero"),
             folder_id: Some(FolderId::new(u64::from(u32::MAX) + 1).expect("non-zero")),
-            mailbox: None,
-            stopped: None,
-            subject: None,
-            sender: None,
-            preview: None,
-            received_at: 0,
-            unread: true,
-            leaving: false,
-            arriving: false,
+            ..a_row()
         };
 
         let dto = ListRowDto::from(row);
@@ -480,6 +488,35 @@ mod tests {
                 .0,
             "4294967296"
         );
+    }
+
+    #[test]
+    fn a_row_says_whether_its_own_message_is_flagged_apart_from_the_others() {
+        // The row is marked for either, and what is done to the message being read goes by its own
+        // alone.
+        for (flagged, others_flagged) in
+            [(false, false), (true, false), (false, true), (true, true)]
+        {
+            let dto = ListRowDto::from(ListRow {
+                flagged,
+                others_flagged,
+                ..a_row()
+            });
+            assert_eq!((dto.flagged, dto.others_flagged), (flagged, others_flagged));
+        }
+    }
+
+    #[test]
+    fn a_member_says_whether_it_is_unread_and_whether_its_row_is_marked() {
+        for (unread, flagged) in [(false, false), (true, false), (false, true)] {
+            let dto = MemberDto::from(Member {
+                message: MessageId::new(1).expect("non-zero"),
+                folder: FolderId::new(2).expect("non-zero"),
+                unread,
+                flagged,
+            });
+            assert_eq!((dto.unread, dto.flagged), (unread, flagged));
+        }
     }
 
     #[test]
@@ -555,21 +592,7 @@ mod tests {
         profile.add_account("acc-named", "zeta@example.com", 1);
         profile.add_account("acc-plain", "kappa@example.net", 2);
         profile.name_account("acc-named", "Work");
-        let row = |mailbox: Option<i64>| ListRow {
-            conversation_id: None,
-            in_conversation: 1,
-            message_id: lyonoyl_domain::message::MessageId::new(1).expect("non-zero"),
-            folder_id: None,
-            mailbox,
-            stopped: None,
-            subject: None,
-            sender: None,
-            preview: None,
-            received_at: 0,
-            unread: true,
-            leaving: false,
-            arriving: false,
-        };
+        let row = |mailbox: Option<i64>| ListRow { mailbox, ..a_row() };
         let window = ViewWindow {
             rows: vec![row(Some(1)), row(Some(2)), row(Some(3)), row(None)],
             total: 4,

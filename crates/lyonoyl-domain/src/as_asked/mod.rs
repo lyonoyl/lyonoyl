@@ -1,10 +1,10 @@
 //! What the mail looks like once everything a person asked for is laid over what a server said.
 //!
-//! Two records answer "where is this message and has it been read". The index holds what the last
-//! pass read from the server; the operation log holds what a person has asked for since, including
-//! what the server has carried out and no pass has read back. Neither is the answer alone. A list,
-//! a count beside a folder and the number on the application's icon are all this fold of the
-//! second over the first, and they are the same fold so that they cannot disagree.
+//! Two records answer "where is this message, has it been read and is it flagged". The index holds
+//! what the last pass read from the server; the operation log holds what a person has asked for
+//! since, including what the server has carried out and no pass has read back. Neither is the answer
+//! alone. A list, a count beside a folder and the number on the application's icon are all this fold
+//! of the second over the first, and they are the same fold so that they cannot disagree.
 //!
 //! Nothing here is written anywhere. The index keeps saying what the server said, and the log keeps
 //! saying what was asked; the fold is recomputed from both whenever either changes. That is what
@@ -19,12 +19,16 @@ use crate::operation::{DeleteIntent, OperationKind, OperationState, Stopped};
 /// What one instruction does to the copy of a message it names, in the terms the fold needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
-    /// Read, or unread.
-    Seen(bool),
+    /// Read or unread, flagged or not, each only where it was asked. One instruction can say both:
+    /// two presses still waiting for the server are told to it as one.
+    Marked {
+        seen: Option<bool>,
+        flagged: Option<bool>,
+    },
     /// Out of the folder, and into another one or into nothing.
     Leaves { to: Option<FolderId> },
-    /// It stopped, and a person has to look. It changes nothing about where the message is or
-    /// whether it has been read: nothing happened.
+    /// It stopped, and a person has to look. It changes nothing about where the message is, whether
+    /// it has been read or whether it is flagged: nothing happened.
     Stopped(Stopped),
 }
 
@@ -47,13 +51,14 @@ impl Change {
 
         match kind {
             OperationKind::SetFlags { add, remove } => {
-                if add.contains(Flags::SEEN) {
-                    Some(Self::Seen(true))
-                } else if remove.contains(Flags::SEEN) {
-                    Some(Self::Seen(false))
-                } else {
-                    None
-                }
+                let asked = |flag: Flags| match (add.contains(flag), remove.contains(flag)) {
+                    (true, _) => Some(true),
+                    (false, true) => Some(false),
+                    (false, false) => None,
+                };
+                let (seen, flagged) = (asked(Flags::SEEN), asked(Flags::FLAGGED));
+
+                (seen.is_some() || flagged.is_some()).then_some(Self::Marked { seen, flagged })
             }
             OperationKind::MoveTo { folder } => Some(Self::Leaves { to: Some(folder) }),
             OperationKind::Delete {
@@ -81,6 +86,8 @@ pub struct Arriving {
     pub from: FolderId,
     /// Read or unread as it left, where somebody said so on the way.
     pub seen: Option<bool>,
+    /// Flagged or not as it left, where somebody said so on the way.
+    pub flagged: Option<bool>,
 }
 
 /// One copy of a message, as what was asked makes it look.
@@ -88,6 +95,8 @@ pub struct Arriving {
 pub struct Shown {
     /// Read or unread as a person asked, on this copy. Nothing where nobody asked.
     pub seen: Option<bool>,
+    /// Flagged or not as a person asked, on this copy. Nothing where nobody asked.
+    pub flagged: Option<bool>,
     /// On its way out of this folder.
     pub leaving: bool,
     /// On its way in: sent here by an instruction, and not read into this folder by any pass.
@@ -97,16 +106,32 @@ pub struct Shown {
 }
 
 impl Shown {
-    /// Read or unread, for a copy on its way in: what was asked of it here, then what it carried
-    /// in, then what the copy it came from says.
+    /// Read or unread as asked: what was asked of this copy here, then what it carried in. Nothing
+    /// where nobody asked either.
+    pub fn asked_seen(&self) -> Option<bool> {
+        self.seen
+            .or(self.arriving.and_then(|arriving| arriving.seen))
+    }
+
+    /// Flagged or not as asked, answered in the same order.
+    pub fn asked_flagged(&self) -> Option<bool> {
+        self.flagged
+            .or(self.arriving.and_then(|arriving| arriving.flagged))
+    }
+
+    /// Read or unread, for a copy on its way in: as asked, and otherwise as the copy it came from
+    /// says.
     ///
     /// A folder that already held a copy of the message and is sent a second one is answered by
     /// the one arriving. The two are one message here and two on the server, and a server that
     /// keeps both says so on the next pass.
     pub fn arrived_seen(&self, came_from_unread: bool) -> bool {
-        self.seen
-            .or(self.arriving.and_then(|arriving| arriving.seen))
-            .unwrap_or(!came_from_unread)
+        self.asked_seen().unwrap_or(!came_from_unread)
+    }
+
+    /// Flagged or not, for a copy on its way in, answered in the same order.
+    pub fn arrived_flagged(&self, came_flagged: bool) -> bool {
+        self.asked_flagged().unwrap_or(came_flagged)
     }
 }
 
@@ -149,7 +174,12 @@ impl AsAsked {
         } in asked
         {
             match change {
-                Change::Seen(seen) => folded.at(message, folder).seen = Some(seen),
+                // Each word on its own: flagging a message says nothing about whether it was read.
+                Change::Marked { seen, flagged } => {
+                    let copy = folded.at(message, folder);
+                    copy.seen = seen.or(copy.seen);
+                    copy.flagged = flagged.or(copy.flagged);
+                }
                 Change::Stopped(why) => folded.at(message, folder).stopped = Some(why),
                 // A message cannot leave for where it already is.
                 Change::Leaves { to } if to == Some(folder) => {}
@@ -157,13 +187,12 @@ impl AsAsked {
                     let leaving = folded.at(message, folder);
                     leaving.leaving = true;
 
-                    // What it carries is what it was here: read as asked, or as it came in, and
-                    // from wherever the index still has it.
+                    // What it carries is what it was here: read and flagged as asked, or as it came
+                    // in, and from wherever the index still has it.
                     let carried = Arriving {
                         from: leaving.arriving.map_or(folder, |arriving| arriving.from),
-                        seen: leaving
-                            .seen
-                            .or(leaving.arriving.and_then(|arriving| arriving.seen)),
+                        seen: leaving.asked_seen(),
+                        flagged: leaving.asked_flagged(),
                     };
 
                     if let Some(to) = to {
@@ -219,6 +248,17 @@ impl AsAsked {
             .filter(|(_, shown)| shown.arriving.is_some() && !shown.leaving)
             .map(|(copy, _)| *copy)
             .collect()
+    }
+
+    /// Every copy whose flag what was asked can change in the folder it names: flagged or unflagged
+    /// there, on its way out with its flag, or on its way in with it.
+    pub fn flags_moved(&self) -> impl Iterator<Item = (MessageId, FolderId, &Shown)> {
+        self.copies
+            .iter()
+            .filter(|(_, shown)| {
+                shown.flagged.is_some() || shown.leaving || shown.arriving.is_some()
+            })
+            .map(|((message, folder), shown)| (*message, *folder, shown))
     }
 
     /// Every message something was asked about.

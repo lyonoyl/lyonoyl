@@ -157,6 +157,7 @@
   "chosen.archive": "アーカイブ",
   "chosen.delete": "ゴミ箱に移動",
   "chosen.deleteForGood": "完全に削除…",
+  "chosen.flag": "フラグを付ける",
   "chosen.markRead": "既読にする",
   "chosen.markUnread": "未読にする",
   "chosen.moveNowhere": "メッセージを移動できるフォルダーがほかにありません",
@@ -164,6 +165,7 @@
   "chosen.title": {
     "other": "{count} 件のメッセージを選択中"
   },
+  "chosen.unflag": "フラグを外す",
   "compose.addCopies": "Cc と Bcc を追加",
   "compose.addSignature": "署名を追加…",
   "compose.answering": "{when}、{who} のメール：",
@@ -331,6 +333,7 @@
   "keys.close": "閉じる",
   "keys.compose": "メッセージを作成",
   "keys.conversation": "スレッドの展開／折りたたみ",
+  "keys.flag": "フラグを付ける／外す",
   "keys.forward": "表示中のメッセージを転送",
   "keys.leave": "開いている画面を閉じる",
   "keys.markRead": "既読／未読を切り替える",
@@ -386,6 +389,8 @@
     "other": "{count} 件のメッセージを完全に削除しました"
   },
   "list.erasingCannotBeUndone": "完全に削除する操作は元に戻せません",
+  "list.flag": "フラグを付ける",
+  "list.flagged": "フラグ付き",
   "list.inConversation": {
     "other": "このスレッドには {count} 件のメッセージがあります"
   },
@@ -421,6 +426,7 @@
   "list.stopped.theServerRefused": "サーバーが処理を拒否しました",
   "list.tryAgain": "再試行",
   "list.undo": "元に戻す",
+  "list.unflag": "フラグを外す",
   "list.unknownSender": "差出人不明",
   "mailLinks.decline": "いいえ、結構です",
   "mailLinks.notTaken": "Lyonoyl Mail はデフォルトのメールアプリになりませんでした",
@@ -435,6 +441,7 @@
   "menu.edit": "編集",
   "menu.file": "ファイル",
   "menu.fileClose": "ウインドウを閉じる",
+  "menu.flag": "フラグを付ける",
   "menu.help": "ヘルプ",
   "menu.hide": "Lyonoyl Mailを非表示",
   "menu.hideOthers": "ほかを非表示",
@@ -453,6 +460,7 @@
   "menu.services": "サービス",
   "menu.settings": "設定…",
   "menu.undo": "取り消す",
+  "menu.unflag": "フラグを外す",
   "menu.view": "表示",
   "menu.window": "ウインドウ",
   "menu.windowClose": "ウインドウを閉じる",
@@ -533,6 +541,7 @@
   "reading.deleteForGood": "完全に削除…",
   "reading.fetchingPictures": "画像を取得中…",
   "reading.fewerRecipients": "折りたたむ",
+  "reading.flag": "フラグを付ける",
   "reading.folders": "フォルダー",
   "reading.forward": "転送",
   "reading.forwardWays": "転送方法",
@@ -576,6 +585,7 @@
   "reading.showPictures": "画像を表示",
   "reading.to": "宛先",
   "reading.tryPicturesAgain": "再試行",
+  "reading.unflag": "フラグを外す",
   "recovery.body": "メールはサーバーから再びダウンロードできますが、アカウント設定と未送信のメッセージはこのデバイスにしかありません。もう一度試す前に、アプリを終了して、上記のファイルが読み取れる状態か確認してください",
   "recovery.couldNotMove": "ファイルを移動できませんでした。上記のフォルダーに書き込めるか確認してください",
   "recovery.keyNotInTheFile": "上記のファイルのロックを解除する鍵が、マスターパスワードで開くファイルの中にありません。このデバイスがほかの場所を探すことはありません。ファイルを退避して、アプリを最初からやり直すことができます",

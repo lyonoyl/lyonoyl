@@ -63,6 +63,8 @@ vi.mock("@/shared/ipc/client", async () => {
     onMailAsked: vi.fn(),
     onTheKeyArrived: vi.fn(),
     markMessageRead: vi.fn(),
+    flagMessages: vi.fn(),
+    unflagConversations: vi.fn(),
     archiveMessage: vi.fn(),
     answerAudience: vi.fn(),
     forwardMessage: vi.fn(),
@@ -153,6 +155,8 @@ const menuAsksForUnread = vi.mocked(client.onOnlyUnreadAsked);
 const mailAsked = vi.mocked(client.onMailAsked);
 const keyArrived = vi.mocked(client.onTheKeyArrived);
 const marking = vi.mocked(client.markMessageRead);
+const flagging = vi.mocked(client.flagMessages);
+const unflagging = vi.mocked(client.unflagConversations);
 const deleting = vi.mocked(client.deleteMessage);
 const archiving = vi.mocked(client.archiveMessage);
 const answering = vi.mocked(client.answerAudience);
@@ -365,6 +369,8 @@ beforeEach(() => {
   updates.mockResolvedValue(null);
   marking.mockReset();
   marking.mockResolvedValue(1);
+  flagging.mockReset();
+  flagging.mockResolvedValue(undefined);
   reading.mockReset();
   reading.mockResolvedValue(null as never);
   opening.mockReset();
@@ -448,6 +454,8 @@ describe("application shell", () => {
           preview: null,
           receivedAt: 1_700_000_000,
           unread: true,
+          flagged: false,
+          othersFlagged: false,
           leaving: false,
           arriving: false,
         },
@@ -2864,6 +2872,8 @@ describe("App, the folder for sent mail", () => {
                 preview: null,
                 receivedAt: 1_699_000_000,
                 unread: false,
+                flagged: false,
+                othersFlagged: false,
                 leaving: false,
                 arriving: false,
               },
@@ -3019,6 +3029,8 @@ describe("App, the drafts folder", () => {
                 preview: null,
                 receivedAt: 1_700_000_000,
                 unread: false,
+                flagged: false,
+                othersFlagged: false,
                 leaving: false,
                 arriving: false,
               },
@@ -3470,6 +3482,8 @@ describe("reading, as the window does it", () => {
       preview: null,
       receivedAt: 1_700_000_000,
       unread: true,
+      flagged: false,
+      othersFlagged: false,
       leaving: false,
       arriving: false,
     };
@@ -3563,6 +3577,7 @@ describe("reading, as the window does it", () => {
       named: null,
       chain: [],
       placements: [{ folderId: "1", folderName: "INBOX", folderRole: "inbox" }],
+      flaggedIn: [],
       archive: ARCHIVE.folderId,
     };
   }
@@ -3982,6 +3997,149 @@ describe("reading, as the window does it", () => {
 
     expect(deleting).not.toHaveBeenCalledWith("m-1", expect.anything());
     expect(answering).not.toHaveBeenCalledWith("m-1", expect.anything());
+  });
+
+  describe("the flag of the message being read", () => {
+    const FLAG_KEY = {
+      key: "L",
+      code: "KeyL",
+      metaKey: true,
+      shiftKey: true,
+    };
+    const M_1 = [{ messageId: "m-1", folderId: "1" }];
+
+    async function openTheFirst() {
+      reading.mockImplementation(async (messageId: string) =>
+        details(messageId),
+      );
+      renderApp();
+      fireEvent.click(await screen.findByText("About m-1"));
+      await screen.findByRole("heading", { name: "About m-1" });
+      (document.activeElement as HTMLElement | null)?.blur();
+    }
+
+    /** The subjects of the rows of the list that show a flag. */
+    function flaggedRows() {
+      return within(screen.getByRole("listbox"))
+        .queryAllByRole("img", { name: "Flagged" })
+        .map((flag) =>
+          ["About m-1", "About m-2", "About m-3"].find((subject) =>
+            flag.closest("[role=option]")?.textContent.includes(subject),
+          ),
+        );
+    }
+
+    it("is put on and taken off by the key, in the reader and on its row", async () => {
+      await openTheFirst();
+      expect(flaggedRows()).toEqual([]);
+
+      fireEvent.keyDown(window, FLAG_KEY);
+
+      expect(screen.getByRole("button", { name: "Unflag" })).toBeTruthy();
+      expect(flaggedRows()).toEqual(["About m-1"]);
+      expect(flagging).toHaveBeenLastCalledWith(M_1, true);
+
+      fireEvent.keyDown(window, { ...FLAG_KEY, metaKey: false, ctrlKey: true });
+
+      expect(screen.getByRole("button", { name: "Flag" })).toBeTruthy();
+      expect(flaggedRows()).toEqual([]);
+      expect(flagging).toHaveBeenLastCalledWith(M_1, false);
+      expect(flagging).toHaveBeenCalledTimes(2);
+    });
+
+    it("is put on once by the key held down", async () => {
+      await openTheFirst();
+
+      fireEvent.keyDown(window, FLAG_KEY);
+      fireEvent.keyDown(window, { ...FLAG_KEY, repeat: true });
+
+      expect(flagging).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("button", { name: "Unflag" })).toBeTruthy();
+    });
+
+    it("is left alone by the key where somebody types", async () => {
+      await openTheFirst();
+      const field = screen.getByPlaceholderText("Search mail");
+      field.focus();
+
+      fireEvent.keyDown(field, FLAG_KEY);
+
+      expect(flagging).not.toHaveBeenCalled();
+    });
+
+    it("comes off again when it could not be written down", async () => {
+      flagging.mockRejectedValue({
+        code: "storageUnavailable",
+        message: "",
+        path: null,
+      });
+      await openTheFirst();
+
+      fireEvent.click(screen.getByRole("button", { name: "Flag" }));
+      expect(screen.getByRole("button", { name: "Unflag" })).toBeTruthy();
+
+      expect(await screen.findByRole("button", { name: "Flag" })).toBeTruthy();
+      expect(flaggedRows()).toEqual([]);
+    });
+
+    it("shows in the reader once it is put on from the row's menu", async () => {
+      await openTheFirst();
+
+      fireEvent.contextMenu(screen.getAllByText("About m-1")[0]);
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Flag" }));
+
+      expect(
+        await screen.findByRole("button", { name: "Unflag" }),
+      ).toBeTruthy();
+      expect(flagging).toHaveBeenCalledWith(M_1, true);
+    });
+
+    it("stays as it is when a flag comes off other messages", async () => {
+      // Unflagging a conversation names every message it took the flag off, and it is one of them
+      // whose flag, gone from its row, says the list has answered.
+      window_.mockResolvedValue({
+        rows: [
+          { ...row("m-1", "1"), flagged: true },
+          { ...row("m-2", "1"), conversationId: "c", othersFlagged: true },
+          { ...row("m-3", "1"), flagged: true },
+        ],
+        total: 3,
+        viewEpoch: "1",
+        notAnswering: [],
+      });
+      unflagging.mockResolvedValue([{ messageId: "m-3", folderId: "1" }]);
+      await openTheFirst();
+      expect(flaggedRows()).toEqual(["About m-1", "About m-2", "About m-3"]);
+
+      fireEvent.contextMenu(screen.getByText("About m-2"));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Unflag" }));
+
+      await waitFor(() => expect(flaggedRows()).toEqual(["About m-1"]));
+      expect(screen.getByRole("button", { name: "Unflag" })).toBeTruthy();
+    });
+
+    it("stays as it was drawn on a message sliding out, whatever is pressed over the next", async () => {
+      archiving.mockResolvedValue(true);
+      await openTheFirst();
+      fireEvent.keyDown(window, FLAG_KEY);
+
+      fireEvent.click(theReadersArchive());
+      // Kept hold of: it slides out in less than the next message may take to be drawn here.
+      const layer = await waitFor(() => {
+        const sliding = leaving();
+        if (sliding === null) throw new Error("nothing is sliding out");
+        return sliding;
+      });
+      await screen.findByRole("button", { name: "Flag" });
+
+      const onItsWayOut = within(layer);
+      expect(
+        onItsWayOut.getByRole("button", { name: "Unflag", hidden: true }),
+      ).toBeTruthy();
+      expect(
+        onItsWayOut.queryByRole("button", { name: "Flag", hidden: true }),
+      ).toBeNull();
+    });
   });
 
   it("opens nothing in a mailbox it has just come into", async () => {
@@ -5010,6 +5168,34 @@ describe("reading, as the window does it", () => {
       await waitFor(() => expect(screen.queryByText("About m-2")).toBeNull());
     });
 
+    it("flags them all by the key of a flag, and takes the flags off by the same key", async () => {
+      reading.mockImplementation(async (messageId: string) =>
+        details(messageId),
+      );
+      renderApp();
+      fireEvent.click(await screen.findByText("About m-1"));
+      await screen.findByRole("heading", { name: "About m-1" });
+      fireEvent.click(screen.getByText("About m-2"), ADDING);
+      await screen.findByRole("heading", { name: "2 messages selected" });
+      const press = () =>
+        act(async () => {
+          fireEvent.keyDown(window, {
+            key: "L",
+            code: "KeyL",
+            metaKey: true,
+            shiftKey: true,
+          });
+        });
+
+      await press();
+      expect(flagging).toHaveBeenLastCalledWith(BOTH, true);
+      expect(screen.getByRole("button", { name: "Unflag" })).toBeTruthy();
+
+      await press();
+      expect(flagging).toHaveBeenLastCalledWith(BOTH, false);
+      expect(screen.getByRole("button", { name: "Flag" })).toBeTruthy();
+    });
+
     it("takes the whole press back with Cmd+Z, as one", async () => {
       reading.mockImplementation(async (messageId: string) =>
         details(messageId),
@@ -5245,6 +5431,8 @@ describe("App, unread mail alone", () => {
       preview: null,
       receivedAt: 1_700_000_000,
       unread,
+      flagged: false,
+      othersFlagged: false,
       leaving: false,
       arriving: false,
     };

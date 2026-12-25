@@ -46,7 +46,7 @@ The sidebar lists your mailboxes and their folders, with **All inboxes** and you
 
 When a mailbox stops updating, a line at the bottom of the sidebar says what is wrong. Press that line to see which mailboxes are not updating, why, and when each was last updated. Some of them have a button underneath. **Try again** asks the mailbox's server once more, and **Sign in again** or **Enter the password again** opens the mailbox's screen so you can sign in on Google's page or enter the password. When the sidebar is collapsed, a warning icon above the + replaces that line; press the icon to expand the sidebar.
 
-Select a message in the list to read it. The reader offers **Reply**, **Reply to everybody**, **Forward**, **Forward as attachment**, **Archive**, **Move to trash**, and **Move to…**, and shows a message **As sent**, as **Text**, or as its **Source**. The arrow keys ← and → expand and collapse a conversation.
+Select a message in the list to read it. The reader offers **Reply**, **Reply to everybody**, **Forward**, **Forward as attachment**, **Archive**, **Move to trash**, **Move to…**, and **Flag**, and shows a message **As sent**, as **Text**, or as its **Source**. The arrow keys ← and → expand and collapse a conversation.
 
 - **Pictures from the web wait for you.** A message that points at pictures kept elsewhere says how many were not loaded, and **Show pictures** fetches them. Fetching one tells whoever keeps it that the message was opened just then.
 - **Links ask first.** Clicking a link to a website shows **Open this link?** with the real address it leads to, and when the name in it is spelled with letters that look like others, how the link itself writes it. **Copy link**, the button at the end of the address box, copies the whole address without opening it.
@@ -64,7 +64,9 @@ The filter at the foot of the list, **Show only unread messages**, hides read ma
 
 ## Sort and clear mail
 
-Select several messages with ⇧↑ and ⇧↓, with Space, or with ⌘A, and **Archive**, **Move to trash**, **Delete for good…**, **Mark as read**, **Mark as unread**, and **Move to…** act on all of them. After messages are moved, **Undo** in the notice that follows, or ⌘Z, puts them back. **Delete for good…** and **Empty the trash** ask before they act, because neither can be undone.
+Select several messages with ⇧↑ and ⇧↓, with Space, or with ⌘A, and **Archive**, **Move to trash**, **Delete for good…**, **Mark as read**, **Mark as unread**, **Flag**, **Unflag**, and **Move to…** act on all of them. After messages are moved, **Undo** in the notice that follows, or ⌘Z, puts them back. **Delete for good…** and **Empty the trash** ask before they act, because neither can be undone.
+
+**Flag** puts a flag on a message you want to find again, and **Unflag** takes it off. The flag is kept on your mail server, so every device that reads the account shows it. Where a row of the list stands for a conversation, it shows the flag while any message of that conversation in the inbox is flagged, and **Unflag** in the row's menu takes the flag off all of them.
 
 **Groups** keep mailboxes together in the sidebar and show their mail as one list. A mailbox is in one group at a time, and removing a group leaves its mailboxes in place.
 
@@ -97,6 +99,7 @@ A signature belongs to a mailbox: set it with **Add signature…** in the compos
 | `⌘P` | `Ctrl+P` | Print the message being read |
 | `/` | `/` | Search |
 | `u` | `u` | Mark read or unread |
+| `⇧⌘L` | `Ctrl+Shift+L` | Flag or unflag |
 | `↑` `↓` | `↑` `↓` | Move through the list |
 | `⇧↑` `⇧↓` | `Shift+↑` `Shift+↓` | Extend the selection up or down |
 | `⌥↑` `⌥↓` | `Alt+↑` `Alt+↓` | Move the outline without opening a message |

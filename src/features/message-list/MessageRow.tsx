@@ -12,8 +12,9 @@ import type { MailboxTreeDto } from "@/shared/ipc/generated/MailboxTreeDto";
 import { CARRYING_MAIL, carryMail, putMailDown } from "@/shared/ui/carriedMail";
 
 import { carriedBy } from "./carrying";
-import type { Choice } from "./chosen";
+import { isMarked, type Choice } from "./chosen";
 import { ConversationSize } from "./ConversationSize";
+import { FlagMark } from "./FlagMark";
 import { RowMenu } from "./RowMenu";
 import { ROW_HEIGHT, rowId } from "./rows";
 import { MailboxAddress } from "./MailboxAddress";
@@ -53,6 +54,7 @@ export const MessageRow = memo(function MessageRow({
   onTryAgain,
   onSelect,
   onToggleRead,
+  onFlag,
   onArchive,
   onMove,
   onThrowAway,
@@ -99,6 +101,8 @@ export const MessageRow = memo(function MessageRow({
     folderId: FolderIdDto,
     read: boolean,
   ) => void;
+  /** Flags the message the row shows, or takes the mark off the row. */
+  onFlag: (row: ListRowDto, flagged: boolean) => void;
   /** Opens the conversation this row stands for, or closes it. */
   onUnfold: (conversationId: string, messageId: string) => void;
   /** Whether its messages are showing under it. */
@@ -111,6 +115,7 @@ export const MessageRow = memo(function MessageRow({
     placeholder,
     markRead,
     markUnread,
+    flagged,
     tryAgain,
     explanations,
     noSubject,
@@ -265,11 +270,13 @@ export const MessageRow = memo(function MessageRow({
                   dir="auto"
                   // A column every row of the list shares, the kept drafts and the mail on its way
                   // above included. Wider, beside a date written longer, as in Portuguese or
-                  // Vietnamese, it leaves the subject a few letters of the narrowest list, or none.
-                  className="w-40 shrink-0 truncate text-xs text-muted-foreground"
+                  // Vietnamese, it leaves the subject a few letters of the narrowest list, or none:
+                  // so a flag stands at the end of this column, and the subject begins where it did.
+                  className={`${isMarked(row) ? "w-34" : "w-40"} shrink-0 truncate text-xs text-muted-foreground`}
                 >
                   {row.sender ?? unknownSender}
                 </span>
+                {isMarked(row) && <FlagMark said={flagged} />}
                 <span
                   dir="auto"
                   className={`flex-1 truncate text-xs ${row.unread ? "font-semibold" : ""}`}
@@ -346,6 +353,7 @@ export const MessageRow = memo(function MessageRow({
                   >
                     {row.sender ?? unknownSender}
                   </span>
+                  {isMarked(row) && <FlagMark said={flagged} />}
                   <time
                     dateTime={new Date(row.receivedAt * 1000).toISOString()}
                     className="shrink-0 text-[0.6875rem] text-muted-foreground"
@@ -438,7 +446,9 @@ export const MessageRow = memo(function MessageRow({
           messageId={row.messageId}
           folderId={inFolder}
           unread={row.unread}
+          flagged={isMarked(row)}
           onToggleRead={onToggleRead}
+          onFlag={(flagging) => onFlag(row, flagging)}
           onArchive={onArchive}
           onMove={onMove}
           onThrowAway={onThrowAway}

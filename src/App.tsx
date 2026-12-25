@@ -13,6 +13,7 @@ import {
   opensSettings,
   somebodyIsTyping,
   takesBack,
+  type Asked,
   type MailChord,
 } from "@/shared/ui/keys";
 
@@ -57,6 +58,7 @@ import { DraftsInFolder } from "@/features/message-list/DraftsInFolder";
 import { SentInFolder } from "@/features/message-list/SentInFolder";
 import { EmptyTrash } from "@/features/message-list/EmptyTrash";
 import { MessageList } from "@/features/message-list/MessageList";
+import type { FlagAsked } from "@/features/message-list/MessageListProps";
 import { SearchBox } from "@/features/message-list/SearchBox";
 import { SearchFoundNothing } from "@/features/message-list/SearchFoundNothing";
 import { SettingsScreen } from "@/features/settings/SettingsScreen";
@@ -124,7 +126,24 @@ function App() {
   const [openedMessage, setOpenedMessage] = useState<{
     messageId: string;
     folderId: FolderIdDto | null;
+    /** Whether it is flagged, once the list has said. */
+    flagged?: boolean;
   } | null>(null);
+  /** The list says whether these are flagged; the reader is told where one of them is in it. */
+  const flagShown = useCallback(
+    (messageIds: readonly string[], flagged: boolean) => {
+      setOpenedMessage((opened) =>
+        opened !== null &&
+        opened.flagged !== flagged &&
+        messageIds.includes(opened.messageId)
+          ? { ...opened, flagged }
+          : opened,
+      );
+    },
+    [],
+  );
+  /** A press over the message being read that flags it or takes its flag off, for the list to do. */
+  const [flagAsked, setFlagAsked] = useState<FlagAsked | null>(null);
   /**
    * A message sent from this device that the reader shows instead, before its account has been
    * read back with it. Nothing while the reader shows mail, which is most of the time.
@@ -209,6 +228,10 @@ function App() {
   const [changed, setChanged] = useState<WhatChangedDto | null>(null);
   /** The last screen asked for, which is the one in front for as long as it stays open. */
   const [inFront, setInFront] = useState<Screen | null>(null);
+  const openSettings = useCallback(() => {
+    setInSettings(true);
+    setInFront("settings");
+  }, []);
   /** Column widths, as the reader left them. Defaults until the stored ones arrive. */
   const [columns, setColumns] = useState({ sidebar: 240, list: 416 });
   /**
@@ -446,14 +469,8 @@ function App() {
   /** A question about throwing away for good, the list's or the reader's, which Undo stays under. */
   const questionUp = useAnyQuestionUp();
 
-  /** Bumped when somebody asks for an answer by key; the reader is what knows how to make one. */
-  const [answerAsked, setAnswerAsked] = useState(0);
-  /** The same, for an answer to everybody on it. */
-  const [answerAllAsked, setAnswerAllAsked] = useState(0);
-  /** The same, for passing the message being read on. */
-  const [forwardAsked, setForwardAsked] = useState(0);
-  /** The same, for throwing the message being read away. */
-  const [throwAwayAsked, setThrowAwayAsked] = useState(0);
+  /** What a key asked of the message being read; the reader is what knows how to do it. */
+  const [asked, setAsked] = useState<Asked | null>(null);
 
   /**
    * Nobody has connected a mailbox yet.
@@ -538,6 +555,12 @@ function App() {
         : now,
     );
 
+  /** Opens the composer from the list or the reader, over which nothing stands then. */
+  const writeOver = (answer: Answer) => {
+    setWriting(answer);
+    setInFront("writing");
+  };
+
   /**
    * Opens the composer on `answer`, for the compose button and its key.
    *
@@ -580,23 +603,8 @@ function App() {
 
     /** What a key asks for, by letter or by chord: the same either way. */
     function ask(what: MailChord) {
-      switch (what) {
-        case "compose":
-          startWriting(NOTHING_TO_ANSWER);
-          return;
-        case "answer":
-          setAnswerAsked((asked) => asked + 1);
-          return;
-        case "answerAll":
-          setAnswerAllAsked((asked) => asked + 1);
-          return;
-        case "forward":
-          setForwardAsked((asked) => asked + 1);
-          return;
-        case "throwAway":
-          setThrowAwayAsked((asked) => asked + 1);
-          return;
-      }
+      if (what === "compose") startWriting(NOTHING_TO_ANSWER);
+      else setAsked({ what });
     }
 
     function onKey(event: KeyboardEvent) {
@@ -605,8 +613,7 @@ function App() {
       // and never a comma: a person who reaches for it in a subject line means the settings.
       if (opensSettings(event)) {
         event.preventDefault();
-        setInSettings(true);
-        setInFront("settings");
+        openSettings();
         return;
       }
 
@@ -663,7 +670,8 @@ function App() {
       if (chord !== null) {
         if (somebodyIsTyping(event.target) || event.defaultPrevented) return;
         event.preventDefault();
-        ask(chord);
+        // Held down, it would put a flag on and take it off again for as long as it is held.
+        if (chord !== "flag" || !event.repeat) ask(chord);
         return;
       }
 
@@ -703,10 +711,7 @@ function App() {
     // hears it: the same door, held shut by the same panel.
     let stopListening: (() => void) | null = null;
     let listening = true;
-    void onOpenSettings(() => {
-      setInSettings(true);
-      setInFront("settings");
-    })
+    void onOpenSettings(openSettings)
       .then((stop) => {
         if (listening) stopListening = stop;
         else stop();
@@ -786,6 +791,8 @@ function App() {
       if (placeKey !== null) places.current.set(placeKey, place);
     },
     onMarking: marking,
+    flagAsked,
+    onFlagShown: flagShown,
     onChoose: setChoice,
     covered,
     onFiled: filing.filedAway,
@@ -889,10 +896,7 @@ function App() {
             recovering: state.status === "failed" ? state.failure : null,
           }}
           preferences={preferences}
-          onOpenSettings={() => {
-            setInSettings(true);
-            setInFront("settings");
-          }}
+          onOpenSettings={openSettings}
         />
 
         {writing !== null && state.status === "ready" && (
@@ -1062,10 +1066,7 @@ function App() {
                     key={scopeKey(shown)}
                     accountId={showingDrafts}
                     list={folderList}
-                    onOpenDraft={(answer) => {
-                      setWriting(answer);
-                      setInFront("writing");
-                    }}
+                    onOpenDraft={writeOver}
                     onChanged={() =>
                       setListGeneration((generation) => generation + 1)
                     }
@@ -1133,19 +1134,11 @@ function App() {
               sentFrom={showingSent}
               opened={openedMessage}
               filed={filing.filed}
-              answerAsked={answerAsked}
-              answerAllAsked={answerAllAsked}
-              onReply={(answer) => {
-                setWriting(answer);
-                setInFront("writing");
-              }}
-              forwardAsked={forwardAsked}
-              throwAwayAsked={throwAwayAsked}
-              onForward={(forward) => {
-                setWriting(forward);
-                setInFront("writing");
-              }}
+              asked={asked}
+              onReply={writeOver}
+              onForward={writeOver}
               onWrite={startWriting}
+              onFlag={setFlagAsked}
               onFiled={filing.filedAway}
               nothingToChoose={holds !== 0 ? false : unreadOnly ? "nothingUnread" : "nothing"}
               showPictures={preferences?.showPictures ?? "whenAsked"}

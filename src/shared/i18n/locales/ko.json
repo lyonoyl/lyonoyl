@@ -157,6 +157,7 @@
   "chosen.archive": "보관",
   "chosen.delete": "휴지통으로 이동",
   "chosen.deleteForGood": "영구 삭제…",
+  "chosen.flag": "깃발 추가",
   "chosen.markRead": "읽음으로 표시",
   "chosen.markUnread": "읽지 않음으로 표시",
   "chosen.moveNowhere": "이동할 수 있는 다른 폴더가 없습니다",
@@ -164,6 +165,7 @@
   "chosen.title": {
     "other": "메일 {count}개 선택됨"
   },
+  "chosen.unflag": "깃발 제거",
   "compose.addCopies": "참조 및 숨은 참조 추가",
   "compose.addSignature": "서명 추가…",
   "compose.answering": "{when}, {who}님이 작성:",
@@ -271,7 +273,7 @@
     "other": "임시 보관 메일 {count}개"
   },
   "folder.drafts": "임시 보관함",
-  "folder.flagged": "별표 편지함",
+  "folder.flagged": "깃발 편지함",
   "folder.inbox": "받은 편지함",
   "folder.junk": "스팸함",
   "folder.menuDelete": "삭제…",
@@ -331,6 +333,7 @@
   "keys.close": "닫기",
   "keys.compose": "새 메일 쓰기",
   "keys.conversation": "대화 펼치기 또는 접기",
+  "keys.flag": "깃발 추가 또는 제거",
   "keys.forward": "읽고 있는 메일 전달",
   "keys.leave": "열려 있는 화면 닫기",
   "keys.markRead": "읽음 또는 읽지 않음으로 표시",
@@ -386,6 +389,8 @@
     "other": "메일 {count}개를 영구 삭제했습니다"
   },
   "list.erasingCannotBeUndone": "영구 삭제는 되돌릴 수 없습니다",
+  "list.flag": "깃발 추가",
+  "list.flagged": "깃발 표시됨",
   "list.inConversation": {
     "other": "이 대화의 메일 {count}개"
   },
@@ -421,6 +426,7 @@
   "list.stopped.theServerRefused": "서버에서 이 작업을 거부했습니다",
   "list.tryAgain": "다시 시도",
   "list.undo": "실행 취소",
+  "list.unflag": "깃발 제거",
   "list.unknownSender": "알 수 없는 발신자",
   "mailLinks.decline": "괜찮습니다",
   "mailLinks.notTaken": "Lyonoyl Mail이 기본 이메일 앱으로 설정되지 않았습니다",
@@ -435,6 +441,7 @@
   "menu.edit": "편집",
   "menu.file": "파일",
   "menu.fileClose": "윈도우 닫기",
+  "menu.flag": "깃발 추가",
   "menu.help": "도움말",
   "menu.hide": "Lyonoyl Mail 가리기",
   "menu.hideOthers": "기타 가리기",
@@ -453,6 +460,7 @@
   "menu.services": "서비스",
   "menu.settings": "설정…",
   "menu.undo": "실행 취소",
+  "menu.unflag": "깃발 제거",
   "menu.view": "보기",
   "menu.window": "윈도우",
   "menu.windowClose": "윈도우 닫기",
@@ -533,6 +541,7 @@
   "reading.deleteForGood": "영구 삭제…",
   "reading.fetchingPictures": "이미지 가져오는 중…",
   "reading.fewerRecipients": "접기",
+  "reading.flag": "깃발 추가",
   "reading.folders": "폴더",
   "reading.forward": "전달",
   "reading.forwardWays": "전달 방법",
@@ -576,6 +585,7 @@
   "reading.showPictures": "이미지 표시",
   "reading.to": "받는 사람",
   "reading.tryPicturesAgain": "다시 시도",
+  "reading.unflag": "깃발 제거",
   "recovery.body": "메일은 서버에서 다시 받을 수 있지만, 계정 설정과 보내지 않은 메일은 이 기기에만 있습니다. 다시 시도하기 전에 앱을 종료하고 위에 표시된 파일을 읽을 수 있는지 확인하세요",
   "recovery.couldNotMove": "파일을 옮기지 못했습니다. 위에 표시된 폴더에 쓰기 권한이 있는지 확인하세요",
   "recovery.keyNotInTheFile": "위에 표시된 파일의 잠금을 해제하는 키가 마스터 비밀번호로 여는 파일에 없으며, 이 기기는 그 밖의 곳에서 키를 찾지 않습니다. 파일을 다른 곳으로 옮겨 두고 앱을 새로 시작할 수 있습니다",

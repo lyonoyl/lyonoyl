@@ -120,6 +120,17 @@ pub struct ListRow {
     pub preview: Option<String>,
     pub received_at: i64,
     pub unread: bool,
+    /// Whether it is flagged: the copy in the folder this row stands for, which is the copy anything
+    /// done to the row is done to.
+    pub flagged: bool,
+    /// Whether another message of the conversation this row stands for is flagged in an inbox.
+    ///
+    /// A row shows a conversation's newest message, and a reply arriving makes another one the
+    /// newest: a flag on what came before it would leave the list on the day it is answered, which
+    /// is when somebody who flagged it looks for it. Told apart from the row's own flag, because
+    /// what is done to the message being read is done to that message alone. False where the list
+    /// is showing messages rather than conversations.
+    pub others_flagged: bool,
     /// Whether this message has been told to go somewhere else and the server has not answered yet.
     ///
     /// The row stays where it is rather than disappearing: the list is counted and paged by
@@ -166,12 +177,14 @@ pub struct ViewWindow {
 /// holds is held whole at once.
 pub const MEMBERS_AT_MOST: u32 = 100_000;
 
-/// One member of a view: the message a row shows, the folder it is in, and whether it is unread.
+/// One member of a view: the message a row shows, the folder it is in, whether it is unread, and
+/// whether its row is marked with a flag, its own or another message's of its conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Member {
     pub message: MessageId,
     pub folder: FolderId,
     pub unread: bool,
+    pub flagged: bool,
 }
 
 pub struct ListReadModel {
@@ -205,9 +218,9 @@ impl ListReadModel {
     /// visibly does nothing — and doing nothing is exactly what an offline mail client must not
     /// look like.
     ///
-    /// The copy the row stands for, and only that copy: whether it has been read as asked, whether
-    /// it is on its way out, and why an instruction about it stopped. A message on its way out
-    /// keeps its row until a pass has read it back, because the list is paged by position.
+    /// The copy the row stands for, and only that copy: whether it is read and flagged as asked,
+    /// whether it is on its way out, and why an instruction about it stopped. A message on its way
+    /// out keeps its row until a pass has read it back, because the list is paged by position.
     fn as_the_person_left_it(&self, rows: &mut [ListRow]) -> Result<(), ReadModelError> {
         if rows.is_empty() {
             return Ok(());
@@ -244,11 +257,11 @@ impl ListReadModel {
             if shown.arriving.is_some() && !shown.leaving {
                 row.arriving = true;
             }
-            if let Some(seen) = shown
-                .seen
-                .or(shown.arriving.and_then(|arriving| arriving.seen))
-            {
+            if let Some(seen) = shown.asked_seen() {
                 row.unread = !seen;
+            }
+            if let Some(flagged) = shown.asked_flagged() {
+                row.flagged = flagged;
             }
         }
 
@@ -368,7 +381,7 @@ impl ListReadModel {
     }
 
     /// Every member of a view, up to [`MEMBERS_AT_MOST`], in the order the view shows them: the
-    /// message of each row, the folder it is in, and whether it is unread.
+    /// message of each row, the folder it is in, whether it is unread, and whether it is marked.
     ///
     /// One window of the very kind the list reads, so the members are the rows the list draws, with
     /// what a person has asked for laid over them as it is there, and read in one pass over each
@@ -384,6 +397,7 @@ impl ListReadModel {
                     message: row.message_id,
                     folder,
                     unread: row.unread,
+                    flagged: row.flagged || row.others_flagged,
                 })
             })
             .collect())
@@ -439,6 +453,7 @@ impl ListReadModel {
         // overlay is outside the read on purpose: it is a different database, and holding one open
         // across both would be one lock waiting on another.
         self.as_the_person_left_it(&mut rows)?;
+        self.others_as_the_person_left_them(&mut rows, &laid.folded);
 
         Ok(ViewWindow {
             rows,
@@ -745,11 +760,12 @@ impl ListReadModel {
                 "SELECT m.id, m.subject, m.sender, m.preview, m.received_at,
                         COALESCE((SELECT min(p.flags & 1) FROM message_placements p
                                   WHERE p.message_id = m.id), 1) = 0,
-                        {}, 1
+                        {}, {}, 1
                  FROM messages m
                  WHERE m.thread_id IS (SELECT thread_id FROM messages WHERE id = ?1)
                    AND (m.thread_id IS NOT NULL OR m.id = ?1)
                  ORDER BY m.received_at ASC, m.id ASC",
+                flagged_in(&the_inbox_copy(), "m.id"),
                 the_inbox_copy(),
             ))
             .map_err(|_| ReadModelError::Unavailable)?;
@@ -866,11 +882,12 @@ enum Pick {
 }
 
 mod arriving;
+mod flagged;
 mod statements;
 
 use arriving::Laid;
 
-use statements::{message_id, read_row, the_inbox_copy, Shape};
+use statements::{flagged_in, message_id, read_row, the_inbox_copy, Shape};
 
 /// The statement the list actually runs, for a plan or a measurement to look at.
 ///

@@ -55,19 +55,26 @@ export function isPlainKey(event: {
   return !event.metaKey && !event.ctrlKey && !event.altKey;
 }
 
-/** What a chord asks for: each is also asked for by a letter. */
+/** What a chord asks for: each but the flag is also asked for by a letter. */
 export type MailChord =
   | "compose"
   | "answer"
   | "answerAll"
   | "forward"
-  | "throwAway";
+  | "throwAway"
+  | "flag";
+
+/**
+ * What a key asked of the message being read, or of the several selected: a new one for each
+ * press, so whoever answers it answers each press once.
+ */
+export type Asked = { what: Exclude<MailChord, "compose"> };
 
 /**
  * What this keystroke asks for, where it is one of the chords mail applications answer to: `Cmd`
  * on macOS and `Ctrl` on Windows and Linux, with `N` for a new message, `R` to answer, `Shift` and
- * `R` to answer everybody, `Shift` and `F` to pass a message on, and Delete or Backspace to throw
- * it away. `null` for anything else.
+ * `R` to answer everybody, `Shift` and `F` to pass a message on, `Shift` and `L` to flag it or take
+ * its flag off, and Delete or Backspace to throw it away. `null` for anything else.
  *
  * `code` rather than `key`, for the reason `opensSettings` gives.
  */
@@ -87,6 +94,8 @@ export function mailChord(event: {
       return event.shiftKey ? "answerAll" : "answer";
     case "KeyF":
       return event.shiftKey ? "forward" : null;
+    case "KeyL":
+      return event.shiftKey ? "flag" : null;
     case "Backspace":
     case "Delete":
       return event.shiftKey ? null : "throwAway";

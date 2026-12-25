@@ -92,7 +92,7 @@ It prints what each interaction cost with the budget beside it, and **fails on n
 | --- | --- | --- | --- |
 | List window at the top | 3.4 ms | **0.33 ms** | ≤150 ms |
 | List window at the bottom | 5.1 ms | **4.6 ms** | ≤150 ms |
-| Every message of the folder named, which Select All asks | 254 ms | **238 ms** | ≤1 s |
+| Every message of the folder named, which Select All asks | 286 ms | **284 ms** | ≤1 s |
 | Every message on the device named | 39 ms | **38 ms** | ≤1 s |
 | Every message a search finds named | 110 ms | **109 ms** | ≤1 s |
 | A press marking every message of the folder read, folded and written in one transaction | 2.39 s | **3.14 s** | ≤5 s |

@@ -157,6 +157,7 @@
   "chosen.archive": "Arsipkan",
   "chosen.delete": "Pindahkan ke sampah",
   "chosen.deleteForGood": "Hapus selamanya…",
+  "chosen.flag": "Beri bendera",
   "chosen.markRead": "Tandai sudah dibaca",
   "chosen.markUnread": "Tandai belum dibaca",
   "chosen.moveNowhere": "Tidak ada folder lain yang dapat menerima pesan",
@@ -164,6 +165,7 @@
   "chosen.title": {
     "other": "{count} pesan dipilih"
   },
+  "chosen.unflag": "Hapus bendera",
   "compose.addCopies": "Tambahkan tembusan",
   "compose.addSignature": "Tambahkan tanda tangan…",
   "compose.answering": "Pada {when}, {who} menulis:",
@@ -271,7 +273,7 @@
     "other": "{count} draf"
   },
   "folder.drafts": "Draf",
-  "folder.flagged": "Berbintang",
+  "folder.flagged": "Berbendera",
   "folder.inbox": "Kotak masuk",
   "folder.junk": "Spam",
   "folder.menuDelete": "Hapus…",
@@ -331,6 +333,7 @@
   "keys.close": "Tutup",
   "keys.compose": "Tulis pesan",
   "keys.conversation": "Luaskan atau ciutkan percakapan",
+  "keys.flag": "Beri atau hapus bendera",
   "keys.forward": "Teruskan pesan yang sedang dibaca",
   "keys.leave": "Tutup layar yang terbuka",
   "keys.markRead": "Tandai sudah atau belum dibaca",
@@ -386,6 +389,8 @@
     "other": "{count} pesan dihapus selamanya"
   },
   "list.erasingCannotBeUndone": "Pesan yang dihapus selamanya tidak dapat dikembalikan",
+  "list.flag": "Beri bendera",
+  "list.flagged": "Berbendera",
   "list.inConversation": {
     "other": "{count} pesan dalam percakapan ini"
   },
@@ -421,6 +426,7 @@
   "list.stopped.theServerRefused": "Server menolak melakukannya",
   "list.tryAgain": "Coba lagi",
   "list.undo": "Urungkan",
+  "list.unflag": "Hapus bendera",
   "list.unknownSender": "Pengirim tidak dikenal",
   "mailLinks.decline": "Tidak, terima kasih",
   "mailLinks.notTaken": "Lyonoyl Mail belum menjadi aplikasi email default Anda",
@@ -435,6 +441,7 @@
   "menu.edit": "Edit",
   "menu.file": "File",
   "menu.fileClose": "Tutup Jendela",
+  "menu.flag": "Beri Bendera",
   "menu.help": "Bantuan",
   "menu.hide": "Sembunyikan Lyonoyl Mail",
   "menu.hideOthers": "Sembunyikan Lainnya",
@@ -453,6 +460,7 @@
   "menu.services": "Layanan",
   "menu.settings": "Pengaturan…",
   "menu.undo": "Urung",
+  "menu.unflag": "Hapus Bendera",
   "menu.view": "Lihat",
   "menu.window": "Jendela",
   "menu.windowClose": "Tutup Jendela",
@@ -533,6 +541,7 @@
   "reading.deleteForGood": "Hapus selamanya…",
   "reading.fetchingPictures": "Mengambil gambar…",
   "reading.fewerRecipients": "Tampilkan lebih sedikit",
+  "reading.flag": "Beri bendera",
   "reading.folders": "Di folder",
   "reading.forward": "Teruskan",
   "reading.forwardWays": "Pilih cara meneruskan",
@@ -576,6 +585,7 @@
   "reading.showPictures": "Tampilkan gambar",
   "reading.to": "Kepada",
   "reading.tryPicturesAgain": "Coba lagi",
+  "reading.unflag": "Hapus bendera",
   "recovery.body": "Email dapat diunduh lagi dari server, tetapi pengaturan akun dan pesan yang belum terkirim hanya ada di perangkat ini. Keluar dari aplikasi dan pastikan file di atas dapat dibaca sebelum mencoba lagi",
   "recovery.couldNotMove": "File tidak dapat dipindahkan. Pastikan folder di atas dapat ditulisi",
   "recovery.keyNotInTheFile": "Kunci untuk membuka file di atas tidak ada di file yang dibuka dengan kata sandi utama Anda, dan perangkat ini tidak mencarinya di tempat lain. Anda dapat menyisihkan file-file tersebut dan memulai aplikasi dari awal",

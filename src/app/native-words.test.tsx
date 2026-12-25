@@ -70,6 +70,8 @@ const ENGLISH_MENU = {
   deleteForGood: "Delete for Good…",
   markRead: "Mark as Read",
   markUnread: "Mark as Unread",
+  flag: "Flag",
+  unflag: "Unflag",
 };
 
 describe("the words the core shows by itself", () => {
@@ -137,6 +139,8 @@ describe("the words the core shows by itself", () => {
         deleteForGood: "Удалить навсегда…",
         markRead: "Отметить как прочитанное",
         markUnread: "Отметить как непрочитанное",
+        flag: "Пометить флажком",
+        unflag: "Снять флажок",
       }),
     );
     expect(notification).toHaveBeenCalledTimes(2);

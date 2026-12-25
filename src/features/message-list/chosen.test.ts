@@ -32,13 +32,15 @@ function row(
     preview: null,
     receivedAt: 0,
     unread,
+    flagged: false,
+    othersFlagged: false,
     leaving: false,
     arriving: false,
   };
 }
 
 function one(messageId: string, folderId = "1", unread = false): One {
-  return { messageId, folderId, unread };
+  return { messageId, folderId, unread, flagged: false };
 }
 
 /** Six rows, the fourth still loading and the fifth in no folder this device knows. */

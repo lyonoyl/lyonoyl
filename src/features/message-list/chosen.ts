@@ -15,8 +15,11 @@ import type { MailboxTreeDto } from "@/shared/ipc/generated/MailboxTreeDto";
  * reading pane, the row's menu and the menu bar offer it, and all of them must mean the same thing.
  */
 
-/** A message selected: the copy in the folder it was selected in, and whether it is unread. */
-export type One = ChosenDto & { unread: boolean };
+/**
+ * A message selected: the copy in the folder it was selected in, whether it is unread, and whether
+ * its row is marked with a flag, by it or by another message of the conversation the row stands for.
+ */
+export type One = ChosenDto & { unread: boolean; flagged: boolean };
 
 /**
  * The messages selected together, by message, in the order they were selected: never one alone,
@@ -32,8 +35,9 @@ export const NONE: Picked = new Map();
  *
  * `throwAway` is what the key and the trash can button mean: into the trash, or for good where
  * every one of them is in it already. `markRead` without `read` marks them read while any of them
- * is unread, and unread otherwise. Both are decided against what is selected when the press is
- * made, which a selection still being gathered is not yet.
+ * is unread, and unread otherwise, and `flag` without `flagged` flags them while any of them is not
+ * flagged, and takes their flags off otherwise. All of these are decided against what is selected
+ * when the press is made, which a selection still being gathered is not yet.
  */
 export type ChosenAction =
   | { what: "archive" }
@@ -41,7 +45,8 @@ export type ChosenAction =
   | { what: "deleteForGood" }
   | { what: "throwAway" }
   | { what: "moveTo"; folderId: FolderIdDto }
-  | { what: "markRead"; read?: boolean };
+  | { what: "markRead"; read?: boolean }
+  | { what: "flag"; flagged?: boolean };
 
 /**
  * What the folders say about messages: which of the controls that act on them would do anything,
@@ -75,6 +80,10 @@ export interface Choice extends Facts {
   unread: boolean;
   /** Whether any of them is read, which marking them unread would change. */
   read: boolean;
+  /** Whether any of them is flagged, which taking their flags off would change. */
+  flagged: boolean;
+  /** Whether any of them is not flagged, which flagging them would change. */
+  unflagged: boolean;
   /**
    * Why the core refused the last press, whichever control made it, until the selection changes:
    * a refusal said under a different set of messages is about messages nobody pressed.
@@ -95,7 +104,20 @@ export interface Choice extends Facts {
 export function asChosen(row: ListRowDto | undefined): One | null {
   return row?.folderId == null
     ? null
-    : { messageId: row.messageId, folderId: row.folderId, unread: row.unread };
+    : {
+        messageId: row.messageId,
+        folderId: row.folderId,
+        unread: row.unread,
+        flagged: isMarked(row),
+      };
+}
+
+/**
+ * Whether a row is marked with a flag: by the message it shows, or by another message of the
+ * conversation it stands for, so a reply arriving does not hide that one was flagged.
+ */
+export function isMarked(row: ListRowDto): boolean {
+  return row.flagged || row.othersFlagged;
 }
 
 /** Messages as the core names them: the message, and the copy that is acted on. */

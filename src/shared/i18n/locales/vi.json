@@ -157,6 +157,7 @@
   "chosen.archive": "Lưu trữ",
   "chosen.delete": "Chuyển vào thùng rác",
   "chosen.deleteForGood": "Xóa vĩnh viễn…",
+  "chosen.flag": "Gắn cờ",
   "chosen.markRead": "Đánh dấu là đã đọc",
   "chosen.markUnread": "Đánh dấu là chưa đọc",
   "chosen.moveNowhere": "Không có thư mục nào khác để chuyển tới",
@@ -164,6 +165,7 @@
   "chosen.title": {
     "other": "Đã chọn {count} thư"
   },
+  "chosen.unflag": "Bỏ gắn cờ",
   "compose.addCopies": "Thêm người nhận bản sao",
   "compose.addSignature": "Thêm chữ ký…",
   "compose.answering": "Vào {when}, {who} đã viết:",
@@ -331,6 +333,7 @@
   "keys.close": "Đóng",
   "keys.compose": "Soạn thư mới",
   "keys.conversation": "Mở rộng hoặc thu gọn cuộc hội thoại",
+  "keys.flag": "Gắn cờ hoặc bỏ gắn cờ",
   "keys.forward": "Chuyển tiếp thư đang xem",
   "keys.leave": "Đóng màn hình đang mở",
   "keys.markRead": "Đánh dấu đã đọc hoặc chưa đọc",
@@ -386,6 +389,8 @@
     "other": "Đã xóa vĩnh viễn {count} thư"
   },
   "list.erasingCannotBeUndone": "Không thể hoàn tác việc xóa vĩnh viễn",
+  "list.flag": "Gắn cờ",
+  "list.flagged": "Đã gắn cờ",
   "list.inConversation": {
     "other": "{count} thư trong cuộc hội thoại này"
   },
@@ -421,6 +426,7 @@
   "list.stopped.theServerRefused": "Máy chủ từ chối thực hiện",
   "list.tryAgain": "Thử lại",
   "list.undo": "Hoàn tác",
+  "list.unflag": "Bỏ gắn cờ",
   "list.unknownSender": "Người gửi không xác định",
   "mailLinks.decline": "Không, cảm ơn",
   "mailLinks.notTaken": "Lyonoyl Mail chưa trở thành ứng dụng email mặc định",
@@ -435,6 +441,7 @@
   "menu.edit": "Sửa",
   "menu.file": "Tệp",
   "menu.fileClose": "Đóng Cửa sổ",
+  "menu.flag": "Gắn cờ",
   "menu.help": "Trợ giúp",
   "menu.hide": "Ẩn Lyonoyl Mail",
   "menu.hideOthers": "Ẩn các mục khác",
@@ -453,6 +460,7 @@
   "menu.services": "Dịch vụ",
   "menu.settings": "Cài đặt…",
   "menu.undo": "Hoàn tác",
+  "menu.unflag": "Bỏ gắn cờ",
   "menu.view": "Xem",
   "menu.window": "Cửa sổ",
   "menu.windowClose": "Đóng Cửa sổ",
@@ -533,6 +541,7 @@
   "reading.deleteForGood": "Xóa vĩnh viễn…",
   "reading.fetchingPictures": "Đang tải hình ảnh…",
   "reading.fewerRecipients": "Thu gọn",
+  "reading.flag": "Gắn cờ",
   "reading.folders": "Trong thư mục",
   "reading.forward": "Chuyển tiếp",
   "reading.forwardWays": "Các cách chuyển tiếp",
@@ -576,6 +585,7 @@
   "reading.showPictures": "Hiện hình ảnh",
   "reading.to": "Đến",
   "reading.tryPicturesAgain": "Thử lại",
+  "reading.unflag": "Bỏ gắn cờ",
   "recovery.body": "Thư có thể được tải lại từ máy chủ, nhưng cài đặt tài khoản và thư chưa gửi chỉ có trên thiết bị này. Hãy thoát ứng dụng và kiểm tra xem tệp ở trên có đọc được không trước khi thử lại",
   "recovery.couldNotMove": "Không di chuyển được các tệp. Hãy kiểm tra xem có quyền ghi vào thư mục ở trên không",
   "recovery.keyNotInTheFile": "Khóa dùng để mở tệp ở trên không có trong tệp mở bằng mật khẩu chính của bạn, và thiết bị này không tìm khóa ở nơi nào khác. Có thể chuyển các tệp sang một bên để ứng dụng bắt đầu lại từ đầu",

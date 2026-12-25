@@ -159,6 +159,8 @@ fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::list::get_view_members,
         commands::act::mark_message_read,
         commands::act::mark_messages_read,
+        commands::act::flag_messages,
+        commands::act::unflag_conversations,
         commands::act::move_message,
         commands::act::move_messages,
         commands::act::archive_message,

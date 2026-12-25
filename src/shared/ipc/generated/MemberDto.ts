@@ -4,6 +4,7 @@ import type { MessageIdDto } from "./MessageIdDto";
 
 /**
  * One message of a view, as selecting every message of it names it: the message, the folder it
- * is in, and whether it is unread.
+ * is in, whether it is unread, and whether its row is marked with a flag, its own or another
+ * message's of its conversation.
  */
-export type MemberDto = { messageId: MessageIdDto, folderId: FolderIdDto, unread: boolean, };
+export type MemberDto = { messageId: MessageIdDto, folderId: FolderIdDto, unread: boolean, flagged: boolean, };

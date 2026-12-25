@@ -1,8 +1,16 @@
-import { Archive, FolderInput, Mail, MailOpen, Trash2 } from "lucide-react";
+import {
+  Archive,
+  Flag,
+  FolderInput,
+  Mail,
+  MailOpen,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { folderName } from "@/entities/folder";
 import { describeError, useI18n } from "@/shared/i18n";
+import type { Asked } from "@/shared/ui/keys";
 import { Button } from "@/shared/ui/primitives/button";
 import {
   DropdownMenu,
@@ -26,14 +34,15 @@ import type { Choice, ChosenAction } from "./chosen";
  */
 export function ChosenMessages({
   choice,
-  askedToThrowAway = 0,
+  asked = null,
 }: {
   choice: Choice;
   /**
-   * Bumped when the key every mail application throws away with is pressed with the focus away
-   * from the list, which throws all of them away, as the button does.
+   * What a key asked, a new one for each press: the one mail applications throw away with, pressed
+   * with the focus away from the list, and the one that flags do to all of them what the buttons
+   * do. The rest are asked of one message, and there is none here.
    */
-  askedToThrowAway?: number;
+  asked?: Asked | null;
 }) {
   const { t } = useI18n();
   /** While a press is on its way, which a second press would only repeat. */
@@ -51,14 +60,16 @@ export function ChosenMessages({
       .finally(() => setBusy(false));
   }
 
-  const askedAway = useRef(askedToThrowAway);
+  const answered = useRef(asked);
   useEffect(() => {
-    if (askedToThrowAway === askedAway.current) return;
-    askedAway.current = askedToThrowAway;
-    act({ what: "throwAway" });
+    if (asked === answered.current) return;
+    answered.current = asked;
+    if (asked?.what === "throwAway" || asked?.what === "flag") {
+      act({ what: asked.what });
+    }
     // Only a press is answered; what is selected is read as it stands then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [askedToThrowAway]);
+  }, [asked]);
 
   return (
     <div className="m-auto flex max-w-md flex-col items-center gap-4 p-8 text-center">
@@ -68,7 +79,7 @@ export function ChosenMessages({
 
       {/* Words beside the pictures, unlike the reader's row of icons: there is room here, and
           nothing else on the pane to tell the buttons apart by. Wrapped rather than cut short,
-          since a language can need two lines for four buttons. */}
+          since a language can need another line for them. */}
       <div className="flex flex-wrap justify-center gap-2">
         <Button
           variant="outline"
@@ -129,6 +140,20 @@ export function ChosenMessages({
         >
           {choice.unread ? <MailOpen /> : <Mail />}
           {choice.unread ? t("chosen.markRead") : t("chosen.markUnread")}
+        </Button>
+
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={() => act({ what: "flag", flagged: choice.unflagged })}
+        >
+          <Flag
+            className={
+              choice.unflagged ? undefined : "fill-current text-flag"
+            }
+          />
+          {choice.unflagged ? t("chosen.flag") : t("chosen.unflag")}
         </Button>
       </div>
 

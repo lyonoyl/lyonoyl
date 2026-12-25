@@ -419,6 +419,84 @@ fn marking_read_adds_the_seen_flag_and_marking_unread_takes_it_away() {
 }
 
 #[test]
+fn flagging_adds_the_flag_and_unflagging_takes_it_away() {
+    // On every account's messages at once, wherever each of them is: a flag is refused for no
+    // folder, the trash and the drafts included.
+    for (flagged, add, remove) in [
+        (true, Flags::FLAGGED, Flags::NONE),
+        (false, Flags::NONE, Flags::FLAGGED),
+    ] {
+        let queue = Queue::default();
+        let pressed = acting(&queue)
+            .press(
+                &[of_a(1, 10), of_b(2, 20), of_a(3, 12), of_a(4, 13)],
+                Press::Flag(flagged),
+            )
+            .expect("written");
+
+        let kind = Some(OperationKind::SetFlags { add, remove });
+        assert_eq!(
+            said(&queue),
+            vec![(1, 10, kind), (2, 20, kind), (3, 12, kind), (4, 13, kind)]
+        );
+        assert_eq!(pressed.filed.len(), 4);
+        assert_eq!(pressed.accounts, vec!["a".to_owned(), "b".to_owned()]);
+    }
+}
+
+#[test]
+fn a_flag_is_folded_into_what_is_waiting_without_touching_whether_it_is_read() {
+    // Marked read a moment ago and not told yet: one instruction says both. Flagged a moment ago
+    // and unflagged now: the later word is the one the server is told.
+    let marked = |id, message, add| {
+        (
+            "a".to_owned(),
+            RecordedOperation {
+                id: OperationId(id),
+                operation: MailOperation {
+                    target: target(message, 10),
+                    kind: OperationKind::SetFlags {
+                        add,
+                        remove: Flags::NONE,
+                    },
+                    state: OperationState::Pending,
+                },
+                attempts: 0,
+                stopped: None,
+                already_told: false,
+            },
+        )
+    };
+    for (message, flagged, add, remove) in [
+        (1, true, Flags::SEEN.with(Flags::FLAGGED), Flags::NONE),
+        (1, false, Flags::SEEN, Flags::FLAGGED),
+        (2, false, Flags::NONE, Flags::FLAGGED),
+        (2, true, Flags::FLAGGED, Flags::NONE),
+    ] {
+        let queue = Queue {
+            waiting: Mutex::new(vec![
+                marked(7, 1, Flags::SEEN),
+                marked(8, 2, Flags::FLAGGED),
+            ]),
+            ..Queue::default()
+        };
+
+        acting(&queue)
+            .press(&[of_a(message, 10)], Press::Flag(flagged))
+            .expect("written");
+
+        let writes = queue.writes();
+        let (_, replaced, operation) = &writes[0][0];
+        assert_eq!(replaced, &[OperationId(message as i64 + 6)]);
+        assert_eq!(
+            operation.expect("an instruction").kind,
+            OperationKind::SetFlags { add, remove },
+            "message {message}, flagged {flagged}"
+        );
+    }
+}
+
+#[test]
 fn a_press_holding_a_message_of_no_account_here_is_refused_whole() {
     let queue = Queue::default();
 

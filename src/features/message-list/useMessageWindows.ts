@@ -41,6 +41,39 @@ export interface ViewQuery {
  */
 export type FiledOut = Map<string, FolderIdDto | undefined>;
 
+/** What a person changes on a message from here, as its row says it. */
+const MARKS = ["unread", "flagged", "othersFlagged"] as const;
+export type Marks = Pick<ListRowDto, (typeof MARKS)[number]>;
+
+/** Marks shown on the rows ahead of the core, for whoever asked for them to say how it ended. */
+export interface Shown {
+  /**
+   * They have been written down. Until then every answer is corrected to them: an answer the core
+   * gave before the write landed says what the message was, and laid over the rows as it came it
+   * would put the dot back under a message just opened. An answer asked for after this is the
+   * core's word, taken as it is.
+   */
+  written: () => void;
+  /** They have not, and each row says what it would had they never been asked for. */
+  refused: () => void;
+}
+
+/** A press shown ahead of the core. */
+interface Press {
+  marks: Partial<Marks>;
+  /**
+   * The first ask whose answer is the core's word on it: `null` until it is written down, and the
+   * first there can be once it is refused.
+   */
+  settledFrom: number | null;
+}
+
+/** Rows as the core gave them, and the ask they answered. */
+interface Answer {
+  rows: ListRowDto[];
+  ask: number;
+}
+
 export interface MessageWindows {
   /** Size of the whole set, not of what is loaded. */
   total: number;
@@ -72,25 +105,15 @@ export interface MessageWindows {
    */
   requestRange: (start: number, end: number) => void;
   /**
-   * Shows a message as read, or unread, without asking the core again.
+   * Shows messages as read or unread, or as flagged or not, without asking the core again.
    *
    * The core already answers with what a person has asked for laid over what the server knows, so
    * a reload would show the same thing — this only spares the round trip, and spares it at the one
    * moment where a delay is felt: right under the finger that just clicked.
    *
-   * Called again with the previous value when the write turns out to have failed. Every message of
-   * a press at once, which is one change to the rows rather than one for each.
+   * Every message of a press at once, which is one change to the rows rather than one for each.
    */
-  showRead: (messageIds: readonly string[], read: boolean) => void;
-  /**
-   * The read state `showRead` last showed for this message has been written down, or turned out
-   * not to be.
-   *
-   * Until then every answer is corrected to it: an answer the core gave before the write landed
-   * says what the message was, and laid over the rows as it came it would put the dot back under
-   * a message just opened. An answer asked for after this is the core's word, taken as it is.
-   */
-  readWritten: (messageIds: readonly string[]) => void;
+  showMarks: (messageIds: readonly string[], marks: Partial<Marks>) => Shown;
   /**
    * Whether every page covering these rows has come back and none is still on its way — which is
    * when a message not among them is not among them rather than not yet read.
@@ -201,13 +224,10 @@ export function useMessageWindows(
   const inFlight = useRef(new Set<number>());
   /** How many pages have been asked for, which orders an answer against a write. */
   const asks = useRef(0);
-  /**
-   * What `showRead` showed, by message, with the ask from which the core's answer is to be taken
-   * instead — `null` while the write is still on its way.
-   */
-  const shownRead = useRef(
-    new Map<string, { unread: boolean; trustFrom: number | null }>(),
-  );
+  /** The presses on each message, in the order they were made. */
+  const pressed = useRef(new Map<string, Press[]>());
+  /** The core's answer behind each page and each conversation held, as they are drawn. */
+  const answers = useRef(new WeakMap<ListRowDto[], Answer>());
   const epoch = useRef<string | null>(null);
   /** Which set the cache belongs to. A request that returns after this changed is discarded. */
   const generation = useRef(0);
@@ -295,22 +315,25 @@ export function useMessageWindows(
   );
 
   /**
-   * Rows as an answer to the ask numbered `ask` gives them, with what a person marked and the core
-   * had not yet written down when it was asked corrected to what they marked.
+   * The rows of an answer as they are drawn: as the core gave them, with every press it does not
+   * settle laid over them, a later one over an earlier. `drawn` is how they are drawn until now,
+   * and a row that would say the same is that very row, so a press redraws the rows it changes and
+   * no others.
    */
-  const asMarked = useCallback((rows: ListRowDto[], ask: number) => {
-    if (shownRead.current.size === 0) return rows;
-    return rows.map((row) => {
-      const shown = shownRead.current.get(row.messageId);
-      if (shown === undefined) return row;
-      if (shown.trustFrom !== null && ask >= shown.trustFrom) {
-        shownRead.current.delete(row.messageId);
-        return row;
-      }
-      return row.unread === shown.unread
-        ? row
-        : { ...row, unread: shown.unread };
+  const asPressed = useCallback((answer: Answer, drawn = answer.rows) => {
+    const rows = answer.rows.map((given, at) => {
+      let row = given;
+      pressed.current.get(given.messageId)?.forEach((press) => {
+        if (press.settledFrom === null || answer.ask < press.settledFrom)
+          row = { ...row, ...press.marks };
+      });
+      return MARKS.every((mark) => row[mark] === drawn[at][mark])
+        ? drawn[at]
+        : row;
     });
+    const next = rows.some((row, at) => row !== drawn[at]) ? rows : drawn;
+    answers.current.set(next, answer);
+    return next;
   }, []);
 
   /**
@@ -325,7 +348,7 @@ export function useMessageWindows(
       const ask = asks.current;
       getConversation(messageId)
         .then((answer) => {
-          const messages = asMarked(answer, ask);
+          const messages = asPressed({ rows: answer, ask });
           alreadyRead.current.set(conversationId, messages);
           if (!open.current.has(conversationId)) return;
           open.current.set(conversationId, messages);
@@ -340,7 +363,7 @@ export function useMessageWindows(
           setOpened(new Map(open.current));
         });
     },
-    [asMarked],
+    [asPressed],
   );
 
   const loadPage = useCallback(
@@ -390,7 +413,7 @@ export function useMessageWindows(
         }
         epoch.current = window.viewEpoch;
 
-        const rows = asMarked(window.rows, ask);
+        const rows = asPressed({ rows: window.rows, ask });
         pages.current.set(page, rows);
 
         // A conversation open on the screen whose row now counts a different number of messages
@@ -426,7 +449,7 @@ export function useMessageWindows(
         }
       }
     },
-    [asked, query.unreadOnly, settle, readConversation, asMarked],
+    [asked, query.unreadOnly, settle, readConversation, asPressed],
   );
 
   // A different query is a different set: nothing cached applies to it.
@@ -439,7 +462,7 @@ export function useMessageWindows(
     keepGone([]);
     sliding.current.clear();
     inFlight.current.clear();
-    shownRead.current.clear();
+    pressed.current.clear();
     epoch.current = null;
     setStatus("loading");
     setRevision((value) => value + 1);
@@ -681,50 +704,63 @@ export function useMessageWindows(
     [],
   );
 
-  const showRead = useCallback(
-    (messageIds: readonly string[], read: boolean) => {
-      const marking = new Set(messageIds);
-      for (const messageId of marking) {
-        shownRead.current.set(messageId, { unread: !read, trustFrom: null });
-      }
-
-      const marked = (messages: ListRowDto[]) =>
-        messages.some((row) => marking.has(row.messageId))
-          ? messages.map((row) =>
-              marking.has(row.messageId) ? { ...row, unread: !read } : row,
-            )
-          : messages;
+  /** Draws these messages again wherever they are held, as the presses on them now have them. */
+  const redraw = useCallback(
+    (messageIds: ReadonlySet<string>) => {
+      const again = (drawn: ListRowDto[]) => {
+        const answer = answers.current.get(drawn);
+        return answer !== undefined &&
+          drawn.some((row) => messageIds.has(row.messageId))
+          ? asPressed(answer, drawn)
+          : drawn;
+      };
       for (const [page, rows] of pages.current) {
-        const changed = marked(rows);
-        if (changed !== rows) pages.current.set(page, changed);
+        pages.current.set(page, again(rows));
       }
 
       // And wherever it hangs under a conversation. A message opened inside one is drawn from what
       // was read of that conversation, not from a page, and its dot goes there too or it stays
       // until the conversation is read again.
       for (const [conversation, messages] of alreadyRead.current) {
-        alreadyRead.current.set(conversation, marked(messages));
+        alreadyRead.current.set(conversation, again(messages));
       }
       let opening = false;
       for (const [conversation, messages] of open.current) {
-        const changed = marked(messages);
-        if (changed === messages) continue;
-        open.current.set(conversation, changed);
+        const next = again(messages);
+        if (next === messages) continue;
+        open.current.set(conversation, next);
         opening = true;
       }
       if (opening) setOpened(new Map(open.current));
 
       setRevision((value) => value + 1);
     },
-    [],
+    [asPressed],
   );
 
-  const readWritten = useCallback((messageIds: readonly string[]) => {
-    for (const messageId of messageIds) {
-      const shown = shownRead.current.get(messageId);
-      if (shown !== undefined) shown.trustFrom = asks.current + 1;
-    }
-  }, []);
+  const showMarks = useCallback(
+    (messageIds: readonly string[], marks: Partial<Marks>): Shown => {
+      const press: Press = { marks, settledFrom: null };
+      const marking = new Set(messageIds);
+      for (const messageId of marking) {
+        const before = pressed.current.get(messageId);
+        if (before === undefined) pressed.current.set(messageId, [press]);
+        else before.push(press);
+      }
+      redraw(marking);
+
+      return {
+        written: () => {
+          press.settledFrom = asks.current + 1;
+        },
+        refused: () => {
+          press.settledFrom = 0;
+          redraw(marking);
+        },
+      };
+    },
+    [redraw],
+  );
 
   const holdsAll = useCallback(
     (start: number, end: number) => {
@@ -781,8 +817,7 @@ export function useMessageWindows(
     error,
     rowAt,
     requestRange,
-    showRead,
-    readWritten,
+    showMarks,
     holdsAll,
     reread,
     kept: keptNow,

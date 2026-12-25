@@ -13,7 +13,7 @@ use crate::read_model::mailboxes::MailboxReadModel;
 use crate::read_model::message::{MessageDetails, MessageReadModel, Placement, WhereToRead};
 use crate::AppState;
 use lyonoyl_domain::attachment::reorders_text;
-use lyonoyl_domain::message::{BodyState, MessageId};
+use lyonoyl_domain::message::{BodyState, FolderId, MessageId};
 use lyonoyl_domain::outgoing::LONGEST_ADDRESS;
 
 /// How much of a message is stored locally.
@@ -126,6 +126,9 @@ pub struct MessageDetailsDto {
     pub mailbox: Option<String>,
     /// Every folder the message appears in.
     pub placements: Vec<MessagePlacementDto>,
+    /// The folders it is flagged in, as the person left them. A flag is on the copy in a folder,
+    /// and what the reader flags is the copy in the folder the message is read in.
+    pub flagged_in: Vec<FolderIdDto>,
     /// Where archiving would file it: its account's archive, or All Mail where the account marks
     /// none, as on Gmail, and nothing where it marks neither. Told rather than worked out from the
     /// folders, as `can_receive` is: the press files into the folder named here.
@@ -158,10 +161,12 @@ impl MessageDetailsDto {
     ///
     /// Which account owns a message is a fact the index holds as a number and the profile holds as
     /// an identifier, and what it is called, and nothing can join them in one query because they
-    /// are two files. So the caller looks both up and hands them in, rather than this conversion
-    /// reaching for a connection.
+    /// are two files. Where it is flagged is read from both as well: what the server said is in the
+    /// one, and what the person asked for since in the other. So the caller looks them up and hands
+    /// them in, rather than this conversion reaching for a connection.
     fn of(
         details: MessageDetails,
+        flagged_in: Vec<FolderId>,
         account_id: Option<String>,
         mailbox: Option<String>,
     ) -> Result<Self, CommandError> {
@@ -184,6 +189,10 @@ impl MessageDetailsDto {
                 .placements
                 .into_iter()
                 .map(MessagePlacementDto::from)
+                .collect(),
+            flagged_in: flagged_in
+                .into_iter()
+                .map(|folder| FolderIdDto(folder.get().to_string()))
                 .collect(),
             archive: details
                 .archive
@@ -269,6 +278,7 @@ pub async fn get_message(
         let Some(details) = details else {
             return Ok::<_, crate::read_model::list::ReadModelError>(None);
         };
+        let flagged_in = MessageReadModel::new(pool.clone()).flagged_in(&profile, parsed)?;
 
         // Where the message sits says which account it belongs to; the profile says which one that
         // is, and its address. An answer is written from that account and no other.
@@ -284,13 +294,15 @@ pub async fn get_message(
                 None => (None, None),
             };
 
-        Ok(Some((details, account_id, mailbox)))
+        Ok(Some((details, flagged_in, account_id, mailbox)))
     })
     .await
     .map_err(|_| CommandError::new(ErrorCode::Internal, "A background task failed."))??;
 
     found
-        .map(|(details, account_id, mailbox)| MessageDetailsDto::of(details, account_id, mailbox))
+        .map(|(details, flagged_in, account_id, mailbox)| {
+            MessageDetailsDto::of(details, flagged_in, account_id, mailbox)
+        })
         .transpose()
 }
 
@@ -573,8 +585,24 @@ mod tests {
     }
 
     fn asked(to: &[&str], cc: &[&str]) -> MessageDetailsDto {
-        MessageDetailsDto::of(details(to, cc), Some("acc-1".to_owned()), None)
+        MessageDetailsDto::of(details(to, cc), Vec::new(), Some("acc-1".to_owned()), None)
             .expect("a readable message")
+    }
+
+    #[test]
+    fn the_folders_a_message_is_flagged_in_cross_as_text() {
+        // The second is past what a JavaScript number can hold.
+        let folders = [2, 9_007_199_254_740_993].map(|id| FolderId::new(id).expect("non-zero"));
+
+        let dto = MessageDetailsDto::of(details(&[], &[]), folders.to_vec(), None, None)
+            .expect("a readable message");
+
+        let named: Vec<&str> = dto
+            .flagged_in
+            .iter()
+            .map(|folder| folder.0.as_str())
+            .collect();
+        assert_eq!(named, ["2", "9007199254740993"]);
     }
 
     #[test]
@@ -630,6 +658,7 @@ mod tests {
                     sender_address: Some(address.to_owned()),
                     ..details(&[], &[])
                 },
+                Vec::new(),
                 None,
                 None,
             )

@@ -12,11 +12,10 @@ import {
 import { listsConversations, questionKey } from "@/entities/mailbox";
 import { listOf, useI18n } from "@/shared/i18n";
 import { ListSaysNothing } from "./ListSaysNothing";
-import type { ChosenDto } from "@/shared/ipc/generated/ChosenDto";
 import { ForGood } from "@/shared/ui/ForGood";
 import { addsToTheChoice } from "@/shared/ui/keys";
 import { useAnyQuestionUp, useForGood } from "@/shared/ui/useForGood";
-import { asChosen, type ChosenAction } from "./chosen";
+import { asChosen } from "./chosen";
 import { filedTogether } from "./filed";
 import { useFolders } from "./useFolders";
 import { useMessageMenu } from "./useMessageMenu";
@@ -71,6 +70,8 @@ export function MessageList({
   onAnswered,
   onOpen,
   filed = null,
+  flagAsked,
+  onFlagShown,
   onHolds,
   generation = 0,
   onFiled,
@@ -141,15 +142,18 @@ export function MessageList({
     onChoose,
     askForGood: forGood.ask,
   });
-  const { toggleRead, throwAway, move, archive, tryAgain } = useRowActions({
-    windows,
-    tree,
-    onFiled,
-    onMarking,
-    onRefused,
-    onShownRead: followRead,
-    askForGood: forGood.ask,
-  });
+  const { toggleRead, flagRow, throwAway, move, archive, act, tryAgain } =
+    useRowActions({
+      windows,
+      tree,
+      flagAsked,
+      onFiled,
+      onMarking,
+      onRefused,
+      onShownRead: followRead,
+      onShownFlag: onFlagShown,
+      askForGood: forGood.ask,
+    });
 
   // What it holds, said outward whenever it changes and unsaid while it is unknown: a pane that
   // was told "nothing" during a round trip says the wrong thing for as long as the round trip
@@ -977,40 +981,33 @@ export function MessageList({
 
   const dates = useMemo(() => rowDates(language), [language]);
 
-  // The message being read, as its row shows it, for the menu bar's Message menu, which does to it
-  // what its row's menu and the keys do; nothing while several are selected, which it acts on.
-  // Found by name while the list's place walks away from it, which the reader goes on showing.
-  const readingAt = walking.current
-    ? reading === null
-      ? null
-      : positionOf(reading)
-    : active;
-  // Nothing for a message inside an open conversation, which the list cannot play out: the keys
-  // leave it alone there too.
-  const readingRow =
-    readingAt === null || (inside !== null && !walking.current)
-      ? undefined
-      : rowAt(readingAt);
+  // The message being read, as its row shows it, or its line inside an open conversation where no
+  // row does. Found by name: the reader goes on showing it while the list's place walks away.
+  const readingAt = reading === null ? null : positionOf(reading);
+  const readingRow = readingAt === null ? undefined : rowAt(readingAt);
+  const shownAs = useMemo(
+    () =>
+      readingRow ??
+      [...opened.values()].flat().find((one) => one.messageId === reading),
+    [readingRow, opened, reading],
+  );
+  useLayoutEffect(() => {
+    if (shownAs === undefined) return;
+    onFlagShown?.([shownAs.messageId], shownAs.flagged);
+  }, [onFlagShown, shownAs]);
   useMessageMenu({
     choice,
     reading:
-      choice === null &&
-      readingRow?.folderId != null &&
-      readingRow.messageId === reading
-        ? { ...readingRow, folderId: readingRow.folderId }
+      choice === null && shownAs?.folderId != null
+        ? { ...shownAs, folderId: shownAs.folderId }
         : null,
+    onItsRow:
+      readingRow !== undefined && (inside === null || walking.current),
     tree,
     // Nothing behind a question about throwing away for good, the reader's included: an item
     // chosen past it would act on the mail the question is about.
     covered: covered || questionUp,
-    onReading: (action: ChosenAction, { messageId, folderId }: ChosenDto) => {
-      if (action.what === "archive") archive(messageId, folderId);
-      else if (action.what === "moveTo")
-        move(messageId, folderId, action.folderId);
-      else if (action.what === "markRead")
-        toggleRead(messageId, folderId, action.read ?? true);
-      else void throwAway(messageId, folderId);
-    },
+    onReading: act,
   });
 
   /**
@@ -1149,6 +1146,7 @@ export function MessageList({
                 density={density}
                 dates={dates}
                 onToggleRead={toggleRead}
+                onFlag={flagRow}
                 onArchive={archive}
                 onMove={move}
                 onThrowAway={throwAway}

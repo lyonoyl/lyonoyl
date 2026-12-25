@@ -59,6 +59,8 @@ export function NativeWords() {
       deleteForGood: t("menu.deleteForGood"),
       markRead: t("menu.markRead"),
       markUnread: t("menu.markUnread"),
+      flag: t("menu.flag"),
+      unflag: t("menu.unflag"),
     }).catch(() => {
       /* The menu bar stays as it was, in the framework's English or the last words it was given;
          the window's own keys still open the settings and take back what was put away. */

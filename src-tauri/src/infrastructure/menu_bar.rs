@@ -35,6 +35,8 @@ pub const MOVE_TO_TRASH: &str = "message-move-to-trash";
 pub const DELETE_FOR_GOOD: &str = "message-delete-for-good";
 pub const MARK_READ: &str = "message-mark-read";
 pub const MARK_UNREAD: &str = "message-mark-unread";
+pub const FLAG: &str = "message-flag";
+pub const UNFLAG: &str = "message-unflag";
 /// What the Move To submenu is known by. Only a menu bar has one.
 #[cfg(any(target_os = "macos", test))]
 pub const MOVE_TO: &str = "message-move-to";
@@ -68,6 +70,8 @@ pub struct MessageOffered {
     pub delete_for_good: bool,
     pub mark_read: bool,
     pub mark_unread: bool,
+    pub flag: bool,
+    pub unflag: bool,
     /// The folders Move To lists; none greys it out.
     pub places: Vec<Place>,
 }
@@ -83,6 +87,8 @@ impl MessageOffered {
             DELETE_FOR_GOOD => Some(self.delete_for_good),
             MARK_READ => Some(self.mark_read),
             MARK_UNREAD => Some(self.mark_unread),
+            FLAG => Some(self.flag),
+            UNFLAG => Some(self.unflag),
             _ => None,
         }
     }
@@ -97,6 +103,8 @@ static MESSAGE_OFFERED: std::sync::Mutex<MessageOffered> = std::sync::Mutex::new
     delete_for_good: false,
     mark_read: false,
     mark_unread: false,
+    flag: false,
+    unflag: false,
     places: Vec::new(),
 });
 
@@ -199,6 +207,8 @@ pub struct MenuWords {
     pub delete_for_good: String,
     pub mark_read: String,
     pub mark_unread: String,
+    pub flag: String,
+    pub unflag: String,
 }
 
 /// Makes the menu bar again in these words: the menus and items the framework starts with, in the
@@ -304,7 +314,9 @@ pub fn name_the_menu_bar<R: Runtime>(app: &AppHandle<R>, words: &MenuWords) -> t
     )?;
     // Done to the message being read, or to every message selected in the list: what the reader's
     // buttons, the row's menu and the window's keys do. No key of its own: the window's keys do it
-    // already where nobody types, and where somebody types the keys are the field's.
+    // already where nobody types, and where somebody types the keys are the field's. A key shared by
+    // two items is never the second's either: the system gives it to the first that carries it,
+    // greyed out or not, so Unflag would be offered beside a key that does nothing.
     let offered = message_offered();
     let about_a_message = |id: &str, label: &str, enabled: bool| {
         MenuItemBuilder::with_id(id, label)
@@ -334,6 +346,8 @@ pub fn name_the_menu_bar<R: Runtime>(app: &AppHandle<R>, words: &MenuWords) -> t
             &PredefinedMenuItem::separator(app)?,
             &about_a_message(MARK_READ, &words.mark_read, offered.mark_read)?,
             &about_a_message(MARK_UNREAD, &words.mark_unread, offered.mark_unread)?,
+            &about_a_message(FLAG, &words.flag, offered.flag)?,
+            &about_a_message(UNFLAG, &words.unflag, offered.unflag)?,
         ],
     )?;
     let window = Submenu::with_id_and_items(
@@ -638,6 +652,8 @@ mod tests {
             delete_for_good: true,
             mark_read: true,
             mark_unread: false,
+            flag: false,
+            unflag: true,
             places: vec![Place {
                 folder: "14".into(),
                 name: "Projects".into(),
@@ -650,6 +666,8 @@ mod tests {
         assert_eq!(offered.of(DELETE_FOR_GOOD), Some(true));
         assert_eq!(offered.of(MARK_READ), Some(true));
         assert_eq!(offered.of(MARK_UNREAD), Some(false));
+        assert_eq!(offered.of(FLAG), Some(false));
+        assert_eq!(offered.of(UNFLAG), Some(true));
         for other in [UNDO, SETTINGS, "", "message", "message-move-into:14"] {
             assert_eq!(offered.of(other), None, "{other:?}");
         }
@@ -675,6 +693,8 @@ mod tests {
         assert_eq!(MessageOffered::default().of(ARCHIVE), Some(false));
         assert_eq!(MessageOffered::default().of(MOVE_TO), Some(false));
         assert_eq!(MessageOffered::default().of(MARK_UNREAD), Some(false));
+        assert_eq!(MessageOffered::default().of(FLAG), Some(false));
+        assert_eq!(MessageOffered::default().of(UNFLAG), Some(false));
     }
 
     // Nothing here tells the item anything, so this is how the menu bar is first made: with no

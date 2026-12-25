@@ -4,6 +4,7 @@ import {
   Archive,
   ChevronDown,
   Download,
+  Flag,
   FolderInput,
   Forward,
   Printer,
@@ -38,6 +39,7 @@ import {
   writeFromLink,
 } from "@/shared/ipc/client";
 import { ForGood } from "@/shared/ui/ForGood";
+import type { Asked } from "@/shared/ui/keys";
 import { Button } from "@/shared/ui/primitives/button";
 import { useForGood } from "@/shared/ui/useForGood";
 import {
@@ -55,6 +57,7 @@ import { MessageBody } from "./MessageBody";
 import { printedHeading } from "./printed";
 import { Recipients } from "./Recipients";
 import { Sender } from "./Sender";
+import type { ChosenDto } from "@/shared/ipc/generated/ChosenDto";
 import type { CommandError } from "@/shared/ipc/generated/CommandError";
 import type { FolderDto } from "@/shared/ipc/generated/FolderDto";
 import type { MessageDetailsDto } from "@/shared/ipc/generated/MessageDetailsDto";
@@ -103,13 +106,12 @@ type State =
 export function MessageReader({
   messageId,
   folderId,
+  flagged,
+  asked = null,
   onReply,
-  askedToAnswer = 0,
-  askedToAnswerAll = 0,
   onForward,
   onWrite,
-  askedToForward = 0,
-  askedToThrowAway = 0,
+  onFlag,
   askedToPrint = 0,
   onPrintable,
   onFiled,
@@ -125,6 +127,19 @@ export function MessageReader({
    * them the server happened to name first.
    */
   folderId: FolderIdDto | null;
+  /**
+   * Whether it is flagged, as the list says now, or nothing until the list has said: what the
+   * message says of itself was true when it was opened, and the list hears of every change since.
+   */
+  flagged?: boolean;
+  /**
+   * What the shell heard a key ask of this message: a new one for each press, answered once.
+   *
+   * Handed down rather than called in here, because what it asks for can fail — who an answer goes
+   * to is asked of the core — and the shell has no way to say why nothing opened, where this
+   * reader has.
+   */
+  asked?: Asked | null;
   /**
    * Whether the list beside this holds nothing, and what of: nothing at all, or nothing unread
    * while it shows unread mail alone, when the folder or the search may hold read mail all the
@@ -150,15 +165,6 @@ export function MessageReader({
    */
   onReply?: (to: Answer) => void;
   /**
-   * Bumped by the shell when somebody pressed the key for answering.
-   *
-   * A number rather than a call into here, because who an answer goes to is asked for and can
-   * fail: the shell has no way to say why nothing opened, and this reader already does.
-   */
-  askedToAnswer?: number;
-  /** Bumped by the shell when somebody pressed the key for answering everybody on it. */
-  askedToAnswerAll?: number;
-  /**
    * Told when somebody wants to pass this message on, with everything the composer opens with:
    * the message and the files it carries, which the core already holds for it.
    */
@@ -168,10 +174,11 @@ export function MessageReader({
    * written from the account this one came to.
    */
   onWrite?: (answer: Answer) => void;
-  /** Bumped by the shell when somebody pressed the key for passing a message on. */
-  askedToForward?: number;
-  /** Bumped by the shell when somebody pressed the key for throwing it away. */
-  askedToThrowAway?: number;
+  /**
+   * Told when somebody flags this message, or takes its flag off. The list does it, because a flag
+   * is drawn on its rows, and says back through `flagged` what became of it.
+   */
+  onFlag?: (one: ChosenDto & { flagged: boolean }) => void;
   /** Bumped by the shell when somebody pressed the key for printing, or chose Print in the menu. */
   askedToPrint?: number;
   /**
@@ -267,40 +274,16 @@ export function MessageReader({
     };
   }, [messageId]);
 
-  // The key for answering, arriving from the shell. Held in a ref and read by an effect, because
-  // `answer` is declared past the early returns below, and a hook cannot be: every hook this
-  // component has must run on every render, including the ones that show nothing yet.
-  const answerNow = useRef<(everybody: boolean) => void>(() => {});
-  const asked = useRef(askedToAnswer);
+  // What a key asked, arriving from the shell. What does it is held in a ref and read by an
+  // effect, because each is declared past the early returns below, and a hook cannot be: every
+  // hook this component has must run on every render, including the ones that show nothing yet.
+  const doNow = useRef<Partial<Record<Asked["what"], () => void>>>({});
+  const answered = useRef(asked);
   useEffect(() => {
-    if (askedToAnswer === asked.current) return;
-    asked.current = askedToAnswer;
-    answerNow.current(false);
-  }, [askedToAnswer]);
-  const askedAll = useRef(askedToAnswerAll);
-  useEffect(() => {
-    if (askedToAnswerAll === askedAll.current) return;
-    askedAll.current = askedToAnswerAll;
-    answerNow.current(true);
-  }, [askedToAnswerAll]);
-
-  // The key for passing a message on, arriving the same way and for the same reason.
-  const forwardNow = useRef<() => void>(() => {});
-  const askedOn = useRef(askedToForward);
-  useEffect(() => {
-    if (askedToForward === askedOn.current) return;
-    askedOn.current = askedToForward;
-    forwardNow.current();
-  }, [askedToForward]);
-
-  // The key for throwing it away, arriving the same way and for the same reason.
-  const throwAwayNow = useRef<() => void>(() => {});
-  const askedAway = useRef(askedToThrowAway);
-  useEffect(() => {
-    if (askedToThrowAway === askedAway.current) return;
-    askedAway.current = askedToThrowAway;
-    throwAwayNow.current();
-  }, [askedToThrowAway]);
+    if (asked === answered.current) return;
+    answered.current = asked;
+    if (asked !== null) doNow.current[asked.what]?.();
+  }, [asked]);
 
   // The key for printing, and Print in the menu bar, arriving the same way and for the same reason.
   const printNow = useRef<() => void>(() => {});
@@ -331,12 +314,10 @@ export function MessageReader({
     [language],
   );
 
-  // Nothing to answer or pass on until the message is on screen, and then it is that message. A
-  // key pressed while the next one is still on its way is not about the one before it, whose
-  // answer the ref would otherwise still be holding.
-  answerNow.current = () => {};
-  forwardNow.current = () => {};
-  throwAwayNow.current = () => {};
+  // Nothing to do to a message until it is on screen, and then it is that message. A key pressed
+  // while the next one is still on its way is not about the one before it, which the refs would
+  // otherwise still be holding.
+  doNow.current = {};
   printNow.current = () => {};
 
   // Told apart, because they mean the opposite. "Nothing selected" in front of somebody who has
@@ -423,6 +404,15 @@ export function MessageReader({
   )?.folderRole;
   /** In its account's trash, where throwing away is for good. */
   const inTrash = roleHere === "trash";
+  /** Flagged in the folder it is read in, which is where a flag is put on it or taken off. */
+  const isFlagged =
+    flagged ?? (folderId !== null && message.flaggedIn.includes(folderId));
+
+  function toggleFlag() {
+    if (folderId === null || filing) return;
+    const { messageId } = message;
+    onFlag?.({ messageId, folderId, flagged: !isFlagged });
+  }
 
   function file(destination: FolderIdDto) {
     if (folderId === null || filing) return;
@@ -529,8 +519,6 @@ export function MessageReader({
       .finally(() => setAnswering(false));
   }
 
-  answerNow.current = answer;
-
   /**
    * Opens this message to be passed on: as its text with the files it carries, or `whole`, as one
    * file that is an exact copy of it, with everything it carries and every bit of how it looks.
@@ -573,8 +561,13 @@ export function MessageReader({
       });
   }
 
-  forwardNow.current = () => forward(false);
-  throwAwayNow.current = () => act("deleted");
+  doNow.current = {
+    answer: () => answer(false),
+    answerAll: () => answer(true),
+    forward: () => forward(false),
+    throwAway: () => act("deleted"),
+    flag: toggleFlag,
+  };
 
   /**
    * Opens the system's dialog for printing this message: the body the frame draws, under the lines
@@ -816,6 +809,30 @@ export function MessageReader({
                   </TooltipTrigger>
                   <TooltipContent>
                     {inTrash ? t("reading.deleteForGood") : t("reading.delete")}
+                  </TooltipContent>
+                </Tooltip>
+
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={
+                        isFlagged ? t("reading.unflag") : t("reading.flag")
+                      }
+                      disabled={filing}
+                      onClick={toggleFlag}
+                    >
+                      {/* Filled and red while it is flagged, as the flag on its row is. */}
+                      <Flag
+                        className={
+                          isFlagged ? "fill-current text-flag" : undefined
+                        }
+                      />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {isFlagged ? t("reading.unflag") : t("reading.flag")}
                   </TooltipContent>
                 </Tooltip>
                 <ForGood

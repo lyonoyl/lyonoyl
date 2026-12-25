@@ -31,6 +31,7 @@ export function Keys({ onClose, t }: { onClose: () => void; t: Translator }) {
     { keys: [chordName(named, "P")], what: "keys.print" },
     { keys: ["/"], what: "keys.search" },
     { keys: ["u"], what: "keys.markRead" },
+    { keys: [chordName(named, "L", true)], what: "keys.flag" },
     { keys: ["↑ ↓"], what: "keys.move" },
     {
       keys: [`${heldName(named.shift, "↑")} ${heldName(named.shift, "↓")}`],
