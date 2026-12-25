@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 
 use super::*;
-use crate::infrastructure::html::{only_says_base64, read_part, said_in};
+use crate::infrastructure::html::{only_says_base64, said_in, Body};
 use mail_parser::decoders::charsets::charset_decoder;
 use mail_parser::{html_to_text, MessagePart, PartKind};
 
@@ -167,7 +167,7 @@ fn preview_of(header: &[u8], body: &[u8]) -> Option<String> {
     message.extend_from_slice(&body[..body.len().min(PREVIEW_BYTES)]);
 
     let parsed = MessageParser::default().parse(&message)?;
-    let written = words_of(&read_part(&parsed)?)?;
+    let written = words_of(&Body::of(&parsed).first_read()?)?;
     let text = decoded_if_still_encoded(&written);
 
     // And what was under an encoding nobody declared may itself be markup, which the parser would

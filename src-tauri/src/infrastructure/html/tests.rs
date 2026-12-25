@@ -896,7 +896,7 @@ fn a_file_sent_with_no_words_beside_it_comes_in_an_empty_message() {
     for (kind, blank, is_shown_as) in [
         ("plain", "", BodyKind::PlainText),
         ("plain", "\r\n \r\n", BodyKind::PlainText),
-        ("html", "", BodyKind::Html),
+        ("html", "", BodyKind::PlainText),
     ] {
         let raw = format!(
             "From: zeta@example.com\r\nContent-Type: multipart/mixed; boundary=m\r\n\r\n\
@@ -1544,7 +1544,7 @@ fn a_name_on_the_markup_of_a_message_makes_no_file_of_it() {
 }
 
 #[test]
-fn a_message_is_read_as_text_from_the_first_of_it_that_says_anything() {
+fn a_message_is_read_as_text_from_all_of_it_that_says_anything() {
     let blank = "Content-Type: text/plain\n\n\n\n";
     let page = "Content-Type: text/html\n\n<p>The page.</p>";
     let photograph = "Content-Type: image/png; name=\"a.png\"\nContent-Disposition: inline; filename=\"a.png\"\n\nPNG";
@@ -1558,13 +1558,22 @@ fn a_message_is_read_as_text_from_the_first_of_it_that_says_anything() {
                 page,
                 "Content-Type: text/plain\n\nTo leave the list, write to it.",
             ],
-            "The page.",
+            "The page.\n\nTo leave the list, write to it.",
         ),
-        // A telephone puts two empty lines above a photograph.
+        // A telephone puts two empty lines above a photograph, and goes on under it.
         (
             "mixed",
             vec![blank, photograph, "Content-Type: text/plain\n\nThe words."],
             "The words.",
+        ),
+        (
+            "mixed",
+            vec![
+                "Content-Type: text/plain\n\nBefore it.\n\n\n",
+                photograph,
+                "Content-Type: text/plain\n\n\n\n  After it.",
+            ],
+            "Before it.\n\n  After it.",
         ),
         // A sender of pages leaves the text beside one empty.
         ("alternative", vec![blank, page], "The page."),
@@ -1581,15 +1590,16 @@ fn a_message_is_read_as_text_from_the_first_of_it_that_says_anything() {
             Some(says),
             "quoted: {parts}"
         );
+        let words: Vec<&str> = says.split_whitespace().collect();
         assert_eq!(
             super::text_to_index(raw),
-            super::Read::Said(says.to_owned()),
+            super::Read::Said(words.join(" ")),
             "searched: {parts}"
         );
-        assert!(
-            body_of(raw, Viewing::plainly()).html.contains(says),
-            "shown: {parts}"
-        );
+        let shown = body_of(raw, Viewing::plainly()).html;
+        for line in says.lines() {
+            assert!(shown.contains(line), "shown: {parts}");
+        }
     }
 }
 
@@ -1663,6 +1673,7 @@ fn a_message_larger_than_this_build_reads_is_refused_rather_than_parsed() {
     raw.resize(LARGEST_MESSAGE + 1, b'.');
 
     assert_eq!(body_of(&raw, Viewing::plainly()).kind, BodyKind::Nothing);
+    assert_eq!(text_of(&raw), None, "its markup was read for a quotation");
 }
 
 #[test]
@@ -2458,6 +2469,28 @@ mod passing_a_message_on {
             "and the photograph itself"
         );
         assert_eq!(passed.files[1].1.len(), 331);
+    }
+
+    #[test]
+    fn the_words_on_both_sides_of_a_photograph_go_and_the_photograph_is_a_file() {
+        let passed = passed(&named("words-around-a-photograph.eml"));
+
+        assert!(passed.original.is_none(), "text goes as text");
+        assert!(
+            passed
+                .text
+                .contains("kitchen window:\n\nCome and see it before the weekend"),
+            "{:?}",
+            passed.text
+        );
+        assert_eq!(names(&passed), vec!["IMG_0001.png"]);
+    }
+
+    #[test]
+    fn every_file_goes_whatever_name_a_body_could_draw_it_by() {
+        let passed = passed(&named("files-named-as-pictures-are.eml"));
+
+        assert_eq!(names(&passed), vec!["report.pdf", "hill.png"]);
     }
 
     #[test]
@@ -3521,7 +3554,8 @@ fn a_message_that_takes_too_long_to_write_out_is_shown_as_its_words() {
     );
     assert_eq!(bound_passed(&costly, ReadAs::Body), None);
 
-    let shown = body_of(&html_message(&[&costly]), Viewing::plainly());
+    let shown =
+        guards::given_a_moment(|| rendered_from(&html_message(&[&costly]), Viewing::plainly()));
 
     assert_eq!(shown.kind, crate::ports::body::BodyKind::PlainText);
     assert!(shown.html.contains("First words"));

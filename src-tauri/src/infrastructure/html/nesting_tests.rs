@@ -409,13 +409,19 @@ fn a_message_the_parser_takes_too_long_over_is_given_up() {
     // One tag, one element, and nothing for the other bounds to see: each attribute is compared
     // with every one before it.
     let crowded: String = (0..300_000).map(|n| format!("a{n} ")).collect();
-    let began = Instant::now();
+    let page = format!("<p {crowded}>x");
+    let asked = Instant::now();
+    let began = asked
+        .checked_sub(LONGEST_READING)
+        .expect("this machine has been on for longer than a message may be read");
 
-    assert_eq!(
-        bound_passed(&format!("<p {crowded}>x"), ReadAs::Body),
-        Some(Bound::Time)
-    );
-    // The whole of it is minutes in a build made to be debugged. How far past its time it is
-    // stopped is one piece.
-    assert!(began.elapsed() < LONGEST_READING * 4);
+    // The time is the message's, whichever of its pages it is in, and is asked after every piece:
+    // the whole of this is minutes in a build made to be debugged.
+    for pages in [vec![page.as_str()], vec!["<p>Short.</p>", &page]] {
+        assert_eq!(
+            bound_passed_since(began, pages, ReadAs::Body),
+            Some(Bound::Time)
+        );
+    }
+    assert!(asked.elapsed() < LONGEST_READING);
 }

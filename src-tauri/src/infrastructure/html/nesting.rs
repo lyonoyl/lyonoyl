@@ -119,25 +119,54 @@ pub(super) enum Bound {
 
 /// The first bound the tree this markup makes is past, if it is past any.
 pub(super) fn bound_passed(html: &str, read_as: ReadAs) -> Option<Bound> {
-    let began = Instant::now();
-    let mut parser = reading(read_as);
-    let mut rest = html;
+    bound_passed_by_all([html], read_as)
+}
 
-    while !rest.is_empty() {
-        let (piece, after) = rest.split_at(next_piece(rest));
-        rest = after;
+/// The same of several pages read one after another: how many elements they make, how much those
+/// carry and how long they take to read are bounded together, as if they were one.
+pub(super) fn bound_passed_by_all<'h>(
+    pages: impl IntoIterator<Item = &'h str>,
+    read_as: ReadAs,
+) -> Option<Bound> {
+    bound_passed_since(Instant::now(), pages, read_as)
+}
 
-        parser.process(StrTendril::from_slice(piece));
-        let passed = parser.tokenizer.sink.sink.bound_passed(began);
+/// The same for a reading that began then.
+fn bound_passed_since<'h>(
+    began: Instant,
+    pages: impl IntoIterator<Item = &'h str>,
+    read_as: ReadAs,
+) -> Option<Bound> {
+    let (mut made, mut carried) = (0, 0);
+
+    for page in pages {
+        let mut parser = reading(read_as);
+        parser.tokenizer.sink.sink.goes_on_from(made, carried);
+        let mut rest = page;
+
+        while !rest.is_empty() {
+            let (piece, after) = rest.split_at(next_piece(rest));
+            rest = after;
+
+            parser.process(StrTendril::from_slice(piece));
+            let passed = parser.tokenizer.sink.sink.bound_passed(began);
+            if passed.is_some() {
+                return passed;
+            }
+        }
+
+        let tree = parser.finish();
+        let passed = tree
+            .bound_passed(began)
+            .or_else(|| (tree.depth() > DEEPEST_NESTING).then_some(Bound::Depth))
+            .or_else(|| (tree.steps() > look::MOST_STEPS).then_some(Bound::Look));
         if passed.is_some() {
             return passed;
         }
+        (made, carried) = (tree.made.get(), tree.carried.get());
     }
 
-    let tree = parser.finish();
-    tree.bound_passed(began)
-        .or_else(|| (tree.depth() > DEEPEST_NESTING).then_some(Bound::Depth))
-        .or_else(|| (tree.steps() > look::MOST_STEPS).then_some(Bound::Look))
+    None
 }
 
 /// What a cleaned message of this costs to lay out and draw, in the steps `look` counts.
@@ -266,6 +295,13 @@ impl Default for Tree {
 }
 
 impl Tree {
+    /// Has what the pages before this one came to counted in.
+    fn goes_on_from(&self, made: usize, carried: usize) {
+        self.made.set(made);
+        self.carried.set(carried);
+        self.look_at.set(made + DEEPEST_NESTING);
+    }
+
     /// The bound this tree is past, `began` being when the parser started on it.
     ///
     /// Asked after every tag, so it costs the depth, which takes a walk over every element, only

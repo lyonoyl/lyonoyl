@@ -11,9 +11,15 @@ use super::LARGEST_MESSAGE;
 
 /// How long this build is given for what the one a person runs is given a second for. A build made to
 /// be debugged takes several times as long over the same message, and would give up on messages the
-/// other draws.
-pub(super) const A_SECOND: std::time::Duration =
-    std::time::Duration::from_secs(if cfg!(debug_assertions) { 4 } else { 1 });
+/// other draws. The tests are such a build, run as many at once as the machine has processors, on a
+/// machine that can be busy with something else.
+pub(super) const A_SECOND: std::time::Duration = std::time::Duration::from_secs(if cfg!(test) {
+    30
+} else if cfg!(debug_assertions) {
+    4
+} else {
+    1
+});
 
 /// How long the whole of it may take.
 const AT_MOST: std::time::Duration = A_SECOND.saturating_mul(5);
@@ -238,10 +244,31 @@ pub(super) struct Writing {
     until: std::time::Instant,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How long a document written out on this thread is given.
+    static GIVEN: std::cell::Cell<std::time::Duration> = const { std::cell::Cell::new(WRITING) };
+}
+
+/// Does `work` with every document it writes out on this thread given a moment and no more: what
+/// comes of one that runs out of time, seen without waiting for it to.
+#[cfg(test)]
+pub(super) fn given_a_moment<T>(work: impl FnOnce() -> T) -> T {
+    let before = GIVEN.replace(std::time::Duration::from_millis(50));
+    let done = work();
+    GIVEN.set(before);
+    done
+}
+
 impl Writing {
     pub(super) fn begins() -> Self {
+        #[cfg(not(test))]
+        let given = WRITING;
+        #[cfg(test)]
+        let given = GIVEN.get();
+
         Self {
-            until: std::time::Instant::now() + WRITING,
+            until: std::time::Instant::now() + given,
         }
     }
 
@@ -284,7 +311,7 @@ impl io::Write for InTime {
 #[cfg(test)]
 mod how_many_bodies_at_once {
     use super::super::*;
-    use super::{Asking, Places, Rendering, FOR_A_PLACE};
+    use super::{given_a_moment, Asking, Places, Rendering, FOR_A_PLACE};
 
     // Places of each test's own. Not one set shared between them, and not the set the process
     // renders in: a test that makes the machine look busy must not make it look busy to the tests
@@ -367,9 +394,7 @@ mod how_many_bodies_at_once {
     fn a_document_that_takes_too_long_to_write_is_given_up() {
         use std::io::Write;
 
-        let began = std::time::Instant::now();
         let writing = super::Writing::begins();
-
         let whole = writing.piece(|into| {
             into.write_all(b"<p>")?;
             into.write_all("\u{3b6}</p>".as_bytes())
@@ -377,14 +402,14 @@ mod how_many_bodies_at_once {
         assert_eq!(whole.as_deref(), Some("<p>\u{3b6}</p>"));
 
         // One that would never end by itself.
-        let endless = writing.piece(|into| loop {
+        let running_out = given_a_moment(super::Writing::begins);
+        let endless = running_out.piece(|into| loop {
             into.write_all(b"&amp;")?;
         });
         assert_eq!(endless, None);
-        assert!(began.elapsed() >= super::WRITING);
 
         // The time is the document's and not each piece's.
-        assert_eq!(writing.piece(|into| into.write_all(b"<p>")), None);
+        assert_eq!(running_out.piece(|into| into.write_all(b"<p>")), None);
     }
 
     #[test]

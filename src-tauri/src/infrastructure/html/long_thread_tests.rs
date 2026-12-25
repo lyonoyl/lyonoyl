@@ -1,6 +1,8 @@
 //! A reply in a long thread, what a message past the depth bound is shown as, and how deep the
 //! whole path can go before it gives way.
 
+use mail_parser::PartKind;
+
 use super::nesting::{DEEPEST_NESTING, MOST_ELEMENTS};
 use super::*;
 
@@ -303,7 +305,7 @@ fn the_files_of_a_message_past_the_bound_are_still_listed() {
 #[test]
 fn a_text_part_that_is_not_the_html_one_said_again_is_not_shown_in_its_place() {
     // A list's footer, sent as a part of its own beside an HTML-only message. It is not the body
-    // said another way, and showing it instead of the body would lose the body.
+    // said another way, and showing it instead of the body would lose the body: it stands under it.
     let footer = "Content-Type: text/plain; charset=utf-8\n\nYou are on the list.";
     let raw = format!(
         "From: Zeta Quorin <zeta@example.com>\nSubject: Re: The quarterly plan\n\
@@ -314,8 +316,9 @@ fn a_text_part_that_is_not_the_html_one_said_again_is_not_shown_in_its_place() {
     let rendered = body_of(raw.as_bytes(), Viewing::plainly());
 
     assert_eq!(rendered.kind, BodyKind::PlainText);
-    assert!(rendered.html.contains("Message 1 of the thread."));
-    assert!(!rendered.html.contains("You are on the list."));
+    let at = |words: &str| rendered.html.find(words);
+    assert!(at("Message 1 of the thread.").is_some());
+    assert!(at("Message 1 of the thread.") < at("You are on the list."));
     assert!(!rendered.html.contains("&lt;div"));
 }
 
@@ -667,13 +670,13 @@ fn one_depth_behind_the_guards() {
             drop(parsed);
 
             let body = drawn(
-                &html,
+                &[Written::Page(html.into())],
                 false,
                 Vec::new(),
                 Default::default(),
                 Pictures::Blocked,
             );
-            let bytes = body.as_ref().map(|body| body.html.len());
+            let bytes = body.as_ref().map(|(body, _)| body.html.len());
             drop(body);
 
             ended_by_the_work.store(

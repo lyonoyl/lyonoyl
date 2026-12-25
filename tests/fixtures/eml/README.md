@@ -8,10 +8,12 @@ Every rendering or parsing bug found on a real message is added here as a regres
 
 | File | What it is |
 | --- | --- |
+| `files-named-as-pictures-are.eml` | A message from Gmail, whose every file carries a `Content-ID`, the name a body draws a picture by, that its page never uses |
 | `long-thread-quoted-in-full.eml` | A reply from Apple Mail quoting thirty-six earlier messages, Apple's and Gmail's quoting in turn, both parts quoted-printable, its HTML nested 123 deep |
 | `newsletter-pictures-behind-conditionals.eml` | A newsletter pointing at five pictures, some of them behind Outlook's conditional comments |
 | `rating-stars-deep-in-tables.eml` | A notification pointing at ten pictures, its rating stars five tables down |
 | `signature-picture-inside-the-message.eml` | A message from Outlook carrying its signature's picture inside itself, beside one it points at elsewhere |
+| `words-around-a-photograph.eml` | A message from a telephone: words, a photograph and more words, each a part of its own |
 
 ## Hostile messages
 

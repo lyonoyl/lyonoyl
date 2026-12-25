@@ -23,23 +23,30 @@ pub(crate) type Maker = fn(usize) -> String;
 
 /// How many times as long `read` takes over `make(units * LONGER)` as over `make(units)`.
 ///
-/// Each text is read three times, the two in turn so that both meet the same machine, and each
-/// counts at its fastest: a first read pays for warming up, and a moment the machine spent elsewhere
-/// only ever makes a read slower.
+/// The shorter text is read `LONGER` times for every time the longer one is, so that where the cost
+/// follows the length the two take as long as each other. A machine busy with something else gives a
+/// test a turn and then makes it wait: timed once, the shorter text fits inside its turn and the
+/// longer one pays for the waits as well, and work that follows the length looks as if it did not.
+///
+/// The two are timed in turn, three times each, and each counts at its fastest: a first read pays
+/// for warming up, and a moment the machine spent elsewhere only ever makes a read slower.
 pub(crate) fn growth<T>(make: impl Fn(usize) -> T, read: impl Fn(&T), units: usize) -> f64 {
     let short = make(units);
     let long = make(units * LONGER);
     let (mut short_took, mut long_took) = (Duration::MAX, Duration::MAX);
     for _ in 0..3 {
-        short_took = short_took.min(timed(&read, &short));
-        long_took = long_took.min(timed(&read, &long));
+        short_took = short_took.min(timed(&read, &short, LONGER));
+        long_took = long_took.min(timed(&read, &long, 1));
     }
-    long_took.as_secs_f64() / short_took.as_secs_f64().max(f64::MIN_POSITIVE)
+    long_took.as_secs_f64() * LONGER as f64 / short_took.as_secs_f64().max(f64::MIN_POSITIVE)
 }
 
-fn timed<T>(read: &impl Fn(&T), text: &T) -> Duration {
+/// How long reading a text this many times over takes.
+fn timed<T>(read: &impl Fn(&T), text: &T, times: usize) -> Duration {
     let began = Instant::now();
-    read(black_box(text));
+    for _ in 0..times {
+        read(black_box(text));
+    }
     began.elapsed()
 }
 

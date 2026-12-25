@@ -430,6 +430,7 @@ fn addressed(raw: &[u8]) -> Option<Addressed> {
 mod tests {
     use super::*;
     use crate::infrastructure::fake_provider::SeededIndex;
+    use crate::testing::cost::{growth, Maker, AS_THE_LENGTH};
     use lyonoyl_domain::message::FolderId;
 
     fn store(name: &str) -> (SeededIndex, SqliteMessageBodies) {
@@ -642,51 +643,56 @@ said";
     fn a_message_is_read_in_time_whatever_its_parts_and_parameters_are() {
         // Nothing here limits the time a reading takes: it runs on whoever asked, over every message
         // of an account. So what it costs has to grow with the message, and not with its square.
-        use std::time::{Duration, Instant};
-
-        fn a_megabyte(of: impl Fn(usize) -> String) -> String {
+        fn over_and_over(bytes: usize, of: impl Fn(usize) -> String) -> String {
             let mut made = String::new();
             for n in 0.. {
-                if made.len() >= 1_000_000 {
+                if made.len() >= bytes {
                     break;
                 }
                 made.push_str(&of(n));
             }
             made
         }
-        let of_parameters = |one: fn(usize) -> String| {
-            format!("Content-Type: text/plain; {}\r\n\r\nsaid", a_megabyte(one))
-        };
+        fn of_parameters(bytes: usize, one: fn(usize) -> String) -> String {
+            format!(
+                "Content-Type: text/plain; {}\r\n\r\nsaid",
+                over_and_over(bytes, one)
+            )
+        }
 
-        for (made_of, message) in [
-            (
-                "parts inside parts",
+        let messages: [(&str, Maker); 4] = [
+            ("parts inside parts", |bytes| {
                 format!(
                     "Content-Type: multipart/mixed; boundary=b\r\n\r\n{}--b--\r\n",
-                    a_megabyte(|n| format!(
+                    over_and_over(bytes, |n| format!(
                         "--b\r\nContent-Type: multipart/x; boundary=c{n}\r\n\r\n"
                     ))
-                ),
-            ),
-            (
-                "pieces of one parameter",
-                of_parameters(|n| format!("a*{}=b;", n + 1)),
-            ),
-            (
-                "pieces of many parameters",
-                of_parameters(|n| format!("a{n}*1=b;")),
-            ),
-            (
-                "parameters in a language",
-                of_parameters(|n| format!("a{n}*=u'l'b;")),
-            ),
-        ] {
-            let started = Instant::now();
-            let read = addressed(message.as_bytes());
-            let took = started.elapsed();
+                )
+            }),
+            ("pieces of one parameter", |bytes| {
+                of_parameters(bytes, |n| format!("a*{}=b;", n + 1))
+            }),
+            ("pieces of many parameters", |bytes| {
+                of_parameters(bytes, |n| format!("a{n}*1=b;"))
+            }),
+            ("parameters in a language", |bytes| {
+                of_parameters(bytes, |n| format!("a{n}*=u'l'b;"))
+            }),
+        ];
+        for (made_of, make) in messages {
+            let grew = growth(
+                make,
+                |message| {
+                    let read = addressed(message.as_bytes());
+                    assert!(read.is_some(), "{made_of}: not read as a message");
+                },
+                1 << 16,
+            );
 
-            assert!(read.is_some(), "{made_of}: not read as a message");
-            assert!(took < Duration::from_secs(5), "{made_of}: {took:?}");
+            assert!(
+                grew < AS_THE_LENGTH,
+                "{made_of}: sixteen times the message took {grew:.0} times as long"
+            );
         }
     }
 

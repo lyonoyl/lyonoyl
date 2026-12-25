@@ -1,0 +1,45 @@
+Return-Path: <kappa.vandel@example.net>
+MIME-Version: 1.0
+Date: Wed, 3 Jun 2026 10:02:41 +0200
+Message-ID: <CAF9zq2Wm5tRkXb7LdYh3NnQp0VsJ8gUe4oTaCiB6KyMwPxZrDA@mail.example.net>
+Subject: The report and the picture
+From: Kappa Vandel <kappa.vandel@example.net>
+To: Zeta Quorin <zeta.quorin@example.com>
+Content-Type: multipart/mixed; boundary="0000000000007b3e1a0634c5d2f8"
+
+--0000000000007b3e1a0634c5d2f8
+Content-Type: multipart/alternative; boundary="0000000000007b3e180634c5d2f6"
+
+--0000000000007b3e180634c5d2f6
+Content-Type: text/plain; charset="UTF-8"
+
+Both are attached.
+
+--0000000000007b3e180634c5d2f6
+Content-Type: text/html; charset="UTF-8"
+
+<div dir="ltr">Both are attached.<br></div>
+
+--0000000000007b3e180634c5d2f6--
+--0000000000007b3e1a0634c5d2f8
+Content-Type: application/pdf; name="report.pdf"
+Content-Disposition: attachment; filename="report.pdf"
+Content-Transfer-Encoding: base64
+Content-ID: <f_mbg4t1kz0>
+X-Attachment-Id: f_mbg4t1kz0
+
+JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZz4+ZW5kb2JqCnRyYWlsZXI8PC9Sb290IDEg
+MCBSPj4KJSVFT0YK
+--0000000000007b3e1a0634c5d2f8
+Content-Type: image/png; name="hill.png"
+Content-Disposition: attachment; filename="hill.png"
+Content-Transfer-Encoding: base64
+Content-ID: <f_mbg4t1l71>
+X-Attachment-Id: f_mbg4t1l71
+
+iVBORw0KGgoAAAANSUhEUgAAAKAAAABkCAMAAAA2aMu9AAAACVBMVEWw0Ohgjlj2zlxzI3moAAAA
+uUlEQVR42u3XQQ7CQAwEQc/8/9GIAwcOSGhjm1Ho/kBKSuL1VhERERHRvfKrcF4o0c4W2tlCO1to
+hwvTgXa4ECBAgAD/HchRd/9tJn8fzN+o8+8k+bc6IiIiIppMH0q2RSj1ddm6Xxh1VLZuy6jLZetG
+jeorW/cEdiOlfmCfUf1V37vWSNX0PWqqavlnpC3ggVGz1bXho/HqfEJqpTqa49pr81kAAQIECBAg
+QIAAAQIECBAgQIAA33sAGs8a2gHmqsEAAAAASUVORK5CYII=
+--0000000000007b3e1a0634c5d2f8--

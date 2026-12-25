@@ -6,13 +6,14 @@
 //! a parser and nothing else.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 
 use mail_parser::{DecodeProblems, Encoding, Message, MessageParser, MessagePart, PartKind};
 
 use lyonoyl_domain::attachment::opens::opens_as;
 
 use super::guards::{behind_the_guards, Asking, Guarded};
-use super::words::is_the_message_itself;
+use super::pieces::{is_a_picture, is_the_message_itself, Body, Piece};
 use super::{picture_served_as, serving, LARGEST_PICTURE};
 use crate::ports::body::{Attached, InlinePart};
 use crate::ports::message_parts::{FileTakenOut, NotReadNow, PassedOn};
@@ -110,29 +111,18 @@ pub(super) fn passed_as(read: Guarded<PassedOn>) -> Option<PassedOn> {
 /// What a message parsed whole carries when it is passed on: its text, its files in the order it
 /// carries them, and the message cut down to what draws it, where it has markup to draw.
 ///
-/// The files are the ones the reader lists beside the message, and the pictures inside it that
-/// its markup does not draw where it goes: passed on as text, the message draws nothing, and a
-/// picture somebody saw in it would otherwise be lost on the way. Every one of them can be taken
-/// off before it goes.
+/// The files are all it carries but the pictures its markup draws where it goes: passed on as text,
+/// the message draws nothing, and a picture somebody saw in it would otherwise be lost on the way.
+/// Every one of them can be taken off before it goes.
 fn to_pass_on(parsed: &Message<'_>) -> PassedOn {
-    // Its lines as it wrote them, ending as a text box ends them: a line that ends in a return as
-    // well is one a window rewrites the moment it is shown.
     let text = super::words::written_text(parsed)
-        .map(|text| text.lines().collect::<Vec<_>>().join("\n"))
+        .map(|text| super::typed::in_a_text_box(&text))
         .unwrap_or_default();
     let original = super::original::cut_down(parsed, &text);
     let drawn = original
         .as_ref()
         .map(|(_, inside)| inside.clone())
         .unwrap_or_default();
-
-    let mut carried = files_inside(parsed);
-    carried.extend(
-        pictures_as_files(parsed)
-            .into_iter()
-            .filter(|one| !drawn.contains(&one.at)),
-    );
-    carried.sort_by_key(|one| one.at);
 
     PassedOn {
         // Into the field only when nothing draws it: passed on in its own form, its text goes with
@@ -141,8 +131,9 @@ fn to_pass_on(parsed: &Message<'_>) -> PassedOn {
             Some(_) => String::new(),
             None => text,
         },
-        files: carried
+        files: files_inside(parsed)
             .into_iter()
+            .filter(|one| !drawn.contains(&one.at))
             .filter_map(|one| {
                 let part = part_at(parsed, one.at)?;
                 Some((one.name, bytes_of(&part)?.into_owned()))
@@ -181,16 +172,19 @@ fn part_at<'m>(parsed: &'m Message<'_>, at: u32) -> Option<MessagePart<'m>> {
         .filter(|part| part.message().container().is_none())
 }
 
-/// The files a message carries that its body does not refer to.
+/// The files a message carries, in the order it carries them.
 ///
 /// Listed, never held. What comes back is a position, a name, a size and whether it opens — the
 /// bytes stay in the message until somebody asks to save or open one, because a message with four
 /// photographs in it is four photographs nobody has asked for yet.
 ///
-/// A part is a file here when it has a filename of its own, or says it is an attachment. A part
-/// the body points at is a picture and belongs to the body; a part with neither a name nor a
-/// disposition is the message's own text in one of its forms, and inside a
-/// `multipart/alternative` it is that under any name.
+/// A part is a file here when it has a filename of its own, says that it is an attachment, or can be
+/// pointed at by the body, whatever the body does with it. A picture the body draws where it points
+/// at it is taken out of the list by whoever draws it: only drawing tells which those are, since a
+/// `Content-ID` is on every attachment of some senders and on no picture of others. A picture, a
+/// sound or a film is a file without any of the three, because nothing else would say that it is
+/// there. Any other part with neither a name nor a disposition is the message's own text in one of
+/// its forms, and inside a `multipart/alternative` it is that under any name.
 ///
 /// A message carried inside it is one, whatever it says about itself. A file written in text — a
 /// table, a note, an invitation — is one too. The parser reads every text part as text, whatever
@@ -215,25 +209,22 @@ pub(crate) fn files_inside(parsed: &Message<'_>) -> Vec<Attached> {
             continue;
         }
 
-        match part.kind() {
-            PartKind::Binary | PartKind::InlineBinary => {}
-            PartKind::Text | PartKind::Html
-                if part.is_attachment() && !is_the_message_itself(&part) => {}
-            _ => continue,
-        }
-
-        // A part the body refers to is a picture in it, not a file beside it. Shown twice, it
-        // would be a photograph a person saves and then finds already in the message.
-        if part.content_id().is_some() {
-            continue;
-        }
-
         let named = part.attachment_name();
         let says_so = part
             .content_disposition()
             .is_some_and(|disposition| disposition.ctype().eq_ignore_ascii_case("attachment"));
-
-        if named.is_none() && !says_so {
+        let is_a_file = match part.kind() {
+            PartKind::Binary | PartKind::InlineBinary => {
+                named.is_some() || says_so || part.content_id().is_some() || is_media(&part)
+            }
+            PartKind::Text | PartKind::Html => {
+                (named.is_some() || says_so)
+                    && part.is_attachment()
+                    && !is_the_message_itself(&part)
+            }
+            _ => false,
+        };
+        if !is_a_file {
             continue;
         }
 
@@ -288,41 +279,6 @@ fn message_named(given: Option<&str>, subject: Option<&str>) -> String {
     }
 }
 
-/// The pictures a message carries inside it, listed as files to save.
-///
-/// The complement of `files_inside`, which passes over every part with a `Content-ID` because the
-/// body draws it in place. When the body is shown as text instead of drawn, nothing draws them any
-/// more, so a picture that travelled inside the message becomes a file beside it — listed and
-/// savable rather than lost. Only for that fallback; the drawn path shows them in place and lists
-/// nothing here.
-///
-/// Every binary part with a `Content-ID` is listed, whatever its kind or size: `files_inside`
-/// skipped it for being a picture, and one this build would not have drawn even were it drawing is
-/// still a file its reader may want.
-pub(crate) fn pictures_as_files(parsed: &Message<'_>) -> Vec<Attached> {
-    let mut found = Vec::new();
-
-    for part in parsed.root().parts() {
-        if !is_bytes(&part) || part.content_id().is_none() {
-            continue;
-        }
-        let Some(bytes) = as_it_was_sent(&part) else {
-            continue;
-        };
-
-        let name =
-            lyonoyl_domain::attachment::safe_name(part.attachment_name().unwrap_or_default());
-        found.push(Attached {
-            at: part.id(),
-            opens: opens_as(&name, &bytes).is_some(),
-            name,
-            bytes: bytes.len() as u64,
-        });
-    }
-
-    found
-}
-
 /// The pictures a message carries inside it that this build will not put on screen, by the name
 /// the body refers to them by.
 ///
@@ -335,33 +291,22 @@ pub(crate) fn pictures_as_files(parsed: &Message<'_>) -> Vec<Attached> {
 /// drawings was reported as pointing at ten pictures that are not where it says they are, and
 /// offered a button to fetch them again -- which could never do anything, because there was
 /// nothing anywhere to fetch.
-pub(crate) fn pictures_declined(
-    parsed: &Message<'_>,
-    taken: &[(String, InlinePart)],
-) -> std::collections::HashSet<String> {
-    let held: std::collections::HashSet<&str> =
-        taken.iter().map(|(name, _)| name.as_str()).collect();
-    let mut declined = std::collections::HashSet::new();
+pub(crate) fn pictures_declined(parsed: &Message<'_>, taken: &[Carried]) -> HashSet<String> {
+    let held: HashSet<&str> = taken
+        .iter()
+        .filter_map(|picture| picture.pointed_at.as_deref())
+        .collect();
 
-    for part in parsed.root().parts() {
-        if !is_bytes(&part) {
-            continue;
-        }
-
-        let Some(identifier) = part.content_id() else {
-            continue;
-        };
-        let identifier = identifier.trim_matches(|c| c == '<' || c == '>').to_owned();
-
-        // Whatever the reason `pictures_inside` passed it over -- a kind this build will not
-        // render, one too large to hold -- the answer to a reader is the same and this cannot
-        // drift from it: what it did not take is what is declined.
-        if !held.contains(identifier.as_str()) {
-            declined.insert(identifier);
-        }
-    }
-
-    declined
+    // Whatever the reason `pictures_inside` passed it over -- a kind this build will not render, one
+    // too large to hold -- the answer to a reader is the same and this cannot drift from it: what it
+    // did not take is what is declined.
+    parsed
+        .root()
+        .parts()
+        .filter(is_bytes)
+        .filter_map(|part| pointed_at(&part))
+        .filter(|named| !held.contains(named.as_str()))
+        .collect()
 }
 
 /// Whether a part is neither text nor made of other parts.
@@ -369,43 +314,81 @@ fn is_bytes(part: &MessagePart<'_>) -> bool {
     matches!(part.kind(), PartKind::Binary | PartKind::InlineBinary)
 }
 
-pub(crate) fn pictures_inside(parsed: &Message<'_>) -> Vec<(String, InlinePart)> {
+/// Whether a part is a picture, a sound or a film by the type it gives itself.
+fn is_media(part: &MessagePart<'_>) -> bool {
+    part.content_type().is_some_and(|kind| {
+        ["image", "audio", "video"]
+            .iter()
+            .any(|media| kind.ctype().eq_ignore_ascii_case(media))
+    })
+}
+
+/// The name a body points at a part by, after `cid:`.
+fn pointed_at(part: &MessagePart<'_>) -> Option<String> {
+    part.content_id()
+        .map(|named| named.trim_matches(|c| c == '<' || c == '>').to_owned())
+}
+
+/// A picture a message carries that this build can put on screen.
+pub(crate) struct Carried {
+    /// Where in the message it sits.
+    pub(super) at: u32,
+    /// The name a page points at it by, where it has one.
+    pub(super) pointed_at: Option<String>,
+    /// What it is called as a file, which is what is said in its place where it is not seen.
+    pub(super) called: String,
+    /// What is served of it.
+    pub(super) part: InlinePart,
+}
+
+/// The pictures of a message that its body can draw: those a page can point at, and those that stand
+/// in the body by themselves.
+pub(crate) fn pictures_inside(parsed: &Message<'_>, body: &Body<'_>) -> Vec<Carried> {
+    let standing: HashSet<u32> = body
+        .shown
+        .iter()
+        .filter_map(|piece| match piece {
+            Piece::Picture(part) => Some(part.id()),
+            Piece::Page(_) | Piece::Text(_) => None,
+        })
+        .collect();
     let mut found = Vec::new();
 
     for part in parsed.root().parts() {
-        if !is_bytes(&part) || part.decoded_len() > LARGEST_PICTURE {
+        let can_be_drawn = is_a_picture(&part)
+            && (part.content_id().is_some() || standing.contains(&part.id()))
+            && part.decoded_len() <= LARGEST_PICTURE;
+        if !can_be_drawn {
             continue;
         }
 
-        let Some(identifier) = part.content_id() else {
-            continue;
-        };
         let Some(content_type) = part
             .content_type()
-            .filter(|kind| kind.ctype().eq_ignore_ascii_case("image"))
             .and_then(|kind| kind.subtype())
             .and_then(picture_served_as)
             .map(str::to_owned)
         else {
             continue;
         };
-
         let Some(bytes) = as_it_was_sent(&part) else {
             continue;
         };
         let Some(name) = serving::random_name() else {
             continue;
         };
-        let identifier = identifier.trim_matches(|c| c == '<' || c == '>').to_owned();
 
-        found.push((
-            identifier,
-            InlinePart {
+        found.push(Carried {
+            at: part.id(),
+            pointed_at: pointed_at(&part),
+            called: lyonoyl_domain::attachment::safe_name(
+                part.attachment_name().unwrap_or_default(),
+            ),
+            part: InlinePart {
                 name,
                 content_type,
                 bytes: bytes.into_owned(),
             },
-        ));
+        });
     }
 
     found

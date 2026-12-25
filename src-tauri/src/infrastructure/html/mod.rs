@@ -15,8 +15,9 @@
 
 mod columns;
 mod files;
+pub(crate) use files::files_inside;
 pub use files::MimeParts;
-pub(crate) use files::{files_inside, pictures_as_files, pictures_declined, pictures_inside};
+use files::{pictures_declined, pictures_inside, Carried};
 pub(crate) use styling::{filtered_style, plain_value};
 pub(crate) use written_in::picture_written_in;
 
@@ -30,6 +31,7 @@ mod long_words;
 mod look;
 pub(crate) mod nesting;
 pub mod original;
+mod pieces;
 pub mod printing;
 mod styling;
 mod tables;
@@ -40,12 +42,14 @@ mod written_in;
 
 // The module is one subject from outside: what a message turns into, whether that is
 // something to show or something to search by.
-pub(crate) use words::{only_says_base64, read_part, said_in};
+pub(crate) use pieces::Body;
+pub(crate) use words::{only_says_base64, said_in};
 pub use words::{text_of, text_to_index, Read};
 
 use guards::{behind_the_guards, Writing};
 use long_words::{is_a_style, tag_ends, with_places_to_break};
-use nesting::{bound_passed, cut_at_character, Bound, ReadAs};
+use nesting::{bound_passed, bound_passed_by_all, cut_at_character, Bound, ReadAs};
+use pieces::{as_much_as_is_read, Piece, Written};
 
 pub mod serving;
 mod styles_that_draw;
@@ -54,10 +58,10 @@ mod stylesheets;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
-use mail_parser::{MessageParser, PartKind};
+use mail_parser::MessageParser;
 
 use crate::infrastructure::html::serving::LINKS;
 use crate::ports::body::{
@@ -211,55 +215,67 @@ fn rendered_from(raw: &[u8], viewing: Viewing) -> RenderedBody {
         return RenderedBody::nothing();
     };
 
-    // The part as it was written, never as the parser is willing to convert it. `body_html` turns a
-    // text part into HTML and `body_text` turns an HTML part into text — both would put the
-    // escaping, or the HTML parsing, in a library whose job is reading mail rather than distrusting
-    // it. What is HTML is sanitized here; what is text is escaped here.
-    //
-    // HTML first: a message that carries both wrote the HTML for a reader and the text for a client
-    // that cannot show it.
+    // Its parts as they were written, never as the parser is willing to convert them. `html_bodies`
+    // turns a text part into HTML and `text_bodies` turns an HTML part into text — both would put
+    // the escaping, or the HTML parsing, in a library whose job is reading mail rather than
+    // distrusting it. What is HTML is sanitized here; what is text is escaped here.
+    let body = Body::of(&parsed);
+
     // The text alone, when that is what was asked for: a message whose HTML renders as nothing
     // often has a text part that says the same thing.
     if viewing.form == BodyForm::Text {
-        return match words::text_part(&parsed).and_then(|part| words::said_in(&part)) {
-            Some(text) => from_text(&text, Addresses::Linked),
-            None => RenderedBody::nothing(),
+        let texts: Vec<Piece> = body
+            .read
+            .iter()
+            .copied()
+            .filter(|piece| matches!(piece, Piece::Text(_)))
+            .collect();
+        return in_words(&texts, body.blank);
+    }
+
+    // A picture this build does not draw is one of the files beside the message and nothing else.
+    let pictures = pictures_inside(&parsed, &body);
+    let can_be_drawn: HashSet<u32> = pictures.iter().map(|picture| picture.at).collect();
+    let shown: Vec<Piece> = body
+        .shown
+        .iter()
+        .copied()
+        .filter(|piece| match piece {
+            Piece::Picture(part) => can_be_drawn.contains(&part.id()),
+            Piece::Page(_) | Piece::Text(_) => true,
+        })
+        .collect();
+
+    // Listed whatever the body is shown as: most messages with an invoice attached say so in one
+    // line of text, and one whose whole content is a file is a message this application must still
+    // hand over.
+    let files = files_inside(&parsed);
+    if shown.iter().all(|piece| matches!(piece, Piece::Text(_))) {
+        return RenderedBody {
+            attachments: files,
+            ..in_words(&shown, body.blank)
         };
     }
 
-    let Some((part, written)) =
-        words::shown_part(&parsed).and_then(|part| Some((part, words::said_in(&part)?)))
-    else {
-        // Nothing to read, and possibly something to save: a message whose whole content is a file
-        // is a message this application must still hand over.
-        return RenderedBody {
-            attachments: files_inside(&parsed),
-            ..RenderedBody::nothing()
-        };
-    };
-
-    // A message that is only text still carries what came with it. Listed here as well as in the
-    // markup path, because most messages with an invoice attached say so in one line of text.
-    if !matches!(part.kind(), PartKind::Html) {
-        return RenderedBody {
-            attachments: files_inside(&parsed),
-            ..from_text(&written, Addresses::Linked)
-        };
-    }
-
-    let pictures = pictures_inside(&parsed);
     let declined = pictures_declined(&parsed, &pictures);
-    let beside = text_instead::written_beside(&part).and_then(|beside| words::said_in(&beside));
-
-    from_html(
-        &written,
-        beside.as_deref(),
+    from_pieces(
+        &shown,
+        &body.read,
         pictures,
         declined,
         viewing.pictures,
-        files_inside(&parsed),
-        pictures_as_files(&parsed),
+        files,
     )
+}
+
+/// Text shown as text: what these pieces say, a blank message where nothing was written in it, and
+/// nothing to show where there is no text at all.
+fn in_words(texts: &[Piece<'_>], blank: bool) -> RenderedBody {
+    match words::in_words(texts) {
+        Some(text) => from_text(&text, Addresses::Linked),
+        None if blank || !texts.is_empty() => from_text("", Addresses::Linked),
+        None => RenderedBody::nothing(),
+    }
 }
 
 /// The schemes a link may be offered in.
@@ -333,26 +349,22 @@ pub fn picture_served_as(claimed: &str) -> Option<&'static str> {
         .map(|(_, served)| *served)
 }
 
-/// Sanitized HTML, or text in its place when the markup is past what this build draws.
-fn from_html(
-    html: &str,
-    // The text part the sender wrote beside this one, for a client that shows no HTML.
-    beside: Option<&str>,
-    pictures: Vec<(String, InlinePart)>,
+/// A body with a page or a picture in it: its pieces sanitized, one under another, or its words in
+/// their place when they are past what this build draws.
+fn from_pieces(
+    shown: &[Piece<'_>],
+    // The same pieces in words, with the text its sender wrote beside a page in place of it.
+    read: &[Piece<'_>],
+    pictures: Vec<Carried>,
     // Names the message carries a picture under that this build will not render.
-    declined: std::collections::HashSet<String>,
+    declined: HashSet<String>,
     remote: Pictures,
-    attachments: Vec<Attached>,
-    // The pictures carried inside the message, as files to save. Shown in place when the body is
-    // drawn and listed by nobody; when it is shown as text, nothing draws them, so they are listed
-    // here beside whatever else the message carried.
-    carried: Vec<Attached>,
+    // Everything the message carries that is a file, the pictures inside it among them. One the
+    // body draws where a page points at it is not listed too: a photograph somebody saves and then
+    // finds already in the message. Shown as text, the body draws nothing, and all of them are.
+    files: Vec<Attached>,
 ) -> RenderedBody {
-    let truncated = html.len() > LARGEST_BODY;
-    let within = match truncated {
-        true => cut_at_character(html, LARGEST_BODY),
-        false => html,
-    };
+    let (written, truncated) = as_much_as_is_read(shown);
 
     // Measured before anything is drawn from it, by the parser that draws it. `nesting` says what
     // each bound is and what it was measured against. A document past any of them, or one that
@@ -362,58 +374,65 @@ fn from_html(
     // of it is not always the tree it was written from. An element the cleaning drops can be what
     // kept two others apart: a paragraph in a marquee in a paragraph ends the outer one once the
     // marquee is gone, and all that is left open there is made again in every paragraph after it.
-    let body = match bound_passed(within, ReadAs::Body) {
+    //
+    // All of a body is measured together both times, so a message in many parts comes to no more
+    // than a message in one.
+    let pages = written.iter().filter_map(|piece| match piece {
+        Written::Page(html) => Some(&**html),
+        Written::Text(_) | Written::Picture(_) => None,
+    });
+    let body = match bound_passed_by_all(pages, ReadAs::Body) {
         Some(bound) => Err(bound),
-        None => drawn(within, truncated, pictures, declined, remote)
+        None => drawn(&written, truncated, pictures, declined, remote)
             .ok_or(Bound::Time)
-            .and_then(|body| bound_passed(&body.html, ReadAs::Cleaned).map_or(Ok(body), Err)),
+            .and_then(|drawn| bound_passed(&drawn.0.html, ReadAs::Cleaned).map_or(Ok(drawn), Err)),
     };
 
     match body {
-        Ok(body) => RenderedBody {
-            attachments,
+        Ok((body, in_place)) => RenderedBody {
+            attachments: files
+                .into_iter()
+                .filter(|file| !in_place.contains(&file.at))
+                .collect(),
             ..body
         },
-        Err(bound) => {
-            let mut files = attachments;
-            files.extend(carried);
-            RenderedBody {
-                attachments: files,
-                ..in_place_of_markup(within, truncated, beside, bound)
-            }
-        }
+        Err(bound) => RenderedBody {
+            attachments: files,
+            ..in_place_of_markup(read, bound)
+        },
     }
 }
 
 /// What a message whose markup is past a bound is shown as.
 ///
 /// Never the markup itself: a reader shown `<div>` and `&lt;` has been shown the source, and the
-/// source has a view of its own. First the text part the sender wrote beside the HTML, which is
-/// what they wrote for a client that cannot show it; where there is none, the words of the markup,
-/// taken out by a scan that builds no tree. Either way it is escaped text, so nothing the message
-/// wrote is read as markup here. A message with no words in it at all is said to have nothing to
-/// show, which is the sentence that points the reader at its source.
-fn in_place_of_markup(html: &str, cut: bool, beside: Option<&str>, bound: Bound) -> RenderedBody {
-    // A text part with nothing in it is not the message said another way, and showing it would
-    // show nothing where the markup has words.
-    let beside = beside.filter(|text| !text.trim().is_empty());
+/// source has a view of its own. In place of each page is the text its sender wrote beside it, which
+/// is what they wrote for a client that cannot show it; where there is none, the words of the
+/// markup, taken out by a scan that builds no tree. Either way it is escaped text, so nothing the
+/// message wrote is read as markup here. A message with no words in it at all is said to have
+/// nothing to show, which is the sentence that points the reader at its source.
+fn in_place_of_markup(read: &[Piece<'_>], bound: Bound) -> RenderedBody {
+    let (written, mut truncated) = as_much_as_is_read(read);
+    let (mut pages, mut bytes) = (0, 0);
 
-    let shown = match beside {
-        // The part as it was written. Whether the HTML was cut says nothing about this part, which
-        // is whole unless it is past the limit itself.
-        Some(text) => from_text(text, Addresses::Linked),
-        None => {
-            let (words, capped) = text_instead::words_of_markup(html, LARGEST_BODY);
-
-            match words.trim().is_empty() {
-                true => RenderedBody::nothing(),
-                false => {
-                    let shown = from_text(&words, Addresses::Linked);
-                    RenderedBody {
-                        truncated: cut || capped || shown.truncated,
-                        ..shown
-                    }
-                }
+    let words = words::one_under_another(written.into_iter().filter_map(|piece| match piece {
+        Written::Text(text) => Some(text.into_owned()),
+        Written::Page(html) => {
+            let (words, capped) = text_instead::words_of_markup(&html, LARGEST_BODY);
+            truncated |= capped;
+            pages += 1;
+            bytes += html.len();
+            Some(words)
+        }
+        Written::Picture(_) => None,
+    }));
+    let shown = match words.is_empty() {
+        true => RenderedBody::nothing(),
+        false => {
+            let shown = from_text(&words, Addresses::Linked);
+            RenderedBody {
+                truncated: truncated || shown.truncated,
+                ..shown
             }
         }
     };
@@ -437,9 +456,9 @@ fn in_place_of_markup(html: &str, cut: bool, beside: Option<&str>, bound: Bound)
             "body.shownAsText",
             &[
                 ("why", Value::Word(why)),
-                ("textPart", Value::Yes(beside.is_some())),
+                ("textPart", Value::Yes(pages == 0)),
                 ("truncated", Value::Yes(shown.truncated)),
-                ("bytes", Value::Bytes(html.len() as u64)),
+                ("bytes", Value::Bytes(bytes as u64)),
             ],
         );
     }
@@ -447,16 +466,23 @@ fn in_place_of_markup(html: &str, cut: bool, beside: Option<&str>, bound: Bound)
     shown
 }
 
-/// The markup cleaned against the allowlist, with every picture and link it names counted and
-/// put behind a name, or nothing where writing it out takes too long. Only for a document within
-/// every bound: this is where it becomes a tree.
+/// What a piece of a body with others beside it stands in: a block that holds all of it, whatever it
+/// floats, with room before the next.
+const A_PIECE: &str = "<div style=\"display:flow-root;margin:0 0 12px\">";
+
+/// The pieces drawn one under another, and the places of the pictures drawn where a page points at
+/// them, or nothing where writing them out takes too long.
+///
+/// Each page is cleaned against the allowlist on its own, with every picture and link it names
+/// counted and put behind a name, so that nothing left open in one reaches into the next. Only for
+/// pages within every bound: this is where one becomes a tree.
 fn drawn(
-    within: &str,
-    truncated: bool,
-    pictures: Vec<(String, InlinePart)>,
-    declined: std::collections::HashSet<String>,
+    written: &[Written<'_>],
+    mut truncated: bool,
+    pictures: Vec<Carried>,
+    declined: HashSet<String>,
     remote: Pictures,
-) -> Option<RenderedBody> {
+) -> Option<(RenderedBody, HashSet<u32>)> {
     let began = std::time::Instant::now();
 
     let blocked = Arc::new(AtomicU32::new(0));
@@ -468,47 +494,98 @@ fn drawn(
     let inside: Arc<HashMap<String, String>> = Arc::new(
         pictures
             .iter()
-            .map(|(identifier, part)| (identifier.clone(), part.name.clone()))
+            .filter_map(|picture| Some((picture.pointed_at.clone()?, picture.part.name.clone())))
             .collect(),
     );
+    let counting = || Counting {
+        blocked: Arc::clone(&blocked),
+        not_shown: Arc::clone(&not_shown),
+        written_in: Arc::clone(&written_in),
+        declined: Arc::clone(&declined),
+    };
 
-    let cleaned = cleaner(
-        Counting {
-            blocked: Arc::clone(&blocked),
-            not_shown: Arc::clone(&not_shown),
-            written_in: Arc::clone(&written_in),
-            declined: Arc::clone(&declined),
-        },
-        Arc::clone(&inside),
-        Arc::clone(&offered),
-        Arc::clone(&pointed_at),
-        remote,
-    )
-    .clean(within);
-    let cleaned = Writing::begins().piece(|into| cleaned.write_to(into))?;
-
-    // A message's own stylesheet, which the sanitizer lets through whole, is written anew here, and
-    // its pictures take the same road as every other: the address leaves and a name served from here
-    // takes its place. Done after the cleaning rather than before, on text the sanitizer has already
-    // vouched for — and the golden test pins that nothing between those tags is ever markup, so
-    // where a block ends is not a question.
-    let cleaned = {
-        let counting = Counting {
-            blocked: Arc::clone(&blocked),
-            not_shown: Arc::clone(&not_shown),
-            written_in: Arc::clone(&written_in),
-            declined: Arc::clone(&declined),
+    let writing = Writing::begins();
+    let mut room = stylesheets::Room::whole();
+    let mut pages = Vec::new();
+    for piece in written {
+        let Written::Page(html) = piece else {
+            continue;
         };
+        let cleaned = cleaner(
+            counting(),
+            Arc::clone(&inside),
+            Arc::clone(&offered),
+            Arc::clone(&pointed_at),
+            remote,
+        )
+        .clean(html);
+        let cleaned = writing.piece(|into| cleaned.write_to(into))?;
 
-        styles_that_draw::stylesheets_pointing_at_pictures(
+        // A message's own stylesheet, which the sanitizer lets through whole, is written anew here,
+        // and its pictures take the same road as every other: the address leaves and a name served
+        // from here takes its place. Done after the cleaning rather than before, on text the
+        // sanitizer has already vouched for — and the golden test pins that nothing between those
+        // tags is ever markup, so where a block ends is not a question.
+        let cleaned = styles_that_draw::stylesheets_pointing_at_pictures(
             &cleaned,
-            &counting,
+            &mut room,
+            &counting(),
             &pointed_at,
             remote,
             &inside,
-        )
+        );
+        pages.push(with_places_to_break(cleaned));
+    }
+
+    // A picture a page points at is drawn there and not where it stands in the message as well.
+    let in_place: HashSet<u32> = {
+        let named: HashSet<&str> = pages
+            .iter()
+            .flat_map(|page| serving::names_in(page))
+            .collect();
+        pictures
+            .iter()
+            .filter(|picture| named.contains(picture.part.name.as_str()))
+            .map(|picture| picture.at)
+            .collect()
     };
-    let cleaned = with_places_to_break(cleaned);
+
+    let standing: HashMap<u32, &Carried> = pictures
+        .iter()
+        .filter(|picture| !in_place.contains(&picture.at))
+        .map(|picture| (picture.at, picture))
+        .collect();
+    let mut links = Vec::new();
+    let mut cleaned = String::new();
+    let mut pages = pages.into_iter();
+    for piece in written {
+        let drawn = match piece {
+            Written::Page(_) => pages.next(),
+            Written::Text(text) => {
+                let shown = from_text(text, Addresses::Linked);
+                truncated |= shown.truncated;
+                links.extend(shown.links);
+                Some(shown.html)
+            }
+            Written::Picture(at) => standing.get(at).map(|picture| {
+                let mut called = String::new();
+                escape_into(&mut called, &picture.called);
+                format!("<img src=\"/{}\" alt=\"{called}\">", picture.part.name)
+            }),
+        };
+        let Some(drawn) = drawn else {
+            continue;
+        };
+
+        // A message in one piece is that piece and nothing around it.
+        if written.len() == 1 {
+            cleaned = drawn;
+            continue;
+        }
+        cleaned.push_str(A_PIECE);
+        cleaned.push_str(&drawn);
+        cleaned.push_str("</div>");
+    }
 
     let named = serving::names_in(&cleaned);
 
@@ -516,7 +593,7 @@ fn drawn(
     // attachment is not something to hold in memory for the sake of a picture nobody asked for.
     let mut referred: Vec<InlinePart> = pictures
         .into_iter()
-        .map(|(_, part)| part)
+        .map(|picture| picture.part)
         .filter(|part| named.contains(part.name.as_str()))
         .collect();
 
@@ -531,12 +608,13 @@ fn drawn(
 
     // Only the ones that survived the cleaning: a link inside markup the sanitizer dropped was
     // given a name and then thrown away with the element that carried it.
-    let offered: Vec<Link> = offered
-        .lock()
-        .expect("the lock is never poisoned")
-        .drain(..)
-        .filter(|link| named.contains(link.name.as_str()))
-        .collect();
+    links.extend(
+        offered
+            .lock()
+            .expect("the lock is never poisoned")
+            .drain(..)
+            .filter(|link| named.contains(link.name.as_str())),
+    );
 
     let pointed_at: Vec<Link> = pointed_at
         .lock()
@@ -551,7 +629,7 @@ fn drawn(
         declares_colours: names_a_colour(&cleaned),
         html: cleaned,
         parts: referred,
-        links: offered,
+        links,
         remote: pointed_at,
         kind: BodyKind::Html,
         remote_blocked: blocked.load(Ordering::SeqCst),
@@ -587,7 +665,7 @@ fn drawn(
         );
     }
 
-    Some(body)
+    Some((body, in_place))
 }
 
 /// Whether the addresses in a text are offered as links.
@@ -1043,6 +1121,9 @@ mod tests;
 
 #[cfg(test)]
 mod long_thread_tests;
+
+#[cfg(test)]
+mod pieces_drawn_tests;
 
 /// One address as a browser reads it.
 ///

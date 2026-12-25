@@ -144,9 +144,10 @@ impl RenderedBody {
 /// that means something else when it is read again. The reader is given a way to look anyway.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BodyForm {
-    /// As it was written: the HTML part, sanitized, or the text part when there is no HTML.
+    /// As it was written: every part of the body in its place, its HTML sanitized. Of one thing
+    /// written several ways, the HTML.
     Sent,
-    /// The text part alone, escaped. What a message looks like to a client that shows no HTML.
+    /// Its text alone, escaped. What a message looks like to a client that shows no HTML.
     Text,
     /// The message itself, headers and all, as text. The last resort, and the honest one.
     Source,

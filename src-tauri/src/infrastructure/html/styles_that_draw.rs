@@ -31,8 +31,12 @@ use crate::ports::journal::{Journal, Note, Value, Word};
 ///
 /// The corpus was the argument for the simpler scan and it could not have been: it holds what
 /// people have sent, and the shape that breaks this is one somebody writes on purpose.
+///
+/// There is one `room` for all the pages of a message: the engine tries the rules of each on the
+/// elements of every other.
 pub(super) fn stylesheets_pointing_at_pictures(
     html: &str,
+    room: &mut stylesheets::Room,
     counting: &Counting,
     pointed_at: &Mutex<Vec<Link>>,
     remote: Pictures,
@@ -40,7 +44,6 @@ pub(super) fn stylesheets_pointing_at_pictures(
 ) -> String {
     let mut written = String::with_capacity(html.len());
     let mut rest = html;
-    let mut room = stylesheets::Room::whole();
 
     while let Some(at) = a_tag_at(rest, "<style") {
         let after = &rest[at..];
@@ -52,7 +55,7 @@ pub(super) fn stylesheets_pointing_at_pictures(
         };
 
         let css = &after[opened + 1..opened + closed];
-        let (served, blocked, never) = stylesheets::rebuilt(css, &mut room, &mut |address| {
+        let (served, blocked, never) = stylesheets::rebuilt(css, room, &mut |address| {
             a_picture_a_stylesheet_points_at(address, counting, pointed_at, remote, inside)
         });
 

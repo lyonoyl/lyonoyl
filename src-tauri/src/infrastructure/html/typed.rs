@@ -153,6 +153,12 @@ pub fn written(text: &str, room: usize) -> MimePart<'_> {
     )
 }
 
+/// A text as a text box holds it: its lines as they were written, ending as a text box ends them. A
+/// line that ends in a return as well is one a window rewrites the moment it is shown.
+pub(super) fn in_a_text_box(text: &str) -> String {
+    text.lines().collect::<Vec<_>>().join("\n")
+}
+
 /// Whether `markup` is the markup of `text`: a message this application wrote, whose markup says
 /// nothing its text does not.
 ///

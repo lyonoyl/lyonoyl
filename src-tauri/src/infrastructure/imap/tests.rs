@@ -956,6 +956,19 @@ fn a_message_in_windows_1251_read_whole_has_its_words_for_an_opening() {
 }
 
 #[test]
+fn a_message_written_around_a_photograph_opens_with_its_first_words() {
+    let envelope = described_whole(
+        b"From: zeta@example.com\r\nMIME-Version: 1.0\r\n\
+          Content-Type: multipart/mixed; boundary=b\r\n\r\n\
+          --b\r\nContent-Type: text/plain\r\n\r\nThe words before it.\r\n\
+          --b\r\nContent-Type: image/png\r\nContent-Disposition: inline\r\n\r\nPNG\r\n\
+          --b\r\nContent-Type: text/plain\r\n\r\nThe words after it.\r\n--b--\r\n",
+    );
+
+    assert_eq!(envelope.preview.as_deref(), Some("The words before it."));
+}
+
+#[test]
 fn words_with_no_punctuation_between_them_are_still_a_preview() {
     // Only the alphabet of base64 and spaces, and long enough to be a message: what tells it from
     // the encoding is the length of its words.

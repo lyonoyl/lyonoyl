@@ -5,49 +5,7 @@
 //! it hands back is text, which `from_text` escapes before anybody sees it — a mistake in here costs
 //! a word its place on the page and can never turn text into markup.
 
-use mail_parser::{MessagePart, PartKind};
-
 use super::nesting::cut_at_character;
-
-/// The text part the sender wrote beside this HTML one.
-///
-/// A text part directly inside the nearest `multipart/alternative` that holds the HTML part: what
-/// the sender wrote for a client that shows no HTML. A text part anywhere else in the message — a
-/// list's footer, a note attached as text — is not this body said another way, and showing it in
-/// the body's place would lose the body.
-pub(super) fn written_beside<'m>(html: &MessagePart<'m>) -> Option<MessagePart<'m>> {
-    let mut within = html.parent();
-
-    while let Some(holder) = within {
-        if holder.is_content_type("multipart", "alternative") {
-            return holder
-                .children()
-                .find(|part| is_plain_text(part) && says_anything(part));
-        }
-        within = holder.parent();
-    }
-
-    None
-}
-
-/// Whether there is anything in a part but blank space.
-pub(super) fn says_anything(part: &MessagePart<'_>) -> bool {
-    !part.raw_body().trim_ascii().is_empty()
-}
-
-/// Whether a part is plain text and no other kind of it.
-///
-/// `mail-parser` also files `text/x-amp-html`, `text/calendar`, `text/enriched` and
-/// `text/watch-html` as text, and showing one of those in the body's place would put its own
-/// markup, or a raw calendar, on the page — which is the thing this fallback exists to keep off it.
-/// A part with no type of its own is plain text, which is what a bare `text/` defaults to.
-pub(super) fn is_plain_text(part: &MessagePart<'_>) -> bool {
-    matches!(part.kind(), PartKind::Text)
-        && part.content_type().is_none_or(|kind| {
-            kind.subtype()
-                .is_none_or(|subtype| subtype.eq_ignore_ascii_case("plain"))
-        })
-}
 
 /// Elements whose content a parser reads as text rather than as markup, dropped with it.
 ///
@@ -583,6 +541,7 @@ fn numbered(inside: &str) -> Numbered {
 #[cfg(test)]
 mod the_words_of_markup_nobody_draws {
     use super::*;
+    use crate::testing::cost::{growth, AS_THE_LENGTH};
 
     fn words(html: &str) -> String {
         words_of_markup(html, usize::MAX).0
@@ -698,11 +657,9 @@ mod the_words_of_markup_nobody_draws {
     /// Every shape below is one that makes a careless scan search the rest of the document once
     /// per tag: a `head` or `template` nobody closes, attributes that never end, a thousand
     /// nested levels, ampersands that name nothing. A scan that is quadratic in any of them takes
-    /// minutes over two megabytes; this takes milliseconds, so the bound is generous and still
-    /// separates the two by orders of magnitude.
+    /// minutes over two megabytes.
     #[test]
     fn what_it_costs_grows_with_the_length_and_nothing_else() {
-        let size = 2 * 1024 * 1024;
         let shapes = [
             "<head>",
             "<template>",
@@ -719,16 +676,19 @@ mod the_words_of_markup_nobody_draws {
         ];
 
         for shape in shapes {
-            let document = shape.repeat(size / shape.len());
-            let began = std::time::Instant::now();
-            let (text, _) = words_of_markup(&document, size);
-            let took = began.elapsed();
+            let grew = growth(
+                |bytes| shape.repeat(bytes / shape.len()),
+                |document| {
+                    let (text, _) = words_of_markup(document, document.len());
+                    assert!(!text.contains('<') || shape.starts_with("< "), "{shape:?}");
+                },
+                1 << 14,
+            );
 
             assert!(
-                took < std::time::Duration::from_secs(2),
-                "{shape:?} repeated to {size} bytes took {took:?}"
+                grew < AS_THE_LENGTH,
+                "{shape:?} over and over: sixteen times as much took {grew:.0} times as long"
             );
-            assert!(!text.contains('<') || shape.starts_with("< "), "{shape:?}");
         }
     }
 }

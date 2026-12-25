@@ -8,12 +8,10 @@
 use std::borrow::Cow;
 
 use mail_parser::decoders::charsets::charset_decoder;
-use mail_parser::{
-    html_to_text, Encoding, Message, MessageParser, MessagePart, PartFlags, PartKind,
-};
+use mail_parser::{html_to_text, Encoding, Message, MessageParser, MessagePart};
 
 use super::guards::{self, behind_the_guards};
-use super::text_instead::{is_plain_text, says_anything, written_beside};
+use super::pieces::{Body, Piece};
 
 /// The text of a message, for the index that has to find it again.
 ///
@@ -69,7 +67,8 @@ impl<T> Read<T> {
 
 /// The text a message was written in, for quoting it back into an answer.
 ///
-/// The text part as it was written, and where there is none, the message read as text.
+/// Every part of it as text: what was written in text as it was written, and a page with no text
+/// beside it read as text.
 ///
 /// The markup is converted where reading a hostile message is safe — its own thread, its own
 /// stack, a time limit and a catch for a panic — built for the index and used here for the same
@@ -82,35 +81,63 @@ impl<T> Read<T> {
 /// failed.
 pub fn text_of(raw: &[u8]) -> Option<String> {
     let parsed = MessageParser::default().parse(raw)?;
-    let part = read_part(&parsed)?;
+    let read = Body::of(&parsed).read;
 
-    match part.kind() {
-        PartKind::Html => match behind_the_guards(
-            raw,
-            "message-quote",
-            guards::Asking::SomebodyIsWaiting,
-            |message| written_text(&MessageParser::default().parse(message)?),
-        ) {
-            guards::Guarded::Answered(text) => text,
-            guards::Guarded::Refused | guards::Guarded::Busy => None,
-        },
-        _ => said_in(&part).map(Cow::into_owned),
+    if !read.iter().any(|piece| matches!(piece, Piece::Page(_))) {
+        return in_words(&read);
+    }
+
+    match behind_the_guards(
+        raw,
+        "message-quote",
+        guards::Asking::SomebodyIsWaiting,
+        |message| written_text(&MessageParser::default().parse(message)?),
+    ) {
+        guards::Guarded::Answered(text) => text,
+        guards::Guarded::Refused | guards::Guarded::Busy => None,
     }
 }
 
-/// What a message says, as text: its text part as written, and where it has none, its markup read
-/// as text with the shape of its lines left alone.
+/// What a message says, as text: every part of it in turn, what was written in text as written, and
+/// a page with no text beside it read as text with the shape of its lines left alone.
 ///
 /// For a caller already behind the guards, which converting markup needs.
 pub(super) fn written_text(parsed: &Message<'_>) -> Option<String> {
-    let part = read_part(parsed)?;
-    let written = said_in(&part)?;
-    let said = match part.kind() {
-        PartKind::Html => html_to_text(&written),
-        _ => written.into_owned(),
-    };
+    in_words(&Body::of(parsed).read)
+}
+
+/// What these pieces say, one under another, or nothing where none of them says anything.
+pub(super) fn in_words(pieces: &[Piece<'_>]) -> Option<String> {
+    let said = one_under_another(pieces.iter().filter_map(|piece| match piece {
+        Piece::Page(part) => said_in(part).map(|markup| html_to_text(&markup)),
+        Piece::Text(part) => said_in(part).map(Cow::into_owned),
+        Piece::Picture(_) => None,
+    }));
 
     (!said.trim().is_empty()).then_some(said)
+}
+
+/// Several texts as one, with a blank line between two of them. One alone stays as it was written.
+pub(super) fn one_under_another(texts: impl IntoIterator<Item = String>) -> String {
+    let mut whole = String::new();
+
+    for text in texts {
+        let Some(says) = text.find(|character: char| !character.is_whitespace()) else {
+            continue;
+        };
+        if whole.is_empty() {
+            whole = text;
+            continue;
+        }
+        // Without the blank lines on either side of where they meet, and with the room the first
+        // line of the next stands in from the edge.
+        let first_line = text[..says].rfind(['\n', '\r']).map_or(0, |at| at + 1);
+        whole.truncate(whole.trim_end().len());
+        whole.push_str("\n\n");
+        whole.push_str(&text[first_line..]);
+    }
+
+    whole
 }
 
 /// What a part of text says, in its charset: what its encoding stands for, or where it only says that
@@ -149,87 +176,6 @@ pub(crate) fn only_says_base64(part: &MessagePart<'_>) -> bool {
     part.encoding() == Encoding::Base64
         && !begins_as_base64
         && Encoding::Base64.decode_checked(written).1
-}
-
-/// The part a message is shown from: the first of its markup, and where it has none, of its text.
-///
-/// Not the markup a message stops inside, where the sender wrote the same thing beside it as text:
-/// the text is there whole, and the markup is there only as far as the message goes.
-///
-/// A blank one where nothing else is there: a file sent with no words beside it is a message with
-/// nothing written in it, and not one that cannot be shown.
-pub(super) fn shown_part<'m>(parsed: &'m Message<'_>) -> Option<MessagePart<'m>> {
-    let is_its_markup = |part: &MessagePart<'m>| {
-        matches!(part.kind(), PartKind::Html)
-            && (part.in_html_body() || is_the_message_itself(part))
-    };
-    let markup = first_said(parsed, is_its_markup);
-    let whole_beside = markup
-        .filter(|markup| markup.flags().contains(PartFlags::MISSING_DELIMITER))
-        .and_then(|markup| written_beside(&markup));
-
-    whole_beside
-        .or(markup)
-        .or_else(|| text_part(parsed))
-        .or_else(|| parsed.root().parts().find(is_its_markup))
-}
-
-/// The part a message is read from as text: the one it is shown from, or the text its sender wrote
-/// for a client that shows no markup.
-///
-/// The first part of its text, whichever kind that is. A list's footer comes after the page it was
-/// added to, and it is not what the message says.
-pub(crate) fn read_part<'m>(parsed: &'m Message<'_>) -> Option<MessagePart<'m>> {
-    let shown = shown_part(parsed)?;
-
-    match shown.kind() {
-        PartKind::Html => first_said(parsed, |part| {
-            part.in_text_body() || (is_plain_text(part) && is_the_message_itself(part))
-        })
-        .or(Some(shown)),
-        _ => Some(shown),
-    }
-}
-
-/// The text part as it was written, where the message has one: the first that says anything, or a
-/// blank one where none does.
-pub(super) fn text_part<'m>(parsed: &'m Message<'_>) -> Option<MessagePart<'m>> {
-    let is_its_text = |part: &MessagePart<'m>| {
-        matches!(part.kind(), PartKind::Text)
-            && (part.in_text_body() || is_the_message_itself(part))
-    };
-
-    first_said(parsed, is_its_text).or_else(|| parsed.root().parts().find(is_its_text))
-}
-
-/// The first part that says anything, out of those asked about.
-///
-/// A photograph sent from a telephone stands between two texts, and the first is often blank.
-fn first_said<'m>(
-    parsed: &'m Message<'_>,
-    asked_about: impl Fn(&MessagePart<'m>) -> bool,
-) -> Option<MessagePart<'m>> {
-    parsed
-        .root()
-        .parts()
-        .find(|part| part.is_text() && asked_about(part) && says_anything(part))
-}
-
-/// Whether a part is the message written one of several ways, whatever name it goes by.
-///
-/// The parser goes by the standard, where text with a name of its own is a file unless it comes
-/// first. Inside a `multipart/alternative` each part is the whole message written another way, so a
-/// name there makes no file of it, and saying that it is an attachment does.
-pub(super) fn is_the_message_itself(part: &MessagePart<'_>) -> bool {
-    let is_attached = part
-        .content_disposition()
-        .is_some_and(|disposition| disposition.is_attachment());
-
-    (matches!(part.kind(), PartKind::Html) || is_plain_text(part))
-        && !is_attached
-        && part
-            .parent()
-            .is_some_and(|holder| holder.is_content_type("multipart", "alternative"))
 }
 
 #[cfg(test)]
