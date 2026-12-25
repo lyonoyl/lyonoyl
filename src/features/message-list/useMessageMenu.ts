@@ -10,7 +10,7 @@ import type { MessageOfferedDto } from "@/shared/ipc/generated/MessageOfferedDto
 
 import { factsOf, type Choice, type ChosenAction, type One } from "./chosen";
 
-/** Nothing the Message menu could act on: none read, none selected, or the window covered. */
+/** Nothing the Message menu could act on: no list of mail, or the window covered. */
 export const NOTHING_OFFERED: MessageOfferedDto = {
   archive: false,
   moveToJunk: false,
@@ -21,11 +21,16 @@ export const NOTHING_OFFERED: MessageOfferedDto = {
   markUnread: false,
   flag: false,
   unflag: false,
+  nextUnread: false,
+  previousUnread: false,
   places: [],
 };
 
+/** The items that go to another message, where the rest act on the one read, or those selected. */
+type Going = "nextUnread" | "previousUnread";
+
 /** What an item of the Message menu asks for, in the words the list's own controls use. */
-function asking(asked: MessageAskedDto): ChosenAction {
+function asking(asked: Exclude<MessageAskedDto, { item: Going }>): ChosenAction {
   switch (asked.item) {
     case "archive":
       return { what: "archive" };
@@ -67,7 +72,8 @@ function offeredNow(offered: MessageOfferedDto, asked: MessageAskedDto) {
  * over mail already read, flagging over mail already flagged, archiving where the account has
  * nowhere to archive to or every message is there already, moving lists the folders of the one
  * folder they are in, junk is offered outside it and Not Junk in it, where the account keeps any,
- * and in the trash throwing away is for good and asks first.
+ * and in the trash throwing away is for good and asks first. The two that go to the next unread
+ * message and the previous one act on the list instead, and are offered while it holds any mail.
  *
  * A hook of the list's because it is the list that knows both, and it goes with the list: while a
  * screen stands over the list there is no list, and the menu is told there is nothing to act on.
@@ -78,8 +84,10 @@ export function useMessageMenu({
   reading,
   onItsRow,
   tree,
+  holdsMail,
   covered,
   onReading,
+  onUnread,
 }: {
   choice: Choice | null;
   /**
@@ -94,10 +102,14 @@ export function useMessageMenu({
   onItsRow: boolean;
   /** The folders, which say what each item would do. */
   tree: MailboxTreeDto | null;
+  /** Whether the list has a row to go to. */
+  holdsMail: boolean;
   /** Whether a panel covers the window, under which nothing is acted on. */
   covered: boolean;
   /** Does it to the message being read, the way the row's menu and the keys do. */
   onReading: (action: ChosenAction, one: ChosenDto) => void;
+  /** Goes to the next unread message, or `up` the list to the previous one. */
+  onUnread: (up: boolean) => void;
 }) {
   const { t } = useI18n();
   const facts =
@@ -115,6 +127,8 @@ export function useMessageMenu({
         markUnread: choice?.read ?? (reading !== null && !reading.unread),
         flag: choice?.unflagged ?? (reading !== null && !reading.flagged),
         unflag: choice?.flagged ?? reading?.flagged ?? false,
+        nextUnread: holdsMail,
+        previousUnread: holdsMail,
         places: (facts?.places ?? []).map((folder) => ({
           folderId: folder.folderId,
           name: folderName(folder, t),
@@ -141,18 +155,24 @@ export function useMessageMenu({
   );
 
   /** What is true when an item is chosen, rather than when the listener was put in place. */
-  const now = useRef({ choice, reading, covered, onReading, offered });
-  now.current = { choice, reading, covered, onReading, offered };
+  const latest = { choice, reading, covered, onReading, onUnread, offered };
+  const now = useRef(latest);
+  now.current = latest;
 
   useEffect(() => {
     let stopListening: (() => void) | null = null;
     let listening = true;
 
     void onMessageAsked((asked) => {
-      const { choice, reading, covered, onReading, offered } = now.current;
+      const { choice, reading, covered, onReading, onUnread, offered } =
+        now.current;
       // Greyed out now, whatever it was when the menu opened: chosen under a panel, or after the
       // message it was offered for was filed, it acts on nothing.
       if (covered || !offeredNow(offered, asked)) return;
+      if (asked.item === "nextUnread" || asked.item === "previousUnread") {
+        onUnread(asked.item === "previousUnread");
+        return;
+      }
       const action = asking(asked);
       if (choice !== null) {
         choice.act(action).catch(() => {

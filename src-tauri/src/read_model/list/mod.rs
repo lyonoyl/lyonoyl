@@ -884,8 +884,10 @@ enum Pick {
 mod arriving;
 mod flagged;
 mod statements;
+mod unread;
 
 use arriving::Laid;
+pub use unread::{NextUnread, StoodAt};
 
 use statements::{flagged_in, message_id, read_row, the_inbox_copy, Shape};
 

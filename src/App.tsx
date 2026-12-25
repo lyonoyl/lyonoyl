@@ -10,11 +10,13 @@ import {
 import {
   isPlainKey,
   mailChord,
+  mailLetter,
   opensSettings,
+  pressedInAMenu,
   somebodyIsTyping,
   takesBack,
   type Asked,
-  type MailChord,
+  type MailKey,
 } from "@/shared/ui/keys";
 
 import { leaveScreen } from "@/app/leave-screen";
@@ -469,7 +471,7 @@ function App() {
   /** A question about throwing away for good, the list's or the reader's, which Undo stays under. */
   const questionUp = useAnyQuestionUp();
 
-  /** What a key asked of the message being read; the reader is what knows how to do it. */
+  /** What a key asked of the mail: the reader, the several selected and the list each do theirs. */
   const [asked, setAsked] = useState<Asked | null>(null);
 
   /**
@@ -596,13 +598,15 @@ function App() {
   // The window's own keys. One preset, plain letters, and inert wherever somebody is typing —
   // otherwise `c` in a subject line would throw away the message being written and open another.
   //
-  // Not while a panel covers the window: it says it is the only thing there, and a shortcut
-  // acting behind it would be the window doing something nobody can see.
+  // Not while a panel covers the window, nor while a question about throwing away for good is up:
+  // each says it is the only thing there, and a shortcut acting behind it would be the window doing
+  // something nobody can see.
+  const keysRest = covered || questionUp;
   useEffect(() => {
-    if (covered) return;
+    if (keysRest) return;
 
     /** What a key asks for, by letter or by chord: the same either way. */
-    function ask(what: MailChord) {
+    function ask(what: MailKey) {
       if (what === "compose") startWriting(NOTHING_TO_ANSWER);
       else setAsked({ what });
     }
@@ -616,6 +620,8 @@ function App() {
         openSettings();
         return;
       }
+
+      if (pressedInAMenu(event.target)) return;
 
       // Leaving what is open, and the only shortcut here that answers while a field has the
       // focus: a screen is left from inside it, and a person filling in the eleventh field should
@@ -663,39 +669,22 @@ function App() {
         return;
       }
 
-      // The chords every mail application answers to, beside the letters. Not where somebody types,
+      // The chords every mail application answers to, and the letters. Not where somebody types,
       // where they edit the text instead, and not when the list already answered the same key by
       // throwing its selection away.
-      const chord = mailChord(event);
-      if (chord !== null) {
+      const asks = mailChord(event) ?? mailLetter(event);
+      if (asks !== null) {
         if (somebodyIsTyping(event.target) || event.defaultPrevented) return;
         event.preventDefault();
-        // Held down, the one would put a flag on and take it off again, and the other take message
-        // after message, for as long as it is held.
-        const once = chord === "flag" || chord === "junk";
-        if (!once || !event.repeat) ask(chord);
+        // Once for a key held down: a flag would go on and off, and message after message be filed
+        // or opened, for as long as it is held. Delete repeats, as it does in the list.
+        if (asks === "throwAway" || !event.repeat) ask(asks);
         return;
       }
 
       if (!isPlainKey(event) || somebodyIsTyping(event.target)) return;
 
       switch (event.key) {
-        case "c":
-          event.preventDefault();
-          ask("compose");
-          return;
-        case "r":
-          event.preventDefault();
-          ask("answer");
-          return;
-        case "a":
-          event.preventDefault();
-          ask("answerAll");
-          return;
-        case "f":
-          event.preventDefault();
-          ask("forward");
-          return;
         case "/":
           event.preventDefault();
           document.querySelector<HTMLInputElement>("[data-search]")?.focus();
@@ -730,7 +719,7 @@ function App() {
     // the one that was when this was last installed. What `c` weighs is not read from here:
     // `writingNow` says why.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [covered, showing]);
+  }, [keysRest, showing]);
   /** What had the focus when the screen opened, so it can have it back. */
   const cameFrom = useRef<HTMLElement | null>(null);
 
@@ -796,6 +785,7 @@ function App() {
     flagAsked,
     onFlagShown: flagShown,
     onChoose: setChoice,
+    asked,
     covered,
     onFiled: filing.filedAway,
     onRefused: filing.refused,

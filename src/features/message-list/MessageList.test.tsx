@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -24,6 +25,8 @@ import { I18nProvider } from "@/shared/i18n";
 import type { ChosenDto } from "@/shared/ipc/generated/ChosenDto";
 import type { ListRowDto } from "@/shared/ipc/generated/ListRowDto";
 import type { MessageAskedDto } from "@/shared/ipc/generated/MessageAskedDto";
+import type { NextUnreadDto } from "@/shared/ipc/generated/NextUnreadDto";
+import type { ViewScopeDto } from "@/shared/ipc/generated/ViewScopeDto";
 import type { ViewWindowDto } from "@/shared/ipc/generated/ViewWindowDto";
 import { systemHere } from "@/shared/platform";
 import {
@@ -31,6 +34,7 @@ import {
   carriedMail,
   putMailDown,
 } from "@/shared/ui/carriedMail";
+import type { Asked } from "@/shared/ui/keys";
 import type { Choice } from "./chosen";
 import { MessageList } from "./MessageList";
 import type { FlagAsked } from "./MessageListProps";
@@ -59,6 +63,7 @@ vi.mock("@/shared/ipc/client", async () => {
     moveMessages: vi.fn(),
     getMailboxTree: vi.fn(),
     getViewMembers: vi.fn(),
+    getNextUnread: vi.fn(),
     setMenuMessageOffered: vi.fn(),
     onMessageAsked: vi.fn(),
   };
@@ -81,6 +86,7 @@ const {
   moveMessages,
   getMailboxTree,
   getViewMembers,
+  getNextUnread,
   setMenuMessageOffered,
   onMessageAsked,
 } = await import("@/shared/ipc/client");
@@ -100,6 +106,7 @@ const moving = vi.mocked(moveMessage);
 const movingMany = vi.mocked(moveMessages);
 const tree = vi.mocked(getMailboxTree);
 const members = vi.mocked(getViewMembers);
+const unreadFor = vi.mocked(getNextUnread);
 const menuOffers = vi.mocked(setMenuMessageOffered);
 const menuAsks = vi.mocked(onMessageAsked);
 /** What the menu bar's Message menu says was chosen, once the list listens for it. */
@@ -353,6 +360,8 @@ beforeEach(() => {
       },
     ],
   } as never);
+  unreadFor.mockReset();
+  unreadFor.mockResolvedValue(null);
   menuOffers.mockReset();
   menuOffers.mockResolvedValue(undefined);
   menuAsks.mockReset();
@@ -2778,6 +2787,14 @@ describe("MessageList, reaching a row's actions without a mouse", () => {
     fireEvent.keyDown(list, { key: "u" });
 
     await waitFor(() => expect(marking).toHaveBeenCalledWith("1", "1", false));
+
+    // Held down, it says so once rather than read and unread for as long as it is held.
+    marking.mockClear();
+    fireEvent.keyDown(list, { key: "u", repeat: true });
+    fireEvent.keyDown(list, { key: "u", repeat: true });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    expect(marking).not.toHaveBeenCalled();
   });
 });
 
@@ -3275,6 +3292,607 @@ describe("following the message being read", () => {
   });
 });
 
+describe("going to the next unread message", () => {
+  const FOLDER = { kind: "folder", folderId: "1" } as const;
+  const CONVERSATIONS = { kind: "everything" } as const;
+  const ADDING = systemHere() === "mac" ? { metaKey: true } : { ctrlKey: true };
+
+  /** The core answering with this many rows, none of them unread but those named, some changed. */
+  function answering(
+    total: number,
+    changed: Record<number, Partial<ListRowDto>> = {},
+  ) {
+    windowFor.mockImplementation(async (request) => {
+      const built = page(request.offset, total);
+      return {
+        ...built,
+        rows: built.rows.map((row, position) => ({
+          ...row,
+          unread: false,
+          ...changed[request.offset + position],
+        })),
+      };
+    });
+  }
+
+  /** A message of an open conversation, as the core reads it out. */
+  function inside(messageId: string, subject: string, unread = false) {
+    return { ...page(0, 1).rows[0], messageId, subject, unread };
+  }
+
+  /** The list, with a way to press a key in the window and to show another view. */
+  function renderGoing(scope: ViewScopeDto = FOLDER) {
+    const onOpen = vi.fn();
+    let asked: Asked | null = null;
+    let shown = scope;
+    let filed: { messageId: string; state: "gone" } | null = null;
+    let generation = 0;
+    const drawn = () => (
+      <I18nProvider initial="en">
+        <MessageList
+          scope={shown}
+          onOpen={onOpen}
+          asked={asked}
+          filed={filed}
+          generation={generation}
+        />
+      </I18nProvider>
+    );
+    const view = render(drawn());
+    return {
+      onOpen,
+      press: (what: Asked["what"]) => {
+        asked = { what };
+        view.rerender(drawn());
+      },
+      again: () => {
+        generation += 1;
+        view.rerender(drawn());
+      },
+      show: (another: ViewScopeDto) => {
+        shown = another;
+        view.rerender(drawn());
+      },
+      /** The window says a message was filed away, before the core has let its row go. */
+      fileAway: (messageId: string) => {
+        filed = { messageId, state: "gone" };
+        view.rerender(drawn());
+      },
+    };
+  }
+
+  const place = () =>
+    screen.getByRole("listbox").getAttribute("aria-activedescendant");
+  const aWhile = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+  it("opens the message the core names, on its row, and marks it read", async () => {
+    answering(6, { 3: { unread: true } });
+    const { onOpen, press } = renderGoing();
+    await settled();
+    fireEvent.click(screen.getByText("Subject 1"));
+    unreadFor.mockResolvedValue({ row: 3, messageId: "4", conversationId: null });
+
+    press("nextUnread");
+
+    await waitFor(() =>
+      expect(onOpen).toHaveBeenLastCalledWith({ messageId: "4", folderId: "1" }),
+    );
+    expect(place()).toBe("message-list-row-3");
+    expect(marking).toHaveBeenLastCalledWith("4", "1", true);
+    expect(unreadFor).toHaveBeenCalledTimes(1);
+    expect(unreadFor).toHaveBeenCalledWith({
+      scope: FOLDER,
+      unreadOnly: false,
+      keeping: null,
+      from: { row: 1, reading: "2", inside: false },
+      up: false,
+    });
+  });
+
+  it("starts from what is on the screen where nothing is read: its top down, and its bottom up", async () => {
+    answering(300);
+    const { press } = renderGoing();
+    await settled();
+
+    press("nextUnread");
+    await waitFor(() => expect(unreadFor).toHaveBeenCalledTimes(1));
+    expect(unreadFor.mock.lastCall?.[0]).toMatchObject({
+      from: { row: 0, reading: null, inside: false },
+      up: false,
+    });
+
+    press("previousUnread");
+    await waitFor(() => expect(unreadFor).toHaveBeenCalledTimes(2));
+    const up = unreadFor.mock.lastCall?.[0];
+    expect(up).toMatchObject({ from: { reading: null, inside: false }, up: true });
+    expect(up?.from.row).toBeGreaterThan(2);
+    expect(up?.from.row).toBeLessThan(20);
+  });
+
+  it("goes to one far past the rows the list holds", async () => {
+    answering(5_000, { 4_230: { unread: true } });
+    const { onOpen, press } = renderGoing();
+    await settled();
+    unreadFor.mockResolvedValue({
+      row: 4_230,
+      messageId: "4231",
+      conversationId: null,
+    });
+
+    press("nextUnread");
+
+    await waitFor(() =>
+      expect(onOpen).toHaveBeenLastCalledWith({
+        messageId: "4231",
+        folderId: "1",
+      }),
+    );
+    expect(place()).toBe("message-list-row-4230");
+  });
+
+  it("goes to it where it is by then, when mail moved it since the core looked", async () => {
+    answering(300, { 104: { messageId: "found", unread: true } });
+    const { onOpen, press } = renderGoing();
+    await settled();
+    unreadFor.mockResolvedValue({
+      row: 101,
+      messageId: "found",
+      conversationId: null,
+    });
+
+    press("nextUnread");
+
+    await waitFor(() =>
+      expect(onOpen).toHaveBeenLastCalledWith({
+        messageId: "found",
+        folderId: "1",
+      }),
+    );
+    expect(place()).toBe("message-list-row-104");
+  });
+
+  it("reads again a page held from before the message came", async () => {
+    answering(6);
+    const { onOpen, press } = renderGoing();
+    await settled();
+    answering(7, { 2: { messageId: "new", subject: "New one", unread: true } });
+    unreadFor.mockResolvedValue({ row: 2, messageId: "new", conversationId: null });
+
+    press("nextUnread");
+
+    await waitFor(() =>
+      expect(onOpen).toHaveBeenLastCalledWith({ messageId: "new", folderId: "1" }),
+    );
+    expect(place()).toBe("message-list-row-2");
+  });
+
+  it("opens the conversation the message is inside, and goes to it there", async () => {
+    answering(4, { 2: { inConversation: 3, conversationId: "t" } });
+    conversationFor.mockResolvedValue([
+      inside("oldest", "Oldest"),
+      inside("middle", "Middle", true),
+      inside("3", "Subject 2"),
+    ]);
+    const { onOpen, press } = renderGoing(CONVERSATIONS);
+    await settled();
+    unreadFor.mockResolvedValue({
+      row: 2,
+      messageId: "middle",
+      conversationId: "t",
+    });
+
+    press("nextUnread");
+
+    await waitFor(() =>
+      expect(onOpen).toHaveBeenLastCalledWith({
+        messageId: "middle",
+        folderId: "1",
+      }),
+    );
+    expect(screen.getByText("Oldest")).not.toBeNull();
+    expect(conversationFor).toHaveBeenCalledTimes(1);
+    expect(conversationFor).toHaveBeenCalledWith("3");
+    expect(marking).toHaveBeenLastCalledWith("middle", "1", true);
+
+    // From there on, it is inside the conversation that the next one is looked for from.
+    unreadFor.mockResolvedValue(null);
+    press("nextUnread");
+    await waitFor(() => expect(unreadFor).toHaveBeenCalledTimes(2));
+    expect(unreadFor.mock.lastCall?.[0].from).toEqual({
+      row: 2,
+      reading: "middle",
+      inside: true,
+    });
+  });
+
+  it("goes on inside a conversation that is open without reading it again", async () => {
+    answering(4, { 2: { inConversation: 3, conversationId: "t" } });
+    conversationFor.mockResolvedValue([
+      inside("oldest", "Oldest"),
+      inside("middle", "Middle", true),
+      inside("3", "Subject 2"),
+    ]);
+    const { onOpen, press } = renderGoing(CONVERSATIONS);
+    await settled();
+    fireEvent.click(screen.getByLabelText("3 messages in this conversation"));
+    await screen.findByText("Oldest");
+    unreadFor.mockResolvedValue({
+      row: 2,
+      messageId: "middle",
+      conversationId: "t",
+    });
+
+    press("nextUnread");
+
+    await waitFor(() =>
+      expect(onOpen).toHaveBeenLastCalledWith({
+        messageId: "middle",
+        folderId: "1",
+      }),
+    );
+    expect(screen.getByText("Oldest")).not.toBeNull();
+    expect(conversationFor).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads an open conversation again where the message came after it was opened", async () => {
+    answering(4, { 2: { inConversation: 2, conversationId: "t" } });
+    conversationFor.mockResolvedValue([
+      inside("oldest", "Oldest"),
+      inside("3", "Subject 2"),
+    ]);
+    const { onOpen, press } = renderGoing(CONVERSATIONS);
+    await settled();
+    fireEvent.click(screen.getByLabelText("2 messages in this conversation"));
+    await screen.findByText("Oldest");
+    conversationFor.mockResolvedValue([
+      inside("oldest", "Oldest"),
+      inside("late", "Came late", true),
+      inside("3", "Subject 2"),
+    ]);
+    unreadFor.mockResolvedValue({
+      row: 2,
+      messageId: "late",
+      conversationId: "t",
+    });
+
+    press("nextUnread");
+
+    await waitFor(() =>
+      expect(onOpen).toHaveBeenLastCalledWith({ messageId: "late", folderId: "1" }),
+    );
+    expect(conversationFor).toHaveBeenCalledTimes(2);
+  });
+
+  it("stays where it is where there is none that way", async () => {
+    answering(6);
+    const { onOpen, press } = renderGoing();
+    await settled();
+    fireEvent.click(screen.getByText("Subject 2"));
+    await waitFor(() => expect(onOpen).toHaveBeenCalledTimes(1));
+
+    press("previousUnread");
+    await waitFor(() => expect(unreadFor).toHaveBeenCalledTimes(1));
+    await act(aWhile);
+
+    expect(unreadFor.mock.lastCall?.[0].up).toBe(true);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(place()).toBe("message-list-row-2");
+  });
+
+  it("stays where it is when the core cannot look, or cannot show what it found", async () => {
+    answering(300);
+    const { onOpen, press } = renderGoing();
+    await settled();
+    fireEvent.click(screen.getByText("Subject 2"));
+    await waitFor(() => expect(onOpen).toHaveBeenCalledTimes(1));
+    const refused = { code: "storageUnavailable", message: "", path: null };
+
+    unreadFor.mockRejectedValue(refused);
+    press("nextUnread");
+    await waitFor(() => expect(unreadFor).toHaveBeenCalledTimes(1));
+    await act(aWhile);
+    expect(place()).toBe("message-list-row-2");
+
+    // Found on a page that is then not read: nothing is gone to that nobody can see.
+    unreadFor.mockResolvedValue({ row: 250, messageId: "251", conversationId: null });
+    windowFor.mockRejectedValue(refused);
+    press("nextUnread");
+    await waitFor(() => expect(unreadFor).toHaveBeenCalledTimes(2));
+    await act(aWhile);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes where the last press asked, whichever answer comes first", async () => {
+    answering(6, { 1: { unread: true }, 4: { unread: true } });
+    const { onOpen, press } = renderGoing();
+    await settled();
+    fireEvent.click(screen.getByText("Subject 2"));
+    await waitFor(() => expect(onOpen).toHaveBeenCalledTimes(1));
+    const answers: ((next: NextUnreadDto | null) => void)[] = [];
+    unreadFor.mockImplementation(
+      () => new Promise((resolve) => answers.push(resolve)),
+    );
+
+    press("nextUnread");
+    press("previousUnread");
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => {
+      answers[1]({ row: 1, messageId: "2", conversationId: null });
+      answers[0]({ row: 4, messageId: "5", conversationId: null });
+      await aWhile();
+    });
+
+    expect(onOpen).toHaveBeenCalledTimes(2);
+    expect(onOpen).toHaveBeenLastCalledWith({ messageId: "2", folderId: "1" });
+    expect(place()).toBe("message-list-row-1");
+  });
+
+  it("leaves a person where they went while the core was looking", async () => {
+    answering(6, { 4: { unread: true } });
+    const { onOpen, press } = renderGoing();
+    await settled();
+    let answer: (next: NextUnreadDto | null) => void = () => {};
+    unreadFor.mockImplementation(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+
+    press("nextUnread");
+    await waitFor(() => expect(unreadFor).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByText("Subject 1"));
+    await act(async () => {
+      answer({ row: 4, messageId: "5", conversationId: null });
+      await aWhile();
+    });
+
+    expect(place()).toBe("message-list-row-1");
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledWith({ messageId: "2", folderId: "1" });
+  });
+
+  it("leaves a person where they went before what it found was drawn", async () => {
+    answering(6, { 4: { unread: true } });
+    const { onOpen, press } = renderGoing();
+    await settled();
+    let answer: (next: NextUnreadDto | null) => void = () => {};
+    unreadFor.mockImplementation(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+
+    press("nextUnread");
+    await waitFor(() => expect(unreadFor).toHaveBeenCalledTimes(1));
+    // Nothing is drawn until this ends, so the click falls between finding it and going to it.
+    await act(async () => {
+      answer({ row: 4, messageId: "5", conversationId: null });
+      await aWhile();
+      fireEvent.click(screen.getByText("Subject 1"));
+    });
+
+    expect(place()).toBe("message-list-row-1");
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledWith({ messageId: "2", folderId: "1" });
+  });
+
+  it("opens no conversation once a person has gone elsewhere while the core was looking", async () => {
+    answering(4, { 2: { inConversation: 3, conversationId: "t" } });
+    const { onOpen, press } = renderGoing(CONVERSATIONS);
+    await settled();
+    let answer: (next: NextUnreadDto | null) => void = () => {};
+    unreadFor.mockImplementation(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+
+    press("nextUnread");
+    await waitFor(() => expect(unreadFor).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByText("Subject 1"));
+    await act(async () => {
+      answer({ row: 2, messageId: "middle", conversationId: "t" });
+      await aWhile();
+    });
+
+    expect(conversationFor).not.toHaveBeenCalled();
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes nowhere in another view than the one it was pressed in", async () => {
+    answering(6, { 4: { unread: true } });
+    const { onOpen, press, show } = renderGoing();
+    await settled();
+    let answer: (next: NextUnreadDto | null) => void = () => {};
+    unreadFor.mockImplementation(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+
+    press("nextUnread");
+    await waitFor(() => expect(unreadFor).toHaveBeenCalledTimes(1));
+    show({ kind: "folder", folderId: "4" });
+    await settled();
+    await act(async () => {
+      answer({ row: 4, messageId: "5", conversationId: null });
+      await aWhile();
+    });
+
+    expect(onOpen).not.toHaveBeenCalledWith({ messageId: "5", folderId: "1" });
+    expect(unreadFor).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads no page of the view a person has left", async () => {
+    answering(300);
+    const { press, show } = renderGoing();
+    await settled();
+    let answer: (next: NextUnreadDto | null) => void = () => {};
+    unreadFor.mockImplementation(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+
+    press("nextUnread");
+    await waitFor(() => expect(unreadFor).toHaveBeenCalledTimes(1));
+    show({ kind: "folder", folderId: "4" });
+    await settled();
+    windowFor.mockClear();
+    await act(async () => {
+      answer({ row: 250, messageId: "251", conversationId: null });
+      await aWhile();
+    });
+
+    expect(windowFor).not.toHaveBeenCalled();
+  });
+
+  it("waits for a page the press before it asked for, and asks for it no second time", async () => {
+    let arrive: () => void = () => {};
+    windowFor.mockImplementation(async (request) => {
+      if (request.offset === 200)
+        await new Promise<void>((resolve) => (arrive = resolve));
+      return page(request.offset, 300);
+    });
+    const { onOpen, press } = renderGoing();
+    await settled();
+    unreadFor.mockResolvedValue({ row: 250, messageId: "251", conversationId: null });
+    const askedForIt = () =>
+      windowFor.mock.calls.filter(([request]) => request.offset === 200);
+
+    press("nextUnread");
+    await waitFor(() => expect(askedForIt()).toHaveLength(1));
+    press("nextUnread");
+    await waitFor(() => expect(unreadFor).toHaveBeenCalledTimes(2));
+    await act(aWhile);
+    expect(onOpen).not.toHaveBeenCalled();
+    await act(async () => {
+      arrive();
+      await aWhile();
+    });
+
+    expect(onOpen).toHaveBeenLastCalledWith({ messageId: "251", folderId: "1" });
+    expect(askedForIt()).toHaveLength(1);
+  });
+
+  it("starts from where the message being read was last seen while no page read again holds it", async () => {
+    answering(300);
+    const { onOpen, press, again } = renderGoing();
+    await settled();
+    fireEvent.click(screen.getByText("Subject 1"));
+    await waitFor(() => expect(onOpen).toHaveBeenCalledTimes(1));
+    // It moved onto the next page, which is still on its way.
+    windowFor.mockImplementation((request) => {
+      if (request.offset > 0) return new Promise(() => {});
+      const first = page(0, 300);
+      const rows = first.rows.map((row, at) =>
+        at === 1 ? { ...row, messageId: "new", subject: "New one" } : row,
+      );
+      return Promise.resolve({ ...first, rows });
+    });
+    again();
+    await screen.findByText("New one");
+
+    press("nextUnread");
+
+    await waitFor(() => expect(unreadFor).toHaveBeenCalledTimes(1));
+    expect(unreadFor.mock.lastCall?.[0].from).toEqual({
+      row: 1,
+      reading: "2",
+      inside: false,
+    });
+  });
+
+  it("asks nothing in a list with no mail in it", async () => {
+    answering(0);
+    const { press } = renderGoing();
+    await waitFor(() => expect(windowFor).toHaveBeenCalled());
+    await act(aWhile);
+
+    press("nextUnread");
+    press("previousUnread");
+    await act(aWhile);
+
+    expect(unreadFor).not.toHaveBeenCalled();
+  });
+
+  it("answers each press once, and none that is another's or was made before it was drawn", async () => {
+    answering(6);
+    const { press, again } = renderGoing();
+    await settled();
+
+    for (const other of ["flag", "junk", "archive", "moveTo", "answer"] as const)
+      press(other);
+    await act(aWhile);
+    expect(unreadFor).not.toHaveBeenCalled();
+
+    press("nextUnread");
+    await waitFor(() => expect(unreadFor).toHaveBeenCalledTimes(1));
+    again();
+    await act(aWhile);
+    expect(unreadFor).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    render(
+      <I18nProvider initial="en">
+        <MessageList scope={FOLDER} asked={{ what: "nextUnread" }} />
+      </I18nProvider>,
+    );
+    await settled();
+    await act(aWhile);
+    expect(unreadFor).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts from the list's place while several are selected, and reads the one it finds", async () => {
+    answering(6, { 5: { unread: true } });
+    const { onOpen, press } = renderGoing();
+    await settled();
+    fireEvent.click(screen.getByText("Subject 1"));
+    fireEvent.click(screen.getByText("Subject 3"), ADDING);
+    await waitFor(() => expect(onOpen).toHaveBeenLastCalledWith(null));
+    unreadFor.mockResolvedValue({ row: 5, messageId: "6", conversationId: null });
+
+    press("nextUnread");
+
+    await waitFor(() =>
+      expect(onOpen).toHaveBeenLastCalledWith({ messageId: "6", folderId: "1" }),
+    );
+    expect(unreadFor.mock.lastCall?.[0].from).toEqual({
+      row: 3,
+      reading: null,
+      inside: false,
+    });
+  });
+
+  it("says where it stands by the core's count, past a row filed away that the core still holds", async () => {
+    answering(6);
+    const { press, fileAway } = renderGoing();
+    await settled();
+    fileAway("1");
+    await waitFor(() => expect(screen.queryByText("Subject 0")).toBeNull());
+    fireEvent.click(screen.getByText("Subject 3"));
+
+    press("nextUnread");
+
+    await waitFor(() => expect(unreadFor).toHaveBeenCalledTimes(1));
+    expect(unreadFor.mock.lastCall?.[0].from).toMatchObject({
+      row: 3,
+      reading: "4",
+    });
+  });
+
+  it("goes from the menu bar as by the keys, down the list and up it", async () => {
+    answering(6, { 4: { unread: true } });
+    const { onOpen } = renderGoing();
+    await settled();
+    fireEvent.click(screen.getByText("Subject 2"));
+    unreadFor.mockResolvedValue({ row: 4, messageId: "5", conversationId: null });
+
+    act(() => chooseInTheMenu({ item: "nextUnread" }));
+    await waitFor(() =>
+      expect(onOpen).toHaveBeenLastCalledWith({ messageId: "5", folderId: "1" }),
+    );
+    expect(unreadFor.mock.lastCall?.[0].up).toBe(false);
+
+    act(() => chooseInTheMenu({ item: "previousUnread" }));
+    await waitFor(() => expect(unreadFor).toHaveBeenCalledTimes(2));
+    expect(unreadFor.mock.lastCall?.[0]).toMatchObject({
+      from: { row: 4, reading: "5" },
+      up: true,
+    });
+  });
+});
+
 describe("the place a list is scrolled back to", () => {
   // How far the list could scroll, which this environment reports as nothing: every place asked
   // for would come back as the top.
@@ -3697,6 +4315,12 @@ describe("selecting several messages", () => {
     expect(counted).toHaveBeenCalledTimes(2);
     expect(counted.mock.calls[1]?.[3]).toBe(2);
     await waitFor(() => expect(choiceOf(chose)?.unread).toBe(true));
+
+    // And once for a key held down.
+    markingMany.mockClear();
+    fireEvent.keyDown(list, { key: "u", repeat: true });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(markingMany).not.toHaveBeenCalled();
   });
 
   it("puts every dot back when marking them could not be written down", async () => {
@@ -4906,8 +5530,12 @@ describe("selecting several messages", () => {
       markUnread: false,
       flag: false,
       unflag: false,
+      nextUnread: false,
+      previousUnread: false,
       places: [],
     };
+    /** What a list of mail offers with none of it read or selected: to go to an unread message. */
+    const NOTHING_READ = { ...OFF, nextUnread: true, previousUnread: true };
     /** Where a message of the inbox could be moved, as the menu names the folders. */
     const PLACES = [
       { folderId: "3", name: "Archive" },
@@ -4919,10 +5547,10 @@ describe("selecting several messages", () => {
       return calls[calls.length - 1]?.[0];
     }
 
-    it("offers nothing until a message is read, and then what can be done to it", async () => {
+    it("offers only to go to an unread message until one is read, and then what can be done to it", async () => {
       renderSeveral();
       await settled();
-      await waitFor(() => expect(lastOffered()).toEqual(OFF));
+      await waitFor(() => expect(lastOffered()).toEqual(NOTHING_READ));
 
       // "Subject 1" is read, so marking it read would change nothing.
       click(1);
@@ -4938,6 +5566,8 @@ describe("selecting several messages", () => {
           markUnread: true,
           flag: true,
           unflag: false,
+          nextUnread: true,
+          previousUnread: true,
           places: PLACES,
         }),
       );
@@ -4982,6 +5612,8 @@ describe("selecting several messages", () => {
           markUnread: false,
           flag: true,
           unflag: false,
+          nextUnread: true,
+          previousUnread: true,
           places: PLACES,
         }),
       );
@@ -5015,6 +5647,8 @@ describe("selecting several messages", () => {
           markUnread: true,
           flag: true,
           unflag: false,
+          nextUnread: true,
+          previousUnread: true,
           places: PLACES,
         }),
       );
@@ -5052,6 +5686,17 @@ describe("selecting several messages", () => {
       act(() => chooseInTheMenu({ item: "archive" }));
 
       expect(archiving).not.toHaveBeenCalled();
+    });
+
+    it("offers nothing in a list with no mail in it", async () => {
+      renderSeveral(0);
+      await waitFor(() => expect(windowFor).toHaveBeenCalled());
+      await waitFor(() => expect(lastOffered()).toEqual(OFF));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(lastOffered()).toEqual(OFF);
+
+      act(() => chooseInTheMenu({ item: "nextUnread" }));
+      expect(unreadFor).not.toHaveBeenCalled();
     });
 
     it("offers nothing once the list has gone", async () => {
@@ -5241,6 +5886,24 @@ describe("the unread view, and the message read in it", () => {
         scope: { kind: "folder", folderId: "1" },
         unreadOnly: true,
         keeping: "1",
+      }),
+    );
+  });
+
+  it("looks for the next unread message in the view as it stands, the one being read in it", async () => {
+    renderUnreadView();
+    await settled();
+    await readTheFirst();
+
+    act(() => chooseInTheMenu({ item: "nextUnread" }));
+
+    await waitFor(() =>
+      expect(unreadFor).toHaveBeenCalledWith({
+        scope: { kind: "folder", folderId: "1" },
+        unreadOnly: true,
+        keeping: "1",
+        from: { row: 0, reading: "1", inside: false },
+        up: false,
       }),
     );
   });

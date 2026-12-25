@@ -74,6 +74,8 @@ const ENGLISH_MENU = {
   markUnread: "Mark as Unread",
   flag: "Flag",
   unflag: "Unflag",
+  nextUnread: "Next Unread Message",
+  previousUnread: "Previous Unread Message",
 };
 
 describe("the words the core shows by itself", () => {
@@ -145,6 +147,8 @@ describe("the words the core shows by itself", () => {
         markUnread: "Отметить как непрочитанное",
         flag: "Пометить флажком",
         unflag: "Снять флажок",
+        nextUnread: "Следующее непрочитанное письмо",
+        previousUnread: "Предыдущее непрочитанное письмо",
       }),
     );
     expect(notification).toHaveBeenCalledTimes(2);

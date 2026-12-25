@@ -383,7 +383,7 @@ Where nothing answers, the tests that ask a real server skip themselves, and the
 
 ## Other differences
 
-- **Keyboard**: every shortcut answers to Command or Control on all three, read in one function in `src/shared/ui/keys.ts`, so no screen chooses for itself; `src/shared/platform.ts` writes each shortcut the way its system does.
+- **Keyboard**: every shortcut but one answers to Command or Control on all three, read in one place, `src/shared/ui/keys.ts`, so no screen chooses for itself; `src/shared/platform.ts` writes each shortcut the way its system does. The one that differs is Archive: Control and Command with A on macOS, as in Apple's Mail, and Control and Shift with A on Windows and Linux.
 - **Selecting several messages**: a row is added to the selection by a click with Command on macOS and with Control on Windows and Linux, since on macOS Control with a click opens the row's menu; the place in the list moves without reading by Option and an arrow on macOS and by Alt and an arrow elsewhere, read in `src/shared/ui/keys.ts` and `src/features/message-list/usePicked.ts`. Only macOS has a menu bar, so its Message menu, and Select All in its Edit menu selecting every message, are macOS's alone; on Windows and Linux the window's own keys and the row's menu do what those items do.
 - **About Lyonoyl Mail**: in the application menu on macOS, as every application there has it, and under Updates in the settings on all three, which is the one way to it on Windows and Linux, where there is no menu bar.
 - **Native dialogs**: the file picker is the system's own, asked for in Rust, and a path never comes from the window. Seen on macOS; on the two guests the portal is a dependency of the package rather than something this application arranges.

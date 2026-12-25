@@ -10,8 +10,9 @@ import {
 } from "react";
 
 import { listsConversations, questionKey } from "@/entities/mailbox";
-import { listOf, useI18n } from "@/shared/i18n";
+import { useI18n } from "@/shared/i18n";
 import { ListSaysNothing } from "./ListSaysNothing";
+import { NotAnswering } from "./NotAnswering";
 import { ForGood } from "@/shared/ui/ForGood";
 import { addsToTheChoice } from "@/shared/ui/keys";
 import { useAnyQuestionUp, useForGood } from "@/shared/ui/useForGood";
@@ -19,6 +20,7 @@ import { asChosen } from "./chosen";
 import { filedTogether } from "./filed";
 import { useFolders } from "./useFolders";
 import { useMessageMenu } from "./useMessageMenu";
+import { useNextUnread } from "./useNextUnread";
 import { usePicked, type Click } from "./usePicked";
 import { useRowActions } from "./useRowActions";
 import { useScrollPlace } from "./useScrollPlace";
@@ -31,6 +33,7 @@ import {
   nextAfterLeaving,
   placeOf,
   rowsOnScreen,
+  steppedTo,
   unfoldedFrom,
   whereItCouldBe,
 } from "./places";
@@ -80,6 +83,7 @@ export function MessageList({
   onMarking,
   chosenElsewhere = 0,
   onChoose,
+  asked = null,
   covered = false,
   onRefused,
   filedOut,
@@ -127,6 +131,7 @@ export function MessageList({
     selection,
     picked,
     pickedNow,
+    chosenTimes,
     drop,
     choose,
     answerKey,
@@ -628,18 +633,7 @@ export function MessageList({
   // Moving the selection is part of answering, and the selection is what these are built from — so
   // an effect that listed them would clear its own timer the moment it moved anything, and the row
   // it was seeing out would stay in the list for ever.
-  const parts = useRef({
-    positionsOf,
-    total,
-    moveTo,
-    showGone,
-    showBack,
-    letGo,
-    rowAt,
-    standOn,
-    walkTo,
-  });
-  parts.current = {
+  const partsNow = {
     positionsOf,
     total,
     moveTo,
@@ -650,6 +644,8 @@ export function MessageList({
     standOn,
     walkTo,
   };
+  const parts = useRef(partsNow);
+  parts.current = partsNow;
   /** Whether the place a press moved the list to is to be scrolled to once its rows have gone. */
   const following = useRef(false);
 
@@ -808,6 +804,33 @@ export function MessageList({
     virtualizer.scrollToIndex(placeOf(active, unfolded));
   }, [active, total, virtualizer, unfolded]);
 
+  /**
+   * Where the next unread message is looked for from: the message being read, on its row or inside
+   * its conversation, with the row it was last seen at while the pages are read again; the list's
+   * place while several are selected; and what is on the screen where neither is, from the top of it
+   * going down and from the bottom going up, as the arrows start.
+   */
+  const stoodAt = (up: boolean) => {
+    if (total === 0) return null;
+    const { first, last } = onScreen.current();
+    const read = announced.current;
+    const seen =
+      seenAt.current === null ? null : { index: seenAt.current, at: inside };
+    const at = read === null ? null : (whereIs(read, inside !== null) ?? seen);
+    return {
+      row: at?.index ?? active ?? (up ? last : first),
+      reading: at === null ? null : read,
+      inside: at !== null && at.at !== null,
+    };
+  };
+  const goToUnread = useNextUnread({
+    windows,
+    asked,
+    chosenTimes,
+    stoodAt,
+    goTo,
+  });
+
   /** Where the message being read is drawn: the list's place, unless the place walks apart from it. */
   const readAt = useCallback(
     (place: number) =>
@@ -880,6 +903,8 @@ export function MessageList({
       // is the one a person changes most often after opening a message.
       if (event.key === "u" || event.key === "U") {
         event.preventDefault();
+        // Held down, it would mark the message read and unread for as long as it is held.
+        if (event.repeat) return;
 
         // The message being read, and never another one a row standing for it happens to show.
         const chosen = inside === null ? rowAt(readAt(active)) : under[inside];
@@ -898,31 +923,14 @@ export function MessageList({
         return;
       }
 
-      // Down walks into an open conversation and out of its far end, so a pass down the list reads
-      // every message rather than every newest one. Up comes back the same way, and coming up onto
-      // a row that is open lands on its last message instead of stepping over the whole of it.
-      if (event.key === "ArrowDown") {
+      const step = steppedTo(
+        event.key,
+        { index: active, at: inside },
+        (index) => messagesUnder(index).length,
+      );
+      if (step !== undefined) {
         event.preventDefault();
-        if (inside === null) {
-          if (under.length > 0) goTo(active, 0);
-          else moveTo(active + 1);
-        } else if (inside + 1 < under.length) {
-          goTo(active, inside + 1);
-        } else {
-          moveTo(active + 1);
-        }
-        return;
-      }
-
-      if (event.key === "ArrowUp") {
-        event.preventDefault();
-        if (inside !== null) {
-          goTo(active, inside === 0 ? null : inside - 1);
-          return;
-        }
-        const above = active > 0 ? messagesUnder(active - 1) : [];
-        if (above.length > 0) goTo(active - 1, above.length - 1);
-        else moveTo(active - 1);
+        goTo(step.index, step.at);
         return;
       }
 
@@ -1007,7 +1015,9 @@ export function MessageList({
     // Nothing behind a question about throwing away for good, the reader's included: an item
     // chosen past it would act on the mail the question is about.
     covered: covered || questionUp,
+    holdsMail: total > 0,
     onReading: act,
+    onUnread: goToUnread,
   });
 
   /**
@@ -1051,18 +1061,7 @@ export function MessageList({
         onAnswer={forGood.onAnswer}
         onClosed={forGood.onClosed}
       />
-      {/* An account whose mail could not be read is named rather than left out. A list quietly
-          short of an account is a list a person trusts and should not. */}
-      {notAnswering.length > 0 && (
-        <p
-          role="status"
-          className="border-b px-3 py-2 text-xs leading-snug text-muted-foreground"
-        >
-          {t("list.accountNotAnswering", {
-            accounts: listOf(language, notAnswering),
-          })}
-        </p>
-      )}
+      <NotAnswering accounts={notAnswering} />
       <div
         ref={viewport}
         id={LIST_ID}

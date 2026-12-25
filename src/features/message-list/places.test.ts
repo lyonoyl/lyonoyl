@@ -6,6 +6,7 @@ import {
   nextAfterLeaving,
   placeOf,
   rowsOnScreen,
+  steppedTo,
   type Unfolded,
 } from "./places";
 
@@ -165,6 +166,50 @@ describe("the rows on the screen", () => {
       first: 0,
       last: 1,
     });
+  });
+});
+
+describe("where an arrow goes", () => {
+  /** Three messages open under row 1 and one under row 3, of five rows. */
+  const under = (index: number) => ({ 1: 3, 3: 1 })[index] ?? 0;
+  const from = (index: number, at: number | null = null) => ({ index, at });
+
+  it("walks down into an open conversation, through it, and out of its far end", () => {
+    const walked = [from(0)];
+    for (let step = 0; step < 8; step += 1) {
+      const next = steppedTo("ArrowDown", walked[walked.length - 1], under);
+      if (next !== undefined) walked.push(next);
+    }
+
+    expect(walked).toEqual([
+      from(0),
+      from(1),
+      from(1, 0),
+      from(1, 1),
+      from(1, 2),
+      from(2),
+      from(3),
+      from(3, 0),
+      from(4),
+    ]);
+    // And back up the same way, landing on the last message of what is open.
+    const back = [from(4)];
+    for (let step = 0; step < 8; step += 1) {
+      const next = steppedTo("ArrowUp", back[back.length - 1], under);
+      if (next !== undefined) back.push(next);
+    }
+    expect(back).toEqual([...walked].reverse());
+  });
+
+  it("asks nothing of a row above the first, and says where that is all the same", () => {
+    // Where the list has no such row the list stays where it is, which is its own business.
+    expect(steppedTo("ArrowUp", from(0), under)).toEqual(from(-1));
+    expect(steppedTo("ArrowDown", from(4), under)).toEqual(from(5));
+  });
+
+  it("goes nowhere for a key that is no arrow up or down", () => {
+    for (const key of ["ArrowLeft", "ArrowRight", "Enter", "j", ""])
+      expect(steppedTo(key, from(1), under), key).toBeUndefined();
   });
 });
 

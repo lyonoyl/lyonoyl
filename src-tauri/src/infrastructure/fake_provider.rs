@@ -672,7 +672,9 @@ impl SeededIndex {
             .expect("readable")
     }
 
-    /// fixture that writes from there is the gate firing rather than the test running.
+    /// Marks the copies a folder holds of one message read. Here rather than beside the tests of the
+    /// read model, which writes nothing: a fixture that writes from there is the gate firing rather
+    /// than the test running.
     #[cfg(test)]
     pub fn every_copy_read(&self, folder: u64, message: u64) {
         self.pool
@@ -684,6 +686,25 @@ impl SeededIndex {
                 rusqlite::params![folder as i64, message as i64],
             )
             .expect("the copies are marked read");
+    }
+
+    /// Marks every copy the index holds read but those of these messages, the way a pass reads it
+    /// off the server.
+    #[cfg(test)]
+    pub fn only_these_are_unread(&self, unread: &[u64]) {
+        let connection = self.pool.get().expect("connection");
+        connection
+            .execute("UPDATE message_placements SET flags = 1", [])
+            .expect("every copy is marked read");
+        for id in unread {
+            let copies = connection
+                .execute(
+                    "UPDATE message_placements SET flags = 0 WHERE message_id = ?1",
+                    [*id as i64],
+                )
+                .expect("its copies are marked unread");
+            assert!(copies > 0, "the index holds no copy of {id}");
+        }
     }
 
     /// Flags the copies a folder holds of one message, the way a pass reads a flag off the server.

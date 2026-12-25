@@ -3,12 +3,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { questionKey } from "@/entities/mailbox";
 import {
   getConversation,
+  getNextUnread,
   getViewWindow,
   isCommandError,
 } from "@/shared/ipc/client";
 import type { CommandError } from "@/shared/ipc/generated/CommandError";
 import type { FolderIdDto } from "@/shared/ipc/generated/FolderIdDto";
 import type { ListRowDto } from "@/shared/ipc/generated/ListRowDto";
+import type { StoodAtDto } from "@/shared/ipc/generated/StoodAtDto";
 import type { ViewScopeDto } from "@/shared/ipc/generated/ViewScopeDto";
 
 /**
@@ -74,6 +76,12 @@ interface Answer {
   ask: number;
 }
 
+/** A message to go to, and the conversation it is inside, where the row shows another of it. */
+export interface Sought {
+  messageId: string;
+  conversationId: string | null;
+}
+
 export interface MessageWindows {
   /** Size of the whole set, not of what is loaded. */
   total: number;
@@ -99,6 +107,14 @@ export interface MessageWindows {
   positionOfConversation: (conversationId: string) => number | null;
   /** Opens the conversation the row at `at` stands for, or closes it if it is already open. */
   toggleConversation: (conversationId: string, messageId: string) => void;
+  /**
+   * The first unread message past where somebody stands, down the list or `up` it, or nothing where
+   * there is none. The core finds it, however far it is, and its row is held once this answers.
+   * `from` says where the row it starts from is shown.
+   */
+  findUnread: (from: StoodAtDto, up: boolean) => Promise<Sought | null>;
+  /** Opens the conversation a message is inside, and answers once the message is among its own. */
+  openAround: (sought: Sought) => Promise<void>;
   /**
    * Asks for the pages covering the rows shown at `[start, end]`. Safe to call on every scroll
    * frame.
@@ -221,7 +237,8 @@ export function useMessageWindows(
    * taken out then, the row would vanish halfway through.
    */
   const sliding = useRef(new Set<string>());
-  const inFlight = useRef(new Set<number>());
+  /** The pages on their way, each with the wait for it. */
+  const inFlight = useRef(new Map<number, Promise<void>>());
   /** How many pages have been asked for, which orders an answer against a write. */
   const asks = useRef(0);
   /** The presses on each message, in the order they were made. */
@@ -346,7 +363,7 @@ export function useMessageWindows(
     (conversationId: string, messageId: string) => {
       asks.current += 1;
       const ask = asks.current;
-      getConversation(messageId)
+      return getConversation(messageId)
         .then((answer) => {
           const messages = asPressed({ rows: answer, ask });
           alreadyRead.current.set(conversationId, messages);
@@ -366,11 +383,8 @@ export function useMessageWindows(
     [asPressed],
   );
 
-  const loadPage = useCallback(
-    async (page: number, again = false) => {
-      if ((pages.current.has(page) && !again) || inFlight.current.has(page))
-        return;
-      inFlight.current.add(page);
+  const readPage = useCallback(
+    async (page: number) => {
       const requested = generation.current;
       const known = epoch.current;
       asks.current += 1;
@@ -426,7 +440,7 @@ export function useMessageWindows(
           const showing = open.current.get(conversation);
           if (!showing?.length || showing.length === row.inConversation)
             continue;
-          readConversation(conversation, row.messageId);
+          void readConversation(conversation, row.messageId);
         }
 
         settle(page, rows);
@@ -442,14 +456,31 @@ export function useMessageWindows(
             ? reason
             : { code: "internal", message: "", path: null },
         );
-      } finally {
-        if (requested === generation.current) {
-          inFlight.current.delete(page);
-          setRevision((value) => value + 1);
-        }
       }
     },
     [asked, query.unreadOnly, settle, readConversation, asPressed],
+  );
+
+  /**
+   * Reads a page, unless it is held already or on its way, and settles once it has been: held, or
+   * refused, or an answer to a question nobody asks any more.
+   */
+  const loadPage = useCallback(
+    (page: number, again = false): Promise<void> => {
+      const onItsWay = inFlight.current.get(page);
+      if (onItsWay !== undefined) return onItsWay;
+      if (pages.current.has(page) && !again) return Promise.resolve();
+
+      const requested = generation.current;
+      const reading = readPage(page).then(() => {
+        if (requested !== generation.current) return;
+        inFlight.current.delete(page);
+        setRevision((value) => value + 1);
+      });
+      inFlight.current.set(page, reading);
+      return reading;
+    },
+    [readPage],
   );
 
   // A different query is a different set: nothing cached applies to it.
@@ -779,21 +810,13 @@ export function useMessageWindows(
   );
 
   /**
-   * Opens a conversation, or closes one that is open.
+   * Opens a conversation, and settles once its messages are here or could not be read.
    *
    * The messages are asked for once and kept: a conversation opened, scrolled past and come back to
    * is the same conversation, and asking again would redraw rows that never changed.
    */
-  const toggleConversation = useCallback(
-    (conversationId: string, messageId: string) => {
-      // Whether it is open is read from the ref rather than from inside the state update: React
-      // runs that update later, and by then this has already had to decide whether to ask.
-      if (open.current.has(conversationId)) {
-        open.current.delete(conversationId);
-        setOpened(new Map(open.current));
-        return;
-      }
-
+  const openConversation = useCallback(
+    async (conversationId: string, messageId: string) => {
       // A conversation read once opens again with no wait and no flicker: it is shown from what is
       // remembered, and the fresh answer replaces it when it lands. Opened holding nothing when
       // there is nothing remembered — the row still turns the moment it is pressed.
@@ -801,9 +824,75 @@ export function useMessageWindows(
       open.current.set(conversationId, remembered ?? []);
       setOpened(new Map(open.current));
 
-      if (remembered === undefined) readConversation(conversationId, messageId);
+      if (remembered === undefined)
+        await readConversation(conversationId, messageId);
     },
     [readConversation],
+  );
+
+  /** Opens a conversation, or closes one that is open. */
+  const toggleConversation = useCallback(
+    (conversationId: string, messageId: string) => {
+      // Whether it is open is read from the ref rather than from inside the state update: React
+      // runs that update later, and by then this has already had to decide whether to ask.
+      if (!open.current.has(conversationId)) {
+        void openConversation(conversationId, messageId);
+        return;
+      }
+      open.current.delete(conversationId);
+      setOpened(new Map(open.current));
+    },
+    [openConversation],
+  );
+
+  /** The row a message to go to is on, or under, among the rows held. */
+  const rowOf = useCallback(
+    ({ messageId, conversationId }: Sought) =>
+      [...pages.current.values()]
+        .flat()
+        .find((row) =>
+          conversationId === null
+            ? row.messageId === messageId
+            : row.conversationId === conversationId,
+        ),
+    [],
+  );
+
+  const findUnread = useCallback(
+    async (from: StoodAtDto, up: boolean) => {
+      const requested = generation.current;
+      const next = await getNextUnread({
+        scope: query.scope,
+        unreadOnly: query.unreadOnly,
+        keeping: kept.current.id,
+        from: { ...from, row: storedAt(from.row) },
+        up,
+      });
+      // Another view by now, whose pages are not this one's to read.
+      if (next === null || requested !== generation.current) return null;
+
+      // Past the pages held, or on one held as it was before the message came.
+      if (rowOf(next) === undefined)
+        await loadPage(Math.floor(next.row / PAGE_SIZE), true);
+      return next;
+    },
+    [asked, query.unreadOnly, storedAt, rowOf, loadPage],
+  );
+
+  const openAround = useCallback(
+    async (sought: Sought) => {
+      const { messageId, conversationId } = sought;
+      const row = rowOf(sought);
+      if (conversationId === null || row === undefined) return;
+
+      if (!open.current.has(conversationId))
+        await openConversation(conversationId, row.messageId);
+      // Still being read for whoever opened it, or read before this message came.
+      const messages = open.current.get(conversationId);
+      if (!messages?.some((one) => one.messageId === messageId))
+        await readConversation(conversationId, row.messageId);
+    },
+    [rowOf, openConversation, readConversation],
   );
 
   return {
@@ -812,6 +901,8 @@ export function useMessageWindows(
     opened,
     positionOfConversation,
     toggleConversation,
+    findUnread,
+    openAround,
     notAnswering,
     status,
     error,

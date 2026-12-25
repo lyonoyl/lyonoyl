@@ -14,6 +14,7 @@ Measure on a Mac with Apple Silicon; apply a ×1.5 multiplier for a mid-range Wi
 | Any other change a person makes → every count in the sidebar and the icon agree with it | one IPC round trip after the `op_log` write, and no server |
 | A press on several messages selected together → their rows leave the list | one `op_log` transaction for the whole press, held under the write lock for ≤5 s at 100,000 messages, which is as long as any other writer waits for it; one IPC round trip, and the rows leave together |
 | Selecting every message of a view | the rows the list holds at once, and the rest by one IPC call that names at most 100,000, the first of the view, with no row of them read: ≤1 s |
+| Going to the next unread message, or the previous one | ≤150 ms where one is near; ≤1 s where the whole view is looked through and holds none that way |
 | Switching folders → rendered list | ≤150 ms |
 | First local search result | ≤120 ms |
 | A hundred accounts synchronizing at once | no interface stall, no unbounded thread or connection growth |
@@ -124,6 +125,17 @@ What the composer offers as an address is typed comes from the people an account
 
 At 400,000 messages with 40,000 sent, gathering takes 393 ms warm, and a key still 0.11 ms: what gathering costs follows the messages it reads. Without what is kept, every key would gather.
 
+### Going to the next unread message
+
+The core looks for it past the message being read, through the rows the list would draw and, in a view across accounts, through every conversation those rows stand for: 200 rows first, then ten times as many each time. 100,000 messages in conversations of five, all of them read but one near the top, from `what_the_next_unread_costs`:
+
+| 100,000 messages | Cold | Warm | Budget |
+| --- | --- | --- | --- |
+| In a folder, near | 1.4 ms | **0.61 ms** | ≤150 ms |
+| In a folder, with none left | 364 ms | **356 ms** | ≤1 s |
+| Across accounts, near | 3.0 ms | **2.4 ms** | ≤150 ms |
+| Across accounts, with none left | 293 ms | **290 ms** | ≤1 s |
+
 ### A window that spans accounts
 
 The view a person with more than one account opens on: every list that spans folders shows conversations rather than messages, and a folder, a search, and unread mail alone show messages. It cannot know which account holds the row at a given position, so it asks every one of them for everything above the window and merges—and what it asks for is the key it orders by, the row it shows, and the key it fetches by. The subject, the sender, and the preview are read afterwards, for the hundred rows that won, what the list asks for at a time.
@@ -187,7 +199,7 @@ Reading a page costs the same whether it holds mail or noise, so the cost tracks
 
 Half of it at 100,000 messages is decryption, and what is left is the ordering. An index of words answers in the order it stores them and the list shows mail by date, so a hundred thousand matches are found, then sorted, so that a hundred can be shown. Asking how long the list is costs nothing like that: the word index is contentless and its rows are the messages, so counting the matches in the index is the same number as counting them through the table and takes 41 ms rather than 261. That equality could drift silently, so it is asserted through a deletion and an edit rather than assumed.
 
-**Which figures a reader can check for themselves.** The list, search, and sidebar tables above come from `what_this_build_costs`, `list_windows_at_every_depth` answers the same questions at every depth, `what_many_accounts_cost` answers them over one account, ten, and a hundred, and `what_offering_recipients_costs` answers the table of recipients and asserts its answer against a walk of what was sent: all four are `#[ignore]`d tests started by hand, all four print what they measured, and all four warm before they time. `what_a_deep_window_costs` answers `OFFSET` against a cursor. The one-per-pass column is the journal's: kept at `detail`, it writes every pass and round, and `scripts/dev/where-the-time-went.sh` prints them. The loopback round trips, the one-per-unit column, and the comparisons taken with code changed for them—the clear column, the join, the subqueries, the table of names—were recorded once and have no instrument in the tree.
+**Which figures a reader can check for themselves.** The list, search, and sidebar tables above come from `what_this_build_costs`, `list_windows_at_every_depth` answers the same questions at every depth, `what_many_accounts_cost` answers them over one account, ten, and a hundred, `what_offering_recipients_costs` answers the table of recipients and asserts its answer against a walk of what was sent, and `what_the_next_unread_costs` answers the table of the next unread message: all five are `#[ignore]`d tests started by hand, all five print what they measured, and all five warm before they time. `what_a_deep_window_costs` answers `OFFSET` against a cursor. The one-per-pass column is the journal's: kept at `detail`, it writes every pass and round, and `scripts/dev/where-the-time-went.sh` prints them. The loopback round trips, the one-per-unit column, and the comparisons taken with code changed for them—the clear column, the join, the subqueries, the table of names—were recorded once and have no instrument in the tree.
 
 **Every figure in the tables above comes from the read model rather than from a query written beside it**, with one exception named where it is: the unread count for one folder is timed on a statement the tool holds its own copy of. A query with one column, one table, no join, and no folding answers three orders of magnitude faster than the one the product runs, and a tool measuring it measures nothing about the product. The tool calls the read model, and asserts that the deepest window holds the rows a walk reaches—so a fast wrong answer cannot pass for a fast right one.
 

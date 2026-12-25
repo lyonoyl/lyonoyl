@@ -20,6 +20,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/shared/ui/primitives/dropdown-menu";
+import { useMenuByKey } from "@/shared/ui/useMenuByKey";
 
 import type { Choice, ChosenAction } from "./chosen";
 
@@ -41,14 +42,24 @@ export function ChosenMessages({
   choice: Choice;
   /**
    * What a key asked, a new one for each press: the one mail applications throw away with, pressed
-   * with the focus away from the list, the one that flags and the one for junk do to all of them
-   * what the buttons do. The rest are asked of one message, and there is none here.
+   * with the focus away from the list, and the ones that archive, move, flag and take to junk do to
+   * all of them what the buttons do. The rest are asked of one message, and there is none here, or
+   * of the list.
    */
   asked?: Asked | null;
 }) {
   const { t } = useI18n();
   /** While a press is on its way, which a second press would only repeat. */
   const [busy, setBusy] = useState(false);
+  /** The folders to move them into, which their button opens and a key. */
+  const places = useMenuByKey();
+  // Gone from the pane while it was open, the menu is not open when it comes back: messages of one
+  // folder chosen after ones of several.
+  const closePlaces = places.onOpenChange;
+  const movable = choice.places !== null;
+  useEffect(() => {
+    if (!movable) closePlaces(false);
+  }, [movable, closePlaces]);
 
   function act(action: ChosenAction) {
     if (busy) return;
@@ -70,6 +81,8 @@ export function ChosenMessages({
       act({ what: asked.what });
     }
     if (asked?.what === "junk" && choice.junk) act({ what: "junk" });
+    if (asked?.what === "archive" && choice.archive) act({ what: "archive" });
+    if (asked?.what === "moveTo" && movable && !busy) places.openByKey();
     // Only a press is answered; what is selected is read as it stands then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asked]);
@@ -97,14 +110,17 @@ export function ChosenMessages({
         {/* Selected from several folders, or several accounts, there is no one move for all of
             them, and none is offered. */}
         {choice.places !== null && (
-          <DropdownMenu>
+          <DropdownMenu open={places.open} onOpenChange={places.onOpenChange}>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm" disabled={busy}>
                 <FolderInput />
                 {t("chosen.moveTo")}
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent className="w-auto max-w-(--radix-dropdown-menu-content-available-width)">
+            <DropdownMenuContent
+              onCloseAutoFocus={places.onCloseAutoFocus}
+              className="w-auto max-w-(--radix-dropdown-menu-content-available-width)"
+            >
               {choice.places.length === 0 ? (
                 <DropdownMenuItem disabled>
                   {t("chosen.moveNowhere")}

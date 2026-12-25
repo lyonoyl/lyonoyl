@@ -170,6 +170,34 @@ export function firstChoice(
 }
 
 /**
+ * Where an arrow goes from the row at `index`, or from the message at `at` of the conversation open
+ * under it, or nothing for a key that is neither. `messagesUnder` says how many messages show under
+ * a row.
+ *
+ * Down walks into an open conversation and out of its far end, so a pass down the list reads every
+ * message rather than every newest one. Up comes back the same way, and coming up onto a row that is
+ * open lands on its last message instead of stepping over the whole of it.
+ */
+export function steppedTo(
+  key: string,
+  { index, at }: { index: number; at: number | null },
+  messagesUnder: (index: number) => number,
+): { index: number; at: number | null } | undefined {
+  if (key === "ArrowDown") {
+    const next = at === null ? 0 : at + 1;
+    return next < messagesUnder(index)
+      ? { index, at: next }
+      : { index: index + 1, at: null };
+  }
+  if (key === "ArrowUp") {
+    if (at !== null) return { index, at: at === 0 ? null : at - 1 };
+    const above = index > 0 ? messagesUnder(index - 1) : 0;
+    return { index: index - 1, at: above > 0 ? above - 1 : null };
+  }
+  return undefined;
+}
+
+/**
  * The row a key that jumps lands on from the one chosen, or nothing for a key that does not jump:
  * a screen's worth down or up, less a row so the one left behind is still in sight, or either end.
  */

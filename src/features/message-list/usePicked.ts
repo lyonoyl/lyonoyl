@@ -595,6 +595,8 @@ export function usePicked({
     }
     if (event.key === "u" || event.key === "U") {
       event.preventDefault();
+      // Held down, it would mark them read and unread for as long as it is held.
+      if (event.repeat) return true;
       act({ what: "markRead" }).catch(() => {
         /* Each dot is back as it was, and the pane says why. */
       });
@@ -651,6 +653,7 @@ export function usePicked({
     selection,
     picked,
     pickedNow,
+    chosenTimes,
     drop,
     choose,
     answerKey: answeringKey,

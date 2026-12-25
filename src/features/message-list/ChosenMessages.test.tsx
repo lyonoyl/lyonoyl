@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -249,7 +250,7 @@ describe("ChosenMessages", () => {
     expect(choice.act).not.toHaveBeenCalled();
   });
 
-  it.each(["throwAway", "flag", "junk"] as const)(
+  it.each(["throwAway", "archive", "flag", "junk"] as const)(
     "does what the key for %s asks to all of them, once a press",
     (what) => {
       const choice = choosing();
@@ -266,8 +267,89 @@ describe("ChosenMessages", () => {
     },
   );
 
-  it.each(["answer", "answerAll", "forward"] as const)(
-    "does nothing on the key for %s, which is asked of one message",
+  it("archives none of them on its key where the button is greyed", () => {
+    const choice = choosing({ archive: false });
+    const { again } = show(choice);
+
+    again(choice, { what: "archive" });
+
+    expect(choice.act).not.toHaveBeenCalled();
+  });
+
+  it("opens the menu of folders on its key, where a name's first letter finds it and Enter moves them", async () => {
+    const choice = choosing();
+    const { again } = show(choice);
+
+    again(choice, { what: "moveTo" });
+    const projects = await screen.findByRole("menuitem", { name: "Projects" });
+    const menu = screen.getByRole("menu");
+    await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
+    fireEvent.keyDown(document.activeElement ?? menu, { key: "p" });
+    await waitFor(() => expect(document.activeElement).toBe(projects));
+    fireEvent.keyDown(projects, { key: "Enter" });
+
+    expect(choice.act).toHaveBeenCalledTimes(1);
+    expect(choice.act).toHaveBeenCalledWith({ what: "moveTo", folderId: "5" });
+  });
+
+  it("gives the focus back to where it was once the menu its key opened is closed", async () => {
+    const list = document.createElement("button");
+    document.body.append(list);
+    const choice = choosing();
+    const { again } = show(choice);
+    list.focus();
+
+    again(choice, { what: "moveTo" });
+    const projects = await screen.findByRole("menuitem", { name: "Projects" });
+    await waitFor(() => expect(document.activeElement).not.toBe(list));
+    fireEvent.keyDown(projects, { key: "Escape" });
+
+    await waitFor(() => expect(document.activeElement).toBe(list));
+    expect(screen.queryByRole("menu")).toBeNull();
+    list.remove();
+  });
+
+  it("opens no menu on its key while a press is on its way", async () => {
+    const choice = choosing({ act: vi.fn(() => new Promise<void>(() => {})) });
+    const { again } = show(choice);
+
+    again(choice, { what: "archive" });
+    again(choice, { what: "moveTo" });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    expect(choice.act).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("opens no menu on its key where they are in several folders, nor later for ones of a single one", async () => {
+    const apart = choosing({ places: null });
+    const { again } = show(apart);
+    const press: Asked = { what: "moveTo" };
+
+    again(apart, press);
+    again(choosing(), press);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("closes the menu once they are in several folders, and does not open it by itself again", async () => {
+    const choice = choosing();
+    const { again } = show(choice);
+    const press: Asked = { what: "moveTo" };
+    again(choice, press);
+    await screen.findByRole("menuitem", { name: "Projects" });
+
+    again(choosing({ places: null }), press);
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    again(choosing(), press);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it.each(["answer", "answerAll", "forward", "nextUnread", "previousUnread"] as const)(
+    "does nothing on the key for %s, which is asked of one message or of the list",
     (what) => {
       const choice = choosing();
       const { again } = show(choice);

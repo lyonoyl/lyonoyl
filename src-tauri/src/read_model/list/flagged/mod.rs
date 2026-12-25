@@ -21,7 +21,7 @@ use crate::read_model::as_asked;
 use crate::read_model::mailboxes::account_that_minted;
 
 /// How many conversations or messages one statement asks about: well under what one may hold.
-const AT_ONCE: usize = 500;
+pub(super) const AT_ONCE: usize = 500;
 
 /// A message flagged in an inbox, and whether it is on its way out of it.
 ///
@@ -118,7 +118,7 @@ impl ListReadModel {
 
     /// Whether this is the file holding a folder: the one there is, or the one whose account is in
     /// the folder's own number.
-    fn holds(&self, account: i64, folder: FolderId) -> bool {
+    pub(super) fn holds(&self, account: i64, folder: FolderId) -> bool {
         self.indexes.len() == 1 || account_that_minted(folder.get()) == Some(account)
     }
 }
@@ -304,13 +304,13 @@ fn where_they_are(how_many: usize) -> String {
     )
 }
 
-fn places(how_many: usize) -> String {
+pub(super) fn places(how_many: usize) -> String {
     std::iter::repeat_n("?", how_many)
         .collect::<Vec<_>>()
         .join(", ")
 }
 
-fn read_all<T>(
+pub(super) fn read_all<T>(
     connection: &Connection,
     statement: &str,
     asked: impl IntoIterator<Item = i64>,
@@ -325,7 +325,7 @@ fn read_all<T>(
         .map_err(|_| ReadModelError::Unavailable)
 }
 
-fn folder_id(stored: i64) -> Result<FolderId, ReadModelError> {
+pub(super) fn folder_id(stored: i64) -> Result<FolderId, ReadModelError> {
     u64::try_from(stored)
         .ok()
         .and_then(|value| FolderId::new(value).ok())

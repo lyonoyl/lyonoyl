@@ -16,7 +16,8 @@ use crate::infrastructure::menu_bar::{MenuWords, MessageOffered, Place};
 
 pub use crate::infrastructure::menu_bar::{
     ABOUT, ARCHIVE, DELETE_FOR_GOOD, FLAG, MARK_READ, MARK_UNREAD, MOVE_INTO, MOVE_TO_JUNK,
-    MOVE_TO_TRASH, NOT_JUNK, ONLY_UNREAD, PRINT, SETTINGS, UNDO, UNFLAG,
+    MOVE_TO_TRASH, NEXT_UNREAD, NOT_JUNK, ONLY_UNREAD, PREVIOUS_UNREAD, PRINT, SETTINGS, UNDO,
+    UNFLAG,
 };
 
 /// The event the window hears when the settings item is chosen.
@@ -54,6 +55,8 @@ pub enum MessageAskedDto {
     MarkUnread,
     Flag,
     Unflag,
+    NextUnread,
+    PreviousUnread,
 }
 
 /// What an item of the Message menu asks for, or nothing for an item of another menu.
@@ -80,6 +83,8 @@ pub fn message_asked(id: &str) -> Option<MessageAskedDto> {
         MARK_UNREAD => Some(MessageAskedDto::MarkUnread),
         FLAG => Some(MessageAskedDto::Flag),
         UNFLAG => Some(MessageAskedDto::Unflag),
+        NEXT_UNREAD => Some(MessageAskedDto::NextUnread),
+        PREVIOUS_UNREAD => Some(MessageAskedDto::PreviousUnread),
         _ => None,
     }
 }
@@ -132,6 +137,8 @@ pub struct MenuWordsDto {
     pub mark_unread: String,
     pub flag: String,
     pub unflag: String,
+    pub next_unread: String,
+    pub previous_unread: String,
 }
 
 /// Hands over the words of the menu bar, which is made again in them.
@@ -204,6 +211,8 @@ fn checked(words: MenuWordsDto) -> Result<MenuWords, CommandError> {
         mark_unread: word(&words.mark_unread)?,
         flag: word(&words.flag)?,
         unflag: word(&words.unflag)?,
+        next_unread: word(&words.next_unread)?,
+        previous_unread: word(&words.previous_unread)?,
     })
 }
 
@@ -222,6 +231,8 @@ pub struct MessageOfferedDto {
     pub mark_unread: bool,
     pub flag: bool,
     pub unflag: bool,
+    pub next_unread: bool,
+    pub previous_unread: bool,
     /// In the order the window lists them, each named as it names it; none greys Move To out.
     pub places: Vec<PlaceDto>,
 }
@@ -253,6 +264,8 @@ fn as_offered(offered: MessageOfferedDto) -> Result<MessageOffered, CommandError
         mark_unread: offered.mark_unread,
         flag: offered.flag,
         unflag: offered.unflag,
+        next_unread: offered.next_unread,
+        previous_unread: offered.previous_unread,
         places: placed(offered.places)?,
     })
 }
@@ -466,6 +479,8 @@ mod tests {
             mark_unread: "Mark as Unread".into(),
             flag: "Flag".into(),
             unflag: "Unflag".into(),
+            next_unread: "Next Unread Message".into(),
+            previous_unread: "Previous Unread Message".into(),
             only_unread: "Only Unread Messages".into(),
         }
     }
@@ -514,6 +529,8 @@ mod tests {
                 mark_unread: "Mark as Unread".into(),
                 flag: "Flag".into(),
                 unflag: "Unflag".into(),
+                next_unread: "Next Unread Message".into(),
+                previous_unread: "Previous Unread Message".into(),
                 only_unread: "Only Unread Messages".into(),
             }
         );
@@ -542,6 +559,14 @@ mod tests {
         assert_eq!(message_asked(NOT_JUNK), Some(MessageAskedDto::NotJunk));
         assert_eq!(message_asked(FLAG), Some(MessageAskedDto::Flag));
         assert_eq!(message_asked(UNFLAG), Some(MessageAskedDto::Unflag));
+        assert_eq!(
+            message_asked(NEXT_UNREAD),
+            Some(MessageAskedDto::NextUnread)
+        );
+        assert_eq!(
+            message_asked(PREVIOUS_UNREAD),
+            Some(MessageAskedDto::PreviousUnread)
+        );
         for other in [UNDO, PRINT, SETTINGS, "", "message-move-to"] {
             assert_eq!(message_asked(other), None, "{other:?}");
         }
@@ -559,6 +584,8 @@ mod tests {
             mark_unread: false,
             flag: false,
             unflag: false,
+            next_unread: false,
+            previous_unread: false,
             places: Vec::new(),
         };
         let one_at_a_time = [
@@ -625,6 +652,20 @@ mod tests {
                     ..nothing()
                 },
             ),
+            (
+                NEXT_UNREAD,
+                MessageOfferedDto {
+                    next_unread: true,
+                    ..nothing()
+                },
+            ),
+            (
+                PREVIOUS_UNREAD,
+                MessageOfferedDto {
+                    previous_unread: true,
+                    ..nothing()
+                },
+            ),
         ];
         let every_item = one_at_a_time.each_ref().map(|(item, _)| *item);
 
@@ -678,6 +719,8 @@ mod tests {
                 MessageAskedDto::MarkUnread,
                 MessageAskedDto::Flag,
                 MessageAskedDto::Unflag,
+                MessageAskedDto::NextUnread,
+                MessageAskedDto::PreviousUnread,
             ])
             .expect("written"),
             serde_json::json!([
@@ -691,6 +734,8 @@ mod tests {
                 { "item": "markUnread" },
                 { "item": "flag" },
                 { "item": "unflag" },
+                { "item": "nextUnread" },
+                { "item": "previousUnread" },
             ])
         );
     }

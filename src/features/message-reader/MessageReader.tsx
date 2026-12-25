@@ -45,6 +45,7 @@ import { ForGood } from "@/shared/ui/ForGood";
 import type { Asked } from "@/shared/ui/keys";
 import { Button } from "@/shared/ui/primitives/button";
 import { useForGood } from "@/shared/ui/useForGood";
+import { useMenuByKey } from "@/shared/ui/useMenuByKey";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -238,6 +239,8 @@ export function MessageReader({
   const [elsewhere, setElsewhere] = useState<FolderDto[] | CommandError | null>(
     null,
   );
+  /** The menu of those folders, which its button opens and a key. */
+  const places = useMenuByKey();
 
   useEffect(() => {
     if (messageId === null) {
@@ -250,6 +253,8 @@ export function MessageReader({
     // Forgotten with the message it belonged to: the next one may be in another account, and a
     // menu offering that account's folders would offer somewhere this message cannot go.
     setElsewhere(null);
+    // The menu goes with the message, and the next one's is not open.
+    places.onOpenChange(false);
     // What was saved was saved about the message that was open, and this is a different one.
     setSaving({ status: "idle" });
     setJustDone({ status: "nothing" });
@@ -413,6 +418,11 @@ export function MessageReader({
   /** In its account's junk, which is where it comes out of it, and whether the account keeps any. */
   const inJunk = folderId !== null && message.junk.includes(folderId);
   const keepsJunk = message.junk.length > 0;
+  /**
+   * Whether archiving would file anything: not on an account with nowhere to archive to, nor in the
+   * folder it files into, which on Gmail is All Mail.
+   */
+  const archivable = message.archive !== null && message.archive !== folderId;
   /** Flagged in the folder it is read in, which is where a flag is put on it or taken off. */
   const isFlagged =
     flagged ?? (folderId !== null && message.flaggedIn.includes(folderId));
@@ -586,6 +596,12 @@ export function MessageReader({
     answerAll: () => answer(true),
     forward: () => forward(false),
     throwAway: () => act("deleted"),
+    archive: () => archivable && act("archived"),
+    moveTo: () => {
+      if (folderId === null || filing) return;
+      findSomewhereToPutIt();
+      places.openByKey();
+    },
     flag: toggleFlag,
     junk: moveJunk,
   };
@@ -749,13 +765,7 @@ export function MessageReader({
                       variant="ghost"
                       size="icon-sm"
                       aria-label={t("reading.archive")}
-                      // Greyed where archiving would file nothing: on an account with nowhere to
-                      // archive to, and in the folder it files into, which on Gmail is All Mail.
-                      disabled={
-                        filing ||
-                        message.archive === null ||
-                        message.archive === folderId
-                      }
+                      disabled={filing || !archivable}
                       onClick={() => act("archived")}
                     >
                       <Archive />
@@ -767,7 +777,11 @@ export function MessageReader({
                 {/* Only where there is somewhere to put it. A menu whose every entry is refused
                     is a promise the interface cannot keep. */}
                 <DropdownMenu
-                  onOpenChange={(open) => open && findSomewhereToPutIt()}
+                  open={places.open}
+                  onOpenChange={(open) => {
+                    places.onOpenChange(open);
+                    if (open) findSomewhereToPutIt();
+                  }}
                 >
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -787,6 +801,7 @@ export function MessageReader({
 
                   <DropdownMenuContent
                     align="end"
+                    onCloseAutoFocus={places.onCloseAutoFocus}
                     // As wide as its longest line rather than as the button, at whose width a
                     // folder's name has no room.
                     className="w-auto max-w-(--radix-dropdown-menu-content-available-width)"

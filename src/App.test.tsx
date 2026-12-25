@@ -66,6 +66,7 @@ vi.mock("@/shared/ipc/client", async () => {
     flagMessages: vi.fn(),
     unflagConversations: vi.fn(),
     junkMessages: vi.fn(),
+    getNextUnread: vi.fn(),
     archiveMessage: vi.fn(),
     answerAudience: vi.fn(),
     forwardMessage: vi.fn(),
@@ -159,6 +160,7 @@ const marking = vi.mocked(client.markMessageRead);
 const flagging = vi.mocked(client.flagMessages);
 const unflagging = vi.mocked(client.unflagConversations);
 const junking = vi.mocked(client.junkMessages);
+const unreadFor = vi.mocked(client.getNextUnread);
 const deleting = vi.mocked(client.deleteMessage);
 const archiving = vi.mocked(client.archiveMessage);
 const answering = vi.mocked(client.answerAudience);
@@ -375,6 +377,10 @@ beforeEach(() => {
   flagging.mockResolvedValue(undefined);
   junking.mockReset();
   junking.mockImplementation(async (chosen) => chosen);
+  unreadFor.mockReset();
+  unreadFor.mockResolvedValue(null);
+  archiving.mockReset();
+  archiving.mockResolvedValue(true);
   reading.mockReset();
   reading.mockResolvedValue(null as never);
   opening.mockReset();
@@ -4077,6 +4083,206 @@ describe("reading, as the window does it", () => {
       });
 
       expect(junking).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the keys that archive, move and go to an unread message", () => {
+    const ARCHIVE_KEY =
+      systemHere() === "mac"
+        ? { key: "a", code: "KeyA", metaKey: true, ctrlKey: true }
+        : { key: "A", code: "KeyA", ctrlKey: true, shiftKey: true };
+    const MOVE_KEY = { key: "M", code: "KeyM", metaKey: true, shiftKey: true };
+    const M_2 = { row: 1, messageId: "m-2", conversationId: null };
+    const aWhile = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+    async function openTheFirst() {
+      reading.mockImplementation(async (messageId: string) =>
+        details(messageId),
+      );
+      renderApp();
+      fireEvent.click(await screen.findByText("About m-1"));
+      await screen.findByRole("heading", { name: "About m-1" });
+      (document.activeElement as HTMLElement | null)?.blur();
+    }
+
+    it("archives the message being read, once however long the key is held", async () => {
+      await openTheFirst();
+
+      fireEvent.keyDown(window, ARCHIVE_KEY);
+      await waitFor(() => expect(archiving).toHaveBeenCalledWith("m-1", "1"));
+      await screen.findByRole("heading", { name: "About m-2" });
+      await act(async () => {
+        fireEvent.keyDown(window, { ...ARCHIVE_KEY, repeat: true });
+      });
+
+      expect(archiving).toHaveBeenCalledTimes(1);
+    });
+
+    it("goes on throwing away for as long as the key for it is held", async () => {
+      deleting.mockResolvedValue(true);
+      await openTheFirst();
+      const held = { key: "Backspace", code: "Backspace", metaKey: true };
+
+      fireEvent.keyDown(window, held);
+      await waitFor(() =>
+        expect(deleting).toHaveBeenCalledWith("m-1", "1", false),
+      );
+      await screen.findByRole("heading", { name: "About m-2" });
+      fireEvent.keyDown(window, { ...held, repeat: true });
+
+      await waitFor(() =>
+        expect(deleting).toHaveBeenCalledWith("m-2", "1", false),
+      );
+    });
+
+    it("goes to the next unread message by n and to the previous one by p", async () => {
+      await openTheFirst();
+      unreadFor.mockResolvedValue(M_2);
+
+      fireEvent.keyDown(window, { key: "n", code: "KeyN" });
+      await screen.findByRole("heading", { name: "About m-2" });
+      expect(unreadFor.mock.lastCall?.[0]).toMatchObject({
+        from: { row: 0, reading: "m-1", inside: false },
+        up: false,
+      });
+
+      unreadFor.mockResolvedValue({ ...M_2, row: 0, messageId: "m-1" });
+      fireEvent.keyDown(window, { key: "p", code: "KeyP" });
+      await screen.findByRole("heading", { name: "About m-1" });
+      expect(unreadFor.mock.lastCall?.[0]).toMatchObject({
+        from: { row: 1, reading: "m-2", inside: false },
+        up: true,
+      });
+      expect(unreadFor).toHaveBeenCalledTimes(2);
+    });
+
+    it("goes on by one message for a key held down", async () => {
+      await openTheFirst();
+
+      await act(async () => {
+        fireEvent.keyDown(window, { key: "n", code: "KeyN" });
+        fireEvent.keyDown(window, { key: "n", code: "KeyN", repeat: true });
+        fireEvent.keyDown(window, { key: "n", code: "KeyN", repeat: true });
+      });
+
+      expect(unreadFor).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves every one of them to the text where somebody types", async () => {
+      await openTheFirst();
+      const field = screen.getByPlaceholderText("Search mail");
+      field.focus();
+
+      for (const key of [
+        ARCHIVE_KEY,
+        MOVE_KEY,
+        { key: "n", code: "KeyN" },
+        { key: "p", code: "KeyP" },
+      ])
+        fireEvent.keyDown(field, key);
+      await act(aWhile);
+
+      expect(archiving).not.toHaveBeenCalled();
+      expect(unreadFor).not.toHaveBeenCalled();
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    it("opens the menu of folders, which keeps the letters typed in it", async () => {
+      // A `c` typed for a folder's name starts no message, and an `n` goes nowhere.
+      await openTheFirst();
+
+      fireEvent.keyDown(window, MOVE_KEY);
+      const menu = await screen.findByRole("menu");
+      await within(menu).findAllByRole("menuitem");
+      for (const key of ["c", "n", "p", "r", "a", "f", "/", "?"])
+        fireEvent.keyDown(document.activeElement ?? menu, { key });
+      fireEvent.keyDown(document.activeElement ?? menu, ARCHIVE_KEY);
+      await act(aWhile);
+
+      expect(screen.queryByLabelText(/^subject$/i)).toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(unreadFor).not.toHaveBeenCalled();
+      expect(answering).not.toHaveBeenCalled();
+      expect(archiving).not.toHaveBeenCalled();
+      expect(screen.getByRole("menu")).toBe(menu);
+    });
+
+    it("keeps the letters in a row's menu as well, and gives them back once it is closed", async () => {
+      await openTheFirst();
+      fireEvent.contextMenu(screen.getAllByText("About m-1")[0]);
+      const menu = await screen.findByRole("menu");
+
+      fireEvent.keyDown(menu, { key: "n", code: "KeyN" });
+      await act(aWhile);
+      expect(unreadFor).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(menu, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      fireEvent.keyDown(window, { key: "n", code: "KeyN" });
+      await waitFor(() => expect(unreadFor).toHaveBeenCalledTimes(1));
+    });
+
+    it("closes a menu by Escape and leaves the message being written behind it", async () => {
+      await openTheFirst();
+      fireEvent.keyDown(window, { key: "c", code: "KeyC" });
+      const subject = await screen.findByLabelText(/^subject$/i);
+      fireEvent.contextMenu(screen.getByRole("button", { name: /^archive/i }));
+      const menu = await screen.findByRole("menu");
+
+      fireEvent.keyDown(menu, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await act(aWhile);
+      expect(screen.getByLabelText(/^subject$/i)).toBe(subject);
+
+      fireEvent.keyDown(window, { key: "Escape" });
+      await waitFor(() =>
+        expect(screen.queryByLabelText(/^subject$/i)).toBeNull(),
+      );
+    });
+
+    it("stays still under the question about throwing away for good", async () => {
+      // Whatever is behind the question is what it is about: nothing there is answered, opened or
+      // filed until it is.
+      tree.mockResolvedValue(
+        sidebar([{ ...ACCOUNT, folders: [{ ...INBOX, role: "trash" }, ARCHIVE] }]),
+      );
+      reading.mockImplementation(async (messageId: string) => ({
+        ...details(messageId),
+        placements: [
+          { folderId: "1", folderName: "Trash", folderRole: "trash" as const },
+        ],
+      }));
+      renderApp();
+      fireEvent.click(await screen.findByText("About m-1"));
+      await screen.findByRole("heading", { name: "About m-1" });
+      fireEvent.click(screen.getByRole("button", { name: /for good/i }));
+      const question = await screen.findByRole("alertdialog");
+
+      for (const key of [
+        { key: "c", code: "KeyC" },
+        { key: "n", code: "KeyN" },
+        { key: "r", code: "KeyR" },
+        ARCHIVE_KEY,
+        MOVE_KEY,
+        { key: "?" },
+        { key: ",", code: "Comma", metaKey: true },
+      ])
+        fireEvent.keyDown(window, key);
+      await act(aWhile);
+
+      expect(screen.getByRole("alertdialog")).toBe(question);
+      expect(screen.queryByLabelText(/^subject$/i)).toBeNull();
+      expect(screen.queryByRole("heading", { name: "Settings" })).toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(unreadFor).not.toHaveBeenCalled();
+      expect(answering).not.toHaveBeenCalled();
+      expect(archiving).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(question, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      fireEvent.keyDown(window, { key: "n", code: "KeyN" });
+      await waitFor(() => expect(unreadFor).toHaveBeenCalledTimes(1));
     });
   });
 

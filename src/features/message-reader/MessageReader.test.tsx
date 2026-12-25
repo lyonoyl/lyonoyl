@@ -829,6 +829,176 @@ describe("MessageReader", () => {
     await waitFor(() => expect(archiving).toHaveBeenCalledWith("42", "1"));
   });
 
+  describe("the keys that file the message being read", () => {
+    const aWhile = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+    /** The reader beside a list that has the focus, and a way to press a key in the window. */
+    async function reading(
+      details: MessageDetailsDto = DETAILS,
+      folderId: string | null = "1",
+    ) {
+      message.mockImplementation(async (messageId) => ({
+        ...details,
+        messageId,
+        subject: `About ${messageId}`,
+      }));
+      let messageId = "42";
+      let readFrom = folderId;
+      let asked: Asked | null = null;
+      const drawn = () => (
+        <I18nProvider initial="en">
+          <div role="listbox" tabIndex={0} />
+          <MessageReader messageId={messageId} folderId={readFrom} asked={asked} />
+        </I18nProvider>
+      );
+      const view = render(drawn());
+      await screen.findByText("About 42");
+      const list = screen.getByRole("listbox");
+      act(() => list.focus());
+      return {
+        list,
+        press: (what: Asked["what"]) => {
+          asked = { what };
+          view.rerender(drawn());
+        },
+        open: async (another: string) => {
+          messageId = another;
+          view.rerender(drawn());
+          await screen.findByText(`About ${another}`);
+        },
+        /** The same message, read from this folder from now on. */
+        from: (folder: string) => {
+          readFrom = folder;
+          view.rerender(drawn());
+        },
+      };
+    }
+
+    it("archives it, as its button does", async () => {
+      const { press } = await reading();
+
+      press("archive");
+
+      await waitFor(() => expect(archiving).toHaveBeenCalledWith("42", "1"));
+      expect(archiving).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["an account that marks no folder for archiving", null],
+      ["the folder archiving files into, as All Mail is on Gmail", "1"],
+    ])("archives nothing in %s, where the button is greyed", async (_where, archive) => {
+      const { press } = await reading({ ...DETAILS, archive });
+
+      press("archive");
+      await act(aWhile);
+
+      expect(archiving).not.toHaveBeenCalled();
+    });
+
+    it("opens the menu of folders, where the first letters of a name find it and Enter moves there", async () => {
+      const { press } = await reading();
+      expect(screen.queryByRole("menu")).toBeNull();
+
+      press("moveTo");
+      const work = await screen.findByRole("menuitem", { name: "Work" });
+      const menu = screen.getByRole("menu");
+      await waitFor(() =>
+        expect(menu.contains(document.activeElement)).toBe(true),
+      );
+      fireEvent.keyDown(document.activeElement ?? menu, { key: "w" });
+      await waitFor(() => expect(document.activeElement).toBe(work));
+      fireEvent.keyDown(work, { key: "Enter" });
+
+      await waitFor(() => expect(moving).toHaveBeenCalledWith("42", "1", "8"));
+      expect(moving).toHaveBeenCalledTimes(1);
+    });
+
+    it("gives the focus back to where it was once the menu the key opened is closed", async () => {
+      const { list, press } = await reading();
+
+      press("moveTo");
+      const work = await screen.findByRole("menuitem", { name: "Work" });
+      await waitFor(() => expect(document.activeElement).not.toBe(list));
+      fireEvent.keyDown(work, { key: "Escape" });
+
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(list));
+      expect(moving).not.toHaveBeenCalled();
+    });
+
+    it("gives it to its button where the button opened it, even after a key did", async () => {
+      const { list, press } = await reading();
+      press("moveTo");
+      const first = await screen.findByRole("menuitem", { name: "Work" });
+      fireEvent.keyDown(first, { key: "Escape" });
+      await waitFor(() => expect(document.activeElement).toBe(list));
+
+      const button = screen.getByRole("button", { name: "Move to…" });
+      fireEvent.pointerDown(button, { button: 0, ctrlKey: false });
+      const again = await screen.findByRole("menuitem", { name: "Work" });
+      fireEvent.keyDown(again, { key: "Escape" });
+
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(button));
+    });
+
+    it("closes the menu with the message it was opened for", async () => {
+      const { press, open } = await reading();
+      press("moveTo");
+      await screen.findByRole("menuitem", { name: "Work" });
+
+      await open("43");
+
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await act(aWhile);
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    it("opens no menu for a message read from no folder, nor later once it is read from one", async () => {
+      const { press, from } = await reading(DETAILS, null);
+
+      press("moveTo");
+      press("archive");
+      await act(aWhile);
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(tree).not.toHaveBeenCalled();
+      expect(archiving).not.toHaveBeenCalled();
+
+      from("1");
+      await screen.findByRole("button", { name: "Move to…" });
+      await act(aWhile);
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    it("opens no menu while the message is being filed", async () => {
+      archiving.mockReturnValue(new Promise(() => {}));
+      const { press } = await reading();
+      press("archive");
+      await waitFor(() => expect(archiving).toHaveBeenCalledTimes(1));
+
+      press("moveTo");
+      press("archive");
+      await act(aWhile);
+
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(archiving).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["nextUnread", "previousUnread"] as const)(
+      "does nothing for %s, which is the list's to answer",
+      async (what) => {
+        const { press } = await reading();
+
+        press(what);
+        await act(aWhile);
+
+        expect(screen.queryByRole("menu")).toBeNull();
+        for (const did of [archiving, moving, deleting, asking, forwarding])
+          expect(did).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   it("throws a message away in the sense that can be taken back", async () => {
     // Not `permanently`: a person pressing the bin means the trash, and the difference is whether
     // they can have it back.

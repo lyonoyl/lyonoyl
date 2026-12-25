@@ -5,7 +5,8 @@ use ts_rs::TS;
 use crate::commands::error::{CommandError, ErrorCode};
 use crate::infrastructure::sqlite::connection::SqlitePool;
 use crate::read_model::list::{
-    ListReadModel, ListRow, Member, ReadModelError, ViewQuery, ViewScope, ViewWindow,
+    ListReadModel, ListRow, Member, NextUnread, ReadModelError, StoodAt, ViewQuery, ViewScope,
+    ViewWindow,
 };
 use crate::AppState;
 use lyonoyl_domain::message::{FolderId, MessageId};
@@ -352,6 +353,87 @@ pub async fn get_view_members(
     .map_err(|_| CommandError::new(ErrorCode::Internal, "A background task failed."))?
 }
 
+/// Where somebody stands in a view, which is where the next unread message is looked for from.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/shared/ipc/generated/")]
+pub struct StoodAtDto {
+    /// The row, by its place in the view.
+    pub row: u32,
+    /// The message being read there. Nothing while none is, and then the row itself is looked at.
+    pub reading: Option<String>,
+    /// Whether it is read inside the row's open conversation rather than on the row.
+    pub inside: bool,
+}
+
+impl StoodAtDto {
+    /// The place the core searches from, or a refusal where it names no message this build knows.
+    fn read(&self) -> Result<StoodAt, CommandError> {
+        Ok(StoodAt {
+            row: self.row,
+            reading: self.reading.as_deref().map(a_message).transpose()?,
+            inside: self.inside,
+        })
+    }
+}
+
+/// The next unread message of a view, and where the view shows it.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/shared/ipc/generated/")]
+pub struct NextUnreadDto {
+    /// The row, by its place in the view.
+    pub row: u32,
+    pub message_id: MessageIdDto,
+    /// The conversation it is shown inside, where its row shows another message: the one to open.
+    pub conversation_id: Option<MessageIdDto>,
+}
+
+impl From<NextUnread> for NextUnreadDto {
+    fn from(next: NextUnread) -> Self {
+        Self {
+            row: next.row,
+            message_id: MessageIdDto(next.message.get().to_string()),
+            conversation_id: next.inside.map(|id| MessageIdDto(id.get().to_string())),
+        }
+    }
+}
+
+/// The first unread message of a view past where somebody stands, down the view or `up` it, or
+/// nothing where there is none that way. It can be past every row the window holds, and inside a
+/// conversation the window has closed. `keeping` is the message the window's pages keep, as
+/// `get_view_window` takes it.
+#[tauri::command]
+pub async fn get_next_unread(
+    state: State<'_, AppState>,
+    scope: ViewScopeDto,
+    unread_only: bool,
+    keeping: Option<String>,
+    from: StoodAtDto,
+    up: bool,
+) -> Result<Option<NextUnreadDto>, CommandError> {
+    let keeping = keeping.as_deref().map(a_message).transpose()?;
+    let from = from.read()?;
+    let profile = state.storage.profile()?;
+    let index = state.storage.index_across()?;
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let query = ViewQuery {
+            scope: resolve(scope, &profile)?,
+            unread_only,
+            as_conversations: true,
+            keeping,
+        };
+
+        ListReadModel::spanning(index, profile)
+            .next_unread(&query, from, up)
+            .map(|next| next.map(NextUnreadDto::from))
+            .map_err(CommandError::from)
+    })
+    .await
+    .map_err(|_| CommandError::new(ErrorCode::Internal, "A background task failed."))?
+}
+
 /// Whether this is a window this build will read.
 ///
 /// A named function rather than two lines inside the command, so that it can be asked the question
@@ -517,6 +599,73 @@ mod tests {
             });
             assert_eq!((dto.unread, dto.flagged), (unread, flagged));
         }
+    }
+
+    #[test]
+    fn where_somebody_stands_is_read_in_the_shape_the_interface_sends_it() {
+        let reading: StoodAtDto =
+            serde_json::from_str(r#"{"row":4,"reading":"9007199254740993","inside":true}"#)
+                .expect("deserializes");
+        assert_eq!(
+            reading.read().expect("a message this build knows"),
+            StoodAt {
+                row: 4,
+                reading: Some(MessageId::new(9_007_199_254_740_993).expect("non-zero")),
+                inside: true,
+            }
+        );
+
+        let nothing: StoodAtDto =
+            serde_json::from_str(r#"{"row":0,"reading":null,"inside":false}"#)
+                .expect("deserializes");
+        assert_eq!(
+            nothing.read().expect("a place alone"),
+            StoodAt {
+                row: 0,
+                reading: None,
+                inside: false,
+            }
+        );
+
+        for no_message in ["", "0", "-1", "seven"] {
+            let refused = StoodAtDto {
+                row: 0,
+                reading: Some(no_message.to_owned()),
+                inside: false,
+            }
+            .read()
+            .expect_err("no message is named so");
+            assert_eq!(refused.code, ErrorCode::InvalidRequest, "{no_message:?}");
+        }
+    }
+
+    #[test]
+    fn the_next_unread_message_crosses_with_the_conversation_to_open() {
+        let next = NextUnread {
+            row: 7,
+            message: MessageId::new(9_007_199_254_740_993).expect("non-zero"),
+            inside: None,
+        };
+        assert_eq!(
+            serde_json::to_value(NextUnreadDto::from(next)).expect("serializes"),
+            serde_json::json!({
+                "row": 7,
+                "messageId": "9007199254740993",
+                "conversationId": null,
+            })
+        );
+
+        let inside = NextUnread {
+            inside: Some(MessageId::new(21).expect("non-zero")),
+            ..next
+        };
+        assert_eq!(
+            NextUnreadDto::from(inside)
+                .conversation_id
+                .expect("named")
+                .0,
+            "21"
+        );
     }
 
     #[test]

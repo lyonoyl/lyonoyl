@@ -39,6 +39,8 @@ pub const MARK_READ: &str = "message-mark-read";
 pub const MARK_UNREAD: &str = "message-mark-unread";
 pub const FLAG: &str = "message-flag";
 pub const UNFLAG: &str = "message-unflag";
+pub const NEXT_UNREAD: &str = "message-next-unread";
+pub const PREVIOUS_UNREAD: &str = "message-previous-unread";
 /// What the Move To submenu is known by. Only a menu bar has one.
 #[cfg(any(target_os = "macos", test))]
 pub const MOVE_TO: &str = "message-move-to";
@@ -60,8 +62,9 @@ pub struct Place {
 /// where Move To would take what it acts on.
 ///
 /// Each greyed out when it would not, as the system greys an item with nothing to act on: with no
-/// message read and none selected, or under a panel, or with a screen over the list. Nothing is
-/// offered until the window says, since until then nothing is being read.
+/// message read and none selected, or under a panel, or with a screen over the list. The two that go
+/// to another message act on the list, and are greyed only where there is none with mail in it.
+/// Nothing is offered until the window says, since until then nothing is being read.
 ///
 /// Read on macOS alone, as [`Place`] is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -76,6 +79,8 @@ pub struct MessageOffered {
     pub mark_unread: bool,
     pub flag: bool,
     pub unflag: bool,
+    pub next_unread: bool,
+    pub previous_unread: bool,
     /// The folders Move To lists; none greys it out.
     pub places: Vec<Place>,
 }
@@ -95,6 +100,8 @@ impl MessageOffered {
             MARK_UNREAD => Some(self.mark_unread),
             FLAG => Some(self.flag),
             UNFLAG => Some(self.unflag),
+            NEXT_UNREAD => Some(self.next_unread),
+            PREVIOUS_UNREAD => Some(self.previous_unread),
             _ => None,
         }
     }
@@ -113,6 +120,8 @@ static MESSAGE_OFFERED: std::sync::Mutex<MessageOffered> = std::sync::Mutex::new
     mark_unread: false,
     flag: false,
     unflag: false,
+    next_unread: false,
+    previous_unread: false,
     places: Vec::new(),
 });
 
@@ -219,6 +228,8 @@ pub struct MenuWords {
     pub mark_unread: String,
     pub flag: String,
     pub unflag: String,
+    pub next_unread: String,
+    pub previous_unread: String,
 }
 
 /// Makes the menu bar again in these words: the menus and items the framework starts with, in the
@@ -323,7 +334,8 @@ pub fn name_the_menu_bar<R: Runtime>(app: &AppHandle<R>, words: &MenuWords) -> t
         ],
     )?;
     // Done to the message being read, or to every message selected in the list: what the reader's
-    // buttons, the row's menu and the window's keys do. No key of its own: the window's keys do it
+    // buttons, the row's menu and the window's keys do; and at the end the two that go through the
+    // list to another message, as the window's letters do. No key of its own: the window's keys do it
     // already where nobody types, and where somebody types the keys are the field's. A key shared by
     // two items is never the second's either: the system gives it to the first that carries it,
     // greyed out or not, so Unflag would be offered beside a key that does nothing.
@@ -360,6 +372,13 @@ pub fn name_the_menu_bar<R: Runtime>(app: &AppHandle<R>, words: &MenuWords) -> t
             &about_a_message(MARK_UNREAD, &words.mark_unread, offered.mark_unread)?,
             &about_a_message(FLAG, &words.flag, offered.flag)?,
             &about_a_message(UNFLAG, &words.unflag, offered.unflag)?,
+            &PredefinedMenuItem::separator(app)?,
+            &about_a_message(NEXT_UNREAD, &words.next_unread, offered.next_unread)?,
+            &about_a_message(
+                PREVIOUS_UNREAD,
+                &words.previous_unread,
+                offered.previous_unread,
+            )?,
         ],
     )?;
     let window = Submenu::with_id_and_items(
@@ -668,6 +687,8 @@ mod tests {
             mark_unread: false,
             flag: false,
             unflag: true,
+            next_unread: true,
+            previous_unread: false,
             places: vec![Place {
                 folder: "14".into(),
                 name: "Projects".into(),
@@ -684,6 +705,8 @@ mod tests {
         assert_eq!(offered.of(MARK_UNREAD), Some(false));
         assert_eq!(offered.of(FLAG), Some(false));
         assert_eq!(offered.of(UNFLAG), Some(true));
+        assert_eq!(offered.of(NEXT_UNREAD), Some(true));
+        assert_eq!(offered.of(PREVIOUS_UNREAD), Some(false));
         for other in [UNDO, SETTINGS, "", "message", "message-move-into:14"] {
             assert_eq!(offered.of(other), None, "{other:?}");
         }
@@ -713,6 +736,8 @@ mod tests {
         assert_eq!(MessageOffered::default().of(NOT_JUNK), Some(false));
         assert_eq!(MessageOffered::default().of(FLAG), Some(false));
         assert_eq!(MessageOffered::default().of(UNFLAG), Some(false));
+        assert_eq!(MessageOffered::default().of(NEXT_UNREAD), Some(false));
+        assert_eq!(MessageOffered::default().of(PREVIOUS_UNREAD), Some(false));
     }
 
     // Nothing here tells the item anything, so this is how the menu bar is first made: with no

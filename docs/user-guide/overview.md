@@ -48,6 +48,8 @@ When a mailbox stops updating, a line at the bottom of the sidebar says what is 
 
 Select a message in the list to read it. The reader offers **Reply**, **Reply to everybody**, **Forward**, **Forward as attachment**, **Archive**, **Move to…**, **Move to junk**, **Move to trash**, and **Flag**, and shows a message **As sent**, as **Text**, or as its **Source**. The arrow keys ← and → expand and collapse a conversation.
 
+Press `n` to open the next unread message down the list, or `p` for the previous one, however far away it is. When it is inside a collapsed conversation, the conversation expands and the message opens there. On a Mac, **Next Unread Message** and **Previous Unread Message** in the **Message** menu do the same.
+
 - **Pictures from the web wait for you.** A message that points at pictures kept elsewhere says how many were not loaded, and **Show pictures** fetches them. Fetching one tells whoever keeps it that the message was opened just then.
 - **Links ask first.** Clicking a link to a website shows **Open this link?** with the real address it leads to, and when the name in it is spelled with letters that look like others, how the link itself writes it. **Copy link**, the button at the end of the address box, copies the whole address without opening it.
 - **The sender's address is shown.** **From** shows the address a message came from beside the name it gave, so a name cannot pass for somebody else's address.
@@ -78,7 +80,7 @@ Right-click a folder in the sidebar for **New folder in this account…**, **Ren
 
 Deleting a folder asks you to type its name, and takes the messages in it for good, from the mail server and from this device: a message that is also in another folder stays there. A folder with other folders inside it can be deleted only once they are out of it: delete them, or rename them so they are no longer inside it.
 
-To file mail in another folder of the same mailbox, drag it from the list onto that folder in the sidebar, or use **Move to…**. Picking up one of several messages selected in one folder carries them all, and picking up any other message carries it alone.
+To file mail in another folder of the same mailbox, drag it from the list onto that folder in the sidebar, or open **Move to…**, type the first letters of the folder's name, and press Enter. Picking up one of several messages selected in one folder carries them all, and picking up any other message carries it alone.
 
 ## Write mail
 
@@ -102,7 +104,11 @@ A signature belongs to a mailbox: set it with **Add signature…** in the compos
 | `/` | `/` | Search |
 | `u` | `u` | Mark read or unread |
 | `⇧⌘L` | `Ctrl+Shift+L` | Flag or unflag |
+| `⌃⌘A` | `Ctrl+Shift+A` | Archive the message |
+| `⇧⌘M` | `Ctrl+Shift+M` | Move the message to a folder you choose |
 | `⇧⌘J` | `Ctrl+Shift+J` | Move the message to junk, or from junk to the inbox |
+| `n` | `n` | Open the next unread message |
+| `p` | `p` | Open the previous unread message |
 | `↑` `↓` | `↑` `↓` | Move through the list |
 | `⇧↑` `⇧↓` | `Shift+↑` `Shift+↓` | Extend the selection up or down |
 | `⌥↑` `⌥↓` | `Alt+↑` `Alt+↓` | Move the outline without opening a message |

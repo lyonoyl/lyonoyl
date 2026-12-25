@@ -1,7 +1,12 @@
 import { useEffect, useRef } from "react";
 
 import type { TranslationKey, Translator } from "@/shared/i18n";
-import { chordName, heldName, keyNames } from "@/shared/platform";
+import {
+  archiveChord,
+  chordName,
+  heldName,
+  keyNames,
+} from "@/shared/platform";
 import { Button } from "@/shared/ui/primitives/button";
 
 /**
@@ -32,7 +37,11 @@ export function Keys({ onClose, t }: { onClose: () => void; t: Translator }) {
     { keys: ["/"], what: "keys.search" },
     { keys: ["u"], what: "keys.markRead" },
     { keys: [chordName(named, "L", true)], what: "keys.flag" },
+    { keys: [archiveChord(named)], what: "keys.archive" },
+    { keys: [chordName(named, "M", true)], what: "keys.moveTo" },
     { keys: [chordName(named, "J", true)], what: "keys.junk" },
+    { keys: ["n"], what: "keys.nextUnread" },
+    { keys: ["p"], what: "keys.previousUnread" },
     { keys: ["↑ ↓"], what: "keys.move" },
     {
       keys: [`${heldName(named.shift, "↑")} ${heldName(named.shift, "↓")}`],

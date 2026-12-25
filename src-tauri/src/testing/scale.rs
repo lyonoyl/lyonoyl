@@ -1203,6 +1203,122 @@ fn what_a_list_window_actually_costs() {
     measure("epoch", "SELECT view_epoch FROM folders WHERE id = 1");
 }
 
+/// What going to the next unread message costs: a few rows on, as it mostly is, and where none is
+/// left that way, when the whole view is looked through before the answer is no, and in the view
+/// across accounts every message of every conversation with it.
+///
+/// The mail is in conversations of five, and all of it is read but one message near the top.
+///
+///     cargo test --release -p lyonoyl --lib what_the_next_unread_costs -- --ignored --nocapture
+#[test]
+#[ignore = "seeds a large mailbox; started explicitly"]
+fn what_the_next_unread_costs() {
+    use crate::read_model::list::StoodAt;
+    use lyonoyl_domain::message::{Flags, Rfc822MessageId};
+
+    const IN_A_CONVERSATION: u32 = 5;
+    const UNREAD_FROM_THE_TOP: u32 = 53;
+
+    let wanted: u32 = std::env::var("LYONOYL_SCALE_MESSAGES")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(100_000);
+    let passes = wanted.div_ceil(BATCH).max(1);
+    let last = passes * BATCH;
+    let unread = last - UNREAD_FROM_THE_TOP;
+
+    let workspace = Workspace::new("next-unread");
+    let started = Instant::now();
+    for pass in 0..passes {
+        let cursor_before = (pass > 0).then(|| format!("{pass}"));
+        let mut arriving = batch(
+            folder(),
+            generation(7),
+            pass * BATCH + 1,
+            BATCH,
+            cursor_before.as_deref(),
+            &format!("{}", pass + 1),
+        );
+        for message in &mut arriving.per_mailbox[0].arrived {
+            let uid = message.uid.get();
+            let first = uid - (uid - 1) % IN_A_CONVERSATION;
+            if uid != first {
+                message.envelope.references =
+                    vec![Rfc822MessageId::parse(&format!("<{first}@fake.invalid>"))
+                        .expect("generated headers are well formed")];
+            }
+            message.envelope.flags = if uid == unread {
+                Flags::NONE
+            } else {
+                Flags::SEEN
+            };
+        }
+        SyncFolder::new(ScriptedProvider::new(vec![Ok(arriving)]), workspace.index())
+            .execute(folder())
+            .expect("the pass applies");
+    }
+    let seeding = started.elapsed();
+
+    let list =
+        ListReadModel::spanning(vec![(1, workspace.pool.clone())], workspace.profile.clone());
+    let one_folder = ViewQuery {
+        scope: ViewScope::Folder(folder()),
+        unread_only: false,
+        as_conversations: false,
+        keeping: None,
+    };
+    let everything = ViewQuery {
+        scope: ViewScope::Everything,
+        as_conversations: true,
+        ..one_folder.clone()
+    };
+
+    println!();
+    println!(
+        "{} messages, {:.1} MB, seeded in {seeding:?}",
+        workspace.count("SELECT count(*) FROM messages"),
+        workspace.megabytes()
+    );
+    for (view, query, rows) in [
+        ("in a folder", &one_folder, last),
+        ("across accounts", &everything, last / IN_A_CONVERSATION),
+    ] {
+        let top = list.get_view_window(query, 0, 1).expect("readable");
+        assert_eq!(top.total, rows, "the view {view} is not what was seeded");
+        let from = StoodAt {
+            row: 0,
+            reading: Some(top.rows[0].message_id),
+            inside: false,
+        };
+        let near = timed(&|| {
+            list.next_unread(query, from, false).expect("readable");
+        });
+        let next = list
+            .next_unread(query, from, false)
+            .expect("readable")
+            .expect("one message is unread");
+        assert_eq!(next.message.get(), u64::from(unread));
+
+        let past = StoodAt {
+            row: next.row,
+            reading: Some(next.message),
+            inside: next.inside.is_some(),
+        };
+        let none_left = timed(&|| {
+            assert_eq!(
+                list.next_unread(query, past, false).expect("readable"),
+                None
+            );
+        });
+        said(&format!("the next unread {view}, near"), near, "≤150 ms");
+        said(
+            &format!("the same, with none left {view}"),
+            none_left,
+            "≤1 s",
+        );
+    }
+}
+
 /// What offering recipients costs as an address is typed: gathering the people an account has
 /// written to, which reads every message the account holds, and answering a key from what was
 /// gathered, which reads none.
