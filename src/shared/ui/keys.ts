@@ -97,19 +97,33 @@ interface Pressed {
 }
 
 /**
- * The letter a key stands for in a chord, in lower case, or nothing for a key that is no letter.
+ * What a key of another script says of itself: a letter of that script, a mark written over one, or
+ * nothing of its own, as one that waits for the next key or that an input method has taken.
+ */
+const ANOTHER_SCRIPT =
+  /^(?:Dead|Process|Unidentified)$|^(?!\p{Script=Latin})[\p{L}\p{M}]/u;
+
+/**
+ * The letter a key stands for, in lower case, or nothing for a key that stands for none.
  *
- * The letter the layout writes on the key, and the key's place only where it writes no Latin letter
- * there, as a keyboard of another script does. Z changes places with Y on a German keyboard and with
- * W on a French one, and M stands beside L on the French one: the system goes by whichever key says
- * the letter there, and read by its place, Undo would be the key a French keyboard closes the window
- * with. A Russian keyboard has no Z, and the system reads its keys by the places they have on an
- * American one, as `opensSettings` does.
+ * The letter the layout writes on the key, and the key's place only where it writes another script
+ * there. Z changes places with Y on a German keyboard and with W on a French one, and M stands
+ * beside L on the French one: the system goes by whichever key says the letter there, and read by
+ * its place, Undo would be the key a French keyboard closes the window with. A Russian keyboard has
+ * no Z, and the system reads its keys by the places they have on an American one, as
+ * `opensSettings` does.
+ *
+ * A key that writes a sign, or a Latin letter with a mark, is that and not the letter an American
+ * keyboard has in its place: with Shift a French one has the question mark in M's, and with Cmd it
+ * asks macOS for help. Only a chord with Ctrl, as Windows and Linux hold them, goes by the place
+ * whatever the key writes. While Cmd is held macOS writes Latin letters on every keyboard, but with
+ * Ctrl a key says what it writes without it, and with Shift an Arabic keyboard has a slash in L's.
  */
 function letterOf(event: Pressed): string | undefined {
-  return /^[a-z]$/i.test(event.key)
-    ? event.key.toLowerCase()
-    : /^Key([A-Z])$/.exec(event.code)?.[1].toLowerCase();
+  if (/^[a-z]$/i.test(event.key)) return event.key.toLowerCase();
+  const withCtrl = event.ctrlKey && !event.metaKey;
+  if (!withCtrl && !ANOTHER_SCRIPT.test(event.key)) return undefined;
+  return /^Key([A-Z])$/.exec(event.code)?.[1].toLowerCase();
 }
 
 /**
@@ -137,9 +151,34 @@ const LETTERS: ReadonlyMap<string, MailKey> = new Map([
   ["p", "previousUnread"],
 ]);
 
-/** What a letter typed alone asks for, or `null` for a key that asks for nothing. */
+/**
+ * What a letter typed alone asks for, or `null` for a key that asks for nothing. Caps Lock changes
+ * nothing about it, and with Shift held it is another key.
+ */
 export function mailLetter(event: Pressed): MailKey | null {
-  return isPlainKey(event) ? (LETTERS.get(event.key) ?? null) : null;
+  if (!isPlainKey(event) || event.shiftKey) return null;
+  return LETTERS.get(letterOf(event) ?? "") ?? null;
+}
+
+/**
+ * Whether this keystroke marks what is chosen in the list read or unread: U, in either case. Not
+ * with Option or Alt, which change what a key writes.
+ */
+export function marksRead(event: Pressed): boolean {
+  return !event.altKey && letterOf(event) === "u";
+}
+
+/**
+ * What a sign typed alone opens: the slash goes to the search, and the question mark opens the list
+ * of keys, in the shape the keyboard writes it, which is its own on an Arabic keyboard and on a
+ * Chinese one. A Hindi keyboard writes a letter in the slash's place, and that key is the one.
+ */
+export function windowSign(event: Pressed): "search" | "keys" | null {
+  if (!isPlainKey(event)) return null;
+  if (/^[?؟？]$/.test(event.key)) return "keys";
+  const inItsPlace =
+    event.code === "Slash" && !event.shiftKey && ANOTHER_SCRIPT.test(event.key);
+  return event.key === "/" || inItsPlace ? "search" : null;
 }
 
 /** What each letter asks for with the chord key held, and with Shift held beside it. */

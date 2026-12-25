@@ -5,13 +5,22 @@ import {
   isPlainKey,
   mailChord,
   mailLetter,
+  marksRead,
   opensSettings,
   pressedInAMenu,
   printsTheMessage,
   selectsEverything,
   somebodyIsTyping,
   takesBack,
+  windowSign,
 } from "./keys";
+
+/** A key as a keyboard reports it: the place it has, what it writes there, and what is held with it. */
+const pressed = (
+  code: string,
+  key: string,
+  { meta = false, ctrl = false, shift = false, alt = false } = {},
+) => ({ key, code, metaKey: meta, ctrlKey: ctrl, shiftKey: shift, altKey: alt });
 
 describe("somebodyIsTyping", () => {
   function element(html: string): HTMLElement {
@@ -313,10 +322,28 @@ describe("mailChord", () => {
     expect(
       mailChord(held("KeyA", { ctrl: true, shift: true }, "Ф"), "windows"),
     ).toBe("archive");
-    // An Arabic one writes no letter at all on L with Shift held.
+    // An Arabic one writes no letter at all on L with Shift held, and a Sinhala one none on Z.
     expect(mailChord(held("KeyL", { ctrl: true, shift: true }, "/"))).toBe(
       "flag",
     );
+    expect(takesBack(held("KeyZ", { ctrl: true }, "'"))).toBe(true);
+    // A Hindi one writes nothing there, and a Hebrew one nothing on J with Shift held.
+    expect(takesBack(held("KeyZ", { ctrl: true }, "Unidentified"))).toBe(true);
+    expect(
+      mailChord(held("KeyJ", { ctrl: true, shift: true }, "Unidentified")),
+    ).toBe("junk");
+  });
+
+  it("leaves a sign to the system on macOS, which writes a letter there on every keyboard", () => {
+    // The question mark a French keyboard has where an American one has M asks for help.
+    expect(mailChord(held("KeyM", { meta: true, shift: true }, "?"))).toBeNull();
+    // Colemak has the semicolon in P's place, and Dvorak has it in Z's.
+    expect(printsTheMessage(held("KeyP", { meta: true }, ";"))).toBe(false);
+    expect(takesBack(held("KeyZ", { meta: true }, ";"))).toBe(false);
+    // Dvorak for the left hand has the hyphen in A's.
+    expect(
+      mailChord(held("KeyA", { ctrl: true, meta: true }, "-"), "mac"),
+    ).toBeNull();
   });
 
   it("leaves alone what is not one of them", () => {
@@ -367,10 +394,131 @@ describe("mailLetter", () => {
   });
 
   it("asks for nothing by any other key, nor by a letter with a key held", () => {
-    for (const other of ["j", "k", "u", "x", "N", "P", "Escape", "constructor", ""])
+    for (const other of ["j", "k", "u", "x", "Escape", "constructor", ""])
       expect(mailLetter(typed(other)), other).toBeNull();
-    for (const others of [{ meta: true }, { ctrl: true }, { alt: true }])
+    for (const others of [{ meta: true }, { ctrl: true }, { alt: true }]) {
       expect(mailLetter(typed("n", others))).toBeNull();
+      expect(mailLetter(pressed("KeyN", "т", others))).toBeNull();
+    }
+  });
+
+  it("goes by the key's place on a keyboard of another script", () => {
+    // A Russian one. Two of its letters look like Latin ones, and its а stands where F does.
+    expect(
+      [
+        ["KeyC", "с"],
+        ["KeyR", "к"],
+        ["KeyA", "ф"],
+        ["KeyF", "а"],
+        ["KeyN", "т"],
+        ["KeyP", "з"],
+      ].map(([code, key]) => mailLetter(pressed(code, key))),
+    ).toEqual([
+      "compose",
+      "answer",
+      "answerAll",
+      "forward",
+      "nextUnread",
+      "previousUnread",
+    ]);
+    // Greek, Arabic, Korean, a Thai mark written over a letter, a key that waits for the next one,
+    // and one an input method has taken.
+    for (const key of ["ν", "ر", "ㅜ", "ื", "Dead", "Process", "Unidentified"])
+      expect(mailLetter(pressed("KeyN", key)), key).toBe("nextUnread");
+  });
+
+  it("asks for nothing by a key of another script that is no letter on an American keyboard", () => {
+    for (const [code, key] of [
+      ["Semicolon", "ж"],
+      ["Comma", "б"],
+      ["BracketLeft", "х"],
+      ["", "т"],
+    ])
+      expect(mailLetter(pressed(code, key)), key).toBeNull();
+  });
+
+  it("goes by the letter on a keyboard that writes Latin ones, wherever its key is", () => {
+    // A French keyboard has A where an American one has Q, and Dvorak has P where it has R.
+    expect(mailLetter(pressed("KeyQ", "a"))).toBe("answerAll");
+    expect(mailLetter(pressed("KeyA", "q"))).toBeNull();
+    expect(mailLetter(pressed("KeyR", "p"))).toBe("previousUnread");
+    expect(mailLetter(pressed("KeyN", "b"))).toBeNull();
+  });
+
+  it("leaves alone a key that has something of its own in a letter's place", () => {
+    for (const [code, key] of [
+      // Colemak, Turkish F, and Dvorak for one hand, each with the letter on another key.
+      ["KeyP", ";"],
+      ["KeyR", "ı"],
+      ["KeyA", "-"],
+      ["KeyP", "6"],
+      // A Polish keyboard with AltGr held, which says nothing of itself.
+      ["KeyN", "ń"],
+      // A layout with a layer that moves about and deletes.
+      ["KeyF", "ArrowRight"],
+      ["KeyA", "Home"],
+      ["KeyR", "Delete"],
+    ])
+      expect(mailLetter(pressed(code, key)), key).toBeNull();
+  });
+
+  it("answers with Caps Lock on, and not with Shift held", () => {
+    expect(mailLetter(pressed("KeyN", "N"))).toBe("nextUnread");
+    expect(mailLetter(pressed("KeyN", "Т"))).toBe("nextUnread");
+    // With both, Windows writes the small letter.
+    for (const key of ["N", "Т", "n"])
+      expect(mailLetter(pressed("KeyN", key, { shift: true })), key).toBeNull();
+  });
+});
+
+describe("marksRead", () => {
+  it("is U in either case, by the letter or by its place on a keyboard of another script", () => {
+    expect(marksRead(pressed("KeyU", "u"))).toBe(true);
+    expect(marksRead(pressed("KeyU", "U", { shift: true }))).toBe(true);
+    expect(marksRead(pressed("KeyU", "г"))).toBe(true);
+    expect(marksRead(pressed("KeyU", "Г", { shift: true }))).toBe(true);
+    // Dvorak has U where an American keyboard has F, and G where it has U.
+    expect(marksRead(pressed("KeyF", "u"))).toBe(true);
+    expect(marksRead(pressed("KeyU", "g"))).toBe(false);
+  });
+
+  it("is not another letter, nor U with Option, which waits there for a letter to put a mark on", () => {
+    expect(marksRead(pressed("KeyN", "т"))).toBe(false);
+    expect(marksRead(pressed("KeyU", "Dead", { alt: true }))).toBe(false);
+    expect(marksRead(pressed("KeyU", "u", { alt: true }))).toBe(false);
+  });
+});
+
+describe("windowSign", () => {
+  it("goes to the search by the slash, wherever the keyboard writes it", () => {
+    expect(windowSign(pressed("Slash", "/"))).toBe("search");
+    // A German keyboard has it over the 7, and a Russian one of Windows over the backslash.
+    expect(windowSign(pressed("Digit7", "/", { shift: true }))).toBe("search");
+    expect(windowSign(pressed("Backslash", "/", { shift: true }))).toBe("search");
+  });
+
+  it("goes to the search by the key in the slash's place on a keyboard of another script", () => {
+    // A Hindi keyboard has the slash on its number pad alone.
+    expect(windowSign(pressed("Slash", "य"))).toBe("search");
+    expect(windowSign(pressed("Slash", "य़", { shift: true }))).toBeNull();
+    // One that writes a sign there has the slash elsewhere.
+    expect(windowSign(pressed("Slash", "."))).toBeNull();
+    expect(windowSign(pressed("Slash", "-"))).toBeNull();
+  });
+
+  it("opens the list of keys by the question mark, in the shape the keyboard writes", () => {
+    for (const mark of ["?", "؟", "？"])
+      expect(windowSign(pressed("Slash", mark, { shift: true })), mark).toBe("keys");
+  });
+
+  it("is nothing else, nor either of them with a system key held", () => {
+    for (const other of ["", "a", "т", "Escape", "Slash", "//", "?!"])
+      expect(windowSign(pressed("KeyN", other)), other).toBeNull();
+    for (const others of [{ meta: true }, { ctrl: true }, { alt: true }]) {
+      expect(windowSign(pressed("Slash", "/", others))).toBeNull();
+      expect(windowSign(pressed("Slash", "?", others))).toBeNull();
+      expect(windowSign(pressed("Slash", "य", others))).toBeNull();
+    }
   });
 });
 

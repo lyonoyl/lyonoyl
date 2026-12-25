@@ -2341,6 +2341,9 @@ describe("reading a message", () => {
     for (const key of ["Enter", "Delete", "u", "ArrowLeft", "ArrowRight"]) {
       fireEvent.keyDown(list, { key });
     }
+    // The key in U's place on a Russian keyboard is held back as they are, and N's is not the list's.
+    expect(fireEvent.keyDown(list, { key: "г", code: "KeyU" })).toBe(false);
+    expect(fireEvent.keyDown(list, { key: "т", code: "KeyN" })).toBe(true);
     expect(marking).not.toHaveBeenCalled();
     expect(deleting).not.toHaveBeenCalled();
     expect(list.getAttribute("aria-activedescendant")).toBeNull();
@@ -2795,6 +2798,22 @@ describe("MessageList, reaching a row's actions without a mouse", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
     expect(marking).not.toHaveBeenCalled();
+  });
+
+  it("marks it by the key in U's place on a keyboard of another script", async () => {
+    aListOfTen();
+    renderList();
+    await settled();
+    const list = await chooseTheFirstRow();
+    await waitFor(() => expect(marking).toHaveBeenCalledWith("1", "1", true));
+    marking.mockClear();
+
+    fireEvent.keyDown(list, { key: "г", code: "KeyU" });
+    await waitFor(() => expect(marking).toHaveBeenCalledWith("1", "1", false));
+    fireEvent.keyDown(list, { key: "г", code: "KeyU", repeat: true });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    expect(marking).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -4321,6 +4340,10 @@ describe("selecting several messages", () => {
     fireEvent.keyDown(list, { key: "u", repeat: true });
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
     expect(markingMany).not.toHaveBeenCalled();
+
+    // By the key in U's place on a Russian keyboard as well.
+    fireEvent.keyDown(list, { key: "г", code: "KeyU" });
+    await waitFor(() => expect(markingMany).toHaveBeenCalledTimes(1));
   });
 
   it("puts every dot back when marking them could not be written down", async () => {

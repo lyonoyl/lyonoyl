@@ -218,14 +218,11 @@ export function jumpedTo(
   }[key];
 }
 
-/** Keys that act on what is chosen, and so do nothing at all while nothing is. */
-export const ACTS_ON_THE_CHOSEN = [
-  "Enter",
-  "u",
-  "U",
-  "ArrowLeft",
-  "ArrowRight",
-];
+/**
+ * Keys that act on what is chosen, and so do nothing at all while nothing is: these, and the letter
+ * `marksRead` answers to.
+ */
+export const ACTS_ON_THE_CHOSEN = ["Enter", "ArrowLeft", "ArrowRight"];
 
 /**
  * The rows a chosen message could now be on, having last been seen at `seenAt`, or nothing when

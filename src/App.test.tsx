@@ -2636,6 +2636,15 @@ describe("App, the keys the window answers to", () => {
     expect(await screen.findByRole("dialog")).toBeTruthy();
   });
 
+  it("opens the list of keys by the question mark of an Arabic keyboard", async () => {
+    renderApp();
+    await screen.findByRole("button", { name: /settings/i });
+
+    fireEvent.keyDown(window, { key: "؟", code: "Slash", shiftKey: true });
+
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
   it("does not act on a letter typed into a field", async () => {
     // `c` in a subject line must not throw away the message being written and open another.
     renderApp();
@@ -4156,6 +4165,40 @@ describe("reading, as the window does it", () => {
       expect(unreadFor).toHaveBeenCalledTimes(2);
     });
 
+    it("answers the same keys on a keyboard of another script", async () => {
+      // A Russian one: т and з where an American keyboard has N and P, and ф where it has A.
+      await openTheFirst();
+      answering.mockReturnValue(new Promise(() => {}));
+      unreadFor.mockResolvedValue(M_2);
+
+      fireEvent.keyDown(window, { key: "т", code: "KeyN" });
+      await screen.findByRole("heading", { name: "About m-2" });
+      expect(unreadFor.mock.lastCall?.[0]).toMatchObject({ up: false });
+
+      unreadFor.mockResolvedValue({ ...M_2, row: 0, messageId: "m-1" });
+      fireEvent.keyDown(window, { key: "з", code: "KeyP" });
+      await screen.findByRole("heading", { name: "About m-1" });
+      expect(unreadFor.mock.lastCall?.[0]).toMatchObject({ up: true });
+
+      fireEvent.keyDown(window, { key: "ф", code: "KeyA" });
+      await waitFor(() => expect(answering).toHaveBeenCalledWith("m-1", true));
+    });
+
+    it.each([
+      ["the slash", "/"],
+      ["the key in its place on a Hindi keyboard", "य"],
+    ])("goes to the search by %s, and types nothing there", async (_, key) => {
+      await openTheFirst();
+      const search = screen.getByPlaceholderText("Search mail");
+      expect(document.activeElement).not.toBe(search);
+
+      // Held back, or the key would be the first letter of what is searched for.
+      expect(fireEvent.keyDown(window, { key, code: "Slash" })).toBe(false);
+
+      expect(document.activeElement).toBe(search);
+      expect(fireEvent.keyDown(search, { key, code: "Slash" })).toBe(true);
+    });
+
     it("goes on by one message for a key held down", async () => {
       await openTheFirst();
 
@@ -4178,8 +4221,10 @@ describe("reading, as the window does it", () => {
         MOVE_KEY,
         { key: "n", code: "KeyN" },
         { key: "p", code: "KeyP" },
+        { key: "т", code: "KeyN" },
+        { key: "с", code: "KeyC" },
       ])
-        fireEvent.keyDown(field, key);
+        expect(fireEvent.keyDown(field, key), key.key).toBe(true);
       await act(aWhile);
 
       expect(archiving).not.toHaveBeenCalled();
@@ -4196,7 +4241,12 @@ describe("reading, as the window does it", () => {
       await within(menu).findAllByRole("menuitem");
       for (const key of ["c", "n", "p", "r", "a", "f", "/", "?"])
         fireEvent.keyDown(document.activeElement ?? menu, { key });
-      fireEvent.keyDown(document.activeElement ?? menu, ARCHIVE_KEY);
+      for (const key of [
+        ARCHIVE_KEY,
+        { key: "с", code: "KeyC" },
+        { key: "т", code: "KeyN" },
+      ])
+        fireEvent.keyDown(document.activeElement ?? menu, key);
       await act(aWhile);
 
       expect(screen.queryByLabelText(/^subject$/i)).toBeNull();

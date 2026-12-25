@@ -15,6 +15,7 @@ import {
   pressedInAMenu,
   somebodyIsTyping,
   takesBack,
+  windowSign,
   type Asked,
   type MailKey,
 } from "@/shared/ui/keys";
@@ -682,19 +683,11 @@ function App() {
         return;
       }
 
-      if (!isPlainKey(event) || somebodyIsTyping(event.target)) return;
-
-      switch (event.key) {
-        case "/":
-          event.preventDefault();
-          document.querySelector<HTMLInputElement>("[data-search]")?.focus();
-          return;
-        case "?":
-          event.preventDefault();
-          setShowingKeys(true);
-          return;
-        default:
-      }
+      const opens = windowSign(event);
+      if (opens === null || somebodyIsTyping(event.target)) return;
+      event.preventDefault();
+      if (opens === "keys") setShowingKeys(true);
+      else document.querySelector<HTMLInputElement>("[data-search]")?.focus();
     }
 
     window.addEventListener("keydown", onKey);

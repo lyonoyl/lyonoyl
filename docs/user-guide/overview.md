@@ -92,7 +92,7 @@ A signature belongs to a mailbox: set it with **Add signature…** in the compos
 
 ## Keyboard shortcuts
 
-`?` shows this list in the window.
+`?` shows this list in the window. If your keyboard writes another alphabet, such as Russian or Greek, a letter in this list is the key that types it on a US keyboard.
 
 | macOS | Windows and Linux | What it does |
 | --- | --- | --- |

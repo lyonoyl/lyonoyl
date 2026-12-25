@@ -25,6 +25,7 @@ import type { MailboxTreeDto } from "@/shared/ipc/generated/MailboxTreeDto";
 import {
   addsToTheChoice,
   isPlainKey,
+  marksRead,
   selectsEverything,
 } from "@/shared/ui/keys";
 
@@ -593,7 +594,7 @@ export function usePicked({
       });
       return true;
     }
-    if (event.key === "u" || event.key === "U") {
+    if (marksRead(event)) {
       event.preventDefault();
       // Held down, it would mark them read and unread for as long as it is held.
       if (event.repeat) return true;

@@ -14,7 +14,7 @@ import { useI18n } from "@/shared/i18n";
 import { ListSaysNothing } from "./ListSaysNothing";
 import { NotAnswering } from "./NotAnswering";
 import { ForGood } from "@/shared/ui/ForGood";
-import { addsToTheChoice } from "@/shared/ui/keys";
+import { addsToTheChoice, marksRead } from "@/shared/ui/keys";
 import { useAnyQuestionUp, useForGood } from "@/shared/ui/useForGood";
 import { asChosen } from "./chosen";
 import { filedTogether } from "./filed";
@@ -891,8 +891,8 @@ export function MessageList({
       if (active === null) {
         const start = firstChoice(event.key, onScreen.current(), total);
         if (start !== undefined) moveTo(start);
-        if (start !== undefined || ACTS_ON_THE_CHOSEN.includes(event.key))
-          event.preventDefault();
+        const acts = marksRead(event) || ACTS_ON_THE_CHOSEN.includes(event.key);
+        if (start !== undefined || acts) event.preventDefault();
         return;
       }
 
@@ -901,7 +901,7 @@ export function MessageList({
       // Marking read, without the mouse. The dot on the row does it and is now out of the tab
       // order, so without a key it would be a thing only a mouse can do — and the state it sets
       // is the one a person changes most often after opening a message.
-      if (event.key === "u" || event.key === "U") {
+      if (marksRead(event)) {
         event.preventDefault();
         // Held down, it would mark the message read and unread for as long as it is held.
         if (event.repeat) return;
