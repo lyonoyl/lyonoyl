@@ -548,6 +548,7 @@
   "reading.asSent": "原样",
   "reading.asSource": "源码",
   "reading.asText": "纯文本",
+  "reading.attachmentDamaged": "附件“{name}”在传输过程中受损，部分内容可能缺失或有误",
   "reading.attachmentWays": "打开或保存附件“{name}”",
   "reading.attachments": "附件",
   "reading.body": "邮件正文",

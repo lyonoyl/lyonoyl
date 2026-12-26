@@ -548,6 +548,7 @@
   "reading.asSent": "オリジナル",
   "reading.asSource": "ソース",
   "reading.asText": "テキスト",
+  "reading.attachmentDamaged": "「{name}」は破損した状態で届いたため、内容の一部が欠けていたり、元のファイルと異なっていたりする可能性があります",
   "reading.attachmentWays": "「{name}」を開くか保存する",
   "reading.attachments": "添付ファイル",
   "reading.body": "メッセージ本文",

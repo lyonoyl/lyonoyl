@@ -439,10 +439,13 @@ export function MessageBody({
         )}
         <HowToLook form={form} onChange={setForm} />
       </div>
+      {/* Never less than a few lines of it: everything else in the pane has a height of its own, so
+          in a small window a long list of files would leave the message none, with nothing to scroll
+          to. The pane around it scrolls instead. */}
       <MessageFrame
         title={t("reading.body")}
         url={body.url}
-        className="min-h-0 w-full flex-1 border-0 bg-white dark:bg-neutral-900"
+        className="min-h-40 w-full flex-1 border-0 bg-white dark:bg-neutral-900"
       />
 
       {/* Under the body rather than in it: what came with a message is not part of what it says,

@@ -177,9 +177,9 @@ fn part_at<'m>(parsed: &'m Message<'_>, at: u32) -> Option<MessagePart<'m>> {
 
 /// The files a message carries, in the order it carries them.
 ///
-/// Listed, never held. What comes back is a position, a name, a size and whether it opens — the
-/// bytes stay in the message until somebody asks to save or open one, because a message with four
-/// photographs in it is four photographs nobody has asked for yet.
+/// Listed, never held. What comes back is a position, a name, a size, whether it opens and whether
+/// it came whole — the bytes stay in the message until somebody asks to save or open one, because a
+/// message with four photographs in it is four photographs nobody has asked for yet.
 ///
 /// A part is a file here when it has a filename of its own, says that it is an attachment, or can be
 /// pointed at by the body, whatever the body does with it. A picture the body draws where it points
@@ -192,8 +192,11 @@ fn part_at<'m>(parsed: &'m Message<'_>, at: u32) -> Option<MessagePart<'m>> {
 /// A message carried inside it is one, whatever it says about itself. A file written in text — a
 /// table, a note, an invitation — is one too. The parser reads every text part as text, whatever
 /// it is for, so such a file arrives as text rather than as bytes; it is a file where the parser set
-/// it aside rather than reading it as the message, and could decode it: a part it could not is not
-/// what was sent.
+/// it aside rather than reading it as the message.
+///
+/// A file damaged on its way is listed with what is left of it, and said to be damaged. What is left
+/// can be the whole of it: a server that breaks a line it finds too long writes a mark where it broke
+/// it, and nothing of the file is gone.
 pub(crate) fn files_inside(parsed: &Message<'_>) -> Vec<Attached> {
     let mut found = Vec::new();
 
@@ -208,6 +211,8 @@ pub(crate) fn files_inside(parsed: &Message<'_>) -> Vec<Attached> {
                 // A message, saved as one whatever its bytes begin with, and named `.eml`, which
                 // opening refuses too.
                 opens: false,
+                damaged: part.encoding() == Encoding::Base64
+                    && is_damaged(&part, part.decoded_checked().1),
             });
             continue;
         }
@@ -231,7 +236,7 @@ pub(crate) fn files_inside(parsed: &Message<'_>) -> Vec<Attached> {
             continue;
         }
 
-        let Some(bytes) = as_it_was_sent(&part) else {
+        let Some((bytes, damaged)) = as_it_came(&part) else {
             continue;
         };
 
@@ -245,29 +250,38 @@ pub(crate) fn files_inside(parsed: &Message<'_>) -> Vec<Attached> {
             opens: opens_as(&name, &bytes).is_some(),
             name,
             bytes: bytes.len() as u64,
+            damaged,
         });
     }
 
     found
 }
 
-/// What a part holds, as `bytes_of` reads it, and nothing where its base64 was damaged on its way:
-/// what is left of it is not what was sent.
+/// What a part holds, as `bytes_of` reads it, and whether it was damaged on its way.
+fn as_it_came<'m>(part: &MessagePart<'m>) -> Option<(Cow<'m, [u8]>, bool)> {
+    let (bytes, problems) = part.decoded_checked();
+    let holds = match is_bytes(part) {
+        true => bytes,
+        false => bytes_of(part)?,
+    };
+
+    Some((holds, is_damaged(part, problems)))
+}
+
+/// What a part holds, and nothing where it was damaged on its way: a picture is drawn as it was sent
+/// or not at all.
+pub(super) fn as_it_was_sent<'m>(part: &MessagePart<'m>) -> Option<Cow<'m, [u8]>> {
+    as_it_came(part).and_then(|(bytes, damaged)| (!damaged).then_some(bytes))
+}
+
+/// Whether a part's base64 was damaged on its way, by the problems reading it met: it holds
+/// something that stands for nothing, and what is left of the part may not be what was sent.
 ///
 /// An `=` that stands for nothing in quoted-printable is no damage. The sender wrote the file as it
 /// was and only said that it was encoded, and the parser leaves the mark where it stands.
-pub(super) fn as_it_was_sent<'m>(part: &MessagePart<'m>) -> Option<Cow<'m, [u8]>> {
-    let (bytes, problems) = part.decoded_checked();
-    if part.encoding() == Encoding::Base64
+fn is_damaged(part: &MessagePart<'_>, problems: DecodeProblems) -> bool {
+    part.encoding() == Encoding::Base64
         && problems.contains(DecodeProblems::MALFORMED_TRANSFER_ENCODING)
-    {
-        return None;
-    }
-
-    match is_bytes(part) {
-        true => Some(bytes),
-        false => bytes_of(part),
-    }
 }
 
 /// The name a message carried inside another goes by: the name it was given, made safe and ending as

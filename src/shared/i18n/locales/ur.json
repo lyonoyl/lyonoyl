@@ -569,6 +569,7 @@
   "reading.asSent": "جیسا بھیجا گیا",
   "reading.asSource": "خام شکل",
   "reading.asText": "متن",
+  "reading.attachmentDamaged": "فائل {name} خراب حالت میں موصول ہوئی، اس لیے ممکن ہے کہ اس کا کچھ حصہ غائب ہو یا درست نہ ہو",
   "reading.attachmentWays": "{name} کھولیں یا محفوظ کریں",
   "reading.attachments": "فائلیں",
   "reading.body": "پیغام کا مواد",

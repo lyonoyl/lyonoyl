@@ -569,6 +569,7 @@
   "reading.asSent": "যেমন পাঠানো",
   "reading.asSource": "সোর্স",
   "reading.asText": "টেক্সট",
+  "reading.attachmentDamaged": "{name} ক্ষতিগ্রস্ত অবস্থায় এসেছে, তাই ফাইলটির কিছু অংশ হারিয়ে বা বদলে গিয়ে থাকতে পারে",
   "reading.attachmentWays": "{name} খুলুন বা সংরক্ষণ করুন",
   "reading.attachments": "ফাইল",
   "reading.body": "বার্তার মূল অংশ",

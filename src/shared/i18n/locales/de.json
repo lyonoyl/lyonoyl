@@ -569,6 +569,7 @@
   "reading.asSent": "Wie gesendet",
   "reading.asSource": "Quelltext",
   "reading.asText": "Nur Text",
+  "reading.attachmentDamaged": "{name} ist beschädigt angekommen, daher könnten Teile der Datei fehlen oder fehlerhaft sein",
   "reading.attachmentWays": "{name} öffnen oder speichern",
   "reading.attachments": "Anhänge",
   "reading.body": "Nachrichtentext",

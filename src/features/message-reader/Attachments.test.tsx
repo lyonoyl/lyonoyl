@@ -26,12 +26,14 @@ const A_PDF: AttachedDto = {
   name: "Statement.pdf",
   bytes: "2500000",
   opens: true,
+  damaged: false,
 };
 const A_DOCUMENT: AttachedDto = {
   at: 3,
   name: "Minutes.docx",
   bytes: "40000",
   opens: false,
+  damaged: false,
 };
 
 function show(files: AttachedDto[], messageId = "7") {
@@ -114,6 +116,51 @@ describe("Attachments, opening what a message came with", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "Open" }));
 
     await waitFor(() => expect(opening).toHaveBeenCalledWith("7", 2));
+  });
+
+  it("says which file arrived damaged, from the start, and opens it as any other", async () => {
+    show([{ ...A_PDF, damaged: true }, A_DOCUMENT]);
+
+    expect(
+      screen.getAllByText(/arrived damaged/).map((line) => line.textContent),
+    ).toEqual([
+      `${said("Statement.pdf")} arrived damaged, so part of it may be missing or wrong`,
+    ]);
+    // It happened before anybody looked: nothing for a screen reader to break in with.
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open Statement.pdf" }));
+    await waitFor(() => expect(opening).toHaveBeenCalledWith("7", 2));
+  });
+
+  it("says nothing of damage where every file arrived whole", () => {
+    show([A_PDF, A_DOCUMENT]);
+
+    expect(screen.queryByText(/arrived damaged/)).toBeNull();
+  });
+
+  it("says each damaged name once, beside what a file came to when it was pressed", async () => {
+    opening.mockRejectedValue({ code: "fileNotOpened", message: "", path: null });
+    show([
+      { ...A_PDF, damaged: true },
+      { ...A_PDF, at: 4, damaged: true },
+      { ...A_DOCUMENT, damaged: true },
+    ]);
+    const [first] = screen.getAllByRole("button", {
+      name: "Open Statement.pdf",
+    });
+
+    fireEvent.click(first);
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      `${said("Statement.pdf")} could not be opened. You can still save it from the menu beside it`,
+    );
+    expect(
+      screen.getAllByText(/arrived damaged/).map((line) => line.textContent),
+    ).toEqual([
+      `${said("Statement.pdf")} arrived damaged, so part of it may be missing or wrong`,
+      `${said("Minutes.docx")} arrived damaged, so part of it may be missing or wrong`,
+    ]);
   });
 
   it("puts no menu beside a file that is only saved", () => {

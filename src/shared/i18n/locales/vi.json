@@ -548,6 +548,7 @@
   "reading.asSent": "Định dạng gốc",
   "reading.asSource": "Mã nguồn",
   "reading.asText": "Văn bản",
+  "reading.attachmentDamaged": "Tệp {name} đã bị hỏng trong quá trình truyền, nên một phần nội dung có thể bị thiếu hoặc sai lệch",
   "reading.attachmentWays": "Mở hoặc lưu {name}",
   "reading.attachments": "Tệp đính kèm",
   "reading.body": "Nội dung thư",

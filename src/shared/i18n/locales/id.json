@@ -548,6 +548,7 @@
   "reading.asSent": "Format asli",
   "reading.asSource": "Sumber",
   "reading.asText": "Teks",
+  "reading.attachmentDamaged": "{name} diterima dalam keadaan rusak, sehingga sebagian isinya mungkin hilang atau berubah",
   "reading.attachmentWays": "Buka atau simpan {name}",
   "reading.attachments": "Lampiran",
   "reading.body": "Isi pesan",

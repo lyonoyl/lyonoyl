@@ -639,46 +639,200 @@ fn a_message_whose_text_is_named_like_a_file_is_still_read_as_its_text() {
     assert!(body_of(&raw, Viewing::plainly()).attachments.is_empty());
 }
 
-#[test]
-fn a_file_the_parser_could_not_decode_is_not_listed_as_text() {
-    // What it reads such a part as is the encoding it could not undo, which is not what was
-    // sent: saved or passed on, it would be a file of the wrong bytes under the right name.
-    let raw = message(
+/// A message with a line of text and one file under it, the file's lines as they arrived.
+fn with_a_file(headers: &[&str], lines: &[&str]) -> Vec<u8> {
+    let mut body = vec![
+        "--d1",
+        "Content-Type: text/plain; charset=utf-8",
+        "",
+        "It is attached.",
+        "--d1",
+    ];
+    body.extend_from_slice(headers);
+    body.push("");
+    body.extend_from_slice(lines);
+    body.push("--d1--");
+
+    message(
         &[
             "From: zeta@example.com",
             "To: kappa@example.net",
-            "Subject: A broken file",
+            "Subject: One file",
             "MIME-Version: 1.0",
-            "Content-Type: multipart/mixed; boundary=\"m3\"",
+            "Content-Type: multipart/mixed; boundary=\"d1\"",
         ],
-        &[
-            "--m3",
-            "Content-Type: text/plain; charset=utf-8",
-            "",
-            "The chart is attached.",
-            "--m3",
-            "Content-Type: image/png; name=\"chart.png\"",
-            "Content-Disposition: attachment; filename=\"chart.png\"",
-            "Content-Transfer-Encoding: base64",
-            "",
-            "iVBORw0KGgo=====\u{2603}\u{2603}%%%%",
-            "--m3--",
-        ],
-    );
-    let parsed = mail_parser::MessageParser::default()
-        .parse(&raw)
-        .expect("a message");
-    assert!(
-        parsed
-            .parts()
-            .any(|part| !part.decoded_checked().1.is_empty()),
-        "the fixture no longer makes the parser give up on a part"
-    );
+        &body,
+    )
+}
 
-    assert!(body_of(&raw, Viewing::plainly())
-        .attachments
-        .iter()
-        .all(|file| file.name != "chart.png"));
+/// The one file a message lists, and the bytes saving it writes.
+fn the_file_of(raw: &[u8]) -> (crate::ports::body::Attached, Vec<u8>) {
+    use crate::ports::message_parts::MessageParts;
+
+    let mut listed = body_of(raw, Viewing::plainly()).attachments;
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    let file = listed.remove(0);
+    let taken = MimeParts
+        .file_at(raw, file.at)
+        .expect("the message is read now")
+        .expect("the file is where the listing said");
+    assert_eq!(taken.name, file.name);
+    assert_eq!(taken.bytes.len() as u64, file.bytes);
+
+    (file, taken.bytes)
+}
+
+#[test]
+fn a_file_damaged_on_its_way_is_listed_with_what_is_left_and_says_so() {
+    for (headers, line, left) in [
+        (
+            [
+                "Content-Type: image/png; name=\"chart.png\"",
+                "Content-Disposition: attachment; filename=\"chart.png\"",
+                "Content-Transfer-Encoding: base64",
+            ],
+            "iVBORw0KGgo=====\u{2603}\u{2603}%%%%",
+            &b"\x89PNG\r\n\x1a\n"[..],
+        ),
+        // Read as text by the parser, and a file all the same.
+        (
+            [
+                "Content-Type: text/csv; charset=utf-8; name=\"figures.csv\"",
+                "Content-Disposition: attachment; filename=\"figures.csv\"",
+                "Content-Transfer-Encoding: base64",
+            ],
+            "bW9udGgsdG90YWwK\u{2603}",
+            &b"month,total\n"[..],
+        ),
+        // Nothing of it is left, and it was sent.
+        (
+            [
+                "Content-Type: application/zip; name=\"all.zip\"",
+                "Content-Disposition: attachment; filename=\"all.zip\"",
+                "Content-Transfer-Encoding: base64",
+            ],
+            "\u{2603}%%%%",
+            &b""[..],
+        ),
+    ] {
+        let (file, bytes) = the_file_of(&with_a_file(&headers, &[line]));
+
+        assert!(file.damaged, "{} arrived whole", file.name);
+        assert_eq!(bytes, left, "{}", file.name);
+    }
+}
+
+#[test]
+fn a_file_whose_line_a_server_broke_is_whole_and_opens() {
+    // A line longer than a server passes on is broken where it stands, with a mark that stands
+    // for nothing in base64. Whether anything is gone the bytes do not tell, so it is said to be
+    // damaged all the same.
+    let (file, bytes) = the_file_of(&with_a_file(
+        &[
+            "Content-Type: application/pdf; name=\"Statement.pdf\"",
+            "Content-Disposition: attachment; filename=\"Statement.pdf\"",
+            "Content-Transfer-Encoding: base64",
+        ],
+        &["JVBERi0xLj!", " cKJeLjz9MK"],
+    ));
+
+    assert_eq!(bytes, b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n");
+    assert!(file.opens);
+    assert!(file.damaged);
+}
+
+#[test]
+fn a_file_that_arrived_whole_is_not_said_to_be_damaged() {
+    for (encoding, lines) in [
+        // Broken anywhere, with room around it, and with nothing to fill its last letters out:
+        // written so by mail programs, and all of it there.
+        ("base64", &["iVBO", "", "  Rw0KGgo  "][..]),
+        ("base64", &["iVBORw0KGgo="][..]),
+        ("base64", &[][..]),
+        // An `=` that stands for nothing, in a file sent as it was.
+        ("quoted-printable", &["https://example.com/?id=x"][..]),
+        ("8bit", &["\u{2603}"][..]),
+        ("7bit", &["%%%%"][..]),
+    ] {
+        let encoded = format!("Content-Transfer-Encoding: {encoding}");
+        let (file, _) = the_file_of(&with_a_file(
+            &[
+                "Content-Type: application/octet-stream; name=\"file.bin\"",
+                "Content-Disposition: attachment; filename=\"file.bin\"",
+                &encoded,
+            ],
+            lines,
+        ));
+
+        assert!(!file.damaged, "{encoding}: {lines:?}");
+    }
+}
+
+#[test]
+fn a_message_carried_encoded_and_damaged_says_so() {
+    let carried = |line: &str| {
+        the_file_of(&with_a_file(
+            &[
+                "Content-Type: message/rfc822",
+                "Content-Transfer-Encoding: base64",
+            ],
+            &[line],
+        ))
+    };
+
+    let (whole, _) = carried("U3ViamVjdDogTHVuY2gNCg0KTm9vbj8=");
+    assert_eq!(whole.name, "Lunch.eml");
+    assert!(!whole.damaged);
+
+    let (damaged, bytes) = carried("U3ViamVjdDogTHVu!Y2gNCg0KTm9vbj8=");
+    assert_eq!(damaged.name, "Lunch.eml");
+    assert!(damaged.damaged);
+    assert_eq!(bytes, b"Subject: Lunch\r\n\r\nNoon?");
+}
+
+#[test]
+fn a_picture_damaged_on_its_way_is_not_drawn_and_is_a_file_that_says_so() {
+    let page = "Content-Type: text/html; charset=utf-8";
+    let pointed_at = "<p>See</p><img src=\"cid:chart@example.com\" alt=\"The chart\">";
+
+    // Where a page points at it, and where it stands in the body by itself.
+    for written in [pointed_at, "<p>See</p>"] {
+        let with = |picture: &str| {
+            message(
+                &[
+                    "From: zeta@example.com",
+                    "To: kappa@example.net",
+                    "Subject: The chart",
+                    "MIME-Version: 1.0",
+                    "Content-Type: multipart/mixed; boundary=\"d2\"",
+                ],
+                &[
+                    "--d2",
+                    page,
+                    "",
+                    written,
+                    "--d2",
+                    "Content-Type: image/png; name=\"chart.png\"",
+                    "Content-Disposition: inline; filename=\"chart.png\"",
+                    "Content-ID: <chart@example.com>",
+                    "Content-Transfer-Encoding: base64",
+                    "",
+                    picture,
+                    "--d2--",
+                ],
+            )
+        };
+
+        let whole = body_of(&with("iVBORw0KGgo="), Viewing::plainly());
+        assert_eq!(whole.parts.len(), 1, "{written}");
+        assert!(whole.attachments.iter().all(|file| !file.damaged));
+
+        let shown = body_of(&with("iVBO!Rw0KGgo="), Viewing::plainly());
+        assert!(shown.parts.is_empty(), "{written}");
+        let (file, _) = the_file_of(&with("iVBO!Rw0KGgo="));
+        assert_eq!(file.name, "chart.png", "{written}");
+        assert!(file.damaged, "{written}");
+    }
 }
 
 #[test]

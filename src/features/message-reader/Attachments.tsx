@@ -66,6 +66,9 @@ function isolated(name: string): string {
  * again as it is opened, and never the name this row shows. A file that does not open after all, or
  * is not saved, is said in a line above the files, one for each such file, and saving it is still
  * there. What was asked, and what it came to, outlives the row (`filesAsked`).
+ *
+ * A file damaged on its way is said to be in a line of the same kind, from the start: what is left of
+ * it opens and is saved as any other file, and the person is told that it may not be all of it.
  */
 export function Attachments({
   messageId,
@@ -135,6 +138,16 @@ export function Attachments({
     ),
   ];
 
+  const damaged = [
+    ...new Set(
+      files
+        .filter((file) => file.damaged)
+        .map((file) =>
+          t("reading.attachmentDamaged", { name: isolated(file.name) }),
+        ),
+    ),
+  ];
+
   return (
     <div className="flex flex-col gap-1 border-t border-border px-6 py-3">
       <p className="text-xs font-medium text-muted-foreground">
@@ -142,8 +155,17 @@ export function Attachments({
       </p>
       {/* Above the files rather than under them: the row stands at the foot of the reader, so a line
           under it would lift the file just pressed from under the pointer, and one above it moves
-          only the heading. A name without a space in it wraps where it must rather than run out of
-          the pane. */}
+          only what stands over it. A name without a space in it wraps where it must rather than run
+          out of the pane. What was so when the message opened is no alert: it is read where it
+          stands. */}
+      {damaged.map((line) => (
+        <p
+          key={line}
+          className="min-w-0 text-sm text-muted-foreground [overflow-wrap:anywhere]"
+        >
+          {line}
+        </p>
+      ))}
       {lines.map((line) => (
         <p
           key={line}

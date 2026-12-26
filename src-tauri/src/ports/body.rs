@@ -54,6 +54,9 @@ pub struct Attached {
     /// Whether its bytes are a kind this application asks the system to open, a document of pages
     /// or a picture. Asked again of the bytes when somebody opens it.
     pub opens: bool,
+    /// Whether it was damaged on its way: its bytes are what is left of it, and may not be what was
+    /// sent.
+    pub damaged: bool,
 }
 
 /// A link the message carried, kept out of the body and behind a name.
@@ -74,9 +77,9 @@ pub struct RenderedBody {
     pub parts: Vec<InlinePart>,
     /// The files the message carried that the body does not refer to.
     ///
-    /// Listed rather than held: what is here is a name, a size and whether it opens, and the bytes
-    /// are fetched only when somebody asks to save or open one. A message with four photographs in
-    /// it is four photographs nobody has asked for yet.
+    /// Listed rather than held: what is here is a name, a size, whether it opens and whether it came
+    /// whole, and the bytes are fetched only when somebody asks to save or open one. A message with
+    /// four photographs in it is four photographs nobody has asked for yet.
     pub attachments: Vec<Attached>,
     /// The links the body offers, each behind a name.
     pub links: Vec<Link>,

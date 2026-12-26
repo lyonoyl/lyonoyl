@@ -611,6 +611,7 @@
   "reading.asSent": "Как прислали",
   "reading.asSource": "Исходник",
   "reading.asText": "Текст",
+  "reading.attachmentDamaged": "Файл {name} пришёл повреждённым: часть содержимого могла потеряться или исказиться",
   "reading.attachmentWays": "Открыть или сохранить файл {name}",
   "reading.attachments": "Файлы",
   "reading.body": "Тело письма",

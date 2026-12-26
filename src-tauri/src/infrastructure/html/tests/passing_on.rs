@@ -52,6 +52,22 @@ fn every_file_goes_whatever_name_a_body_could_draw_it_by() {
 }
 
 #[test]
+fn what_is_left_of_a_damaged_file_goes_with_it() {
+    let passed = passed(
+        b"From: zeta@example.com\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n\
+          --b\r\nContent-Type: text/plain\r\n\r\nIt is attached.\r\n\
+          --b\r\nContent-Type: application/pdf\r\n\
+          Content-Disposition: attachment; filename=Statement.pdf\r\n\
+          Content-Transfer-Encoding: base64\r\n\r\nJVBERi0x!Ljc=\r\n--b--\r\n",
+    );
+
+    assert_eq!(
+        passed.files,
+        vec![("Statement.pdf".to_owned(), b"%PDF-1.7".to_vec())]
+    );
+}
+
+#[test]
 fn a_message_that_stops_inside_its_markup_goes_as_the_text_beside_it() {
     let passed = passed(
         b"From: zeta@example.com\r\nContent-Type: multipart/alternative; boundary=alt\r\n\r\n\

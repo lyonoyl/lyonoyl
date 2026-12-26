@@ -3,11 +3,11 @@
 /**
  * A file a message carried.
  *
- * Where it sits, what it is called, how large it is and whether it opens, and nothing more. Not
- * the type the message declares for it: the window names a file's kind by its name, which is what
- * the system goes by once the file is saved, and a declared type beside the name is the sender's
- * claim handed to the one place that could repeat it. Whether it opens is decided by the core,
- * from its bytes, and crosses as that decision.
+ * Where it sits, what it is called, how large it is, whether it opens and whether it was damaged on
+ * its way, and nothing more. Not the type the message declares for it: the window names a file's
+ * kind by its name, which is what the system goes by once the file is saved, and a declared type
+ * beside the name is the sender's claim handed to the one place that could repeat it. Whether it
+ * opens is decided by the core, from its bytes, and crosses as that decision.
  */
 export type AttachedDto = { 
 /**
@@ -27,4 +27,8 @@ bytes: string,
  * Whether pressing it opens it, because its bytes are a document of pages or a picture.
  * Every other file is saved.
  */
-opens: boolean, };
+opens: boolean, 
+/**
+ * Whether it was damaged on its way: opened or saved, it is what is left of it.
+ */
+damaged: boolean, };

@@ -590,6 +590,7 @@
   "reading.asSent": "Con formato",
   "reading.asSource": "Código fuente",
   "reading.asText": "Texto",
+  "reading.attachmentDamaged": "El archivo {name} llegó dañado, así que es posible que parte de su contenido falte o sea incorrecto",
   "reading.attachmentWays": "Abrir o guardar {name}",
   "reading.attachments": "Archivos adjuntos",
   "reading.body": "Cuerpo del mensaje",
