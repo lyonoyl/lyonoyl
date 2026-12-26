@@ -52,7 +52,7 @@ Press `n` to open the next unread message down the list, or `p` for the previous
 
 - **Pictures from the web wait for you.** A message that points at pictures kept elsewhere says how many were not loaded, and **Show pictures** fetches them. Fetching one tells whoever keeps it that the message was opened just then.
 - **Links ask first.** Clicking a link to a website shows **Open this link?** with the real address it leads to, and when the name in it is spelled with letters that look like others, how the link itself writes it. **Copy link**, the button at the end of the address box, copies the whole address without opening it.
-- **The sender's address is shown.** **From** shows the address a message came from beside the name it gave, so a name cannot pass for somebody else's address.
+- **The sender's address is shown.** **From** shows the sender's address beside the name, so a misleading name does not stand alone.
 - **With more than one mailbox, each message says which one it is in.** The reader shows the mailbox's address on the **Mailbox** line. In a list with mail from more than one mailbox—**All inboxes**, a group, or a search—each message shows that address on the last line of its row, lined up with the date above it. A **Compact** list shows it just before the date, but only when the list is wide enough. The **To** line cannot be relied on for this, since the sender writes it.
 - **Email links and addresses open a new message.** Clicking an email link in a message opens a new message filled in as the link asks, and clicking an address under **From**, **To**, or **Copy to** opens one to that address—each from the mailbox the message is in, or, if that one cannot send, the first you connected that can. Nothing is sent until you press **Send**.
 - **Print** opens your system's print dialog, where you can also save the message as a PDF. The page carries the subject, **From**, **To**, **Copy to**, and **Received** above the message, and its links print as text that leads nowhere.
@@ -127,14 +127,15 @@ A signature belongs to a mailbox: set it with **Add signature…** in the compos
 Every choice in the settings takes effect at once and is kept.
 
 - **Default email app**: which app starts a new message when you click an email link on a website or in another app, and **Make Lyonoyl Mail the default**. On Windows the button opens Windows Settings, where you choose Lyonoyl Mail for email.
-- **Appearance**: light, dark, or following the system, the colors for each, how tightly mail is listed, and, where your system lets it change, the app icon.
-- **Language**: the language of the application itself. Mail is shown in the language it was written in.
-- **Reading**: whether pictures a message keeps elsewhere wait for **Show pictures** or load as you read.
-- **Notifications**: whether you are notified of new mail and newer versions, and whether a notification about a new message shows who it is from, what it is about, and how it begins.
+- **Groups**: make, rename, and remove the groups that hold mailboxes together in the sidebar.
 - **Mailboxes**: each mailbox's **Display name**, which only you see and which the sidebar shows in place of its address, its **Sender name**, connection, signature, and group, and **Remove this account**, which takes its mail, its password, its drafts, and anything waiting to be sent off this device and leaves the mail on the server. For a mailbox signed in with Google, it also asks Google to take back the access you gave Lyonoyl Mail, which then signs that mailbox out of Lyonoyl Mail on every device. A change to the names alone is saved without the password.
-- **Storage**: how much the mail on this device takes. Nothing is cleared on its own.
+- **Notifications**: whether you are notified of new mail and newer versions, and whether a notification about a new message shows who it is from, what it is about, and how it begins.
+- **Storage**: how much space the mail on this device takes up, mailbox by mailbox. Lyonoyl Mail clears nothing by itself. **Show the log folder** and **Write a report** are here too.
+- **Appearance**: light, dark, or following the system, the colors for each, and, where your system lets it change, the app icon.
+- **Reading**: how tightly mail is listed, and whether pictures from the web wait for **Show pictures** or load as you read.
+- **Language**: the language of the application itself. Mail is shown in the language it was written in.
 - **Updates**: the update check, the version you run, and **About Lyonoyl Mail**.
-- **Problems and questions**: **Write a report**, and **Show the log folder**.
+- **Licenses**: the parts of Lyonoyl Mail that other people made, and the license for each.
 
 ## Updates
 
@@ -149,6 +150,7 @@ What Lyonoyl Mail does on its own is in [What it protects you from](../../README
 - **Keep encryption on.** Choose TLS or STARTTLS for both servers.
 - **Sign in with Google for a Gmail address, and use an app password where another provider offers one**, so either can be taken back without changing the password you sign in with.
 - **Read the address before you open a link**, and press **Cancel** when it is not the site you expected.
+- **Look at the sender's address, not the name alone**, before you answer or open a file: anybody can send mail under any name.
 - **Leave pictures on Ask me**, so a sender does not learn when you opened a message.
 - **Save a file you did not expect, and leave it closed.** On macOS and Windows a saved file carries the mark of a download, so the system warns before it runs.
 - **Keep the master password somewhere safe.** Nothing recovers it, and the account settings, drafts, and unsent messages it locks exist nowhere else.

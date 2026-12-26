@@ -9,6 +9,7 @@ import {
   opensSettings,
   pressedInAMenu,
   printsTheMessage,
+  printsTheWindow,
   selectsEverything,
   somebodyIsTyping,
   takesBack,
@@ -193,6 +194,31 @@ describe("printsTheMessage", () => {
     expect(printsTheMessage(pressing("z", "KeyZ", { meta: true }))).toBe(false);
     expect(printsTheMessage(pressing(",", "Comma", { meta: true }))).toBe(false);
     expect(mailChord(pressing("p", "KeyP", { meta: true }))).toBeNull();
+  });
+});
+
+describe("printsTheWindow", () => {
+  const pressing = (
+    key: string,
+    code: string,
+    { meta = false, ctrl = false, shift = false, alt = false } = {},
+  ) => ({ key, code, metaKey: meta, ctrlKey: ctrl, shiftKey: shift, altKey: alt });
+
+  it("is P held with the key the system uses for a command, with Shift and without", () => {
+    expect(printsTheWindow(pressing("p", "KeyP", { ctrl: true }))).toBe(true);
+    expect(printsTheWindow(pressing("p", "KeyP", { meta: true }))).toBe(true);
+    expect(printsTheWindow(pressing("P", "KeyP", { ctrl: true, shift: true }))).toBe(true);
+  });
+
+  it("is the key in P's place where the keyboard writes another script", () => {
+    expect(printsTheWindow(pressing("З", "KeyP", { ctrl: true, shift: true }))).toBe(true);
+  });
+
+  it("is not a P somebody typed, nor any other key", () => {
+    expect(printsTheWindow(pressing("p", "KeyP"))).toBe(false);
+    expect(printsTheWindow(pressing("P", "KeyP", { shift: true }))).toBe(false);
+    expect(printsTheWindow(pressing("p", "KeyP", { ctrl: true, alt: true }))).toBe(false);
+    expect(printsTheWindow(pressing("J", "KeyJ", { ctrl: true, shift: true }))).toBe(false);
   });
 });
 

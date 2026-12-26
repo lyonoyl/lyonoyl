@@ -8,7 +8,7 @@ The guiding question: **a message is hostile input—can it run code or send any
 
 ## Checklist
 
-1. **Message rendering.** Has `srcdoc` appeared? Any `allow-*` in `sandbox`? DOMPurify or any other parsing of untrusted HTML in the main window? `initialization_script_for_all_frames`? `img-src https:`? Each of these is a blocking finding.
+1. **Message rendering.** Has `srcdoc` appeared? Any `allow-*` in `sandbox`? DOMPurify or any other parsing of untrusted HTML in the main window? `initialization_script_for_all_frames`? `img-src https:`? Each of these is a blocking finding. Is a printed page anything but the same sanitized body under the same policy, in a window that is never shown, runs no script, and can go nowhere? Can a message hide or change the lines printed above it?
 2. **Capability token.** Can the message frame request a resource belonging to a **different** message? Is the token invalidated when the open message changes?
 3. **CSP.** Has `csp` become `null`? Has the policy been weakened just to make a message render? Is `style-src` specified alongside `style-src-elem` and `style-src-attr`? An engine without CSP3 reads `style-src` alone and one with it reads the other two, so a policy missing any of the three holds differently on one of the platforms.
 4. **Capabilities.** Is the window granted any `opener:` permission, or anything beyond the three it holds?
@@ -22,6 +22,7 @@ The guiding question: **a message is hostile input—can it run code or send any
 12. **The database key.** Does a database open without the key from the store, does the key leave `secure_storage`, or can SQLite's error quoting it reach error text?
 13. **Defenses.** Does a change that adds, weakens, moves, or removes a defense change its row in [the defenses](../security/defenses.md) in the same commit?
 14. **Anonymity.** Does anything added name a person, an account, a signing identity, a machine, or a home directory, or use a placeholder outside the cast?
+15. **What a message costs.** Does everything newly let through stay within the bounds on a message?
 
 ## Reporting
 

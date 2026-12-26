@@ -50,7 +50,7 @@ impl<P: PrintPages, R: Printer> PrintMessage<P, R> {
             .ok_or(PrintError::NotHeld)?;
 
         self.printer
-            .print(&page, &job)
+            .print(body, &page, &job)
             .inspect_err(|_| self.pages.let_go(&page))
     }
 }
@@ -110,7 +110,7 @@ mod tests {
     /// Answers every print with what it was set to, and remembers what it was asked.
     struct Dialog {
         answer: Result<(), PrintError>,
-        asked: RefCell<Vec<(String, String)>>,
+        asked: RefCell<Vec<(String, String, String)>>,
     }
 
     impl Dialog {
@@ -123,10 +123,10 @@ mod tests {
     }
 
     impl Printer for &Dialog {
-        fn print(&self, page: &str, job: &str) -> Result<(), PrintError> {
+        fn print(&self, body: &str, page: &str, job: &str) -> Result<(), PrintError> {
             self.asked
                 .borrow_mut()
-                .push((page.to_owned(), job.to_owned()));
+                .push((body.to_owned(), page.to_owned(), job.to_owned()));
             self.answer
         }
     }
@@ -175,7 +175,11 @@ mod tests {
         );
         assert_eq!(
             *dialog.asked.borrow(),
-            vec![("page of body".to_owned(), "Quarterly report".to_owned())]
+            vec![(
+                "body".to_owned(),
+                "page of body".to_owned(),
+                "Quarterly report".to_owned()
+            )]
         );
         // From here on the page is the printer's: letting go of it now would take it from under the
         // dialog that is drawing it.
@@ -220,7 +224,7 @@ mod tests {
             .execute("body", &turned)
             .expect("printed");
 
-        assert_eq!(dialog.asked.borrow()[0].1, "invoicegpj.exe Q3 Q4");
+        assert_eq!(dialog.asked.borrow()[0].2, "invoicegpj.exe Q3 Q4");
         // The page is called the same, which is the name the system offers a file printed from it
         // under where it reads the page's own title rather than the job's.
         assert_eq!(pages.held.borrow()[0].2, "invoicegpj.exe Q3 Q4");

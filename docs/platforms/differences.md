@@ -38,8 +38,6 @@ What this page marks verified was run on these three. A release carries each sys
 
 `macOS.hardenedRuntime` is on by Tauri's default, which is what notarization requires, and `scripts/release/macos.sh` refuses a build without it.
 
-**What the application weighs.** A release build for Apple Silicon is **24.6 MB** on disk, the whole `.app` bundle counted. Taken with `npm run app:build`, which is the same build the installers are cut from. On arm64, as `npm run app:release` made them: on Windows 11 the program is **25.4 MB** and its installer **7.0 MB**, and on Ubuntu 24.04 the program is **41.4 MB**, the `.deb` **14.3 MB**, and the `.AppImage`, which carries the libraries the application runs on, **91.0 MB**. For x64, as a Mac makes them, Windows's in its guest and Linux's in a container: the Windows installer **8.1 MB**, the `.deb` **13.6 MB**, and the `.AppImage` **91.1 MB**.
-
 ## Where data is kept
 
 | Platform | Folder | Base |
@@ -280,18 +278,22 @@ A message is printed from a window of its own that is never shown. Its page is t
 | Platform | The dialog | How it is raised | Status |
 | --- | --- | --- | --- |
 | macOS | the print sheet, over the main window | `NSPrintOperation` from the page's `WKWebView`, run modal for the main window | **verified**—the sheet came up over the main window with the message on its pages, and saved them as a PDF |
-| Windows | the system's print dialog | WebView2's `ShowPrintUI`, asked for the system's dialog | reasoned—built, and its tests run, on Windows 11 for arm64 |
-| Linux | GTK's print dialog, over the main window | WebKitGTK's `PrintOperation`, run as a dialog | reasoned—built, and its tests run, on Ubuntu 24.04 for arm64 |
+| Windows | the system's print dialog, over the main window | WebView2's `ShowPrintUI`, asked for the system's dialog | **verified**—the dialog came up over the main window, stayed over it when that one was pressed, and saved the message as a PDF, on Windows 11 for arm64 |
+| Linux | GTK's print dialog, over the main window | WebKitGTK's `PrintOperation`, run as a dialog | **verified**—the dialog came up over the main window and saved the message as a PDF, on Ubuntu 24.04 for arm64 |
 
 **The window goes when the printing does, where the system says when that is.** On macOS the operation is let go once the job is handed over or the sheet is cancelled, and on Linux the operation says it finished or failed, so the window closes then. WebView2 says nothing once its dialog closes, so on Windows the window stays hidden until the next message is printed or the main window closes.
 
-**One message at a time on macOS.** A sheet belongs to its window until it goes, so while one is up or its job is being drawn, printing another is refused as busy. On the other two, printing another puts the first window away.
+**One message at a time.** A print is left to finish before the next one begins—on macOS and Linux until its pages are drawn, and on Windows until its dialog is closed—and another message is refused as busy until then, because its print would take the first one's window away. A job whose end Linux never tells holds the next one up for a minute and no longer. On Windows and Linux, the same message asked for again while its dialog is on its way or up opens nothing more, so a button pressed twice prints once.
+
+**On Windows the dialog leaves the main window free to be pressed.** The window a message is printed from belongs to the main one there, so the dialog stays over both instead of going behind the one that was pressed. WebView2 answers a second dialog with an error of its own while the first is up, and tells nobody when the first is closed. A dialog disables the window it belongs to for as long as it is up, though, so the core asks that window until it is free again. Closing Lyonoyl Mail while the dialog is up ends the application and leaves the dialog, which is WebView2's own, on the screen until somebody closes it.
+
+**WebView2 asks the message's scheme for something of its own when a page is printed.** Nothing held for a message has a name of that shape, so it is answered as not found, and the reader does not count it as a picture missing from the message.
 
 **The preview on macOS is placed by the settings it is handed.** WebKit places the pages of the sheet's preview by the margins of the settings it prints with, and the pages it prints by the page's own `@page` rule, so each print is handed settings of its own carrying the page's margin. Handed the system's, the preview draws every page too high and cuts the subject off the first.
 
 **A large picture set as a background can stand empty in the macOS preview.** A page in a window that is never shown has every picture off screen, and WebKit decodes a large picture off screen while it goes on drawing without it. A picture in the message's markup is marked to be decoded first, so the preview holds it; one a message's style sets as a background carries no such mark, and the preview can show its place empty, though the pages printed hold it.
 
-**Ctrl+P never reaches WebView2 on Windows.** WebView2 prints the page that holds the focus when Ctrl+P reaches it, and in the main window that page is the application itself, so the window keeps the key from it everywhere and prints the message being read instead, where there is one.
+**Ctrl+P never reaches WebView2 on Windows.** WebView2 prints the page that holds the focus when Ctrl+P reaches it, and in the main window that page is the application itself, so the window keeps the key from it everywhere and prints the message being read instead, where there is one. Ctrl+Shift+P, which WebView2 answers with the system's dialog for the same page, is kept from it as well and prints nothing.
 
 ## Logging out
 

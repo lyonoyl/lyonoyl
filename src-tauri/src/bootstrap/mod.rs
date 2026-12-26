@@ -1820,14 +1820,13 @@ pub fn serve_message_bodies(builder: tauri::Builder<tauri::Wry>) -> tauri::Build
                 return;
             }
 
-            // A name that is not one of the ones alive fetches nothing, and says nothing about
-            // why -- to the frame. To whoever is running a development build it says it out loud:
-            // a picture asked for and not here is a message rendering with holes in it, and every
-            // hour spent on that has started with nobody able to tell it from a picture that was
-            // never fetched.
-            // Nothing about which name: a name is a secret, and what the reader needs is that a
-            // picture is missing rather than which.
-            {
+            // A name that is not one of the ones alive fetches nothing, and says nothing about why to
+            // the frame. The window is told that a picture is missing, and not which: a name is a
+            // secret. It is told only of a name of the shape this build gives, because an engine asks
+            // for things of its own besides, as WebView2 does when a page is printed, and the reader
+            // would say that a message with every picture in place is missing one. A development build
+            // says all of it out loud, to tell such a hole from a picture that was never fetched.
+            if serving::is_a_name(name) {
                 use tauri::Emitter;
 
                 let _ = context.app_handle().emit(PICTURE_MISSING, ());
