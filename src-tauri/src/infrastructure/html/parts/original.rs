@@ -1,10 +1,10 @@
 //! A message passed on in its own form.
 //!
 //! What goes beneath what the person writes when a message is passed on with its look: its markup,
-//! read into a tree and written back out as one document; what it says as text, for whoever reads no
-//! markup; and the pictures its markup draws by name. Cut down from the message as it is passed on,
-//! behind the guards a body is shown behind, because reading the markup is parsing what a stranger
-//! wrote.
+//! read into a tree and written back out as one document, with every part the message was written in;
+//! what it says as text, for whoever reads no markup; and the pictures its markup draws by name. Cut
+//! down from the message as it is passed on, behind the guards a body is shown behind, because
+//! reading the markup is parsing what a stranger wrote.
 //!
 //! Joining it to what the person writes reads nothing. The document is kept as the two pieces it
 //! was written from, which meet where its drawing begins, and what the person wrote goes between
@@ -14,17 +14,23 @@
 
 use std::collections::HashSet;
 
-use dom_query::{Document, NodeData, NodeRef};
+use dom_query::{Document, NodeData, NodeRef, SerializableNodeRef};
+use html5ever::serialize::{serialize, SerializeOpts, TraversalScope};
 use mail_builder::headers::content_type::ContentType;
 use mail_builder::mime::{BodyPart, MimePart};
-use mail_parser::{Message, MimeHeaders, PartType};
+use mail_parser::{Message, PartKind};
 
 use lyonoyl_domain::outgoing::{Original, OriginalPicture, HEAVIEST_MESSAGE};
 
-use super::nesting::{elements_beyond, nesting_beyond, DEEPEST_NESTING, MOST_ELEMENTS};
-use super::styling::{filtered_style, pictures_pointed_at, ThePicture};
-use super::typed::Colours;
-use super::{picture_served_as, LARGEST_BODY};
+use super::files::as_it_was_sent;
+use super::pieces::{as_much_as_is_read, Body, Written};
+use crate::infrastructure::html::cost::guards::Writing;
+use crate::infrastructure::html::cost::nesting::{bound_passed_by_all, ReadAs};
+use crate::infrastructure::html::styles::styling::{
+    filtered_style, pictures_pointed_at, ThePicture,
+};
+use crate::infrastructure::html::text::typed::{self, Colours};
+use crate::infrastructure::html::{picture_served_as, A_PIECE};
 
 /// The longest name a picture may be drawn by and still be passed on with it.
 ///
@@ -40,43 +46,42 @@ const LONGEST_PICTURE_NAME: usize = 250;
 /// of frames — one past what this build reads into a tree, or one heavier than a message may be on
 /// its own. Each of those is passed on as text, which the person can edit.
 ///
+/// A message in several parts goes as one document: the first page of it with everything before and
+/// after in its place. A picture that stands between them, which nothing points at, goes as a file.
+///
 /// A picture goes inside when its markup draws it, by the name after `cid:` in a picture's source
 /// or in a style that draws it, once, if it is of a kind this build draws and under a name that can
 /// be written back into a header as it was. Any other part stays a file beside the message, as it
 /// is when a message is passed on as text, and that includes an attachment carrying such a name.
 pub(super) fn cut_down(parsed: &Message<'_>, text: &str) -> Option<(Original, HashSet<u32>)> {
-    let markup =
-        parsed
-            .html_body
-            .iter()
-            .find_map(|&at| match parsed.part(at).map(|part| &part.body) {
-                Some(PartType::Html(html)) => Some(html.as_ref()),
-                _ => None,
-            })?;
-
-    if super::typed::is_the_markup_of(markup, text) {
+    let body = Body::of(parsed);
+    let (written, cut) = as_much_as_is_read(&body.shown);
+    let pages: Vec<&str> = written
+        .iter()
+        .filter_map(|piece| match piece {
+            Written::Page(markup) => Some(&**markup),
+            Written::Text(_) | Written::Picture(_) => None,
+        })
+        .collect();
+    if pages.is_empty() || says_only_its_text(&written, &as_much_as_is_read(&body.read).0) {
         return None;
     }
 
     // The bounds a body is drawn within, and for the same reason: reading a tree costs what the
-    // tree is, and its size, its count of elements and its depth are whoever wrote it's to choose.
-    if markup.len() > LARGEST_BODY
-        || elements_beyond(markup, MOST_ELEMENTS)
-        || nesting_beyond(markup, DEEPEST_NESTING)
-    {
+    // tree is, and that is whoever wrote it's to choose.
+    if cut || bound_passed_by_all(pages, ReadAs::Page).is_some() {
         return None;
     }
 
-    let (opening, drawing, drawn) = as_one_document(markup)?;
+    let (opening, drawing, drawn) = as_one_document(&written)?;
 
     let mut inside = HashSet::new();
     let mut taken: std::collections::HashMap<&str, (usize, u32)> = std::collections::HashMap::new();
     let mut pictures: Vec<OriginalPicture> = Vec::new();
-    for (at, part) in parsed.parts.iter().enumerate() {
-        let bytes: &[u8] = match &part.body {
-            PartType::Binary(bytes) | PartType::InlineBinary(bytes) => bytes,
-            _ => continue,
-        };
+    for part in parsed.root().parts() {
+        if !matches!(part.kind(), PartKind::Binary | PartKind::InlineBinary) {
+            continue;
+        }
         let Some(named) = part
             .content_id()
             .map(|named| named.trim_matches(|c| c == '<' || c == '>'))
@@ -92,24 +97,29 @@ pub(super) fn cut_down(parsed: &Message<'_>, text: &str) -> Option<(Original, Ha
         else {
             continue;
         };
+        // Damaged, it is one the reader does not draw either.
+        let Some(bytes) = as_it_was_sent(&part) else {
+            continue;
+        };
         let picture = OriginalPicture {
             named: named.to_owned(),
             content_type: content_type.to_owned(),
-            bytes: bytes.to_vec(),
+            bytes: bytes.into_owned(),
         };
+        let at = part.id();
         // The last part under a name is the one the reader draws, so it is the one that goes.
         match taken.get(named).copied() {
             Some((position, earlier)) => {
                 inside.remove(&earlier);
                 pictures[position] = picture;
-                taken.insert(named, (position, at as u32));
+                taken.insert(named, (position, at));
             }
             None => {
-                taken.insert(named, (pictures.len(), at as u32));
+                taken.insert(named, (pictures.len(), at));
                 pictures.push(picture);
             }
         }
-        inside.insert(at as u32);
+        inside.insert(at);
     }
 
     let original = Original {
@@ -120,6 +130,25 @@ pub(super) fn cut_down(parsed: &Message<'_>, text: &str) -> Option<(Original, Ha
     };
 
     (original.weighs() <= HEAVIEST_MESSAGE).then_some((original, inside))
+}
+
+/// Whether every page of a body is the markup of the text beside it and nothing more.
+///
+/// Its pieces go in pairs with the same pieces in words where each page has its text, so a footer
+/// that a mailing list wrote under such a message stands beside itself.
+fn says_only_its_text(shown: &[Written<'_>], read: &[Written<'_>]) -> bool {
+    let shown: Vec<_> = shown
+        .iter()
+        .filter(|piece| !matches!(piece, Written::Picture(_)))
+        .collect();
+
+    shown.len() == read.len()
+        && shown.into_iter().zip(read).all(|pair| match pair {
+            (Written::Page(markup), Written::Text(text)) => {
+                typed::is_the_markup_of(markup, &typed::in_a_text_box(text))
+            }
+            (shown, read) => matches!((shown, read), (Written::Text(_), Written::Text(_))),
+        })
 }
 
 /// Whether a picture can go inside the message that passes its original on: one of a kind this build
@@ -141,13 +170,71 @@ fn writable(named: &str) -> bool {
             .all(|byte| byte.is_ascii_graphic() && byte != b'<' && byte != b'>')
 }
 
-/// The markup read into a tree and written back out as one document, in two pieces that meet just
-/// inside its body, where the drawing begins, and the names its pictures are drawn by.
+/// A body as one document, in two pieces that meet just inside its body, where the drawing begins, and
+/// the names its pictures are drawn by.
 ///
-/// Written in pieces this build puts together, so the place is known rather than looked for: the
-/// document's declaration as the parser read it, its root and its body as they open with nothing
-/// inside them, and what its head and its body hold as the parser writes them. A declaration of the
-/// characters it is written in goes, and one saying what it is written in now takes its place.
+/// The document is the first page of it. What stands before and after that page goes into its body
+/// in turn, each in a block of its own: text as every message's text goes as markup (`typed`), and
+/// another page by what its body holds, with its sheets.
+fn as_one_document(written: &[Written<'_>]) -> Option<(String, String, HashSet<String>)> {
+    let writing = Writing::begins();
+    let mut opening = None;
+    let mut drawing = String::new();
+    let mut drawn = HashSet::new();
+    let pieces: Vec<&Written<'_>> = written
+        .iter()
+        .filter(|piece| !matches!(piece, Written::Picture(_)))
+        .collect();
+
+    for piece in &pieces {
+        let holds = match piece {
+            Written::Page(markup) => {
+                let page = page_of(markup, &writing)?;
+                drawn.extend(page.drawn);
+                match opening {
+                    None => {
+                        opening = Some(page.opening);
+                        page.holds
+                    }
+                    Some(_) => page.sheets + &page.holds,
+                }
+            }
+            Written::Text(text) => typed::boxed(&typed::in_a_text_box(text), None),
+            Written::Picture(_) => continue,
+        };
+
+        // A page alone is passed on as it was, with nothing around it.
+        if pieces.len() == 1 {
+            drawing = holds;
+            continue;
+        }
+        drawing.push_str(A_PIECE);
+        drawing.push_str(&holds);
+        drawing.push_str("</div>");
+    }
+
+    Some((opening?, format!("{drawing}</body></html>"), drawn))
+}
+
+/// A page read into a tree and written back out.
+struct Page {
+    /// Its declaration, its root, its head, and its body as they open.
+    opening: String,
+    /// The stylesheets of its head.
+    sheets: String,
+    /// What its body holds.
+    holds: String,
+    /// The names its pictures are drawn by.
+    drawn: HashSet<String>,
+}
+
+/// The markup read into a tree and written back out as a page.
+///
+/// Written in pieces this build puts together, so the place its drawing begins at is known rather
+/// than looked for: the document's declaration as the parser read it, its root and its body as they
+/// open with nothing inside them, and what its head and its body hold as the parser writes them. A
+/// declaration of the characters it is written in goes, and one saying what it is written in now
+/// takes its place.
 ///
 /// The declaration is kept as it was, because whether a document declares itself, and as what,
 /// decides how an engine lays it out: a picture in a table that sits flush in one mode has a gap
@@ -156,7 +243,7 @@ fn writable(named: &str) -> bool {
 /// A picture is drawn by the name after `cid:` in its source, in a style attribute or in a
 /// stylesheet, read by the readers the sanitizer reads them with, so a picture goes inside the
 /// message where the reader would draw it.
-fn as_one_document(markup: &str) -> Option<(String, String, HashSet<String>)> {
+fn page_of(markup: &str, writing: &Writing) -> Option<Page> {
     let document = Document::from(markup);
     let tree = document.root();
 
@@ -196,7 +283,7 @@ fn as_one_document(markup: &str) -> Option<(String, String, HashSet<String>)> {
         .unwrap_or_default();
 
     let mut drawn = HashSet::new();
-    let mut named = |address: &str| {
+    let mut points_at = |address: &str| {
         if let Some(carried) = address.strip_prefix("cid:") {
             drawn.insert(carried.trim_matches(['<', '>']).to_owned());
         }
@@ -204,30 +291,55 @@ fn as_one_document(markup: &str) -> Option<(String, String, HashSet<String>)> {
     };
     for picture in document.select("img[src]").nodes() {
         if let Some(source) = picture.attr("src") {
-            named(&source);
+            points_at(&source);
         }
     }
     for styled in document.select("[style]").nodes() {
         if let Some(style) = styled.attr("style") {
-            let _ = filtered_style(&style, &mut named);
+            let _ = filtered_style(&style, &mut points_at);
         }
     }
     for sheet in document.select("style").nodes() {
-        let _ = pictures_pointed_at(&sheet.text(), &mut named);
+        pictures_pointed_at(&sheet.text(), &mut points_at);
     }
 
-    let in_head = head.inner_html().to_string();
-    let in_body = body.inner_html().to_string();
+    let mut sheets = String::new();
+    for sheet in head.element_children() {
+        if named(&sheet, "style") {
+            sheets.push_str(&written(writing, &sheet, TraversalScope::IncludeNode)?);
+        }
+    }
+    let in_head = written(writing, head, TraversalScope::ChildrenOnly(None))?;
+    let holds = written(writing, body, TraversalScope::ChildrenOnly(None))?;
 
     body.remove_children();
-    let body_opens = body.html().strip_suffix("</body>")?.to_owned();
+    let body_opens = written(writing, body, TraversalScope::IncludeNode)?
+        .strip_suffix("</body>")?
+        .to_owned();
     root.remove_children();
-    let root_opens = root.html().strip_suffix("</html>")?.to_owned();
+    let root_opens = written(writing, &root, TraversalScope::IncludeNode)?
+        .strip_suffix("</html>")?
+        .to_owned();
 
-    let opening =
-        format!("{declared}{root_opens}<head><meta charset=\"utf-8\">{in_head}</head>{body_opens}");
+    Some(Page {
+        opening: format!(
+            "{declared}{root_opens}<head><meta charset=\"utf-8\">{in_head}</head>{body_opens}"
+        ),
+        sheets,
+        holds,
+        drawn,
+    })
+}
 
-    Some((opening, format!("{in_body}</body></html>"), drawn))
+/// A node written out as markup, or nothing where the document takes too long to write.
+fn written(writing: &Writing, node: &NodeRef<'_>, scope: TraversalScope) -> Option<String> {
+    let as_read = SerializeOpts {
+        scripting_enabled: false,
+        traversal_scope: scope,
+        create_missing_parent: false,
+    };
+
+    writing.piece(|into| serialize(into, &SerializableNodeRef::from(*node), as_read))
 }
 
 /// Whether a node is the element of that name.
@@ -271,7 +383,7 @@ pub fn beneath(written: &str, original: &Original) -> String {
     format!(
         "{}{}{}",
         original.opening,
-        super::typed::boxed(written, Some(&ABOVE)),
+        typed::boxed(written, Some(&ABOVE)),
         original.drawing
     )
 }

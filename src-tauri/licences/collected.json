@@ -129,6 +129,7 @@
       "displaydoc",
       "dtoa",
       "dyn-clone",
+      "encodify",
       "endi",
       "erased-serde",
       "event-listener",

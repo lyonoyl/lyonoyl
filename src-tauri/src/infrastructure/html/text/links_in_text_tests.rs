@@ -2,7 +2,7 @@ use super::*;
 use crate::testing::cost::{growth, Maker, AS_THE_LENGTH};
 
 /// The examples the window's marks are held to as well.
-const SHARED: &str = include_str!("../../../../tests/fixtures/links-in-text.json");
+const SHARED: &str = include_str!("../../../../../tests/fixtures/links-in-text.json");
 
 #[derive(serde::Deserialize)]
 struct Examples {

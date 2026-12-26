@@ -1,6 +1,9 @@
 use mail_parser::MessageParser;
 
 use super::*;
+use crate::infrastructure::html::cost::guards::given_a_moment;
+use crate::infrastructure::html::cost::nesting::{bound_passed, DEEPEST_NESTING, MOST_ELEMENTS};
+use crate::infrastructure::html::{body_of, LARGEST_BODY};
 
 /// A message from its header lines and its body lines, joined as mail joins them.
 fn message(headers: &[&str], body: &[&str]) -> Vec<u8> {
@@ -215,7 +218,7 @@ fn typed_here(text: &str) -> Vec<u8> {
         .from("zeta@example.com")
         .to("kappa@example.net")
         .subject("Typed here")
-        .body(super::super::typed::written(text, usize::MAX))
+        .body(typed::written(text, usize::MAX))
         .write_to_string()
         .expect("written")
         .into_bytes()
@@ -267,6 +270,173 @@ fn markup_past_what_a_body_is_drawn_within_is_not_cut_down() {
         cut(&markup_alone(&long)).is_none(),
         "longer than a body is read"
     );
+}
+
+#[test]
+fn markup_that_takes_too_long_to_write_out_is_not_cut_down() {
+    let costly = format!("<p>{}</p>", "\u{b0}".repeat(LARGEST_BODY / 4));
+    assert_eq!(bound_passed(&costly, ReadAs::Page), None);
+
+    let cut_down = given_a_moment(|| cut(&markup_alone(&costly)));
+
+    assert!(cut_down.is_none());
+}
+
+/// A message written in several parts, each with its header lines and what it holds.
+fn in_parts(parts: &[(&str, &str)]) -> Vec<u8> {
+    let inside: String = parts
+        .iter()
+        .map(|(headers, holds)| format!("--b\r\nContent-Type: {headers}\r\n\r\n{holds}\r\n"))
+        .collect();
+
+    format!(
+        "From: zeta@example.com\r\nTo: kappa@example.net\r\nSubject: In parts\r\n\
+         MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n{inside}--b--\r\n"
+    )
+    .into_bytes()
+}
+
+const PAGE: &str = "text/html; charset=utf-8";
+const TEXT: &str = "text/plain; charset=utf-8";
+const PHOTOGRAPH: &str =
+    "image/png; name=\"hill.png\"\r\nContent-Disposition: inline; filename=\"hill.png\"";
+
+#[test]
+fn every_part_of_a_message_goes_in_one_document_in_its_place() {
+    let raw = in_parts(&[
+        (TEXT, "Before <it>."),
+        (
+            PAGE,
+            "<!DOCTYPE html><html lang=\"en\"><head><style>p { color: teal }</style></head>\
+             <body bgcolor=\"#f4f4f4\"><p>The first page.</p></body></html>",
+        ),
+        (PHOTOGRAPH, "PNG"),
+        (
+            PAGE,
+            "<html><head><title>No words</title><style>td { color: navy }</style></head>\
+             <body><p>The second page.</p></body></html>",
+        ),
+        (TEXT, "To leave the list, write to it."),
+    ]);
+    let (original, inside) = cut(&raw).expect("markup to draw");
+    let document = format!("{}{}", original.opening, original.drawing);
+
+    assert!(
+        original
+            .opening
+            .starts_with("<!DOCTYPE html><html lang=\"en\">")
+            && original.opening.ends_with("<body bgcolor=\"#f4f4f4\">"),
+        "the document is not the first page: {}",
+        original.opening
+    );
+    let places: Vec<usize> = [
+        "Before &lt;it&gt;.",
+        "<p>The first page.</p>",
+        "<style>td { color: navy }</style><p>The second page.</p>",
+        "To leave the list, write to it.",
+        "</body></html>",
+    ]
+    .iter()
+    .map(|part| {
+        original
+            .drawing
+            .find(part)
+            .unwrap_or_else(|| panic!("{part} in {}", original.drawing))
+    })
+    .collect();
+    assert!(places.is_sorted(), "{places:?} in {}", original.drawing);
+    assert!(!document.contains("No words"), "{document}");
+    for once in ["<html", "<body", "</body>", "</html>", "<!DOCTYPE"] {
+        assert_eq!(document.matches(once).count(), 1, "{once} in {document}");
+    }
+
+    // Nothing points at the photograph, so it is a file beside the message.
+    assert!(inside.is_empty() && original.pictures.is_empty());
+
+    // Whoever is sent it reads it whole.
+    let read = body_of(
+        &as_message(&original),
+        crate::ports::body::Viewing::plainly(),
+    );
+    for words in [
+        "Before &lt;it&gt;.",
+        "The first page.",
+        "The second page.",
+        "To leave the list, write to it.",
+    ] {
+        assert!(read.html.contains(words), "{words} in {}", read.html);
+    }
+}
+
+#[test]
+fn a_page_with_a_photograph_after_it_goes_with_nothing_around_it() {
+    let raw = in_parts(&[(PAGE, "<p>The page.</p>"), (PHOTOGRAPH, "PNG")]);
+    let (original, _) = cut(&raw).expect("markup to draw");
+
+    assert_eq!(drawn(&original), "<p>The page.</p>");
+}
+
+#[test]
+fn a_picture_any_of_its_pages_draws_goes_inside() {
+    let raw = in_parts(&[
+        (PAGE, "<p>The first page.</p>"),
+        (PAGE, "<p><img src=\"cid:hill@example.com\"></p>"),
+        ("image/png\r\nContent-ID: <hill@example.com>", "PNG"),
+    ]);
+    let (original, inside) = cut(&raw).expect("markup to draw");
+
+    assert_eq!(original.pictures.len(), 1);
+    assert_eq!(inside.len(), 1);
+}
+
+#[test]
+fn what_a_person_typed_goes_as_text_with_the_footer_a_list_put_under_it() {
+    let typed = |more: &str| {
+        let markup = typed::markup("Meeting at 5\n> see below");
+        format!(
+            "From: zeta@example.com\r\nMIME-Version: 1.0\r\n\
+             Content-Type: multipart/mixed; boundary=m\r\n\r\n\
+             --m\r\nContent-Type: multipart/alternative; boundary=a\r\n\r\n\
+             --a\r\nContent-Type: {TEXT}\r\n\r\nMeeting at 5\r\n> see below\r\n\
+             --a\r\nContent-Type: {PAGE}\r\n\r\n{markup}\r\n--a--\r\n\
+             --m\r\nContent-Type: {more}\r\n--m--\r\n"
+        )
+        .into_bytes()
+    };
+
+    for more in [
+        format!("{TEXT}\r\n\r\nTo leave the list, write to it."),
+        format!("{PHOTOGRAPH}\r\n\r\nPNG"),
+    ] {
+        assert!(cut(&typed(&more)).is_none(), "{more}");
+    }
+    // A page of somebody else's under it is not what the person typed.
+    let page = format!("{PAGE}\r\n\r\n<p>To leave the list, <b>write</b> to it.</p>");
+    assert!(cut(&typed(&page)).is_some());
+
+    // Nor is one inside the same way of writing it, which the text beside says nothing of.
+    let markup = typed::markup("Meeting at 5");
+    let raw = format!(
+        "From: zeta@example.com\r\nMIME-Version: 1.0\r\n\
+         Content-Type: multipart/alternative; boundary=a\r\n\r\n\
+         --a\r\nContent-Type: {TEXT}\r\n\r\nMeeting at 5\r\n\
+         --a\r\nContent-Type: multipart/mixed; boundary=m\r\n\r\n\
+         --m\r\nContent-Type: {PAGE}\r\n\r\n{markup}\r\n\
+         --m\r\nContent-Type: {page}\r\n--m--\r\n--a--\r\n"
+    );
+    assert!(cut(raw.as_bytes()).is_some());
+}
+
+#[test]
+fn pages_past_a_bound_together_are_not_cut_down() {
+    let crowded = "<b>x</b>".repeat(MOST_ELEMENTS * 2 / 3);
+    let long = format!("<p title=\"{}\">x</p>", "x".repeat(LARGEST_BODY * 2 / 3));
+
+    for page in [crowded, long] {
+        let page = page.as_str();
+        assert!(cut(&in_parts(&[(PAGE, page), (TEXT, "Under it.")])).is_some());
+        assert!(cut(&in_parts(&[(PAGE, page), (PAGE, page)])).is_none());
+    }
 }
 
 /// A message of markup and of one picture or more under `named`, each a part of its own.
@@ -351,6 +521,19 @@ fn a_picture_a_style_draws_goes_inside() {
         assert_eq!(original.pictures.len(), 1, "{markup}");
         assert_eq!(inside.len(), 1, "{markup}");
     }
+}
+
+#[test]
+fn a_picture_damaged_on_its_way_does_not_go_inside() {
+    let whole = with_a_picture("image/png", "chart@example.com");
+    let damaged = String::from_utf8(whole)
+        .expect("text")
+        .replace("iVBORw0KGgo=", "iVBO!w0KGgo=");
+
+    let (original, inside) = cut(damaged.as_bytes()).expect("markup to draw");
+
+    assert!(original.pictures.is_empty(), "{:?}", original.pictures);
+    assert!(inside.is_empty(), "{inside:?}");
 }
 
 #[test]
@@ -459,7 +642,7 @@ fn as_a_message_of_its_own_it_is_drawn_with_its_picture_inside() {
     let (original, _) =
         cut(&with_a_picture("image/png", "chart@example.com")).expect("markup to draw");
 
-    let shown = super::super::body_of(
+    let shown = body_of(
         &as_message(&original),
         Viewing {
             form: BodyForm::Sent,

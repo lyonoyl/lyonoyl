@@ -22,7 +22,7 @@
 
 use std::ops::Range;
 
-use super::openable;
+use crate::infrastructure::html::openable;
 
 /// One address in a text.
 #[derive(Debug, Clone, PartialEq, Eq)]

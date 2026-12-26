@@ -67,6 +67,7 @@ jobs:
               - "**/*_tests.rs"
               - src-tauri/src/testing
               - src-tauri/src/infrastructure/fake_provider.rs
+              - src-tauri/src/infrastructure/html/tests
               - src-tauri/src/infrastructure/imap/corpus_mailbox.rs
               - src-tauri/src/infrastructure/updates/before_publishing
               - tests

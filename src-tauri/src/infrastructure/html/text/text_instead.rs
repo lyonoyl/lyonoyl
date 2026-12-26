@@ -1,70 +1,11 @@
 //! Text in the place of markup this build will not draw.
 //!
-//! Everything here runs exactly when a document is past what a parser may be handed, so nothing
-//! here is a parser: it reads the bytes once, front to back, and never builds a tree. What it hands
-//! back is text, which `from_text` escapes before anybody sees it — a mistake in here costs a word
-//! its place on the page and can never turn text into markup.
+//! Everything here runs exactly when a document costs more than this build spends on drawing one, so
+//! nothing here is a parser: it reads the bytes once, front to back, and never builds a tree. What
+//! it hands back is text, which `from_text` escapes before anybody sees it — a mistake in here costs
+//! a word its place on the page and can never turn text into markup.
 
-use mail_parser::{Message, MimeHeaders, PartType};
-
-use super::nesting::{comment_ends, cut_at_character};
-
-/// The text part the sender wrote beside this HTML one.
-///
-/// A text part directly inside the nearest `multipart/alternative` that holds the HTML part: what
-/// the sender wrote for a client that shows no HTML. A text part anywhere else in the message — a
-/// list's footer, a note attached as text — is not this body said another way, and showing it in
-/// the body's place would lose the body.
-pub(super) fn written_beside<'a>(parsed: &'a Message<'a>, html_at: u32) -> Option<&'a str> {
-    // Which part holds which, worked out once. Searching down from every multipart instead costs
-    // the square of how deeply a message nests them, and that depth is the sender's choice.
-    let mut holder: Vec<Option<u32>> = vec![None; parsed.parts.len()];
-    for (at, part) in parsed.parts.iter().enumerate() {
-        for &inside in part.sub_parts().unwrap_or_default() {
-            if let Some(slot) = holder.get_mut(inside as usize) {
-                *slot = Some(at as u32);
-            }
-        }
-    }
-
-    // One step up per part at most: what the parser builds is a tree, and the bound means that even
-    // a message that was not one could cost no more than a walk over its parts.
-    let mut at = html_at;
-    for _ in 0..parsed.parts.len() {
-        let above = holder.get(at as usize).copied().flatten()?;
-        let part = parsed.part(above)?;
-
-        if part.content_type().is_some_and(|kind| {
-            kind.ctype().eq_ignore_ascii_case("multipart")
-                && kind
-                    .subtype()
-                    .is_some_and(|subtype| subtype.eq_ignore_ascii_case("alternative"))
-        }) {
-            return part.sub_parts()?.iter().find_map(|&branch| {
-                let branch = parsed.part(branch)?;
-                let PartType::Text(text) = &branch.body else {
-                    return None;
-                };
-
-                // Only the plain-text alternative. `mail-parser` also files `text/x-amp-html`,
-                // `text/calendar`, `text/enriched` and `text/watch-html` as text, and showing one of
-                // those in the body's place would put its own markup, or a raw calendar, on the page
-                // — which is the thing this fallback exists to keep off it. A part with no type of
-                // its own is plain text, which is what a bare `text/` defaults to.
-                let plain = branch.content_type().is_none_or(|kind| {
-                    kind.subtype()
-                        .is_none_or(|subtype| subtype.eq_ignore_ascii_case("plain"))
-                });
-
-                plain.then(|| text.as_ref())
-            });
-        }
-
-        at = above;
-    }
-
-    None
-}
+use crate::infrastructure::html::cost::nesting::cut_at_character;
 
 /// Elements whose content a parser reads as text rather than as markup, dropped with it.
 ///
@@ -144,7 +85,7 @@ const CELLS: [&str; 2] = ["td", "th"];
 /// comment, a tag or a raw-text element nobody closed takes the rest of the document with it, as
 /// it does for a parser. The one search that can fail without ending anything — for the end of one
 /// of `NOT_SHOWN` — is remembered once it has failed, so a thousand of them cost one scan.
-pub(super) fn words_of_markup(html: &str, most: usize) -> (String, bool) {
+pub(in crate::infrastructure::html) fn words_of_markup(html: &str, most: usize) -> (String, bool) {
     let bytes = html.as_bytes();
     let mut words = Words::new(most);
     // Which of `NOT_SHOWN` have been looked for to the end of the document and not found.
@@ -283,6 +224,19 @@ fn tag_at(bytes: &[u8], at: usize) -> Tag {
         }
         _ => Tag::Text,
     }
+}
+
+/// Where a comment that has just opened ends: one past the first `-->` or `--!>`.
+///
+/// One pass for both endings. Looking for each separately and taking the nearer searches the rest
+/// of the document for the one that is not there, once per comment: two megabytes of empty comments
+/// then cost hours rather than milliseconds.
+fn comment_ends(rest: &[u8]) -> Option<usize> {
+    (0..rest.len()).find_map(|at| match &rest[at..] {
+        [b'-', b'-', b'>', ..] => Some(at + 3),
+        [b'-', b'-', b'!', b'>', ..] => Some(at + 4),
+        _ => None,
+    })
 }
 
 /// A tag's name, lowercased: what follows `<` or `</` up to whitespace, `/` or `>`.
@@ -587,6 +541,7 @@ fn numbered(inside: &str) -> Numbered {
 #[cfg(test)]
 mod the_words_of_markup_nobody_draws {
     use super::*;
+    use crate::testing::cost::{growth, AS_THE_LENGTH};
 
     fn words(html: &str) -> String {
         words_of_markup(html, usize::MAX).0
@@ -702,11 +657,9 @@ mod the_words_of_markup_nobody_draws {
     /// Every shape below is one that makes a careless scan search the rest of the document once
     /// per tag: a `head` or `template` nobody closes, attributes that never end, a thousand
     /// nested levels, ampersands that name nothing. A scan that is quadratic in any of them takes
-    /// minutes over two megabytes; this takes milliseconds, so the bound is generous and still
-    /// separates the two by orders of magnitude.
+    /// minutes over two megabytes.
     #[test]
     fn what_it_costs_grows_with_the_length_and_nothing_else() {
-        let size = 2 * 1024 * 1024;
         let shapes = [
             "<head>",
             "<template>",
@@ -723,16 +676,19 @@ mod the_words_of_markup_nobody_draws {
         ];
 
         for shape in shapes {
-            let document = shape.repeat(size / shape.len());
-            let began = std::time::Instant::now();
-            let (text, _) = words_of_markup(&document, size);
-            let took = began.elapsed();
+            let grew = growth(
+                |bytes| shape.repeat(bytes / shape.len()),
+                |document| {
+                    let (text, _) = words_of_markup(document, document.len());
+                    assert!(!text.contains('<') || shape.starts_with("< "), "{shape:?}");
+                },
+                1 << 14,
+            );
 
             assert!(
-                took < std::time::Duration::from_secs(2),
-                "{shape:?} repeated to {size} bytes took {took:?}"
+                grew < AS_THE_LENGTH,
+                "{shape:?} over and over: sixteen times as much took {grew:.0} times as long"
             );
-            assert!(!text.contains('<') || shape.starts_with("< "), "{shape:?}");
         }
     }
 }

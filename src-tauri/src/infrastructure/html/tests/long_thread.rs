@@ -1,7 +1,10 @@
 //! A reply in a long thread, what a message past the depth bound is shown as, and how deep the
 //! whole path can go before it gives way.
 
+use mail_parser::PartKind;
+
 use super::*;
+use crate::infrastructure::html::nesting::{DEEPEST_NESTING, MOST_ELEMENTS};
 
 /// The corpus file this module is about, read the way the golden test reads every other one.
 fn corpus_file(name: &str) -> Vec<u8> {
@@ -155,14 +158,17 @@ const ENGINES_BUILD: usize = 512;
 
 #[test]
 fn a_document_as_deep_as_an_engine_builds_is_drawn_and_one_level_deeper_is_not() {
-    assert!(!nesting::nesting_beyond(
-        &"<div>".repeat(ENGINES_BUILD),
-        DEEPEST_NESTING
-    ));
-    assert!(nesting::nesting_beyond(
-        &"<div>".repeat(ENGINES_BUILD + 1),
-        DEEPEST_NESTING
-    ));
+    for read_as in [ReadAs::Body, ReadAs::Page] {
+        let as_deep = "<div>".repeat(ENGINES_BUILD);
+        let deeper = "<div>".repeat(ENGINES_BUILD + 1);
+
+        assert_eq!(bound_passed(&as_deep, read_as), None, "{read_as:?}");
+        assert_eq!(
+            bound_passed(&deeper, read_as),
+            Some(Bound::Depth),
+            "{read_as:?}"
+        );
+    }
 }
 
 #[test]
@@ -182,8 +188,9 @@ fn a_thread_a_hundred_messages_long_is_still_drawn() {
 #[test]
 fn a_thread_deeper_than_the_bound_is_shown_as_the_text_its_sender_wrote() {
     let html = thread_of(200);
-    assert!(
-        nesting::nesting_beyond(&html, DEEPEST_NESTING),
+    assert_eq!(
+        bound_passed(&html, ReadAs::Body),
+        Some(Bound::Depth),
         "the premise: this document is past the bound"
     );
 
@@ -298,7 +305,7 @@ fn the_files_of_a_message_past_the_bound_are_still_listed() {
 #[test]
 fn a_text_part_that_is_not_the_html_one_said_again_is_not_shown_in_its_place() {
     // A list's footer, sent as a part of its own beside an HTML-only message. It is not the body
-    // said another way, and showing it instead of the body would lose the body.
+    // said another way, and showing it instead of the body would lose the body: it stands under it.
     let footer = "Content-Type: text/plain; charset=utf-8\n\nYou are on the list.";
     let raw = format!(
         "From: Zeta Quorin <zeta@example.com>\nSubject: Re: The quarterly plan\n\
@@ -309,8 +316,9 @@ fn a_text_part_that_is_not_the_html_one_said_again_is_not_shown_in_its_place() {
     let rendered = body_of(raw.as_bytes(), Viewing::plainly());
 
     assert_eq!(rendered.kind, BodyKind::PlainText);
-    assert!(rendered.html.contains("Message 1 of the thread."));
-    assert!(!rendered.html.contains("You are on the list."));
+    let at = |words: &str| rendered.html.find(words);
+    assert!(at("Message 1 of the thread.").is_some());
+    assert!(at("Message 1 of the thread.") < at("You are on the list."));
     assert!(!rendered.html.contains("&lt;div"));
 }
 
@@ -330,30 +338,36 @@ fn a_document_past_the_bound_with_no_words_in_it_has_nothing_to_show() {
 }
 
 /// Scores of formatting elements left open, then blocks that orphan them. A parser keeps its own
-/// list of open formatting elements and rebuilds every one of them before each later run of text,
-/// so a source of hundreds of tags becomes a tree of millions. The depth is ordinary and the source
-/// is small, so neither the depth count nor the element count sees it: only the count of formatting
-/// elements held open refuses it, before any tree is built, and the same shape in an element a
-/// parser does not rebuild is drawn.
+/// list of open formatting elements and makes every one of them again before each later run of text,
+/// so a source of hundreds of tags becomes a tree of thousands. The depth is ordinary and the source
+/// is small: only the elements as the parser makes them tell, and the same shape in an element a
+/// parser does not make again is drawn.
 #[test]
 fn many_formatting_elements_left_open_are_refused_where_plain_ones_are_drawn() {
     let orphaned = |tag: &str| {
         format!(
             "<div>{}</div>{}",
-            format!("<{tag}>").repeat(200),
+            // Each unlike the last: of any that are alike, a parser makes three again.
+            (0..200)
+                .map(|n| format!("<{tag} title={n}>"))
+                .collect::<String>(),
             "<div>word</div>".repeat(100),
         )
     };
 
-    // Well under the depth bound: the stack never holds more than a couple of hundred at once.
-    assert!(
-        !nesting::nesting_beyond(&orphaned("span"), DEEPEST_NESTING),
-        "the same shape in a plain element is ordinary depth"
+    assert_eq!(
+        bound_passed(&orphaned("span"), ReadAs::Body),
+        None,
+        "the same shape in a plain element is ordinary mail"
     );
     // But the formatting elements are refused, and uppercase is no way around it.
-    assert!(nesting::nesting_beyond(&orphaned("b"), DEEPEST_NESTING));
-    assert!(nesting::nesting_beyond(&orphaned("B"), DEEPEST_NESTING));
-    assert!(nesting::nesting_beyond(&orphaned("font"), DEEPEST_NESTING));
+    for tag in ["b", "B", "font"] {
+        assert_eq!(
+            bound_passed(&orphaned(tag), ReadAs::Body),
+            Some(Bound::Elements),
+            "{tag}"
+        );
+    }
 
     let rendered = body_of(
         &apple_mail_reply(None, &orphaned("b"), &[]),
@@ -450,23 +464,21 @@ fn whether_what_is_shown_was_cut_is_said_of_what_is_shown() {
 }
 
 /// The hostile corpus file about depth — five thousand nested `<div>` around one word — is nearly
-/// ten times past the bound, refused by the count, and never handed to the parser: what comes back
-/// is its one word as text, where the sanitizer would have written back its elements.
+/// ten times past the bound, and never handed to the sanitizer: what comes back is its one word as
+/// text, where the sanitizer would have written back its elements.
 #[test]
-fn the_document_written_to_be_hostile_about_depth_is_still_refused_before_any_parser() {
+fn the_document_written_to_be_hostile_about_depth_is_shown_as_its_one_word() {
     let raw = corpus_file("hostile-deep-nesting.eml");
     let parsed = MessageParser::default()
         .parse(&raw)
         .expect("the corpus file parses as a message");
     let html = parsed
-        .html_bodies()
-        .find_map(|part| match &part.body {
-            PartType::Html(html) => Some(html.to_string()),
-            _ => None,
-        })
+        .html_body()
+        .find(|part| matches!(part.kind(), PartKind::Html))
+        .and_then(|part| part.text())
         .expect("it is an HTML message");
 
-    assert!(nesting::nesting_beyond(&html, DEEPEST_NESTING));
+    assert_eq!(bound_passed(&html, ReadAs::Body), Some(Bound::Depth));
     // Nearly ten times past it, which the compiler checks rather than the run.
     const { assert!(DEEPEST_NESTING * 9 < 5_000) };
 
@@ -478,26 +490,6 @@ fn the_document_written_to_be_hostile_about_depth_is_still_refused_before_any_pa
     );
 }
 
-/// The count that runs before the parser, on the shapes that make a careless scan search the rest
-/// of the document once per tag: two megabytes of empty comments, of tag names that never end, of
-/// closing tags that match nothing. Each costs the length of the document and no more.
-#[test]
-fn the_count_before_the_parser_costs_the_length_of_the_document() {
-    for shape in ["<!---->", "<!-- -->x", "<a", "</a", "<textarea></textarea>"] {
-        let document = shape.repeat(LARGEST_BODY / shape.len());
-        let began = std::time::Instant::now();
-        let _ = nesting::nesting_beyond(&document, DEEPEST_NESTING);
-        let _ = nesting::elements_beyond(&document, MOST_ELEMENTS);
-        let took = began.elapsed();
-
-        assert!(
-            took < std::time::Duration::from_secs(2),
-            "{shape:?} to {} bytes took {took:?}",
-            document.len()
-        );
-    }
-}
-
 /// A document nested `depth` levels deep, in one of the shapes the measurement below asks about.
 ///
 /// `div` is the plain chain, closed. `open` is the same chain never closed — the deepest tree a
@@ -506,9 +498,9 @@ fn the_count_before_the_parser_costs_the_length_of_the_document() {
 /// is a chain of formatting elements, which the parser keeps a second list of and walks on every
 /// piece of text. `amplify` is `depth` formatting elements left open and orphaned by a closing
 /// block, with a block per level after them: the shape a parser rebuilds into a tree of `depth`
-/// times the blocks, which `MOST_FORMATTING` refuses before any tree is built. `bounded` is `div`
-/// chains of this depth, one after another, until the next would pass `MOST_ELEMENTS`: at
-/// `DEEPEST_NESTING`, the costliest document of these shapes that both counts let through.
+/// times the blocks, which `MOST_ELEMENTS` refuses. `bounded` is `div` chains of this depth, one
+/// after another, until the next would pass `MOST_ELEMENTS`: at `DEEPEST_NESTING`, the costliest
+/// document of these shapes that both bounds let through.
 fn nested(shape: &str, depth: usize) -> String {
     match shape {
         "bounded" => nested("div", depth).repeat((MOST_ELEMENTS / depth).max(1)),
@@ -517,7 +509,9 @@ fn nested(shape: &str, depth: usize) -> String {
         "b" => format!("{}deep{}", "<b>".repeat(depth), "</b>".repeat(depth)),
         "amplify" => format!(
             "<div>{}</div>{}",
-            "<b>".repeat(depth),
+            (0..depth)
+                .map(|n| format!("<b title={n}>"))
+                .collect::<String>(),
             "<div>x</div>".repeat(depth),
         ),
         "thread" => {
@@ -668,28 +662,28 @@ fn one_depth_behind_the_guards() {
         guards::Asking::SomebodyIsWaiting,
         move |message| {
             let parsed = MessageParser::default().parse(message)?;
-            let html = parsed.html_bodies().find_map(|part| match &part.body {
-                PartType::Html(html) => Some(html.to_string()),
-                _ => None,
-            })?;
+            let html = parsed
+                .html_body()
+                .find(|part| matches!(part.kind(), PartKind::Html))?
+                .text()?
+                .into_owned();
             drop(parsed);
 
             let body = drawn(
-                &html,
+                &[Written::Page(html.into())],
                 false,
                 Vec::new(),
                 Default::default(),
                 Pictures::Blocked,
-                Vec::new(),
             );
-            let bytes = body.html.len();
+            let bytes = body.as_ref().map(|(body, _)| body.html.len());
             drop(body);
 
             ended_by_the_work.store(
                 began.elapsed().as_millis() as u64 + 1,
                 std::sync::atomic::Ordering::SeqCst,
             );
-            Some(bytes)
+            bytes
         },
     );
     let took = began.elapsed().as_millis();

@@ -54,6 +54,9 @@ pub struct Attached {
     /// Whether its bytes are a kind this application asks the system to open, a document of pages
     /// or a picture. Asked again of the bytes when somebody opens it.
     pub opens: bool,
+    /// Whether it was damaged on its way: its bytes are what is left of it, and may not be what was
+    /// sent.
+    pub damaged: bool,
 }
 
 /// A link the message carried, kept out of the body and behind a name.
@@ -74,9 +77,9 @@ pub struct RenderedBody {
     pub parts: Vec<InlinePart>,
     /// The files the message carried that the body does not refer to.
     ///
-    /// Listed rather than held: what is here is a name, a size and whether it opens, and the bytes
-    /// are fetched only when somebody asks to save or open one. A message with four photographs in
-    /// it is four photographs nobody has asked for yet.
+    /// Listed rather than held: what is here is a name, a size, whether it opens and whether it came
+    /// whole, and the bytes are fetched only when somebody asks to save or open one. A message with
+    /// four photographs in it is four photographs nobody has asked for yet.
     pub attachments: Vec<Attached>,
     /// The links the body offers, each behind a name.
     pub links: Vec<Link>,
@@ -144,9 +147,10 @@ impl RenderedBody {
 /// that means something else when it is read again. The reader is given a way to look anyway.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BodyForm {
-    /// As it was written: the HTML part, sanitized, or the text part when there is no HTML.
+    /// As it was written: every part of the body in its place, its HTML sanitized. Of one thing
+    /// written several ways, the HTML.
     Sent,
-    /// The text part alone, escaped. What a message looks like to a client that shows no HTML.
+    /// Its text alone, escaped. What a message looks like to a client that shows no HTML.
     Text,
     /// The message itself, headers and all, as text. The last resort, and the honest one.
     Source,

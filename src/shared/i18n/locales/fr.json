@@ -590,6 +590,7 @@
   "reading.asSent": "Tel qu’envoyé",
   "reading.asSource": "Source",
   "reading.asText": "Texte",
+  "reading.attachmentDamaged": "Le fichier {name} est arrivé endommagé : une partie de son contenu peut manquer ou être altérée",
   "reading.attachmentWays": "Ouvrir ou enregistrer {name}",
   "reading.attachments": "Pièces jointes",
   "reading.body": "Corps du message",

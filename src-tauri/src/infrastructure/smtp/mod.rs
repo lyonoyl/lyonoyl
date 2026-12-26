@@ -585,7 +585,7 @@ mod tests {
         assert_eq!(parsed.body_text(0).as_deref(), Some("Shall we?"));
         let files: Vec<_> = parsed.attachments().collect();
         assert_eq!(files.len(), 1, "the file did not come out as a part");
-        assert_eq!(files[0].contents(), b"%PDF-1.4 not really");
+        assert_eq!(files[0].decoded().as_ref(), b"%PDF-1.4 not really");
     }
 
     /// A message as another would carry it, its lines ending the way mail's do.
@@ -634,10 +634,7 @@ mod tests {
             .parse(wire.as_bytes())
             .expect("what was written is a message");
         assert!(
-            parsed
-                .parts
-                .iter()
-                .any(|part| matches!(part.body, mail_parser::PartType::Message(_))),
+            parsed.parts().any(|part| part.is_message()),
             "the message did not go as a message"
         );
         let listed = crate::infrastructure::html::files_inside(&parsed);
@@ -670,11 +667,8 @@ mod tests {
             .expect("what was written is a message");
         let files: Vec<_> = parsed.attachments().collect();
         assert_eq!(files.len(), 1);
-        assert_eq!(
-            mail_parser::MimeHeaders::attachment_name(files[0]),
-            Some("About Tuesday.eml")
-        );
-        assert_eq!(files[0].contents(), carried.as_slice());
+        assert_eq!(files[0].attachment_name(), Some("About Tuesday.eml"));
+        assert_eq!(files[0].decoded().as_ref(), carried.as_slice());
     }
 
     #[test]
@@ -698,8 +692,6 @@ mod tests {
     fn a_message_with_nothing_attached_goes_as_its_text_and_its_markup_and_nothing_more() {
         // The commonest message there is: its text, and the same text as markup for a client that
         // shows only markup, and no part that would make it look like a message carrying files.
-        use mail_parser::MimeHeaders;
-
         let wire = written("<m@example.com>", &message(), WHEN);
         let message = parsed(&wire);
 
@@ -711,8 +703,7 @@ mod tests {
             "{wire}"
         );
         let children: Vec<_> = message
-            .parts
-            .iter()
+            .parts()
             .skip(1)
             .filter_map(|part| part.content_type())
             .map(|kind| format!("{}/{}", kind.ctype(), kind.subtype().unwrap_or_default()))
@@ -860,26 +851,23 @@ mod tests {
 
     fn markup_of(message: &mail_parser::Message<'_>) -> Option<String> {
         message
-            .html_body
-            .iter()
-            .find_map(|&at| match &message.part(at)?.body {
-                mail_parser::PartType::Html(html) => Some(html.to_string()),
-                _ => None,
-            })
+            .html_body()
+            .find(|part| matches!(part.kind(), mail_parser::PartKind::Html))?
+            .text()
+            .map(|html| html.into_owned())
     }
 
     /// The text part, with its lines ending as a text box ends them rather than as mail does.
     fn text_of(message: &mail_parser::Message<'_>) -> Option<String> {
-        message.text_bodies().find_map(|part| match &part.body {
-            mail_parser::PartType::Text(text) => Some(text.replace("\r\n", "\n")),
-            _ => None,
-        })
+        message
+            .text_body()
+            .find(|part| matches!(part.kind(), mail_parser::PartKind::Text))?
+            .text()
+            .map(|text| text.replace("\r\n", "\n"))
     }
 
     #[test]
     fn a_message_passed_on_in_its_own_form_goes_as_text_and_as_markup_with_its_pictures() {
-        use mail_parser::MimeHeaders;
-
         let wire = written("<m@example.com>", &written_above(passing_on()), WHEN);
         let parsed = parsed(&wire);
 
@@ -898,11 +886,10 @@ mod tests {
         );
 
         let chart = parsed
-            .parts
-            .iter()
+            .parts()
             .find(|part| part.content_id() == Some("chart@example.com"))
             .expect("the chart, under the name the markup draws it by");
-        assert_eq!(chart.contents(), b"\x89PNG\r\n\x1a\n");
+        assert_eq!(chart.decoded().as_ref(), b"\x89PNG\r\n\x1a\n");
         assert!(chart
             .content_type()
             .is_some_and(|kind| kind.ctype() == "image" && kind.subtype() == Some("png")));
@@ -914,8 +901,6 @@ mod tests {
 
     #[test]
     fn files_go_beside_a_message_passed_on_in_its_own_form() {
-        use mail_parser::MimeHeaders;
-
         let mut carrying = written_above(passing_on());
         carrying.files = vec![lyonoyl_domain::outgoing::OutgoingFile {
             name: "invoice.pdf".to_owned(),
@@ -1455,7 +1440,7 @@ mod the_name_beside_the_address {
         parsed
             .from()
             .map(|from| {
-                from.iter()
+                from.mailboxes()
                     .map(|one| {
                         (
                             one.name().map(str::to_owned),

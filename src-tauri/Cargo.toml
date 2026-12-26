@@ -87,8 +87,8 @@ ring = "0.17"
 # opaque account identifiers.
 uuid = { version = "1", features = ["v4"] }
 # The message parser. Envelopes arrive MIME-encoded and addresses arrive as raw bytes; decoding
-# either by hand is writing a parser for hostile input. Used for bodies from 0.5 as well.
-mail-parser = { version = "0.11", features = ["full_encoding"] }
+# either by hand is writing a parser for hostile input. Bodies are read with it as well.
+mail-parser = { version = "1.0.6", features = ["full_encoding"] }
 
 # Sending. `default-features = false` on purpose, twice over: the default pulls `aws-lc-rs`, which
 # is the crypto backend this project deliberately does not use — it needs cmake and NASM to build
@@ -106,6 +106,10 @@ ammonia = "4.2.7"
 # one document, with the place its drawing begins known from the pieces. Already in the tree through
 # Tauri, at this version and with these features, so it adds no crate.
 dom_query = { version = "0.29", default-features = false }
+# The parser under both of them, asked what a message's markup comes to before either draws it. The
+# version they read with, as `src-tauri/src/infrastructure/html/cost/nesting_tests.rs` holds, so it adds
+# no crate.
+html5ever = "0.40"
 # Turning a host back into the letters it stands for, so a confirmation shows what a person would
 # recognise rather than `xn--80ajf9b`. Already in the tree through `url`, which Tauri brings.
 idna = "1"

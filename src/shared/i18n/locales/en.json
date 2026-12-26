@@ -569,6 +569,7 @@
   "reading.asSent": "As sent",
   "reading.asSource": "Source",
   "reading.asText": "Text",
+  "reading.attachmentDamaged": "{name} arrived damaged, so part of it may be missing or wrong",
   "reading.attachmentWays": "Open or save {name}",
   "reading.attachments": "Files",
   "reading.body": "Message body",

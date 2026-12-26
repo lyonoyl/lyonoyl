@@ -689,10 +689,10 @@ fn the_map_follows_any_run_of_changes() {
 
 #[test]
 fn emptying_a_folder_does_not_read_the_whole_map() {
-    // A day whose count reaches zero used to be deleted, by a search with nothing to search
-    // by: every message removed read every day of every folder. Emptying twenty thousand
-    // messages took forty-four seconds. The bound here is wide because it is a wall clock on
-    // somebody else's machine; what it forbids is three orders of magnitude away from it.
+    // A day that empties keeps its row at zero. Removed by its count, which there is nothing to find
+    // it by, it would have every day of every folder read for every message that leaves: forty-four
+    // seconds to empty a folder of twenty thousand. Counted in the steps SQLite makes, which are the
+    // same on a machine busy with something else.
     let connection = an_index_to_fill();
 
     connection
@@ -720,11 +720,11 @@ fn emptying_a_folder_does_not_read_the_whole_map() {
         )
         .expect("ten folders of days and a folder to empty");
 
-    let started = std::time::Instant::now();
-    connection
-        .execute("DELETE FROM message_placements WHERE folder_id = 1", [])
-        .expect("the folder is emptied");
-    let took = started.elapsed();
+    let mut emptying = connection
+        .prepare("DELETE FROM message_placements WHERE folder_id = 1")
+        .expect("a statement SQLite reads");
+    let emptied = emptying.execute([]).expect("the folder is emptied");
+    let steps = i64::from(emptying.get_status(rusqlite::StatementStatus::VmStep));
 
     let days: i64 = connection
         .query_row("SELECT count(*) FROM folder_days", [], |row| row.get(0))
@@ -734,9 +734,10 @@ fn emptying_a_folder_does_not_read_the_whole_map() {
         "the map has to be large for this to mean anything"
     );
 
+    assert_eq!(emptied, 5_000);
     assert!(
-        took < std::time::Duration::from_secs(2),
-        "emptying five thousand messages took {took:?}, with {days} days in the map"
+        steps < emptied as i64 * days / 10,
+        "emptying {emptied} messages took {steps} steps, with {days} days in the map"
     );
 }
 

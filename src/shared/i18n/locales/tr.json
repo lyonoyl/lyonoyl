@@ -569,6 +569,7 @@
   "reading.asSent": "Biçimli",
   "reading.asSource": "Kaynak",
   "reading.asText": "Metin",
+  "reading.attachmentDamaged": "{name} dosyası hasarlı geldi, bu nedenle bir kısmı eksik ya da hatalı olabilir",
   "reading.attachmentWays": "{name} dosyasını aç ya da kaydet",
   "reading.attachments": "Dosyalar",
   "reading.body": "İleti içeriği",

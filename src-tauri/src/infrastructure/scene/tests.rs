@@ -677,8 +677,6 @@ fn with_html(html: &str) -> SceneFolder {
 
 #[test]
 fn a_message_written_in_html_carries_the_pictures_it_shows() {
-    use mail_parser::MimeHeaders;
-
     let folder = with_html(
         r#"<p><img src="pictures/fern.png" alt="Fern"> <img src="pictures/fern.png">
            <img src="https://example.com/far.png"></p>"#,
@@ -707,13 +705,12 @@ fn a_message_written_in_html_carries_the_pictures_it_shows() {
     assert_eq!(message.body_text(0).as_deref(), Some("Hi."));
 
     let pictures: Vec<_> = message
-        .parts
-        .iter()
+        .parts()
         .filter(|part| part.content_id().is_some())
         .collect();
     assert_eq!(pictures.len(), 1);
     assert_eq!(pictures[0].content_id(), Some("picture-1@scene.invalid"));
-    assert_eq!(pictures[0].contents(), PICTURE);
+    assert_eq!(pictures[0].decoded().as_ref(), PICTURE);
 }
 
 #[test]

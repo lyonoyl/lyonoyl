@@ -5,23 +5,44 @@
 //! of them does the three things a parser does to a process it cannot be trusted with. Nothing here
 //! knows what HTML is.
 
-use super::LARGEST_MESSAGE;
+use std::io;
+
+use crate::infrastructure::html::LARGEST_MESSAGE;
+
+/// How long this build is given for what the one a person runs is given a second for. A build made to
+/// be debugged takes several times as long over the same message, and would give up on messages the
+/// other draws. The tests are such a build, run as many at once as the machine has processors, on a
+/// machine that can be busy with something else.
+pub(super) const A_SECOND: std::time::Duration = std::time::Duration::from_secs(if cfg!(test) {
+    30
+} else if cfg!(debug_assertions) {
+    4
+} else {
+    1
+});
 
 /// How long the whole of it may take.
-const AT_MOST: std::time::Duration = std::time::Duration::from_secs(5);
+const AT_MOST: std::time::Duration = A_SECOND.saturating_mul(5);
+
+/// How long one document may take to be written out, which leaves time to show the message as text
+/// when it runs out.
+const WRITING: std::time::Duration = A_SECOND;
 
 /// How many bodies may be being rendered at the same moment.
 ///
 /// The time limit below bounds the *wait*, not the work: a thread that has run out of time is left
-/// to finish because it cannot be killed, and the cost of the work is superlinear in the size of
-/// the document — measured on this sanitizer, 250 KB takes four seconds and 2 MB is still holding a
-/// core after seventy. So the thing that actually bounds what one machine will spend is how many of
-/// those may exist at once, and nothing else does.
+/// to finish because it cannot be killed. What a document may cost is bounded before it is drawn
+/// and as it is written out, and a message is more than its document: whatever in it takes longer
+/// than anybody foresaw goes on in its thread for as long as it takes. So the thing that bounds
+/// what one machine will spend is how many of those may exist at once, and nothing else does.
 ///
 /// Four, because a person reading their mail never has two: a body is opened, it renders in
 /// milliseconds, and the one before it is finished. Four is room for a retry landing on top of a
 /// redraw. What it refuses is a caller asking in a loop, which is the only way to reach it.
-const AT_ONCE: usize = 4;
+///
+/// The tests ask in such a loop, as many of them at once as the machine has processors, and are
+/// given room for all: how many places there are is asked of places made for that.
+const AT_ONCE: usize = if cfg!(test) { 64 } else { 4 };
 
 /// How long a body will wait for one of those places before giving up.
 ///
@@ -42,7 +63,7 @@ const WHILE_SOMEBODY_WAITS: std::time::Duration = std::time::Duration::from_secs
 
 /// Who is asking for a place, which decides how long they wait and how much room they leave.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Asking {
+pub(in crate::infrastructure::html) enum Asking {
     /// A person is in front of the answer: opening a message, or quoting one to answer it.
     SomebodyIsWaiting,
     /// A round that reads mail for the index. It has the rest of the day, and nothing on screen
@@ -146,7 +167,7 @@ const STACK: usize = 16 * 1024 * 1024;
 /// different sentences and were the same one. Told apart nowhere, the first was shown to a person
 /// as the second — and, in the pass that reads mail for the index, it was written down as the
 /// second, which took a message out of every search for good.
-pub(super) enum Guarded<T> {
+pub(in crate::infrastructure::html) enum Guarded<T> {
     /// It ran, and this is what it said.
     Answered(T),
     /// It was not run, and running it later answers the same: there is nothing there, or there is
@@ -160,7 +181,7 @@ pub(super) enum Guarded<T> {
 /// Runs `work` on a thread of its own, with a stack of its own, a time limit and a catch for a
 /// panic: the three ways a parser fed a hostile file takes the process with it. Nothing comes back
 /// when any of them trips, and `panic = "unwind"` is what makes that possible.
-pub(super) fn behind_the_guards<T: Send + 'static>(
+pub(in crate::infrastructure::html) fn behind_the_guards<T: Send + 'static>(
     raw: &[u8],
     named: &str,
     asking: Asking,
@@ -213,10 +234,84 @@ pub(super) fn behind_the_guards<T: Send + 'static>(
     }
 }
 
+/// The writing out of one document, in however many pieces, over once it has taken `WRITING`.
+///
+/// Writing a document out can cost more than reading it did. For some of what a message may hold it
+/// grows faster than the text does, which is the writer's doing and nothing a bound on the document
+/// tells. The thread it writes on cannot be stopped, but what it writes into can refuse, and a
+/// writer that is refused ends there.
+pub(in crate::infrastructure::html) struct Writing {
+    until: std::time::Instant,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How long a document written out on this thread is given.
+    static GIVEN: std::cell::Cell<std::time::Duration> = const { std::cell::Cell::new(WRITING) };
+}
+
+/// Does `work` with every document it writes out on this thread given a moment and no more: what
+/// comes of one that runs out of time, seen without waiting for it to.
+#[cfg(test)]
+pub(in crate::infrastructure::html) fn given_a_moment<T>(work: impl FnOnce() -> T) -> T {
+    let before = GIVEN.replace(std::time::Duration::from_millis(50));
+    let done = work();
+    GIVEN.set(before);
+    done
+}
+
+impl Writing {
+    pub(in crate::infrastructure::html) fn begins() -> Self {
+        #[cfg(not(test))]
+        let given = WRITING;
+        #[cfg(test)]
+        let given = GIVEN.get();
+
+        Self {
+            until: std::time::Instant::now() + given,
+        }
+    }
+
+    /// One piece, as `write` writes it, or nothing where the time runs out first.
+    pub(in crate::infrastructure::html) fn piece(
+        &self,
+        write: impl FnOnce(&mut InTime) -> io::Result<()>,
+    ) -> Option<String> {
+        let mut into = InTime {
+            written: Vec::new(),
+            until: self.until,
+        };
+        write(&mut into).ok()?;
+
+        String::from_utf8(into.written).ok()
+    }
+}
+
+/// Memory that takes what is written into it until its time is up, and refuses it from then on.
+pub(in crate::infrastructure::html) struct InTime {
+    written: Vec<u8>,
+    until: std::time::Instant,
+}
+
+impl io::Write for InTime {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if std::time::Instant::now() > self.until {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+
+        self.written.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod how_many_bodies_at_once {
-    use super::super::*;
-    use super::{Asking, Places, Rendering, FOR_A_PLACE};
+    use super::{given_a_moment, Asking, Places, Rendering, FOR_A_PLACE};
+    use crate::infrastructure::html::*;
 
     // Places of each test's own. Not one set shared between them, and not the set the process
     // renders in: a test that makes the machine look busy must not make it look busy to the tests
@@ -293,6 +388,28 @@ mod how_many_bodies_at_once {
         // Given back by the thread ending, however it ended — a panic caught, a body rendered, or
         // a wait somebody else gave up on.
         assert!(GIVEN_BACK.take(Asking::NobodyIsWaiting).is_some());
+    }
+
+    #[test]
+    fn a_document_that_takes_too_long_to_write_is_given_up() {
+        use std::io::Write;
+
+        let writing = super::Writing::begins();
+        let whole = writing.piece(|into| {
+            into.write_all(b"<p>")?;
+            into.write_all("\u{3b6}</p>".as_bytes())
+        });
+        assert_eq!(whole.as_deref(), Some("<p>\u{3b6}</p>"));
+
+        // One that would never end by itself.
+        let running_out = given_a_moment(super::Writing::begins);
+        let endless = running_out.piece(|into| loop {
+            into.write_all(b"&amp;")?;
+        });
+        assert_eq!(endless, None);
+
+        // The time is the document's and not each piece's.
+        assert_eq!(running_out.piece(|into| into.write_all(b"<p>")), None);
     }
 
     #[test]

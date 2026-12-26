@@ -66,19 +66,19 @@ pub struct MessageBodyDto {
     pub truncated: bool,
     /// The files the message carried beside its body.
     ///
-    /// Names, sizes and whether each opens, only. The bytes stay in the message until somebody
-    /// asks to save or open one, and what is asked for is a position rather than a name: two files
-    /// may share a name, and a message is free to give none.
+    /// Names, sizes, whether each opens and whether it came whole, only. The bytes stay in the
+    /// message until somebody asks to save or open one, and what is asked for is a position rather
+    /// than a name: two files may share a name, and a message is free to give none.
     pub attachments: Vec<AttachedDto>,
 }
 
 /// A file a message carried.
 ///
-/// Where it sits, what it is called, how large it is and whether it opens, and nothing more. Not
-/// the type the message declares for it: the window names a file's kind by its name, which is what
-/// the system goes by once the file is saved, and a declared type beside the name is the sender's
-/// claim handed to the one place that could repeat it. Whether it opens is decided by the core,
-/// from its bytes, and crosses as that decision.
+/// Where it sits, what it is called, how large it is, whether it opens and whether it was damaged on
+/// its way, and nothing more. Not the type the message declares for it: the window names a file's
+/// kind by its name, which is what the system goes by once the file is saved, and a declared type
+/// beside the name is the sender's claim handed to the one place that could repeat it. Whether it
+/// opens is decided by the core, from its bytes, and crosses as that decision.
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/shared/ipc/generated/")]
@@ -93,6 +93,8 @@ pub struct AttachedDto {
     /// Whether pressing it opens it, because its bytes are a document of pages or a picture.
     /// Every other file is saved.
     pub opens: bool,
+    /// Whether it was damaged on its way: opened or saved, it is what is left of it.
+    pub damaged: bool,
 }
 
 impl AttachedDto {
@@ -102,6 +104,7 @@ impl AttachedDto {
             name: file.name.clone(),
             bytes: file.bytes.to_string(),
             opens: file.opens,
+            damaged: file.damaged,
         }
     }
 }
@@ -469,7 +472,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_crosses_as_where_it_sits_what_it_is_called_how_large_it_is_and_whether_it_opens() {
+    fn a_file_crosses_as_its_place_its_name_its_size_and_what_the_core_found_in_its_bytes() {
         // And as nothing else. A field that crosses is one the window may show, and the type a
         // message declares for a file is the sender's word for it: a message calls an application
         // a PDF, and the window names a file's kind by its name. Whether it opens crosses as the
@@ -480,6 +483,7 @@ mod tests {
             name: "Statement.pdf.app".to_owned(),
             bytes: 9_007_199_254_740_993,
             opens: false,
+            damaged: true,
         }))
         .expect("written out");
 
@@ -490,6 +494,7 @@ mod tests {
                 "name": "Statement.pdf.app",
                 "bytes": "9007199254740993",
                 "opens": false,
+                "damaged": true,
             })
         );
     }

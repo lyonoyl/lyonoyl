@@ -3,7 +3,7 @@
 //! `data:image/png;base64,…`. Its own file because it is a decoder and nothing else: what a body is
 //! allowed to contain is decided next door, and this only answers what these characters are.
 
-use super::{picture_served_as, LARGEST_PICTURE};
+use crate::infrastructure::html::{picture_served_as, LARGEST_PICTURE};
 
 /// A picture written into the body itself, decoded.
 ///

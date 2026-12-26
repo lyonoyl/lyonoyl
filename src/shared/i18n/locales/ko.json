@@ -548,6 +548,7 @@
   "reading.asSent": "보낸 그대로",
   "reading.asSource": "소스",
   "reading.asText": "텍스트",
+  "reading.attachmentDamaged": "{name} 파일이 손상된 상태로 도착해서 일부 내용이 빠졌거나 잘못되었을 수 있습니다",
   "reading.attachmentWays": "{name} 열기 또는 저장",
   "reading.attachments": "첨부 파일",
   "reading.body": "메일 본문",

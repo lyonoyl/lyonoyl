@@ -14,8 +14,9 @@
 use mail_builder::headers::content_type::ContentType;
 use mail_builder::mime::MimePart;
 
+use super::document::escape_into;
 use super::links_in_text::links_in;
-use super::LARGEST_BODY;
+use crate::infrastructure::html::LARGEST_BODY;
 
 /// The system's own letters, wherever the message is read: the family Windows names its interface
 /// font by first, since a renderer that reads only the first name stops there, then the others'.
@@ -32,7 +33,7 @@ const QUOTED: &str = "margin: 0 0 0 0.8ex; padding-left: 1ex; border-left: 1px s
 const CLEAR: &str = "background-color: transparent";
 
 /// Colours to draw the text in.
-pub(super) struct Colours {
+pub(in crate::infrastructure::html) struct Colours {
     /// The text's.
     pub text: &'static str,
     /// The ground's, under the whole of it.
@@ -51,7 +52,7 @@ pub fn markup(text: &str) -> String {
 
 /// The text's own box, in the system's letters and breaking as typed; in `colours`, when it is
 /// given some, written on the box and on every element inside it.
-pub(super) fn boxed(text: &str, colours: Option<&Colours>) -> String {
+pub(in crate::infrastructure::html) fn boxed(text: &str, colours: Option<&Colours>) -> String {
     let tags = Tags::in_colours(colours);
     format!(
         "<div style=\"{LETTERS}; {BREAKS}{}\">{}</div>",
@@ -153,12 +154,18 @@ pub fn written(text: &str, room: usize) -> MimePart<'_> {
     )
 }
 
+/// A text as a text box holds it: its lines as they were written, ending as a text box ends them. A
+/// line that ends in a return as well is one a window rewrites the moment it is shown.
+pub(in crate::infrastructure::html) fn in_a_text_box(text: &str) -> String {
+    text.lines().collect::<Vec<_>>().join("\n")
+}
+
 /// Whether `markup` is the markup of `text`: a message this application wrote, whose markup says
 /// nothing its text does not.
 ///
 /// `text` as a text box holds it, without the line end a message's last line may have had, so the
 /// markup is asked for both.
-pub(super) fn is_the_markup_of(markup: &str, text: &str) -> bool {
+pub(in crate::infrastructure::html) fn is_the_markup_of(markup: &str, text: &str) -> bool {
     markup == self::markup(text) || markup == self::markup(&format!("{text}\n"))
 }
 
@@ -190,11 +197,11 @@ fn line_into(document: &mut String, line: &str, inked: &str) {
     for link in links {
         spaced_into(document, &line[at..link.at.start], &mut folds);
         document.push_str("<a href=\"");
-        super::escape_into(document, link.url.as_str());
+        escape_into(document, link.url.as_str());
         document.push('"');
         document.push_str(inked);
         document.push('>');
-        super::escape_into(document, &line[link.at.clone()]);
+        escape_into(document, &line[link.at.clone()]);
         document.push_str("</a>");
         folds = false;
         at = link.at.end;
@@ -210,7 +217,7 @@ fn spaced_into(document: &mut String, text: &str, folds: &mut bool) {
             ' ' if *folds => document.push_str("&nbsp;"),
             ' ' => document.push(' '),
             '\t' => document.push_str("&nbsp;&nbsp;&nbsp;&nbsp;"),
-            other => super::escape_into(document, other.encode_utf8(&mut [0; 4])),
+            other => escape_into(document, other.encode_utf8(&mut [0; 4])),
         }
         *folds = matches!(character, ' ' | '\t');
     }

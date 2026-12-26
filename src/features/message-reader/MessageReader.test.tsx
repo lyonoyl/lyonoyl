@@ -639,6 +639,18 @@ describe("MessageReader", () => {
     expect(frame.getAttribute("sandbox")).toBe("");
   });
 
+  it("keeps a few lines of the message in a small window, and scrolls the pane for the rest", async () => {
+    // The frame alone has no height of its own. Above it stands the header and under it a row for
+    // each file, and a pane they fill would leave the message nothing, with nothing to scroll to.
+    message.mockResolvedValue(DETAILS);
+
+    renderReader("42");
+
+    const frame = await screen.findByTitle(/message body/i);
+    expect(frame.className).toContain("min-h-40");
+    expect(frame.closest("article")?.className).toContain("overflow-auto");
+  });
+
   it("says so when the message is no longer in the index", async () => {
     message.mockResolvedValue(null);
     renderReader("42");

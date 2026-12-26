@@ -548,6 +548,7 @@
   "reading.asSent": "ตามที่ส่งมา",
   "reading.asSource": "ข้อมูลดิบ",
   "reading.asText": "ข้อความล้วน",
+  "reading.attachmentDamaged": "{name} เสียหายระหว่างการรับส่ง ข้อมูลบางส่วนในไฟล์จึงอาจขาดหายหรือผิดเพี้ยนไป",
   "reading.attachmentWays": "เปิดหรือบันทึก {name}",
   "reading.attachments": "ไฟล์แนบ",
   "reading.body": "เนื้อหาอีเมล",

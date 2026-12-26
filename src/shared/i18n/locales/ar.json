@@ -653,6 +653,7 @@
   "reading.asSent": "كما أُرسلت",
   "reading.asSource": "المصدر",
   "reading.asText": "النص",
+  "reading.attachmentDamaged": "وصل المرفق {name} تالفًا، لذا قد يكون جزء منه مفقودًا أو غير صحيح",
   "reading.attachmentWays": "فتح المرفق {name} أو حفظه",
   "reading.attachments": "المرفقات",
   "reading.body": "نص الرسالة",

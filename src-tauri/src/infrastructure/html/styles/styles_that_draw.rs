@@ -6,19 +6,23 @@
 //! stylesheet is a name that means nothing anywhere else.
 //!
 //! Its own file because two doors lead here — the `style=` attribute, which the sanitizer hands
-//! over one declaration at a time, and the `<style>` block, which it keeps whole — and one answer
+//! over one declaration at a time, and the `<style>` block, which is written anew — and one answer
 //! has to serve both. Two copies of it would answer differently the day one was edited.
 
 use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 
-use super::styling;
-use super::{as_an_address, picture_written_in, serving, Counting, Link, Pictures};
+use super::{stylesheets, styling};
+use crate::infrastructure::html::cleaning::{as_an_address, Counting};
+use crate::infrastructure::html::parts::written_in::picture_written_in;
+use crate::infrastructure::html::serving;
+use crate::infrastructure::html::tags::tag_ends;
 use crate::infrastructure::journal::journal;
-use crate::ports::body::InlinePart;
+use crate::ports::body::{InlinePart, Link, Pictures};
 use crate::ports::journal::{Journal, Note, Value, Word};
 
-/// Every `<style>` block of a cleaned document, with its pictures served from here.
+/// Every `<style>` block of a cleaned document written anew, with its pictures served from here.
+/// What is kept of one, `stylesheets` says, and one nothing is kept of goes with its tags.
 ///
 /// The blocks are found by their tags, and by the tokenizer's own rule for where one ends rather
 /// than by the first `</style` in the text. A raw-text element ends on `</style` followed by
@@ -29,8 +33,12 @@ use crate::ports::journal::{Journal, Note, Value, Word};
 ///
 /// The corpus was the argument for the simpler scan and it could not have been: it holds what
 /// people have sent, and the shape that breaks this is one somebody writes on purpose.
-pub(super) fn stylesheets_pointing_at_pictures(
+///
+/// There is one `room` for all the pages of a message: the engine tries the rules of each on the
+/// elements of every other.
+pub(in crate::infrastructure::html) fn stylesheets_pointing_at_pictures(
     html: &str,
+    room: &mut stylesheets::Room,
     counting: &Counting,
     pointed_at: &Mutex<Vec<Link>>,
     remote: Pictures,
@@ -49,7 +57,7 @@ pub(super) fn stylesheets_pointing_at_pictures(
         };
 
         let css = &after[opened + 1..opened + closed];
-        let (served, blocked, never) = styling::pictures_pointed_at(css, |address| {
+        let (served, blocked, never) = stylesheets::rebuilt(css, room, &mut |address| {
             a_picture_a_stylesheet_points_at(address, counting, pointed_at, remote, inside)
         });
 
@@ -57,9 +65,13 @@ pub(super) fn stylesheets_pointing_at_pictures(
         counting.not_shown.fetch_add(never, Ordering::SeqCst);
 
         written.push_str(&rest[..at]);
-        written.push_str(&after[..=opened]);
-        written.push_str(&served);
-        rest = &after[opened + closed..];
+        let ends = tag_ends(after, opened + closed);
+        if !served.is_empty() {
+            written.push_str(&after[..=opened]);
+            written.push_str(&served);
+            written.push_str(&after[opened + closed..ends]);
+        }
+        rest = &after[ends..];
     }
 
     written.push_str(rest);
@@ -128,7 +140,7 @@ fn a_tag_at(html: &str, tag: &str) -> Option<usize> {
 /// carries is already in hand and is shown; one from a host is fetched only when the reader asked;
 /// anything else never arrives. Written once because a background and a picture are the same
 /// question, and two copies of it would answer differently the day one of them was edited.
-pub(super) fn a_picture_a_stylesheet_points_at(
+pub(in crate::infrastructure::html) fn a_picture_a_stylesheet_points_at(
     address: &str,
     counting: &Counting,
     pointed_at: &Mutex<Vec<Link>>,

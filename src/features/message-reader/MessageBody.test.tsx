@@ -229,7 +229,13 @@ describe("MessageBody", () => {
       body({
         kind: "nothing",
         attachments: [
-          { at: 2, name: "invoice.pdf", bytes: "2500000", opens: false },
+          {
+            at: 2,
+            name: "invoice.pdf",
+            bytes: "2500000",
+            opens: false,
+            damaged: false,
+          },
         ],
       }),
     );
@@ -800,7 +806,11 @@ describe("MessageBody, the files a message came with", () => {
       remoteNotShown: 0,
       remoteNotHad: 0,
       truncated: false,
-      attachments: attachments.map((file) => ({ opens: false, ...file })),
+      attachments: attachments.map((file) => ({
+        opens: false,
+        damaged: false,
+        ...file,
+      })),
     });
   }
 
