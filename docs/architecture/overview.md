@@ -38,7 +38,7 @@ src-tauri/src/
 ├─ ports/                    traits: what the outside world must provide
 ├─ infrastructure/           adapters that implement those traits
 │  └─ sqlite/, imap/, smtp/, secure_storage/, html/, http/, …
-├─ read_model/               list, thread and search queries straight to SQLite
+├─ read_model/               list, thread, and search queries straight to SQLite
 ├─ commands/                 the bridge: DTO in, DTO out, no logic
 └─ bootstrap/                the only place that picks real adapters and wires everything
 src/

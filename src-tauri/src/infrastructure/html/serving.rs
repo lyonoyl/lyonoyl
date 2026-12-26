@@ -200,6 +200,11 @@ pub fn random_name() -> Option<String> {
     )
 }
 
+/// Whether `name` is of the shape `random_name` gives, which everything held here is called by.
+pub fn is_a_name(name: &str) -> bool {
+    name.len() == NAME_BYTES * 2 && name.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
 /// Every name of the shape `random_name` gives that a document holds after a slash, which is where
 /// each of them is written into one.
 ///
@@ -210,7 +215,7 @@ pub fn names_in(document: &str) -> HashSet<&str> {
         .split('/')
         .skip(1)
         .filter_map(|after| after.get(..NAME_BYTES * 2))
-        .filter(|name| name.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .filter(|name| is_a_name(name))
         .collect()
 }
 
@@ -743,6 +748,29 @@ mod tests {
             picture.clone(),
         ] {
             assert_eq!(names_in(&text), HashSet::new(), "{text}");
+        }
+    }
+
+    #[test]
+    fn what_an_engine_asks_for_by_itself_is_no_name_of_this_store() {
+        let name = random_name().expect("this machine has randomness");
+        assert!(is_a_name(&name));
+
+        let longer = format!("{name}0");
+        let shorter = &name[1..];
+        let other_letters = "g".repeat(name.len());
+        // As many bytes as a name has, and not one of them a digit.
+        let other_script = "ж".repeat(name.len() / 2);
+        for asked in [
+            "favicon.ico",
+            "",
+            LINKS,
+            &longer,
+            shorter,
+            &other_letters,
+            &other_script,
+        ] {
+            assert!(!is_a_name(asked), "{asked}");
         }
     }
 

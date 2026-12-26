@@ -242,6 +242,15 @@ export function printsTheMessage(event: Pressed): boolean {
 }
 
 /**
+ * Whether a web view left to itself would print the page it holds at this keystroke, and that page
+ * is the window: the key for printing, and the same with Shift, which on Windows goes straight to
+ * the system's dialog.
+ */
+export function printsTheWindow(event: Pressed): boolean {
+  return holdsTheChordKey(event) && letterOf(event) === "p";
+}
+
+/**
  * Whether this keystroke selects everything there is: `Cmd+A` on macOS and `Ctrl+A` on Windows and
  * Linux. `Ctrl` and `Cmd` with it archive on macOS, as `mailChord` says.
  */

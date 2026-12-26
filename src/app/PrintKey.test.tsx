@@ -7,13 +7,14 @@ import { PrintKey } from "./PrintKey";
 function press(
   key: string,
   code: string,
-  { meta = false, ctrl = false } = {},
+  { meta = false, ctrl = false, shift = false } = {},
 ): boolean {
   const event = new KeyboardEvent("keydown", {
     key,
     code,
     metaKey: meta,
     ctrlKey: ctrl,
+    shiftKey: shift,
     bubbles: true,
     cancelable: true,
   });
@@ -29,6 +30,12 @@ describe("PrintKey", () => {
 
     expect(press("p", "KeyP", { ctrl: true })).toBe(true);
     expect(press("p", "KeyP", { meta: true })).toBe(true);
+  });
+
+  it("keeps the same key with Shift, which goes straight to the system's dialog on Windows", () => {
+    render(<PrintKey />);
+
+    expect(press("P", "KeyP", { ctrl: true, shift: true })).toBe(true);
   });
 
   it("leaves every other key as it was", () => {

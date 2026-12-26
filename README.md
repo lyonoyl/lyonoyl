@@ -84,10 +84,10 @@ npm run app:build
 | [Data model](docs/architecture/data-model.md) | The tables your mail is kept in, and how much room they take |
 | [Defenses](docs/security/defenses.md) | Every defense Lyonoyl Mail has, and the test or check that holds it |
 | [Development](docs/development/guide.md) | How to run and test Lyonoyl Mail with a mail server for development |
-| [Platforms](docs/platforms/differences.md) | Where macOS, Windows and Linux differ, and what the code does about it |
+| [Platforms](docs/platforms/differences.md) | Where macOS, Windows, and Linux differ, and what the code does about it |
 | [Privacy](https://lyonoyl.com/legal/privacy/privacy_policy) | What reaches the project from your copy, and what its site keeps |
 | [Response budgets](docs/performance/response-budgets.md) | How long each action may take, and what was measured |
-| [Review checklists](docs/review-checklists/README.md) | What a review checks in mail handling, security, architecture and responsiveness |
+| [Review checklists](docs/review-checklists/README.md) | What a review checks in mail handling, security, architecture, and responsiveness |
 | [Sponsors](docs/sponsors/README.md) | The sponsor levels, and the badge that shows each |
 | [Threat model](docs/security/threat-model.md) | What Lyonoyl Mail trusts, what it does not, and how each defense works |
 | [User guide](docs/user-guide/overview.md) | How to install Lyonoyl Mail, connect a mailbox, read and write mail, and keep it safe |

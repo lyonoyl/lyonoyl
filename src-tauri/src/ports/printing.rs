@@ -45,10 +45,8 @@ pub enum PrintError {
     /// that is not a tag.
     #[error("the heading is not one to print")]
     NotAHeading,
-    /// A print is under way: its dialog is open, or its pages are still being drawn. Only macOS
-    /// refuses so, since a sheet belongs to its window until it goes; the other two put the first
-    /// print away instead.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    /// A print is under way: its dialog is on its way or open, or its pages are still being drawn.
+    /// It is left to finish, and this one is asked for again after it.
     #[error("a print is under way")]
     Busy,
     /// The system's printing could not be started.
@@ -70,9 +68,11 @@ pub trait PrintPages {
 /// The system's own dialog for printing.
 pub trait Printer {
     /// Opens the system's dialog for printing the page held under `page`, as a job called `job`,
-    /// and returns once it is on its way.
+    /// and returns once it is on its way. `body` names the body the page was made from: asked twice
+    /// for one whose dialog is already on its way or open, there is nothing more to open, and that
+    /// is `Ok` as well.
     ///
     /// From `Ok` on, the page is the printer's to let go of, when the system is done with it. On an
     /// error it was never taken, and stays the caller's.
-    fn print(&self, page: &str, job: &str) -> Result<(), PrintError>;
+    fn print(&self, body: &str, page: &str, job: &str) -> Result<(), PrintError>;
 }

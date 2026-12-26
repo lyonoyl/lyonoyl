@@ -9,8 +9,11 @@
 //!
 //! When a system is done is said differently on each, so each has a file of its own: macOS lets go
 //! of the operation once its pages are drawn, and Linux tells when the job is finished or the dialog
-//! is closed. Windows says nothing, so its window stands until the next print, or the main window
-//! closing, closes it.
+//! is closed. Windows says nothing, so its window is asked whether the dialog is still up, and
+//! stands until the next print, or the main window closing, closes it.
+//!
+//! One message is printed at a time, and the one under way is left to finish: another print would
+//! take its window from under its dialog, or from under the pages being drawn.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -26,8 +29,16 @@ use crate::ports::printing::{PrintError, Printer};
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(any(not(target_os = "macos"), test))]
+mod turn;
+#[cfg(any(windows, test))]
+mod watched;
 #[cfg(windows)]
 mod windows;
+
+/// Whose turn it is to print. macOS asks the operation itself instead.
+#[cfg(not(target_os = "macos"))]
+static TURN: turn::Turn = turn::Turn::free();
 
 /// What every window a page is printed from is called, with a number of its own after it: a window
 /// closing frees its name only once it is gone, and the next print may come before that.
@@ -52,24 +63,45 @@ impl SystemPrinter {
 }
 
 impl Printer for SystemPrinter {
-    fn print(&self, page: &str, job: &str) -> Result<(), PrintError> {
-        // One at a time. On macOS, the one under way has its sheet over the window, or is drawing
-        // its pages on a thread of its own from the window being closed here: it is left to finish.
-        // Elsewhere a new print takes the place of the one before.
+    fn print(&self, body: &str, page: &str, job: &str) -> Result<(), PrintError> {
+        let url = tauri::Url::parse(&serving::url_for(page)).map_err(|_| PrintError::NotStarted)?;
+        let label = format!("{PRINTED_FROM}{}", NEXT.fetch_add(1, Ordering::Relaxed));
+
         #[cfg(target_os = "macos")]
-        if macos::under_way() {
-            return Err(PrintError::Busy);
+        {
+            let _ = body;
+            if macos::under_way() {
+                return Err(PrintError::Busy);
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        match TURN.take(&label, body) {
+            Ok(()) => {}
+            // Its dialog is on its way or up, and nothing is printed from this page.
+            Err(turn::OutOfTurn::AskedAlready) => {
+                self.bodies.forget(page);
+                return Ok(());
+            }
+            Err(turn::OutOfTurn::Another) => return Err(PrintError::Busy),
         }
         put_away(&self.app);
 
-        let url = tauri::Url::parse(&serving::url_for(page)).map_err(|_| PrintError::NotStarted)?;
-        let label = format!("{PRINTED_FROM}{}", NEXT.fetch_add(1, Ordering::Relaxed));
+        self.open(page, job, url, &label)
+            .inspect_err(|_| close(&self.app, &label))
+            .map_err(|_| PrintError::NotStarted)
+    }
+}
+
+impl SystemPrinter {
+    /// Opens the window called `label` over the page held under `page`, which `url` fetches, and has
+    /// the system asked for its dialog once the page has arrived.
+    fn open(&self, page: &str, job: &str, url: tauri::Url, label: &str) -> tauri::Result<()> {
         let started = Arc::new(AtomicBool::new(false));
 
         let only = url.clone();
         let starting = Arc::clone(&started);
         let named = job.to_owned();
-        let builder = WebviewWindowBuilder::new(&self.app, &label, WebviewUrl::CustomProtocol(url))
+        let builder = WebviewWindowBuilder::new(&self.app, label, WebviewUrl::CustomProtocol(url))
             .title(job)
             .visible(false)
             .focused(false)
@@ -84,9 +116,18 @@ impl Printer for SystemPrinter {
                     start(window, &named);
                 }
             });
+        let main = self.app.get_webview_window("main");
+        // It belongs to the main window, so the dialog that belongs to it stays over the one the
+        // person is looking at. Belonging to nothing, it lets a press on the main window leave the
+        // dialog behind it, where nobody finds it.
+        #[cfg(windows)]
+        let builder = match &main {
+            Some(main) => builder.owner(main)?,
+            None => builder,
+        };
         // Where the main window is, so that a dialog the system centers on the window it belongs to
         // comes up over the one the person is looking at.
-        let builder = match self.app.get_webview_window("main").map(|main| {
+        let builder = match main.map(|main| {
             (
                 main.outer_position()
                     .map(|at| at.to_logical::<f64>(main.scale_factor().unwrap_or(1.0))),
@@ -99,18 +140,23 @@ impl Printer for SystemPrinter {
                 .inner_size(size.width, size.height),
             _ => builder,
         };
-        let window = builder.build().map_err(|_| PrintError::NotStarted)?;
+        let window = builder.build()?;
 
-        // The page goes with its window, whatever closes it.
+        // The page goes with its window, whatever closes it, and so does its turn.
         let bodies = self.bodies.clone();
         let printed = page.to_owned();
+        #[cfg(not(target_os = "macos"))]
+        let printed_from = label.to_owned();
         window.on_window_event(move |event| {
             if matches!(event, WindowEvent::Destroyed) {
                 bodies.forget(&printed);
+                #[cfg(not(target_os = "macos"))]
+                TURN.over(&printed_from);
             }
         });
 
         let app = self.app.clone();
+        let label = label.to_owned();
         std::thread::spawn(move || {
             std::thread::sleep(ARRIVES_WITHIN);
             if !started.load(Ordering::Acquire) {
@@ -133,9 +179,9 @@ pub fn put_away(app: &AppHandle) {
         return;
     }
 
-    for (label, window) in app.webview_windows() {
+    for label in app.webview_windows().into_keys() {
         if label.starts_with(PRINTED_FROM) {
-            let _ = window.destroy();
+            close(app, &label);
         }
     }
 }
@@ -156,8 +202,10 @@ fn start(window: WebviewWindow, job: &str) {
     }
 }
 
-/// Closes the window a page is printed from, by its name, if it is still there.
+/// Closes the window a page is printed from, by its name, if it is still there, and ends its turn.
 fn close(app: &AppHandle, label: &str) {
+    #[cfg(not(target_os = "macos"))]
+    TURN.over(label);
     if let Some(window) = app.get_webview_window(label) {
         let _ = window.destroy();
     }

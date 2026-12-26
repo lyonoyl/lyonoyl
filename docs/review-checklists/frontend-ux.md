@@ -11,7 +11,7 @@ Two guiding questions: **does this feel fast**, and **can it be operated by keyb
 1. **Budgets.** Does the change break any response budget? Does a spinner appear before 250 ms? Does the network block the UI anywhere?
 2. **Optimism.** Does the user wait for the server to see the result of archive/delete/flag/read? Is anything rolled back silently?
 3. **Virtualization.** Is row height fixed per density mode? Is scroll position restored by index rather than by pixels? Does range selection work across not-yet-loaded data? Does a `view_epoch` change reload the whole list instead of re-anchoring on the topmost visible row?
-4. **Keyboard.** Is `aria-activedescendant` used (roving tabindex is physically impossible under virtualization—the focused row unmounts)? Is any action reachable by mouse only?
+4. **Keyboard.** Is `aria-activedescendant` used (roving tabindex is physically impossible under virtualization—the focused row unmounts)? Is any action reachable by mouse only? Does a one-letter key answer by its place on a keyboard that writes another alphabet? Does a letter typed in an open menu, a list of choices, or a field stay there?
 5. **IPC.** Is there an `invoke` or `listen` outside `src/shared/ipc/`? Is there a hand-written TS DTO instead of a generated one?
 6. **Styles.** Has a rule appeared outside `@layer`? A hard-coded color instead of a token? An edit to a file in `shared/ui/primitives/` instead of a wrapper?
 7. **Accessibility beyond the keyboard.** What happens at 200% system scaling, in forced-colors (Windows high contrast) and with Increase Contrast on macOS? A dense UI with fixed row height breaks first, and a meaning carried by color alone is lost there.

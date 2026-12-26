@@ -4,11 +4,16 @@
 //! printing: either way the window is closed, and its page with it.
 
 use std::cell::RefCell;
+use std::time::Duration;
 
 use tauri::{Manager, WebviewWindow};
 use webkit2gtk::{PrintOperation, PrintOperationExt, PrintOperationResponse};
 
-use super::close;
+use super::{close, TURN};
+
+/// How long a job is given to be drawn and sent before another message may be printed. One whose end
+/// the system never tells would hold up every print after it until the application is closed.
+const SENT_WITHIN: Duration = Duration::from_secs(60);
 
 thread_local! {
     /// The job being printed, held until it is finished: the dialog returns once it is sent, and the
@@ -40,7 +45,12 @@ pub fn print(window: WebviewWindow) {
 
         // Returns once the dialog is closed: with the job on its way, or with nothing to print.
         if operation.run_dialog(over.as_ref()) == PrintOperationResponse::Print {
+            TURN.drawing(&label);
             PRINTING.with(|slot| *slot.borrow_mut() = Some(operation));
+            std::thread::spawn(move || {
+                std::thread::sleep(SENT_WITHIN);
+                TURN.over(&label);
+            });
         } else {
             close(&app, &label);
         }
