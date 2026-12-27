@@ -20,7 +20,7 @@ The guiding question: **a message is hostile input—can it run code or send any
 10. **Panic strategy.** Has `panic = "abort"` appeared?
 11. **Bodies.** Does a message body cross IPC as a string? Does anything from a message reach the window as text beyond a list row's preview of at most 320 characters, a clicked link's address, the text an answer or a forward puts in the composer, and the fields a clicked mail link puts in a new message?
 12. **The database key.** Does a database open without the key from the store, does the key leave `secure_storage`, or can SQLite's error quoting it reach error text?
-13. **Defenses.** Does a change that adds, weakens, moves, or removes a defense change its row in [the defenses](../security/defenses.md) in the same commit?
+13. **Defenses.** Does a change that adds, weakens, moves, or removes a defense change its row in [the defenses](../security/defenses.md) in the same commit, and its line in [the list of protections](../security/privacy-and-security.md) where a person would notice it?
 14. **Anonymity.** Does anything added name a person, an account, a signing identity, a machine, or a home directory, or use a placeholder outside the cast?
 15. **What a message costs.** Does everything newly let through stay within the bounds on a message?
 

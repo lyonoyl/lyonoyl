@@ -39,7 +39,7 @@ Mail is the one thing on your computer that strangers send files to every day, w
 - **Your computer stays unnamed.** Mail you send never names your computer or its system.
 - **Nothing phones home.** No telemetry, no analytics, and no update check unless you agree to one.
 
-How each of these works is in [the threat model](docs/security/threat-model.md). Behind them stands layer upon layer of [defenses](docs/security/defenses.md) against everything from a hostile message to a forged update, each with a check that fails without it, and no change lands until every check passes.
+How each of these works is in [the threat model](docs/security/threat-model.md), and the whole list, by kind, is in [privacy and security](docs/security/privacy-and-security.md). Behind them stands layer upon layer of [defenses](docs/security/defenses.md) against everything from a hostile message to a forged update, each with a check that fails without it, and no change lands until every check passes.
 
 ## Corporate Sponsors
 
@@ -86,6 +86,7 @@ npm run app:build
 | [Development](docs/development/guide.md) | How to run and test Lyonoyl Mail with a mail server for development |
 | [Platforms](docs/platforms/differences.md) | Where macOS, Windows, and Linux differ, and what the code does about it |
 | [Privacy](https://lyonoyl.com/legal/privacy/privacy_policy) | What reaches the project from your copy, and what its site keeps |
+| [Privacy and security](docs/security/privacy-and-security.md) | Every way Lyonoyl Mail keeps your mail private and safe, by kind |
 | [Response budgets](docs/performance/response-budgets.md) | How long each action may take, and what was measured |
 | [Review checklists](docs/review-checklists/README.md) | What a review checks in mail handling, security, architecture, and responsiveness |
 | [Sponsors](docs/sponsors/README.md) | The sponsor levels, and the badge that shows each |
