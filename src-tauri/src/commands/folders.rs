@@ -10,7 +10,7 @@ use crate::application::arrange_folders::ArrangeFolders;
 use crate::bootstrap::adapters;
 use crate::commands::act::folder_of;
 use crate::commands::error::{CommandError, ErrorCode};
-use crate::infrastructure::schedule::{Claim, Why};
+use crate::infrastructure::rounds::schedule::{Claim, Why};
 use crate::AppState;
 
 /// Makes a folder in an account, on its server and then here.

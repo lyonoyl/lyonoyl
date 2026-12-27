@@ -14,7 +14,7 @@ import type { KeptDraftDto } from "@/shared/ipc/generated/KeptDraftDto";
 import type { ViewWindowDto } from "@/shared/ipc/generated/ViewWindowDto";
 
 import { DraftsInFolder } from "./DraftsInFolder";
-import { ROW_HEIGHT } from "./rows";
+import { ROW_HEIGHT } from "./rows/rows";
 
 vi.mock("@/shared/ipc/client", async () => {
   const actual = await vi.importActual<typeof import("@/shared/ipc/client")>(

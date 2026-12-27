@@ -1,6 +1,3 @@
-// Reached from the composition root once an account can be added.
-#![allow(dead_code)]
-
 use secrecy::SecretString;
 use thiserror::Error;
 

@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use tokio::sync::Semaphore;
 
-use crate::infrastructure::inbox_first::InboxFirst;
+use crate::infrastructure::rounds::inbox_first::InboxFirst;
 use crate::ports::account_sync::{
     AccountChanged, AccountSync, AccountSyncError, AccountWatch, Watched, Watermark,
 };
@@ -174,14 +174,14 @@ pub struct InFlight {
     /// Woken whenever a claim ends, so whoever is waiting for that account looks again.
     freed: Arc<tokio::sync::Notify>,
     /// Where a pass a person asked for says how far it has got, so a claim ending clears that too.
-    how_far: Option<crate::infrastructure::progress::HowFarAlong>,
+    how_far: Option<crate::infrastructure::rounds::progress::HowFarAlong>,
     /// The accounts whose server refused their password, which the timer leaves for a while.
-    refused: crate::infrastructure::refused_sign_ins::RefusedSignIns,
+    refused: crate::infrastructure::rounds::refused_sign_ins::RefusedSignIns,
 }
 
 impl InFlight {
     /// The same, told where to clear a pass's progress from when the pass ends.
-    pub fn reporting_to(how_far: crate::infrastructure::progress::HowFarAlong) -> Self {
+    pub fn reporting_to(how_far: crate::infrastructure::rounds::progress::HowFarAlong) -> Self {
         Self {
             how_far: Some(how_far),
             ..Self::default()
@@ -284,7 +284,7 @@ impl InFlight {
     }
 
     /// The accounts whose server refused their password.
-    pub fn refused(&self) -> &crate::infrastructure::refused_sign_ins::RefusedSignIns {
+    pub fn refused(&self) -> &crate::infrastructure::rounds::refused_sign_ins::RefusedSignIns {
         &self.refused
     }
 
@@ -377,10 +377,10 @@ pub struct Claim {
     account_id: String,
     why: Why,
     /// Cleared with the claim, so a pass that ended any way at all leaves nothing behind.
-    how_far: Option<crate::infrastructure::progress::HowFarAlong>,
-    refused: crate::infrastructure::refused_sign_ins::RefusedSignIns,
+    how_far: Option<crate::infrastructure::rounds::progress::HowFarAlong>,
+    refused: crate::infrastructure::rounds::refused_sign_ins::RefusedSignIns,
     /// Which lift of a refusal the sign-in under this claim set out after.
-    ticket: crate::infrastructure::refused_sign_ins::Ticket,
+    ticket: crate::infrastructure::rounds::refused_sign_ins::Ticket,
 }
 
 impl Claim {
@@ -440,7 +440,7 @@ impl Drop for Claim {
 pub struct Asked {
     reading: Arc<Mutex<Reading>>,
     account_id: String,
-    how_far: Option<crate::infrastructure::progress::HowFarAlong>,
+    how_far: Option<crate::infrastructure::rounds::progress::HowFarAlong>,
 }
 
 impl Drop for Asked {
@@ -703,7 +703,7 @@ async fn one_round_waiting_at_most<S: AccountSync>(
 ///
 /// The first comes as the application starts, and each one after it [`BETWEEN_ROUNDS`] after
 /// every account in the one before has begun, and nothing moves them: what a person does reaches
-/// the server through [`crate::infrastructure::pushes`], which never waits for a round and never
+/// the server through [`crate::infrastructure::rounds::pushes`], which never waits for a round and never
 /// starts one. Nor does a round wait for its passes to end: a pass that runs on for minutes holds
 /// its own account, which the rounds after it leave alone, and every other account is read on time.
 pub fn start<S: AccountSync>(
@@ -719,7 +719,7 @@ pub fn start<S: AccountSync>(
 ) {
     let spawner = runtime.clone();
     // From here, an account none of whose passes finishes for three rounds is late.
-    crate::infrastructure::awake::awake().rounds_begin(&runtime);
+    crate::infrastructure::rounds::awake::awake().rounds_begin(&runtime);
     spawner.spawn(async move {
         let places = Places::new(at_once);
 
@@ -1503,7 +1503,7 @@ mod tests {
     async fn a_watch_whose_password_was_refused_waits_out_the_refusal_before_signing_in_again() {
         // A sign-in refused every thirty seconds is what a provider answers by shutting the whole
         // address out, every other mailbox on it included.
-        use crate::infrastructure::refused_sign_ins::FIRST_WAIT;
+        use crate::infrastructure::rounds::refused_sign_ins::FIRST_WAIT;
 
         let sync = Arc::new(CountingSync::with(1));
         let watch = ScriptedWatch::saying(vec![
@@ -2033,7 +2033,7 @@ mod tests {
     async fn the_round_at_launch_says_how_far_its_passes_have_got_and_a_round_after_it_does_not() {
         // The bar moves by folders, and only a pass that tells it about them moves it.
         let in_flight =
-            InFlight::reporting_to(crate::infrastructure::progress::HowFarAlong::default());
+            InFlight::reporting_to(crate::infrastructure::rounds::progress::HowFarAlong::default());
         let sync = Arc::new(TellingSync::default());
 
         a_round_at_launch(
@@ -2312,7 +2312,7 @@ mod tests {
         // next round begins against it.
         use crate::ports::progress::Progress;
 
-        let how_far = crate::infrastructure::progress::HowFarAlong::default();
+        let how_far = crate::infrastructure::rounds::progress::HowFarAlong::default();
         let in_flight = InFlight::reporting_to(how_far.clone());
 
         let one = in_flight.claim("acc-1", Why::Person).expect("free");
@@ -2331,12 +2331,12 @@ mod tests {
         drop(two);
         assert_eq!(
             how_far.along(0, 0),
-            crate::infrastructure::progress::Along::default(),
+            crate::infrastructure::rounds::progress::Along::default(),
             "the last claim out leaves nothing behind"
         );
     }
 
-    /// What one mailbox is worth in [`crate::infrastructure::progress`], written here so this test
+    /// What one mailbox is worth in [`crate::infrastructure::rounds::progress`], written here so this test
     /// fails rather than quietly passing if that ever stops being a round number.
     const PARTS_OF_A_MAILBOX: u32 = 1000;
 
@@ -2857,7 +2857,7 @@ mod tests {
             "the accounts were not read as the application started"
         );
         // And how late an account is counts from now: until the rounds begin, nothing can be.
-        assert!(crate::infrastructure::awake::awake().has_begun());
+        assert!(crate::infrastructure::rounds::awake::awake().has_begun());
 
         after_a_round().await;
         assert_eq!(

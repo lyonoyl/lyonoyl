@@ -5,7 +5,7 @@
 //! asked about the same account in the next quarter of a second, and then tells that account's
 //! server — outside the rounds, so it never waits for one, never starts one, and never moves the
 //! timer they run on. Nor does the watch on that account's inbox read it again when the server
-//! reports the push back to it: see `A_PUSH_ECHOES_FOR` in [`crate::infrastructure::schedule`].
+//! reports the push back to it: see `A_PUSH_ECHOES_FOR` in [`crate::infrastructure::rounds::schedule`].
 //!
 //! Silent. Nothing at the foot of the window moves for it: the change is already on the screen,
 //! and a person does not need telling that it is on its way. What does get said is a change that
@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use tokio::sync::Semaphore;
 
-use crate::infrastructure::schedule::{Announce, InFlight, Why};
+use crate::infrastructure::rounds::schedule::{Announce, InFlight, Why};
 use crate::ports::account_sync::{AccountChanged, AccountPush, Pushed, ReadBack};
 use crate::ports::outbox::A_COPY_SETTLES;
 

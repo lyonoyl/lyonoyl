@@ -4,7 +4,7 @@ import type { ListRowDto } from "@/shared/ipc/generated/ListRowDto";
 import { FlagMark } from "./FlagMark";
 import { insideId, ROW_HEIGHT } from "./rows";
 import type { RowWords } from "./rowWords";
-import type { Click } from "./usePicked";
+import type { Click } from "../choosing/usePicked";
 
 /**
  * One message of an open conversation: indented under the row it belongs to, and shown as itself

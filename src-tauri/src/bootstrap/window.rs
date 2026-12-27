@@ -282,7 +282,7 @@ pub fn wear_the_chosen_icon(app: &tauri::AppHandle) {
         let preferences = SqlitePreferencesRepository::new(profile)
             .load()
             .unwrap_or_default();
-        crate::infrastructure::app_icon::wear(&app, &preferences);
+        crate::infrastructure::desktop::app_icon::wear(&app, &preferences);
     });
 }
 
@@ -294,7 +294,7 @@ pub fn put_away_printing_with(window: &WebviewWindow) {
 
     window.on_window_event(move |event| {
         if matches!(event, WindowEvent::Destroyed) {
-            crate::infrastructure::printing::put_away(&app);
+            crate::infrastructure::desktop::printing::put_away(&app);
         }
     });
 }

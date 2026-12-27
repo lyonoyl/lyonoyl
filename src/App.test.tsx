@@ -24,7 +24,7 @@ import {
   vi,
 } from "vitest";
 
-import { NOTICE_MS } from "@/features/message-list/FilingNotice";
+import { NOTICE_MS } from "@/features/message-list/filing/FilingNotice";
 import { I18nProvider } from "@/shared/i18n";
 import { systemHere } from "@/shared/platform";
 import { CARRYING_MAIL } from "@/shared/ui/carriedMail";

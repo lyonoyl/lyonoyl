@@ -22,7 +22,7 @@ pub mod fuzzing {
 use application::settings::PendingGeometry;
 use bootstrap::Storage;
 use infrastructure::html::serving::BodyBeingRead;
-use infrastructure::schedule::InFlight;
+use infrastructure::rounds::schedule::InFlight;
 use infrastructure::secure_storage::cache::CachedCredentials;
 use infrastructure::secure_storage::SecretStore;
 
@@ -39,7 +39,7 @@ pub struct AppState {
     /// account is never read twice at the same time.
     pub in_flight: InFlight,
     /// How far the reading happening right now has got, for the line at the foot of the window.
-    pub how_far: crate::infrastructure::progress::HowFarAlong,
+    pub how_far: crate::infrastructure::rounds::progress::HowFarAlong,
     /// How many conversations reading mail may be open at once: a place for each pass a person's
     /// window has underway, and for each conversation such a pass opens beside its own while a place
     /// is free.
@@ -52,7 +52,7 @@ pub struct AppState {
     /// Tells an account's server what a person just did, a moment after they did it. Empty while
     /// there is no storage to read into, and filled once when there is: at the start, or when a
     /// device whose secrets are in a file of its own has that file opened.
-    pub pushes: std::sync::OnceLock<crate::infrastructure::pushes::Pushes>,
+    pub pushes: std::sync::OnceLock<crate::infrastructure::rounds::pushes::Pushes>,
     /// Files chosen for a message that has not been sent yet. Never crosses to the window.
     pub attaching: crate::infrastructure::attaching::FilesBeingAttached,
     /// The newest state of the message being written, as the window noted it, for the end of the
@@ -63,15 +63,15 @@ pub struct AppState {
     /// a line of addresses. Never crosses to the window whole: the window is told who is offered.
     pub correspondents: std::sync::Arc<crate::read_model::correspondents::Correspondents>,
     /// The interface's own words, handed over so a notification can be raised without it.
-    pub words: crate::infrastructure::words::InterfaceWords,
+    pub words: crate::infrastructure::desktop::words::InterfaceWords,
     /// Gathers arrivals so a hundred mailboxes finishing at once ring once.
-    pub bell: crate::infrastructure::bell::Bell,
+    pub bell: crate::infrastructure::rounds::bell::Bell,
     /// Whether the window has the focus of the system, as its events last reported.
     ///
     /// Read when the bell has something to say, on a thread of its own, which is why it is a flag
     /// here rather than a question asked of the window: the window can only be asked from the
     /// thread that owns it, and by then that thread is elsewhere.
-    pub attention: crate::infrastructure::attention::Focus,
+    pub attention: crate::infrastructure::desktop::attention::Focus,
     /// Passwords already read from this device's secret store this run. Shared with the background
     /// rounds, so the store is asked once per account rather than once per pass.
     pub credentials: Credentials,
@@ -220,7 +220,7 @@ fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
 pub fn run() {
     // Before anything opens a file. Windows sets a process no limit of this kind.
     #[cfg(unix)]
-    infrastructure::open_files::allow_enough();
+    infrastructure::desktop::open_files::allow_enough();
 
     let builder = bootstrap::serve_message_bodies(tauri::Builder::default());
 
@@ -281,10 +281,10 @@ pub fn run() {
             let how_much = how_much_to_write_down(&app_data_dir);
             let _ = infrastructure::journal::install(&app_data_dir, how_much);
 
-            let how_far = crate::infrastructure::progress::HowFarAlong::default();
+            let how_far = crate::infrastructure::rounds::progress::HowFarAlong::default();
             let in_flight = InFlight::reporting_to(how_far.clone());
             let reading_at_once = std::sync::Arc::new(tokio::sync::Semaphore::new(
-                crate::infrastructure::schedule::AT_ONCE,
+                crate::infrastructure::rounds::schedule::AT_ONCE,
             ));
             // Before the databases, because they are opened with the key it holds — and chosen by
             // them, because that key stays in the store it was made in.
@@ -327,7 +327,7 @@ pub fn run() {
             // Mail arrives without anyone asking for it. Nothing runs until the window is up, so a
             // slow server cannot delay the first paint.
             // Made here so the background rounds and the state hold the same one.
-            let bell = crate::infrastructure::bell::Bell::default();
+            let bell = crate::infrastructure::rounds::bell::Bell::default();
 
             step("start.storage", &mut since);
 
@@ -350,7 +350,7 @@ pub fn run() {
             // The build made for screenshots reads its scene once, with the pass every account is
             // read with, and starts nothing that would read again: no round, no watch, no push.
             #[cfg(feature = "screenshots")]
-            let pushes: Option<infrastructure::pushes::Pushes> = {
+            let pushes: Option<infrastructure::rounds::pushes::Pushes> = {
                 bootstrap::scene::play(app.handle(), &storage, &secrets)?;
                 None
             };
@@ -360,12 +360,12 @@ pub fn run() {
             // What a run that did not end cleanly left with the system: nothing in this run can
             // answer those notices' buttons. The system keeps each application's notices apart, so
             // the build made for screenshots, under an identifier of its own, touches only its own.
-            infrastructure::notification::clear_what_an_earlier_run_left();
+            infrastructure::desktop::notification::clear_what_an_earlier_run_left();
 
             // The copies of files an earlier run opened, which the programs showing them have had
             // for as long as that run lasted. Before the window is up, so before this run opens any.
             if let Ok(opened) = bootstrap::opened_files(app.handle()) {
-                infrastructure::opening::clear_what_an_earlier_run_opened(&opened);
+                infrastructure::desktop::opening::clear_what_an_earlier_run_opened(&opened);
             }
 
             // What an update left beside the program it replaced, which Windows would not let go
@@ -402,7 +402,9 @@ pub fn run() {
                     // window in front, as Undo is: a list changed behind a file dialog changes where
                     // nobody sees.
                     #[cfg(target_os = "macos")]
-                    let _ = crate::infrastructure::menu_bar::check_only_unread(app, None, None);
+                    let _ = crate::infrastructure::desktop::menu_bar::check_only_unread(
+                        app, None, None,
+                    );
                     if in_front() {
                         let _ = app.emit(commands::menu::ONLY_UNREAD_ASKED, ());
                     }
@@ -428,9 +430,9 @@ pub fn run() {
                 attaching: crate::infrastructure::attaching::FilesBeingAttached::default(),
                 being_written: crate::application::keep_at_the_end::BeingWritten::default(),
                 correspondents: std::sync::Arc::default(),
-                words: crate::infrastructure::words::InterfaceWords::default(),
+                words: crate::infrastructure::desktop::words::InterfaceWords::default(),
                 bell,
-                attention: crate::infrastructure::attention::Focus::assuming_it_does(),
+                attention: crate::infrastructure::desktop::attention::Focus::assuming_it_does(),
                 in_flight,
                 how_far: how_far.clone(),
                 reading_at_once,
@@ -529,7 +531,7 @@ pub fn run() {
                 bootstrap::window::flush(app);
                 // After what somebody typed and where the window was, which cost more to lose than a
                 // notice left behind.
-                infrastructure::notification::take_away_what_was_shown();
+                infrastructure::desktop::notification::take_away_what_was_shown();
                 infrastructure::journal::flush();
             }
         });

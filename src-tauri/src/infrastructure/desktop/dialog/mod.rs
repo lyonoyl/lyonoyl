@@ -16,7 +16,7 @@ use std::thread::ThreadId;
 
 use tauri::{AppHandle, Runtime};
 
-use crate::infrastructure::menu_bar;
+use crate::infrastructure::desktop::menu_bar;
 use crate::ports::file_export::{FileExport, FileExportError, FileToSave, SavedFile};
 use crate::ports::file_import::{ChosenFile, FileImport, FileImportError};
 use crate::ports::journal::{Journal, Note};

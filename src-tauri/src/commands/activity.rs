@@ -139,7 +139,7 @@ pub struct BeingReadDto {
 pub async fn how_things_are(state: State<'_, AppState>) -> Result<HowThingsAreDto, CommandError> {
     let profile = state.storage.profile()?;
     // Three rounds back, once the rounds have run that long with the machine awake throughout.
-    let late_before = crate::infrastructure::awake::awake().late_before();
+    let late_before = crate::infrastructure::rounds::awake::awake().late_before();
 
     let how = tauri::async_runtime::spawn_blocking(move || {
         ActivityReadModel::new(profile)

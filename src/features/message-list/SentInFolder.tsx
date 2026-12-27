@@ -18,7 +18,7 @@ import { isPlainKey } from "@/shared/ui/keys";
 
 import { ListSaysNothing } from "./ListSaysNothing";
 import { MessageList } from "./MessageList";
-import { LIST_ID, ROW_HEIGHT, rowDates } from "./rows";
+import { LIST_ID, ROW_HEIGHT, rowDates } from "./rows/rows";
 
 /**
  * How often what was sent from here is read again while a message is still on its way, in

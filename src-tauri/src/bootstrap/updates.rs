@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
+use crate::infrastructure::desktop::notification::{Pressed, SystemNotifier};
 use crate::infrastructure::net::TransportPolicy;
-use crate::infrastructure::notification::{Pressed, SystemNotifier};
 use crate::infrastructure::updates::asking_the_project::AskingTheProject;
 use crate::infrastructure::updates::providers::the_projects_providers;
 

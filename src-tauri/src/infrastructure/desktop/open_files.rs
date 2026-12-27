@@ -38,7 +38,7 @@ mod tests {
 
     /// The test below that holds a thousand files, by the name the test binary knows it by.
     const HOLDS_A_THOUSAND: &str =
-        "infrastructure::open_files::tests::a_thousand_files_open_once_allowed_from_256";
+        "infrastructure::desktop::open_files::tests::a_thousand_files_open_once_allowed_from_256";
 
     #[test]
     fn the_limit_a_launch_from_finder_gets_is_raised_to_enough() {

@@ -1,6 +1,3 @@
-// Reached from the composition root once the bell is wired.
-#![allow(dead_code)]
-
 use lyonoyl_domain::operation::OperationTarget;
 use thiserror::Error;
 

@@ -35,10 +35,10 @@ import {
   putMailDown,
 } from "@/shared/ui/carriedMail";
 import type { Asked } from "@/shared/ui/keys";
-import type { Choice } from "./chosen";
+import type { Choice } from "./choosing/chosen";
 import { MessageList } from "./MessageList";
 import type { FlagAsked } from "./MessageListProps";
-import { LEAVING_MS, LIST_GUTTER, ROW_HEIGHT } from "./rows";
+import { LEAVING_MS, LIST_GUTTER, ROW_HEIGHT } from "./rows/rows";
 import { PAGE_SIZE } from "./useMessageWindows";
 
 vi.mock("@/shared/ipc/client", async () => {

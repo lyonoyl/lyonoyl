@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Filed } from "@/features/message-list/filed";
+import type { Filed } from "@/features/message-list/filing/filed";
 import type { PutAwayFromANotice } from "@/shared/ipc/generated/PutAwayFromANotice";
 
 import { useFiling } from "./useFiling";

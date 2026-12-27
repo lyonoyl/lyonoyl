@@ -303,7 +303,7 @@ pub async fn changes_seen(app: tauri::AppHandle) -> Result<(), CommandError> {
 /// once it has, under the Dock icon it already has.
 #[tauri::command]
 pub async fn restart_into_the_new_version(app: tauri::AppHandle) -> Result<(), CommandError> {
-    crate::infrastructure::relaunch::restart(&app);
+    crate::infrastructure::desktop::relaunch::restart(&app);
     Ok(())
 }
 

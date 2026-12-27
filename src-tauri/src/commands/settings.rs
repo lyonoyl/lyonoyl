@@ -538,7 +538,7 @@ pub async fn set_preference(
     .await
     .map_err(|_| CommandError::new(ErrorCode::Internal, "A background task failed."))??;
 
-    crate::infrastructure::app_icon::wear(&app, &preferences);
+    crate::infrastructure::desktop::app_icon::wear(&app, &preferences);
     Ok(preferences.into())
 }
 
@@ -546,7 +546,7 @@ pub async fn set_preference(
 /// is whether the window offers the choice at all.
 #[tauri::command]
 pub async fn app_icons_wearable() -> Result<bool, CommandError> {
-    Ok(crate::infrastructure::app_icon::WEARABLE)
+    Ok(crate::infrastructure::desktop::app_icon::WEARABLE)
 }
 
 #[cfg(test)]

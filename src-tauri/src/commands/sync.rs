@@ -9,7 +9,7 @@ use crate::application::error::UseCaseError;
 use crate::application::sync::SyncAccount;
 use crate::bootstrap::adapters;
 use crate::commands::error::{CommandError, ErrorCode};
-use crate::infrastructure::inbox_first::InboxFirst;
+use crate::infrastructure::rounds::inbox_first::InboxFirst;
 use crate::ports::account_sync::AccountChanged;
 use crate::read_model::mailboxes::MailboxReadModel;
 use crate::AppState;
@@ -84,7 +84,10 @@ pub async fn sync_account(
     // button that does nothing. Only a read a person already asked for answers for this one.
     let Some(claim) = state
         .in_flight
-        .claim_waiting(&account_id, crate::infrastructure::schedule::Why::Person)
+        .claim_waiting(
+            &account_id,
+            crate::infrastructure::rounds::schedule::Why::Person,
+        )
         .await
     else {
         return Err(CommandError::new(

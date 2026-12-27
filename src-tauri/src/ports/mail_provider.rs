@@ -1,7 +1,3 @@
-// Implemented by a provider adapter. Until one exists, the request fields are written by the sync
-// use case and read only by its tests.
-#![allow(dead_code)]
-
 use std::ops::RangeInclusive;
 use std::time::Duration;
 

@@ -11,15 +11,15 @@ import type { ListRowDto } from "@/shared/ipc/generated/ListRowDto";
 import type { MailboxTreeDto } from "@/shared/ipc/generated/MailboxTreeDto";
 import { CARRYING_MAIL, carryMail, putMailDown } from "@/shared/ui/carriedMail";
 
-import { carriedBy } from "./carrying";
-import { isMarked, type Choice } from "./chosen";
+import { carriedBy } from "../choosing/carrying";
+import { isMarked, type Choice } from "../choosing/chosen";
 import { ConversationSize } from "./ConversationSize";
 import { FlagMark } from "./FlagMark";
 import { RowMenu } from "./RowMenu";
 import { ROW_HEIGHT, rowId } from "./rows";
 import { MailboxAddress } from "./MailboxAddress";
 import type { RowWords } from "./rowWords";
-import type { Click } from "./usePicked";
+import type { Click } from "../choosing/usePicked";
 
 /** The preview's lines, by how many fit in the row; each class written whole for the sheet. */
 const PREVIEW_CLAMP: Record<number, string> = {

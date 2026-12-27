@@ -12,9 +12,9 @@ use tauri::AppHandle;
 use ts_rs::TS;
 
 use crate::commands::error::{CommandError, ErrorCode};
-use crate::infrastructure::menu_bar::{MenuWords, MessageOffered, Place};
+use crate::infrastructure::desktop::menu_bar::{MenuWords, MessageOffered, Place};
 
-pub use crate::infrastructure::menu_bar::{
+pub use crate::infrastructure::desktop::menu_bar::{
     ABOUT, ARCHIVE, DELETE_FOR_GOOD, FLAG, MARK_READ, MARK_UNREAD, MOVE_INTO, MOVE_TO_JUNK,
     MOVE_TO_TRASH, NEXT_UNREAD, NOT_JUNK, ONLY_UNREAD, PREVIOUS_UNREAD, PRINT, SETTINGS, UNDO,
     UNFLAG,
@@ -153,7 +153,7 @@ pub async fn set_menu_words(app: AppHandle, words: MenuWordsDto) -> Result<(), C
 
     #[cfg(target_os = "macos")]
     {
-        use crate::infrastructure::menu_bar;
+        use crate::infrastructure::desktop::menu_bar;
 
         let (answer, changed) = tokio::sync::oneshot::channel();
         let menu = app.clone();
@@ -321,7 +321,7 @@ pub async fn set_menu_message_offered(
 
     #[cfg(target_os = "macos")]
     {
-        use crate::infrastructure::menu_bar;
+        use crate::infrastructure::desktop::menu_bar;
 
         let (answer, changed) = tokio::sync::oneshot::channel();
         let menu = app.clone();
@@ -350,7 +350,7 @@ pub async fn set_menu_only_unread(
 ) -> Result<(), CommandError> {
     #[cfg(target_os = "macos")]
     {
-        use crate::infrastructure::menu_bar;
+        use crate::infrastructure::desktop::menu_bar;
 
         let (answer, changed) = tokio::sync::oneshot::channel();
         let menu = app.clone();
@@ -375,7 +375,7 @@ pub async fn set_menu_only_unread(
 pub async fn set_menu_print_offered(app: AppHandle, offered: bool) -> Result<(), CommandError> {
     #[cfg(target_os = "macos")]
     {
-        use crate::infrastructure::menu_bar;
+        use crate::infrastructure::desktop::menu_bar;
 
         let (answer, changed) = tokio::sync::oneshot::channel();
         let menu = app.clone();
@@ -400,7 +400,7 @@ pub async fn set_menu_print_offered(app: AppHandle, offered: bool) -> Result<(),
 pub async fn set_menu_undo_offered(app: AppHandle, offered: bool) -> Result<(), CommandError> {
     #[cfg(target_os = "macos")]
     {
-        use crate::infrastructure::menu_bar;
+        use crate::infrastructure::desktop::menu_bar;
 
         let (answer, changed) = tokio::sync::oneshot::channel();
         let menu = app.clone();

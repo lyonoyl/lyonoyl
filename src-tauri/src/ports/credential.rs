@@ -1,7 +1,3 @@
-// The token half is built by whatever obtains one, and nothing does. What is here is the seam and
-// the protocol work.
-#![allow(dead_code)]
-
 use secrecy::SecretString;
 
 /// What is sent to a mail server to prove who is asking.

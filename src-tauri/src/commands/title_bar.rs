@@ -4,7 +4,7 @@
 use tauri::Window;
 
 use super::error::{CommandError, ErrorCode};
-use crate::infrastructure::title_bar;
+use crate::infrastructure::desktop::title_bar;
 
 /// The strip was pressed: the window follows the pointer until the button comes up.
 #[tauri::command]
