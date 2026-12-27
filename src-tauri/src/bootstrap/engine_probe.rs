@@ -244,16 +244,15 @@ fn the_message(doorbell: SocketAddr) -> RenderedBody {
 /// rather than by somebody watching it.
 fn costly_to_lay_out() -> String {
     let each = "<span class=\"c\">x</span>";
-    let mut written = String::with_capacity(
-        crate::infrastructure::html::nesting::MOST_ELEMENTS * each.len() + 256,
-    );
+    let mut written =
+        String::with_capacity(crate::infrastructure::html::MOST_ELEMENTS * each.len() + 256);
 
     // A rule that has to be resolved per element rather than once.
     written.push_str(
         "<style>#cost .c{border:1px solid;padding:1px;margin:1px;display:inline-block;\
          box-shadow:0 0 1px rgba(0,0,0,.2);transform:rotate(0.01deg)}</style>",
     );
-    for _ in 0..crate::infrastructure::html::nesting::MOST_ELEMENTS {
+    for _ in 0..crate::infrastructure::html::MOST_ELEMENTS {
         written.push_str(each);
     }
 

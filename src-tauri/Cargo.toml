@@ -11,7 +11,8 @@ edition = "2021"
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "lyonoyl_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# No `crate-type`: with a dynamic library beside the ordinary one, the fuzzer in `tests/fuzz/` does
+# not link.
 
 [features]
 # The build made for screenshots, and nothing else: `npm run app:screenshots` turns it on. It plays a

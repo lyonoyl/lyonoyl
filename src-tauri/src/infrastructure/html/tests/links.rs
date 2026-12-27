@@ -197,7 +197,7 @@ fn an_address_in_plain_text_is_a_link_behind_a_name() {
 
 #[test]
 fn a_text_of_nothing_but_addresses_offers_as_many_links_as_a_message_has_elements() {
-    use crate::infrastructure::html::nesting::MOST_ELEMENTS;
+    use crate::infrastructure::html::cost::nesting::MOST_ELEMENTS;
 
     let addresses = |many: usize| -> String {
         (0..many)

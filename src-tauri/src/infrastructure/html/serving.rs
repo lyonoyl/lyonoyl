@@ -649,7 +649,7 @@ fn a_colour(value: &str) -> Option<String> {
 ///
 /// Either way the message's own colours win: what is set here is on `html`, and on links before
 /// the message, which anything the message says about its own elements overrides.
-fn page_around(
+pub(super) fn page_around(
     body: &str,
     surface: Option<&Surface>,
     declares_colours: bool,
@@ -719,7 +719,7 @@ blockquote{margin:0 0 0 12px;padding-left:12px;border-left:2px solid rgba(128,12
 ///
 /// Last in the document and `!important` for the same reason: among declarations of one origin the
 /// later one wins, so this has to come after everything the message wrote.
-const LAST_WORD: &str = "*,*::before,*::after{cursor:default!important}\
+pub(super) const LAST_WORD: &str = "*,*::before,*::after{cursor:default!important}\
 a[href],a[href] *{cursor:pointer!important}";
 
 #[cfg(test)]

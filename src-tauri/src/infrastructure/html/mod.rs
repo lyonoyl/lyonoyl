@@ -9,6 +9,8 @@
 //! What this module never does is hand its result to the interface as a string: the result reaches
 //! the frame through its own origin, and the type below stays inside the application.
 
+#[cfg(any(test, fuzzing))]
+pub(crate) mod asked_of_any_message;
 mod cleaning;
 mod cost;
 mod parts;
@@ -20,7 +22,10 @@ mod text;
 
 // The module is one subject from outside: what a message turns into, whether that is something to
 // show, something to search by, or something to pass on.
-pub(crate) use cost::nesting;
+// The engine probe writes a message as costly as this build lets one be, and only a development
+// build holds the probe: a release has nobody to read this name.
+#[cfg(debug_assertions)]
+pub(crate) use cost::nesting::MOST_ELEMENTS;
 pub(crate) use parts::files::files_inside;
 pub use parts::files::MimeParts;
 pub use parts::original;

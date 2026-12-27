@@ -1,0 +1,50 @@
+# The fuzzer: whole messages, their markup alone, their beginnings as the list reads them, and links,
+# made up by the million and handed to the code that reads what a stranger wrote.
+# `docs/development/guide.md` says how it is run.
+#
+# A workspace of its own, so that nothing the product builds, tests or ships compiles libFuzzer. Its
+# lock holds the product's versions, since a fuzzer that read messages with another parser would
+# prove nothing about this one: `tests/repository/fuzz.test.ts` fails when the two disagree.
+[package]
+name = "lyonoyl-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+resolver = "2"
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+lyonoyl = { path = "../../src-tauri" }
+
+[[bin]]
+name = "message"
+path = "targets/message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "markup"
+path = "targets/markup.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "listing"
+path = "targets/listing.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "link"
+path = "targets/link.rs"
+test = false
+doc = false
+bench = false

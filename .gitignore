@@ -4,10 +4,16 @@
 /target/
 node_modules/
 /src-tauri/gen/schemas/
+/tests/fuzz/target/
 __pycache__/
 
 ### Prepared for a release, and published with it
 /publish/
+
+### Made up by the fuzzer, and what broke a reader of mail
+# A message that breaks one is committed with its fix, in tests/fixtures/eml/, and never from here.
+/tests/fuzz/corpus
+/tests/fuzz/artifacts
 
 ### Written by a run, about one machine
 engine-probe.json
@@ -40,8 +46,8 @@ GEMINI.md
 .aider*
 
 ### GitHub
-# Everything in .github/ is ignored but the community files GitHub reads and the three workflows,
-# the checks, CodeQL, and OpenSSF Scorecard, so a tool cannot add a workflow unasked.
+# Everything in .github/ is ignored but the community files GitHub reads and the four workflows,
+# the checks, CodeQL, OpenSSF Scorecard, and the fuzzer, so a tool cannot add a workflow unasked.
 .github/*
 !.github/CODE_OF_CONDUCT.md
 !.github/CONTRIBUTING.md
@@ -56,6 +62,7 @@ GEMINI.md
 .github/workflows/*
 !.github/workflows/ci.yml
 !.github/workflows/codeql.yml
+!.github/workflows/fuzz.yml
 !.github/workflows/scorecard.yml
 
 ### Anything that identifies anybody

@@ -1,7 +1,7 @@
 //! How much of a message is read and drawn, and what is shown past that.
 
 use super::*;
-use crate::infrastructure::html::cost::nesting::cut_at_character;
+use crate::infrastructure::html::cost::nesting::{cut_at_character, MOST_ELEMENTS};
 
 #[test]
 fn a_word_no_line_can_hold_is_given_somewhere_to_break() {
@@ -108,7 +108,7 @@ fn a_message_of_tens_of_thousands_of_elements_is_shown_as_text() {
     // sidebar, no list, no way to leave. The bytes were inside the cap and the depth was one.
     let flat = format!(
         "<html><body>{}</body></html>",
-        "<i style=\"padding:3000px;display:table\">x</i>".repeat(nesting::MOST_ELEMENTS + 1)
+        "<i style=\"padding:3000px;display:table\">x</i>".repeat(MOST_ELEMENTS + 1)
     );
 
     let shown = body_of(

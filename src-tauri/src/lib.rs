@@ -11,6 +11,14 @@ mod read_model;
 #[cfg(test)]
 mod testing;
 
+/// What the fuzzer in `tests/fuzz/` calls, and no build but the fuzzer's holds.
+#[cfg(fuzzing)]
+pub mod fuzzing {
+    pub use crate::infrastructure::html::asked_of_any_message::{
+        a_link, a_listing, a_markup, a_message,
+    };
+}
+
 use application::settings::PendingGeometry;
 use bootstrap::Storage;
 use infrastructure::html::serving::BodyBeingRead;

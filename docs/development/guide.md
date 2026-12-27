@@ -141,7 +141,7 @@ A field nothing reads, an address that is not one, an answer to nothing, and a f
 | `cargo clippy --features screenshots` | The same over the build for screenshots, which no other step compiles. |
 | `cargo clippy --features clean` | The same over the application at its first start, which no other step compiles either. |
 | `cargo test --workspace` | Everything, including the tests that talk to that server. |
-| `cargo check --release` | That the release profile still compiles, which the debug one does not prove. |
+| `cargo clippy --release` | That the release profile still compiles, and without a warning, which the debug one does not prove. |
 | `scripts/checks/layering.sh` and its self-test | The boundaries, the permanent prohibitions, the content policy, and the anonymity rules—and then whether the gate would still refuse each of them. |
 | `npm run typecheck`, `npm test` | The types and the component suite. |
 | The generated bindings | Regenerated and compared, so a DTO that drifted cannot be committed. |
@@ -169,6 +169,27 @@ A field nothing reads, an address that is not one, an answer to nothing, and a f
 **CodeQL reads the code for security flaws.** `.github/workflows/codeql.yml` runs GitHub's CodeQL over the Rust, the TypeScript, the Python some of the checks are written in, and the workflows themselves, on every pull request, every push to the default branch, and every week, and whenever it is started from the Actions tab. Nothing is built for it: CodeQL reads each language as it stands, and compiles and runs only the Rust crates' build scripts and macros, without which the code they write cannot be read. It leaves the tests out: it reads the Rust as a release build compiles it, with `cfg(test)` turned off, and no file only the tests compile or run, whose made-up passwords and keys would each stand as a finding; `tests/repository/codeql.test.ts` fails when such a file is read, or when any other file is left out. What it finds stands on the repository's Security tab, under Code scanning, and on the pull request it came from. It holds no secret, and its token can read the repository and write what CodeQL found, and nothing more.
 
 **OpenSSF Scorecard scores how the project is kept.** `.github/workflows/scorecard.yml` runs it every week, and whenever it is started from the Actions tab: it scores from 0 to 10 whether actions are pinned, what tokens may do, how the default branch is guarded, whether changes are reviewed, and the rest of its checks, and writes the score, with what each check found, into the run's summary. It publishes nothing, holds no secret, and its token can only read.
+
+**The fuzzer runs every week.** `.github/workflows/fuzz.yml` runs [the fuzzer](#the-fuzzer) on Linux for an hour, and whenever it is started from the Actions tab. A run that finds something fails, and says which reading broke and nothing more: anybody signed in to GitHub can read its log and take its files, and a message that breaks a reader is a hostile message ready to send. The message is gone with that run's machine, so the reading it named is given more time here, `scripts/checks/fuzz.sh 120 markup`, until it breaks here as well. The workflow holds no secret, and its token can only read.
+
+## The fuzzer
+
+`scripts/checks/fuzz.sh` hands made-up messages to the code that reads what a stranger wrote, one after another, until a reader breaks or the time is up. It runs four readings, each for fifteen minutes unless its first argument names another number, on every core but one, and one of them alone when its second argument names it:
+
+| Reading | What it is handed | What is asked of it |
+| --- | --- | --- |
+| `message` | A whole message, shown as it was sent, as its text, and as its source, put into words for the search, and forwarded | The page the frame is served, read again as an engine reads it, holds only the elements and attributes the sanitizer keeps, leads only to names this build gave out, and ends with its own stylesheet; a file is offered under a safe name |
+| `markup` | The markup of a message with nothing around it, with its pictures and without | The same of the page, reached many times sooner than through a whole message |
+| `listing` | A message's headers and the first of its text | The preview is one line within its length, and no address or identifier an answer would carry ends its header's line |
+| `link` | A link in a message, in a text, or handed over by the system | What opens is what was shown, and a message started from a link holds nothing the link smuggled in |
+
+What is asked is in `src-tauri/src/infrastructure/html/asked_of_any_message.rs`, and `cargo test` asks it of every message in the corpus. The fuzzer itself is a crate of its own in `tests/fuzz/`, which no other command builds. It needs `cargo-fuzz`, installed with `cargo install cargo-fuzz --locked --version 0.13.2`, and a C++ compiler, and runs on macOS and Linux on the toolchain `rust-toolchain.toml` pins.
+
+**It goes on from where it stopped.** Each run starts from what is written by hand—the corpus for `message` and `listing`, the short pages in `tests/fuzz/examples/` for `markup`, the examples in `tests/fixtures/links-in-text.json` for `link`—and from what the runs before it kept in `tests/fuzz/corpus/`, so a run on a machine that has run it before reaches further than a first one. That last folder can be deleted at any time. A page added to the examples stays short and about one thing: from whole messages the same minutes try six times fewer pages.
+
+**A finding stays on the machine until its fix ships.** The run says which reading broke, not on what: the message is in `tests/fuzz/artifacts/`, what the reader said in `target/fuzz/`, and git ignores both. `cargo fuzz tmin <reading> <file> --fuzz-dir tests/fuzz --sanitizer none -- -timeout=10` cuts the message down to what still breaks it. The fix carries a message of that shape in `tests/fixtures/eml/`, as a fix for any message does, and a finding somebody could use is reported as [the security policy](../../.github/SECURITY.md) says.
+
+**Its lock holds the product's versions.** A fuzzer that read messages with another version of a parser would prove nothing about this one, so `tests/repository/fuzz.test.ts` fails when `tests/fuzz/Cargo.lock` and `Cargo.lock` disagree. After a crate changes, or the version is raised, copy the second over the first and run `cargo metadata --manifest-path tests/fuzz/Cargo.toml --format-version 1`, which keeps what the fuzzer uses and adds what only it does.
 
 ## The log
 
@@ -244,7 +265,7 @@ export WAYLAND_DISPLAY=wayland-0     # DISPLAY=:0 on an X11 session
 export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
 ```
 
-**It is a debug build only.** `#[cfg(debug_assertions)]`, and `cargo check --release` proves it compiles out.
+**It is a debug build only.** `#[cfg(debug_assertions)]`, and `cargo clippy --release` proves it compiles out.
 
 ### Setting up a machine to measure on
 
@@ -384,7 +405,7 @@ A release command names the system, then the processor as Apple, Microsoft and N
 | `npm run app:release:mac:both` | Both, one full build after the other, each with an image of its own |
 | `npm run app:release:all:notes` | The release: every installer for every system and processor, made once, then laid out for publishing with the version's notes and sealed |
 
-The version is the tree's own: `[workspace.package] version` in `Cargo.toml`, repeated in `package.json` and `tauri.conf.json`, which `tests/repository/release.test.ts` holds equal. A release says the version and the processor first. A processor other than this Mac's own needs Rust's library for it, and the release names the one to add before it starts.
+The version is the tree's own: `[workspace.package] version` in `Cargo.toml`, repeated in `package.json` and `tauri.conf.json`, which `tests/repository/release.test.ts` holds equal, and in the two locks, `Cargo.lock`, which the next build levels by itself, and the fuzzer's, leveled as [its section](#the-fuzzer) says. A release says the version and the processor first. A processor other than this Mac's own needs Rust's library for it, and the release names the one to add before it starts.
 
 1. **The notes**, in `publish/<version>/` at the root of the tree, which git leaves out: `notes.json`, a non-empty text under the name of every catalog in `src/shared/i18n/locales/`, which a copy shows in the language its user chose, and `release.md`, the text of the GitHub release, in English. Notes that leave a catalog out or name a language without one are refused.
 2. **The release**, from the commit to publish, with `npm run app:release:all:notes`. Before anything is built it refuses a tree with changes not committed, a missing `notes.json` or `release.md`, notes that leave a catalog out, and an identity file that names no update key, and asks for the update key's password once, trying it on a throwaway file. It makes every installer as `npm run app:release:all` does, and a build made before from the same tree is not made again, so a run of that command first leaves this one only the layout. Once every build is made, each carrying the Google client and the update key, it lays the release out in one run of `scripts/release/update.sh` from the images the Macs' builds laid out, as they are. Everything of the version is then in `publish/<version>/`:

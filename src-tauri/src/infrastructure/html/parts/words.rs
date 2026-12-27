@@ -29,15 +29,18 @@ pub fn text_to_index(raw: &[u8]) -> Read<String> {
         raw,
         "message-text",
         guards::Asking::NobodyIsWaiting,
-        |message| {
-            let text = written_text(&MessageParser::default().parse(message)?)?;
-            Some(text.split_whitespace().collect::<Vec<_>>().join(" "))
-        },
+        words_to_index,
     ) {
         guards::Guarded::Answered(Some(text)) => Read::Said(text),
         guards::Guarded::Answered(None) | guards::Guarded::Refused => Read::SaidNothing,
         guards::Guarded::Busy => Read::NotLookedAt,
     }
+}
+
+/// The words themselves, for a caller already behind the guards.
+pub(in crate::infrastructure::html) fn words_to_index(message: &[u8]) -> Option<String> {
+    let text = written_text(&MessageParser::default().parse(message)?)?;
+    Some(text.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// What reading a message for the index came to.
