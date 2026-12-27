@@ -57,8 +57,6 @@ pub trait AccountRepository: Send + Sync {
 
     fn save(&self, account: &MailAccount) -> Result<(), AccountRepositoryError>;
 
-    /// Gets its caller with the screen that removes an account; exercised by the adapter tests.
-    #[allow(dead_code)]
     fn delete(&self, account_id: &str) -> Result<(), AccountRepositoryError>;
 
     /// The number the index knows this account by, which is what its mail file is named after.

@@ -22,7 +22,7 @@ import type { DensityDto } from "@/shared/ipc/generated/DensityDto";
 import type { SentHereDto } from "@/shared/ipc/generated/SentHereDto";
 import type { ViewWindowDto } from "@/shared/ipc/generated/ViewWindowDto";
 
-import { ROW_HEIGHT } from "./rows";
+import { ROW_HEIGHT } from "./rows/rows";
 import {
   READ_BACK_MS,
   SentInFolder,

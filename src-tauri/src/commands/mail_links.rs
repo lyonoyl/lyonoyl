@@ -15,7 +15,7 @@ use crate::application::mail_links::{
 };
 use crate::bootstrap::adapters;
 use crate::commands::error::{CommandError, ErrorCode};
-use crate::infrastructure::mail_links::ascii_address;
+use crate::infrastructure::desktop::mail_links::ascii_address;
 use crate::ports::mail_links::MailLinksHandler;
 use crate::AppState;
 

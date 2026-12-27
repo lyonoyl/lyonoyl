@@ -850,7 +850,7 @@ mod tests {
         SqliteAccountActivity::new(profile.clone())
             .finished("acc-1", now - 600)
             .expect("written");
-        let late_before = crate::infrastructure::awake::late_before(Some(now - 3_600), now);
+        let late_before = crate::infrastructure::rounds::awake::late_before(Some(now - 3_600), now);
         let as_the_foot_reads_it = || {
             crate::read_model::activity::ActivityReadModel::new(profile.clone())
                 .late_before(late_before)

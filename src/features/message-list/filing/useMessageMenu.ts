@@ -8,7 +8,7 @@ import type { MailboxTreeDto } from "@/shared/ipc/generated/MailboxTreeDto";
 import type { MessageAskedDto } from "@/shared/ipc/generated/MessageAskedDto";
 import type { MessageOfferedDto } from "@/shared/ipc/generated/MessageOfferedDto";
 
-import { factsOf, type Choice, type ChosenAction, type One } from "./chosen";
+import { factsOf, type Choice, type ChosenAction, type One } from "../choosing/chosen";
 
 /** Nothing the Message menu could act on: no list of mail, or the window covered. */
 export const NOTHING_OFFERED: MessageOfferedDto = {

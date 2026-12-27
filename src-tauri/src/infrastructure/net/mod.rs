@@ -11,9 +11,6 @@
 //! reaching for `TransportPolicy` the way the others do — a sentence here claiming it already does
 //! is how nobody notices that it does not.
 
-// The encrypted path and the read timeout get their callers with the synchronising adapter.
-#![allow(dead_code)]
-
 use std::future::Future;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
@@ -578,15 +575,6 @@ impl TransportPolicy {
         }
     }
 
-    /// The trust policy, for anything else in this application that speaks TLS.
-    ///
-    /// One policy rather than one per protocol: which certificate authorities this machine trusts
-    /// is a property of the machine, and a second answer to that question is a second place to get
-    /// it wrong.
-    pub fn tls(&self) -> Arc<rustls::ClientConfig> {
-        Arc::clone(&self.tls)
-    }
-
     pub fn read_timeout(&self) -> Duration {
         READ_TIMEOUT
     }
@@ -598,8 +586,7 @@ impl TransportPolicy {
 
     /// Opens a connection, trying again while the reason for failing is one that passes.
     ///
-    /// What every caller should use. Each try is one attempt through `opening_and_judging`, as
-    /// `connect` is.
+    /// Each try is one attempt through `opening_and_judging`.
     pub async fn connect_retrying(&self, endpoint: &Endpoint) -> Result<Stream, TransportError> {
         self.connect_retrying_for(endpoint, Waiting::Nobody).await
     }
@@ -648,8 +635,9 @@ impl TransportPolicy {
             .await
     }
 
-    /// Opens a connection, refusing to send anything in the clear off this machine.
-    pub async fn connect(&self, endpoint: &Endpoint) -> Result<Stream, TransportError> {
+    /// One attempt at a mail connection, for a test of what a single one does.
+    #[cfg(test)]
+    pub(crate) async fn connect(&self, endpoint: &Endpoint) -> Result<Stream, TransportError> {
         self.opening_and_judging(endpoint, true, false, Waiting::Nobody)
             .await
     }
@@ -795,51 +783,6 @@ pub(crate) fn note_the_family_that_answered(address: &SocketAddr) {
         },
         Ordering::Relaxed,
     );
-}
-
-/// How long the one-off question "which family answers here" may take.
-const TO_LEARN: Duration = Duration::from_secs(4);
-
-/// Establishes once per run which family of addresses this machine can reach.
-///
-/// The ordering below prefers whatever answered last, and until something has answered it can only
-/// keep the order the resolver gave. On a machine advertising a family with no route, that order is
-/// wrong and the first connection to every host pays for it. Mail finds out on its own, because it
-/// makes its attempts towards every address at once — but a picture may be fetched before any mail
-/// has been, and then nothing is known.
-///
-/// So one address of each family is asked, once, and the first to answer decides. It costs one
-/// connection at the start of a run and nothing after that.
-pub(crate) async fn learn_which_family_answers(addresses: &[SocketAddr]) {
-    if FAMILY_THAT_ANSWERED.load(Ordering::Relaxed) != 0 {
-        return;
-    }
-
-    // One of each, on a port something listens on. A resolver hands its addresses back without a
-    // port of their own, and a connection to port zero answers nothing on either family.
-    let asking: Vec<SocketAddr> = [true, false]
-        .iter()
-        .filter_map(|want_six| {
-            addresses
-                .iter()
-                .find(|address| address.is_ipv6() == *want_six)
-                .map(|address| match address.port() {
-                    0 => SocketAddr::new(address.ip(), 443),
-                    port => SocketAddr::new(address.ip(), port),
-                })
-        })
-        .collect();
-
-    if asking.len() < 2 {
-        // Only one family here, so there is nothing to find out and nothing to pay for it.
-        if let Some(only) = asking.first() {
-            note_the_family_that_answered(only);
-        }
-        return;
-    }
-
-    // The answer is recorded by the attempt itself. Nothing is done with the connection.
-    let _ = tokio::time::timeout(TO_LEARN, whichever_answers_first(&asking)).await;
 }
 
 /// The order to try a host's addresses in.
@@ -1443,14 +1386,8 @@ mod tests {
         );
     }
 
-    /// The two tests below share one piece of state, so they take turns. Tokio's rather than the
-    /// standard one: this is held across an await, and holding the standard one there blocks a
-    /// thread that is meant to be running other work.
-    static TAKING_TURNS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
     #[tokio::test]
-    async fn it_finds_out_which_family_answers_before_anything_needs_to_know() {
-        let _turn = TAKING_TURNS.lock().await;
+    async fn the_family_that_answered_is_tried_first_from_then_on() {
         forget_the_family();
 
         let listening = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -1463,31 +1400,15 @@ mod tests {
         );
 
         // The order it is handed is the wrong one, which is the case this exists for.
-        learn_which_family_answers(&[nowhere, answers]).await;
+        whichever_answers_first(&[nowhere, answers])
+            .await
+            .expect("one of the two listens");
 
         let ordered = ordered_for_connecting(vec![nowhere, answers]);
         assert_eq!(
             ordered.first(),
             Some(&answers),
             "the family that answered is not being tried first"
-        );
-    }
-
-    #[tokio::test]
-    async fn asking_again_costs_nothing() {
-        let _turn = TAKING_TURNS.lock().await;
-        forget_the_family();
-        note_the_family_that_answered(&SocketAddr::from(([127, 0, 0, 1], 993)));
-
-        // Nothing is reachable in this list at all. If the question were asked again it would wait
-        // for the timeout; it must not, because it already has an answer.
-        let began = std::time::Instant::now();
-        learn_which_family_answers(&[v4(1), v6(1)]).await;
-
-        assert!(
-            began.elapsed() < Duration::from_millis(100),
-            "waited {:?}: it is asking again every time",
-            began.elapsed()
         );
     }
 

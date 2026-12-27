@@ -1,6 +1,3 @@
-// Reached once the composer can attach a file.
-#![allow(dead_code)]
-
 use thiserror::Error;
 
 /// Asking the person for a file, and reading it.

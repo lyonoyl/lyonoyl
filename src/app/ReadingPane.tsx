@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { Answer } from "@/entities/message";
-import type { Choice } from "@/features/message-list/chosen";
-import { ChosenMessages } from "@/features/message-list/ChosenMessages";
-import type { Filed } from "@/features/message-list/filed";
-import { LEAVING_MS } from "@/features/message-list/rows";
+import type { Choice } from "@/features/message-list/choosing/chosen";
+import { ChosenMessages } from "@/features/message-list/choosing/ChosenMessages";
+import type { Filed } from "@/features/message-list/filing/filed";
+import { LEAVING_MS } from "@/features/message-list/rows/rows";
 import { MessageReader } from "@/features/message-reader/MessageReader";
 import { SentHereReader } from "@/features/message-reader/SentHereReader";
 import { WhatChanged } from "@/features/updates/WhatChanged";

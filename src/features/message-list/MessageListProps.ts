@@ -8,8 +8,8 @@ import type { FolderIdDto } from "@/shared/ipc/generated/FolderIdDto";
 import type { ViewScopeDto } from "@/shared/ipc/generated/ViewScopeDto";
 import type { Asked } from "@/shared/ui/keys";
 
-import type { Choice } from "./chosen";
-import type { Filed } from "./filed";
+import type { Choice } from "./choosing/chosen";
+import type { Filed } from "./filing/filed";
 import type { FiledOut } from "./useMessageWindows";
 
 /** A press that flags one message, or takes its flag off. */

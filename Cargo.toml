@@ -25,8 +25,8 @@ panic = "unwind"
 # No `unsafe` anywhere but a few calls: AppKit changes the picture of a running application in the
 # Dock, and brings the system's print sheet down over a window, only through methods Rust marks
 # `unsafe`, and WebView2 opens the system's print dialog the same way. Three files allow it for
-# those calls alone: `src-tauri/src/infrastructure/app_icon/dock.rs`, and `macos.rs` and
-# `windows.rs` in `src-tauri/src/infrastructure/printing/`. `forbid` would refuse those allows;
+# those calls alone: `src-tauri/src/infrastructure/desktop/app_icon/dock.rs`, and `macos.rs` and
+# `windows.rs` in `src-tauri/src/infrastructure/desktop/printing/`. `forbid` would refuse those allows;
 # `scripts/checks/layering.sh` refuses `unsafe` in any other file.
 unsafe_code = "deny"
 # `cargo fuzz` sets `fuzzing`, and what only the fuzzer calls is compiled under it.

@@ -16,10 +16,10 @@ import type { FolderIdDto } from "@/shared/ipc/generated/FolderIdDto";
 import type { ListRowDto } from "@/shared/ipc/generated/ListRowDto";
 import type { MailboxTreeDto } from "@/shared/ipc/generated/MailboxTreeDto";
 
-import { factsOf, type ChosenAction } from "./chosen";
+import { factsOf, type ChosenAction } from "../choosing/chosen";
 import { refusalOf, type Filed } from "./filed";
-import type { FlagAsked } from "./MessageListProps";
-import type { MessageWindows } from "./useMessageWindows";
+import type { FlagAsked } from "../MessageListProps";
+import type { MessageWindows } from "../useMessageWindows";
 
 /**
  * What is done to one message from the list: by its row's menu, by a key, by the menu bar, and by

@@ -743,12 +743,12 @@ while IFS= read -r hit; do
   violation "unsafe outside the Dock's picture and the system's print dialog -> $hit"
 done < <(grep -rnE '\bunsafe[[:space:]]*(\{|fn[[:space:]]|impl[[:space:]<]|trait[[:space:]]|extern[[:space:]]|\()|unsafe_code' \
   --include='*.rs' src-tauri/src crates 2>/dev/null |
-  grep -v -E '^src-tauri/src/infrastructure/(app_icon/dock|printing/macos|printing/windows)\.rs:')
+  grep -v -E '^src-tauri/src/infrastructure/desktop/(app_icon/dock|printing/macos|printing/windows)\.rs:')
 # The window a message is printed from. Its page is the sanitized body rather than a frame around
 # it, so what the frame's attribute does, the policy's own `sandbox` does there, and the window
 # adds the rest: JavaScript turned off in its web view, and nowhere to go but the page itself. No
 # capability reaches it, since the one there is names the main window alone.
-printing=src-tauri/src/infrastructure/printing/mod.rs
+printing=src-tauri/src/infrastructure/desktop/printing/mod.rs
 if [ -f "$printing" ]; then
   grep -q '\.disable_javascript()' "$printing" ||
     violation "the window a message is printed from runs script -> $printing"
@@ -995,7 +995,7 @@ done < <(grep -rn '\.transaction()' src-tauri/src 2>/dev/null)
 # hunting for callers.
 while IFS= read -r hit; do
   case "$hit" in
-    src-tauri/src/infrastructure/dialog/*) continue ;;
+    src-tauri/src/infrastructure/desktop/dialog/*) continue ;;
   esac
   violation "rfd used outside the dialog adapter -> $hit"
 done < <(grep -rln "rfd::" src-tauri/src 2>/dev/null)

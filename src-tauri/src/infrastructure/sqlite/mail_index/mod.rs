@@ -1,7 +1,3 @@
-// The composition root builds this once there is a provider to sync from. Until then the module
-// is reached only by its tests.
-#![allow(dead_code)]
-
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 
 use super::threads;

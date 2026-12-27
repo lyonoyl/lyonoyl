@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import type { StoodAtDto } from "@/shared/ipc/generated/StoodAtDto";
 import type { Asked } from "@/shared/ui/keys";
 
-import type { MessageWindows, Sought } from "./useMessageWindows";
+import type { MessageWindows, Sought } from "../useMessageWindows";
 
 /**
  * Goes to the next unread message of the list, or to the previous one, however far it is.

@@ -1,7 +1,3 @@
-// Wired to a command once there is a provider to sync from. Until then the module is reached only
-// by its tests.
-#![allow(dead_code)]
-
 use std::sync::{Mutex, PoisonError};
 
 use crate::application::error::UseCaseError;

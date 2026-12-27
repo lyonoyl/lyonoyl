@@ -43,9 +43,9 @@ import {
   type One,
   type Picked,
 } from "./chosen";
-import { refusalOf, type Filed } from "./filed";
-import { LIST_ID } from "./rows";
-import type { MessageWindows, ViewQuery } from "./useMessageWindows";
+import { refusalOf, type Filed } from "../filing/filed";
+import { LIST_ID } from "../rows/rows";
+import type { MessageWindows, ViewQuery } from "../useMessageWindows";
 
 /** The list's own selection as the list last drew it, and the ways it moves. */
 export interface Selection {

@@ -11,10 +11,6 @@
 //! `CREATE`, `RENAME` and `DELETE`, which make, rename and delete the mailboxes themselves, each on
 //! a connection opened to arrange them and on no other.
 
-// Reached from the composition root once an account can be added. Until then the module is
-// exercised by its tests, including two that talk to the development server.
-#![allow(dead_code)]
-
 pub(crate) mod answer;
 mod envelope;
 pub(crate) mod pass;

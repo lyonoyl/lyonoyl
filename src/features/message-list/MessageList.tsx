@@ -16,13 +16,13 @@ import { NotAnswering } from "./NotAnswering";
 import { ForGood } from "@/shared/ui/ForGood";
 import { addsToTheChoice, marksRead } from "@/shared/ui/keys";
 import { useAnyQuestionUp, useForGood } from "@/shared/ui/useForGood";
-import { asChosen } from "./chosen";
-import { filedTogether } from "./filed";
-import { useFolders } from "./useFolders";
-import { useMessageMenu } from "./useMessageMenu";
-import { useNextUnread } from "./useNextUnread";
-import { usePicked, type Click } from "./usePicked";
-import { useRowActions } from "./useRowActions";
+import { asChosen } from "./choosing/chosen";
+import { filedTogether } from "./filing/filed";
+import { useFolders } from "./filing/useFolders";
+import { useMessageMenu } from "./filing/useMessageMenu";
+import { useNextUnread } from "./choosing/useNextUnread";
+import { usePicked, type Click } from "./choosing/usePicked";
+import { useRowActions } from "./filing/useRowActions";
 import { useScrollPlace } from "./useScrollPlace";
 import {
   ACTS_ON_THE_CHOSEN,
@@ -45,13 +45,13 @@ import {
   LEAVING_MS,
   rowDates,
   rowId,
-} from "./rows";
+} from "./rows/rows";
 
 /** A list of nothing, for the rows on a screen before there is a screen. */
 const LIST_SHAPE = { places: 0, height: 1, gutter: 0 };
-import { InsideRow } from "./InsideRow";
-import { MessageRow } from "./MessageRow";
-import { rowWords } from "./rowWords";
+import { InsideRow } from "./rows/InsideRow";
+import { MessageRow } from "./rows/MessageRow";
+import { rowWords } from "./rows/rowWords";
 import type { MessageListProps } from "./MessageListProps";
 import { useMessageWindows } from "./useMessageWindows";
 

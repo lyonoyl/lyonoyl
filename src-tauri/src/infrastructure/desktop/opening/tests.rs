@@ -70,7 +70,7 @@ fn a_copy_carries_the_mark_of_a_download() {
     let root = a_folder("marked");
     let copy = written_to_open(&root.join(OPENED), "Statement.pdf", b"%PDF-1.7").expect("written");
 
-    let mark = xattr::get(&copy, crate::infrastructure::dialog::QUARANTINE)
+    let mark = xattr::get(&copy, crate::infrastructure::desktop::dialog::QUARANTINE)
         .expect("readable")
         .expect("the mark is on the copy");
     let mark = String::from_utf8(mark).expect("text");

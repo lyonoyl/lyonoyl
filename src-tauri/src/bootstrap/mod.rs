@@ -38,7 +38,7 @@ pub use gathering::{databases_of, gather_the_databases};
 mod storage_tests;
 
 use crate::infrastructure::html::serving;
-use crate::infrastructure::schedule::{self, InFlight};
+use crate::infrastructure::rounds::schedule::{self, InFlight};
 use crate::infrastructure::secure_storage::database_key::DatabaseKey;
 use crate::infrastructure::secure_storage::{answer_within, SecretStore};
 use crate::infrastructure::sqlite::indexes::Indexes;
@@ -120,7 +120,7 @@ pub fn opened_files(app: &tauri::AppHandle) -> Result<std::path::PathBuf, tauri:
         .path()
         .cache_dir()?
         .join(DATA_DIRECTORY)
-        .join(crate::infrastructure::opening::OPENED))
+        .join(crate::infrastructure::desktop::opening::OPENED))
 }
 
 /// Result of wiring up local storage.
@@ -1536,11 +1536,11 @@ pub fn start_background_sync(
     storage: &Storage,
     in_flight: InFlight,
     credentials: crate::Credentials,
-    bell: crate::infrastructure::bell::Bell,
+    bell: crate::infrastructure::rounds::bell::Bell,
     // The one limit on mailboxes talking to a server at once, shared with the window's own way of
     // asking so that a round and a person pressing refresh cannot be twice it between them.
     at_once: Arc<tokio::sync::Semaphore>,
-) -> Option<crate::infrastructure::pushes::Pushes> {
+) -> Option<crate::infrastructure::rounds::pushes::Pushes> {
     let (Ok(profile), Ok(indexes)) = (storage.profile(), storage.every_index()) else {
         // Nothing runs from here on: no round, no watch, and so no pass that could ever clear the
         // last failure off the screen. That is the shape worth saying out loud — a workspace whose
@@ -1567,7 +1567,7 @@ pub fn start_background_sync(
         Arc::new(announcing(app, bell.clone())),
     );
 
-    let pushes = crate::infrastructure::pushes::Pushes::start(
+    let pushes = crate::infrastructure::rounds::pushes::Pushes::start(
         Arc::clone(&sync) as Arc<dyn crate::ports::account_sync::AccountPush>,
         in_flight.clone(),
         runtime.clone(),
@@ -1601,20 +1601,20 @@ pub fn start_background_sync(
 /// notification.
 pub fn ring_when_there_is_something_to_say(
     app: &tauri::AppHandle,
-    bell: crate::infrastructure::bell::Bell,
+    bell: crate::infrastructure::rounds::bell::Bell,
 ) {
     use crate::application::announce_mail::AnnounceMail;
-    use crate::infrastructure::notification::SystemNotifier;
+    use crate::infrastructure::desktop::notification::{Answered, Pressed, SystemNotifier};
     use crate::infrastructure::sqlite::settings_repository::SqlitePreferencesRepository;
 
     let app = app.clone();
     let product = app.config().product_name.clone().unwrap_or_default();
     // A button pressed on a notice is carried out as the window's own buttons are. A notice about
     // mail carries no Install, so nothing else is pressed on one.
-    let answered: crate::infrastructure::notification::Answered = {
+    let answered: Answered = {
         let app = app.clone();
         std::sync::Arc::new(move |pressed| {
-            if let crate::infrastructure::notification::Pressed::PutAway(message, into) = pressed {
+            if let Pressed::PutAway(message, into) = pressed {
                 crate::commands::act::put_away_from_a_notice(&app, message, into);
             }
         })
@@ -1678,13 +1678,13 @@ pub fn redraw_the_badge(app: &tauri::AppHandle) {
         return;
     };
 
-    let _ = crate::infrastructure::badge::WindowBadge::new(app.clone()).show(unread);
+    let _ = crate::infrastructure::desktop::badge::WindowBadge::new(app.clone()).show(unread);
 }
 
 /// Redraws the number on the icon off the thread that asked: one drawing at a time and one behind
 /// it, however fast the changes come, because the count is a walk over every inbox.
 pub fn redraw_the_badge_soon(app: &tauri::AppHandle) {
-    use crate::infrastructure::one_behind::OneBehind;
+    use crate::infrastructure::rounds::one_behind::OneBehind;
 
     static DRAWING: OneBehind = OneBehind::new();
     if DRAWING.asked() {
@@ -1730,7 +1730,7 @@ fn announcing(
     app: &tauri::AppHandle,
     // Handed in rather than read from the state: this runs before the state is managed, and a
     // bell fetched here would be a second one that nothing ever asks.
-    bell: crate::infrastructure::bell::Bell,
+    bell: crate::infrastructure::rounds::bell::Bell,
 ) -> impl Fn(&str, AccountChanged) + Send + Sync + 'static {
     let window = app.clone();
 

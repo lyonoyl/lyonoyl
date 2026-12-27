@@ -21,7 +21,7 @@ import { Button } from "@/shared/ui/primitives/button";
 
 import { ListSaysNothing } from "./ListSaysNothing";
 import { MessageList } from "./MessageList";
-import { LIST_ID, ROW_HEIGHT } from "./rows";
+import { LIST_ID, ROW_HEIGHT } from "./rows/rows";
 
 /** Everything the window hands a folder's list, which is what the server's part of this is. */
 type FolderList = Omit<

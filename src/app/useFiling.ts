@@ -5,7 +5,7 @@ import {
   type Filed,
   type Notice,
   type PutAway,
-} from "@/features/message-list/filed";
+} from "@/features/message-list/filing/filed";
 import type { FiledOut } from "@/features/message-list/useMessageWindows";
 import { onPutAwayFromANotice } from "@/shared/ipc/client";
 import type { ChosenDto } from "@/shared/ipc/generated/ChosenDto";

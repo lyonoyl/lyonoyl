@@ -5,9 +5,6 @@
 //! Nothing else in the application is allowed to hold a password at rest. What the database keeps
 //! is the name of an entry here, which is useless without that store.
 
-// Reached from the composition root once an account can be added.
-#![allow(dead_code)]
-
 pub mod cache;
 #[cfg(test)]
 mod cache_signing_in_tests;
@@ -481,9 +478,9 @@ mod platform {
 /// module above exists for.
 #[cfg(not(target_os = "macos"))]
 mod platform {
-
     use keyring::Entry;
 
+    use super::map_error;
     use crate::ports::credential_store::CredentialError;
 
     pub fn read(service: &str, account: &str) -> Result<String, CredentialError> {
@@ -511,13 +508,6 @@ mod platform {
             Err(error) => Err(map_error(error)),
         }
     }
-
-    fn map_error(error: keyring::Error) -> CredentialError {
-        match error {
-            keyring::Error::NoEntry => CredentialError::NotFound,
-            _ => CredentialError::Unavailable,
-        }
-    }
 }
 
 /// The name one entry is filed under.
@@ -530,6 +520,7 @@ fn entry_name(reference: &CredentialRef) -> String {
 
 /// A locked, absent or refused store is one situation for the user: the secret cannot be reached
 /// right now. Which of the three it was belongs in a log, not in a type the interface branches on.
+#[cfg(any(test, not(target_os = "macos")))]
 fn map_error(error: keyring::Error) -> CredentialError {
     match error {
         keyring::Error::NoEntry => CredentialError::NotFound,

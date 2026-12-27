@@ -132,7 +132,9 @@ fn pushing_settling(push: &Arc<Counting>, copy_settles: Duration) -> Pushes {
         Arc::clone(push) as Arc<dyn AccountPush>,
         InFlight::default(),
         tokio::runtime::Handle::current(),
-        Arc::new(Semaphore::new(crate::infrastructure::schedule::AT_ONCE)),
+        Arc::new(Semaphore::new(
+            crate::infrastructure::rounds::schedule::AT_ONCE,
+        )),
         Arc::new(|_: &str, _: AccountChanged| {}),
         GATHER,
         copy_settles,
@@ -149,7 +151,9 @@ fn pushing(push: &Arc<Counting>, in_flight: InFlight) -> (Pushes, Arc<Mutex<Vec<
             Arc::clone(push) as Arc<dyn AccountPush>,
             in_flight,
             tokio::runtime::Handle::current(),
-            Arc::new(Semaphore::new(crate::infrastructure::schedule::AT_ONCE)),
+            Arc::new(Semaphore::new(
+                crate::infrastructure::rounds::schedule::AT_ONCE,
+            )),
             Arc::new(move |account_id: &str, _changed: AccountChanged| {
                 told.lock().expect("test lock").push(account_id.to_owned());
             }),
@@ -359,7 +363,9 @@ async fn a_push_is_not_kept_waiting_by_a_round_over_other_accounts() {
     // another account goes now: it is not queued behind the round, and not behind its timer.
     let push = Arc::new(Counting::default());
     let in_flight = InFlight::default();
-    let at_once = Arc::new(Semaphore::new(crate::infrastructure::schedule::AT_ONCE));
+    let at_once = Arc::new(Semaphore::new(
+        crate::infrastructure::rounds::schedule::AT_ONCE,
+    ));
     let pushes = Pushes::gathering_for(
         Arc::clone(&push) as Arc<dyn AccountPush>,
         in_flight.clone(),
@@ -372,11 +378,11 @@ async fn a_push_is_not_kept_waiting_by_a_round_over_other_accounts() {
 
     let passes = Arc::new(HeldOpen::default());
     let round = tokio::spawn({
-        let round = crate::infrastructure::schedule::one_round(
+        let round = crate::infrastructure::rounds::schedule::one_round(
             Arc::clone(&passes),
             in_flight.clone(),
             tokio::runtime::Handle::current(),
-            crate::infrastructure::schedule::Places::new(Arc::clone(&at_once)),
+            crate::infrastructure::rounds::schedule::Places::new(Arc::clone(&at_once)),
             Arc::new(|_: &str, _: AccountChanged| {}),
         );
         // To the end of its last pass, which is what "still running" asks about.
@@ -561,7 +567,10 @@ async fn a_push_is_not_shown_as_anybody_reading() {
     let shown = in_flight.how_far();
     push.holding.store(false, Ordering::SeqCst);
 
-    assert_eq!(shown, crate::infrastructure::schedule::HowFar::default());
+    assert_eq!(
+        shown,
+        crate::infrastructure::rounds::schedule::HowFar::default()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

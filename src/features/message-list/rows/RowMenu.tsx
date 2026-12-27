@@ -11,8 +11,8 @@ import {
   ContextMenuSubTrigger,
 } from "@/shared/ui/primitives/context-menu";
 
-import { moveTo } from "./carrying";
-import { factsOf, type Choice, type ChosenAction } from "./chosen";
+import { moveTo } from "../choosing/carrying";
+import { factsOf, type Choice, type ChosenAction } from "../choosing/chosen";
 import type { RowMenuWords } from "./rowWords";
 
 /**

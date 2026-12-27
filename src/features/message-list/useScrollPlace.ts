@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
 
 import type { LeftAt } from "@/entities/mailbox";
 
-import { LIST_GUTTER } from "./rows";
+import { LIST_GUTTER } from "./rows/rows";
 
 /**
  * Where the list is scrolled to: brought back once to the row the person left at the top, and told,

@@ -78,6 +78,6 @@ pub async fn set_aside_local_storage(
 /// once it has, under the Dock icon it already has.
 #[tauri::command]
 pub async fn restart_after_setting_aside(app: AppHandle) -> Result<(), CommandError> {
-    crate::infrastructure::relaunch::restart(&app);
+    crate::infrastructure::desktop::relaunch::restart(&app);
     Ok(())
 }

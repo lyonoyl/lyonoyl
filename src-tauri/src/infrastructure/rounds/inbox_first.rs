@@ -3,7 +3,7 @@
 
 use std::sync::Mutex;
 
-use crate::infrastructure::schedule::Announce;
+use crate::infrastructure::rounds::schedule::Announce;
 use crate::ports::account_sync::AccountChanged;
 use crate::ports::progress::Progress;
 

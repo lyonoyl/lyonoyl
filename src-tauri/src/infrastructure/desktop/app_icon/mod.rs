@@ -30,15 +30,15 @@ pub fn wear(app: &AppHandle, preferences: &Preferences) {
 #[cfg(target_os = "macos")]
 fn picture(icon: AppIcon) -> &'static [u8] {
     match icon {
-        AppIcon::Ink => include_bytes!("../../../icons/choice/macos/ink.png"),
-        AppIcon::Indigo => include_bytes!("../../../icons/choice/macos/indigo.png"),
-        AppIcon::Dusk => include_bytes!("../../../icons/choice/macos/dusk.png"),
-        AppIcon::Plum => include_bytes!("../../../icons/choice/macos/plum.png"),
-        AppIcon::Graphite => include_bytes!("../../../icons/choice/macos/graphite.png"),
-        AppIcon::Sky => include_bytes!("../../../icons/choice/macos/sky.png"),
-        AppIcon::Paper => include_bytes!("../../../icons/choice/macos/paper.png"),
-        AppIcon::Ember => include_bytes!("../../../icons/choice/macos/ember.png"),
-        AppIcon::Rust => include_bytes!("../../../icons/choice/macos/rust.png"),
+        AppIcon::Ink => include_bytes!("../../../../icons/choice/macos/ink.png"),
+        AppIcon::Indigo => include_bytes!("../../../../icons/choice/macos/indigo.png"),
+        AppIcon::Dusk => include_bytes!("../../../../icons/choice/macos/dusk.png"),
+        AppIcon::Plum => include_bytes!("../../../../icons/choice/macos/plum.png"),
+        AppIcon::Graphite => include_bytes!("../../../../icons/choice/macos/graphite.png"),
+        AppIcon::Sky => include_bytes!("../../../../icons/choice/macos/sky.png"),
+        AppIcon::Paper => include_bytes!("../../../../icons/choice/macos/paper.png"),
+        AppIcon::Ember => include_bytes!("../../../../icons/choice/macos/ember.png"),
+        AppIcon::Rust => include_bytes!("../../../../icons/choice/macos/rust.png"),
     }
 }
 

@@ -131,9 +131,12 @@ fn written_within(
     std::fs::create_dir(&place).map_err(|_| FileOpeningError::NotWritten)?;
     let copy = place.join(name);
 
-    let written =
-        crate::infrastructure::dialog::written_and_marked(&copy, bytes, "opened.notMarked")
-            .and_then(|marked| read_only(&copy, &place).map(|()| marked));
+    let written = crate::infrastructure::desktop::dialog::written_and_marked(
+        &copy,
+        bytes,
+        "opened.notMarked",
+    )
+    .and_then(|marked| read_only(&copy, &place).map(|()| marked));
 
     if !matches!(written, Ok(true)) {
         // Half a copy, or one without its mark, is not one to hand over or to leave behind for
