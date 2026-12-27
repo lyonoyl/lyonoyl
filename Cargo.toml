@@ -29,6 +29,8 @@ panic = "unwind"
 # `windows.rs` in `src-tauri/src/infrastructure/printing/`. `forbid` would refuse those allows;
 # `scripts/checks/layering.sh` refuses `unsafe` in any other file.
 unsafe_code = "deny"
+# `cargo fuzz` sets `fuzzing`, and what only the fuzzer calls is compiled under it.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
 [workspace.lints.clippy]
 # One module layout, enforced rather than remembered: `foo/mod.rs`, never `foo.rs` beside `foo/`.

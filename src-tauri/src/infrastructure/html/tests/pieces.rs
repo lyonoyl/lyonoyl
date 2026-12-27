@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::infrastructure::html::cost::look::MOST_STEPS;
-use crate::infrastructure::html::nesting::{steps_of, MOST_ELEMENTS};
+use crate::infrastructure::html::cost::nesting::{steps_of, DEEPEST_NESTING, MOST_ELEMENTS};
 use crate::infrastructure::html::serving::LINKS;
 
 const TEXT: &str = "Content-Type: text/plain; charset=utf-8";
@@ -434,7 +434,7 @@ fn a_text_that_takes_too_long_to_set_is_cut_beside_a_photograph_too() {
 
 #[test]
 fn a_body_past_a_bound_gives_the_words_of_all_its_parts() {
-    let deep = format!("{}In a page.", "<div>".repeat(nesting::DEEPEST_NESTING + 1));
+    let deep = format!("{}In a page.", "<div>".repeat(DEEPEST_NESTING + 1));
     let shown = drawn_of(
         "mixed",
         &[

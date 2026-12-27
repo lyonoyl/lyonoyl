@@ -77,8 +77,12 @@ function listIn(text: string, key: string): string[] {
   return [...list[1].matchAll(/"([^"]+)"/g)].map(([, item]) => item.replace(/^\.\//, ""));
 }
 
-/** A `cfg` that holds only where the tests are compiled: `test`, or `all(…)` with `test` among its terms. */
-const ONLY_IN_TESTS = /^#\[cfg\((?:test|all\((?:[^()]*,\s*)?test\s*(?:,[^()]*)?\))\)\]$/;
+/**
+ * A `cfg` that holds only where the tests are compiled, or the fuzzer: `test`, `any(test, fuzzing)`,
+ * or `all(…)` with `test` among its terms.
+ */
+const ONLY_IN_TESTS =
+  /^#\[cfg\((?:test|any\(test, fuzzing\)|all\((?:[^()]*,\s*)?test\s*(?:,[^()]*)?\))\)\]$/;
 
 /** The attributes and comments right above a line, nearest first. */
 function attributesAbove(lines: string[], line: number): string[] {
@@ -175,7 +179,15 @@ describe("CodeQL", () => {
   });
 
   it("tells a module only the tests compile from one a build compiles", () => {
-    const lib = ["#[cfg(test)]", "mod testing;", "mod a;", '#[cfg(any(test, feature = "x"))]', "pub mod scene;"];
+    const lib = [
+      "#[cfg(test)]",
+      "mod testing;",
+      "mod a;",
+      '#[cfg(any(test, feature = "x"))]',
+      "pub mod scene;",
+      "#[cfg(any(test, fuzzing))]",
+      "mod asked;",
+    ];
     const a = [
       "#[cfg(test)]",
       '#[path = "a_tests.rs"]',
@@ -192,6 +204,7 @@ describe("CodeQL", () => {
       ["src/testing/mod.rs", "pub(crate) mod helper;"],
       ["src/testing/helper.rs", ""],
       ["src/a.rs", a.join("\n")],
+      ["src/asked.rs", ""],
       ["src/a_tests.rs", ""],
       ["src/a/mac.rs", ""],
       ["src/a/live.rs", ""],
@@ -202,6 +215,7 @@ describe("CodeQL", () => {
     expect([...onlyTheTestsCompile(sources)].sort()).toEqual([
       "src/a/mac.rs",
       "src/a_tests.rs",
+      "src/asked.rs",
       "src/testing/helper.rs",
       "src/testing/mod.rs",
     ]);

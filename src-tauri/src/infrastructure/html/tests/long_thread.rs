@@ -4,7 +4,7 @@
 use mail_parser::PartKind;
 
 use super::*;
-use crate::infrastructure::html::nesting::{DEEPEST_NESTING, MOST_ELEMENTS};
+use crate::infrastructure::html::cost::nesting::{DEEPEST_NESTING, MOST_ELEMENTS};
 
 /// The corpus file this module is about, read the way the golden test reads every other one.
 fn corpus_file(name: &str) -> Vec<u8> {

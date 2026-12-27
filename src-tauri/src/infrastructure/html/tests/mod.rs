@@ -15,7 +15,7 @@ mod words;
 use super::*;
 
 /// The corpus: every message that ever broke something, kept as a file.
-fn corpus() -> Vec<(String, Vec<u8>)> {
+pub(super) fn corpus() -> Vec<(String, Vec<u8>)> {
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("tests")

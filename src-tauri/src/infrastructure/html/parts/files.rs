@@ -117,7 +117,7 @@ pub(in crate::infrastructure::html) fn passed_as(read: Guarded<PassedOn>) -> Opt
 /// The files are all it carries but the pictures its markup draws where it goes: passed on as text,
 /// the message draws nothing, and a picture somebody saw in it would otherwise be lost on the way.
 /// Every one of them can be taken off before it goes.
-fn to_pass_on(parsed: &Message<'_>) -> PassedOn {
+pub(in crate::infrastructure::html) fn to_pass_on(parsed: &Message<'_>) -> PassedOn {
     let text = written_text(parsed)
         .map(|text| in_a_text_box(&text))
         .unwrap_or_default();
