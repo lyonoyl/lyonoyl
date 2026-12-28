@@ -128,7 +128,7 @@ fn stretch_into(
                 ));
                 escape_into(document, &text[link.at.clone()]);
                 document.push_str("</a>");
-                offered.push(links::offered(name, link.url));
+                offered.push(links::offered(name, link.url, &text[link.at.clone()]));
             }
             // Nothing to name it by is an address left as the text it is.
             None => escape_into(document, &text[link.at.clone()]),

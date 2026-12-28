@@ -375,12 +375,14 @@
   "keys.title": "Keyboard shortcuts",
   "keys.walk": "Move the outline without opening a message",
   "link.body": "It leads outside Lyonoyl Mail, to a site chosen by whoever sent this message",
+  "link.canBeTurnedOff": "You can turn this question off in the settings",
   "link.cancel": "Cancel",
   "link.copied": "Link copied",
   "link.copy": "Copy link",
   "link.copyFailed": "The link could not be copied",
   "link.failed": "The link could not be opened",
   "link.open": "Open",
+  "link.says": "This link says {shown}, but it leads to {host}",
   "link.tagsRemoved": {
     "one": "Lyonoyl Mail removed one tracking tag from this link",
     "other": "Lyonoyl Mail removed {count} tracking tags from this link"
@@ -684,6 +686,8 @@
   "settings.appIcon": "App icon",
   "settings.appearance": "Appearance",
   "settings.appliesAtOnce": "Every choice here takes effect straight away and is kept",
+  "settings.askBeforeLinks": "Ask before opening a link",
+  "settings.askBeforeLinksHint": "Lyonoyl Mail shows the real address behind a link and opens it only when you say so. With this off, you are still asked about a link that names one site but leads to another",
   "settings.asking": "Working it out…",
   "settings.checkForUpdates": "Check for updates automatically",
   "settings.checkForUpdatesHint": "Lyonoyl Mail checks for new versions on its own and installs one only when you say so",

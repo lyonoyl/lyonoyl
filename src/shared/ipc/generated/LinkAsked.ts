@@ -30,6 +30,15 @@ url: string,
  */
 tagsRemoved: number, 
 /**
+ * The site the words of the link name, when it leads to another.
+ */
+says: string | null, 
+/**
+ * Whether the person is asked about it even with the question turned off: its words name
+ * another site, or its host is written in other letters than it shows.
+ */
+alwaysAsked: boolean, 
+/**
  * Whether the link asks for a message to be written rather than for a page: such a link
  * opens a new message here, written from the account the message came to, and is not asked
  * about.

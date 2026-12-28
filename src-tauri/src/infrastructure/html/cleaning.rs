@@ -273,7 +273,7 @@ pub(super) fn cleaner(
                         offered
                             .lock()
                             .expect("the lock is never poisoned")
-                            .push(links::offered(name.clone(), address));
+                            .push(links::offered(name.clone(), address, ""));
 
                         return Some(std::borrow::Cow::Owned(format!("/{LINKS}/{name}")));
                     }

@@ -151,9 +151,9 @@ pub(crate) fn put_the_pictures_in(body: &mut RenderedBody, fetched: Vec<PictureO
     // broken picture where the message meant one, and counted a second time as a picture gone
     // missing when the reader has already been told the number.
     //
-    // The attribute and nothing else: what the message wrote around it — its size, its alt text,
-    // the cell it sits in — is the message's own and stays. An `img` with no source asks for
-    // nothing, which is the whole point. A name is 32 bytes of randomness minted for one render and
+    // The attribute and nothing else: what the message wrote around it — its size, the cell it sits
+    // in — is the message's own and stays. An `img` with no source asks for nothing, which is the
+    // whole point. A name is 32 bytes of randomness minted for one render and
     // written by the sanitizer in exactly this form, so there is one place it can appear and no
     // message can spell it by accident.
     for name in &nothing_behind_them {

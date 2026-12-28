@@ -365,12 +365,14 @@
   "keys.title": "Phím tắt",
   "keys.walk": "Di chuyển khung viền mà không mở thư",
   "link.body": "Liên kết này dẫn ra ngoài Lyonoyl Mail, tới một trang web do người gửi thư này chọn",
+  "link.canBeTurnedOff": "Bạn có thể tắt câu hỏi này trong phần cài đặt",
   "link.cancel": "Hủy",
   "link.copied": "Đã sao chép liên kết",
   "link.copy": "Sao chép liên kết",
   "link.copyFailed": "Không sao chép được liên kết",
   "link.failed": "Không mở được liên kết",
   "link.open": "Mở",
+  "link.says": "Liên kết này ghi là {shown} nhưng lại dẫn tới {host}",
   "link.tagsRemoved": {
     "other": "Lyonoyl Mail đã gỡ {count} đoạn mã theo dõi khỏi liên kết này"
   },
@@ -656,6 +658,8 @@
   "settings.appIcon": "Biểu tượng ứng dụng",
   "settings.appearance": "Giao diện",
   "settings.appliesAtOnce": "Mọi lựa chọn ở đây có hiệu lực ngay và được lưu lại",
+  "settings.askBeforeLinks": "Hỏi trước khi mở liên kết",
+  "settings.askBeforeLinksHint": "Lyonoyl Mail cho bạn thấy địa chỉ thật của liên kết và chỉ mở khi bạn đồng ý. Khi tắt tùy chọn này, bạn vẫn được hỏi nếu liên kết ghi tên một trang web nhưng lại dẫn tới trang khác",
   "settings.asking": "Đang tính…",
   "settings.checkForUpdates": "Tự động kiểm tra bản cập nhật",
   "settings.checkForUpdatesHint": "Lyonoyl Mail tự động kiểm tra phiên bản mới và chỉ cài đặt khi bạn đồng ý",

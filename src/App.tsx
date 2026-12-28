@@ -906,6 +906,7 @@ function App() {
               key={openingKey(writing)}
               accounts={state.workspace.accounts}
               answer={writing}
+              askBeforeLinks={preferences?.askBeforeLinks ?? true}
               onSignatureKept={keepSignature}
               onWrite={startWriting}
               onCancel={() => {
@@ -1127,6 +1128,7 @@ function App() {
               onFiled={filing.filedAway}
               nothingToChoose={holds !== 0 ? false : unreadOnly ? "nothingUnread" : "nothing"}
               showPictures={preferences?.showPictures ?? "whenAsked"}
+              askBeforeLinks={preferences?.askBeforeLinks ?? true}
               changed={changed}
               choice={choice}
               covered={covered || questionUp}

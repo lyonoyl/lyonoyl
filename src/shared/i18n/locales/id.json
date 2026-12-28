@@ -365,12 +365,14 @@
   "keys.title": "Pintasan keyboard",
   "keys.walk": "Geser bingkai tanpa membuka pesan",
   "link.body": "Tautan ini mengarah ke luar Lyonoyl Mail, ke situs yang dipilih oleh pengirim pesan ini",
+  "link.canBeTurnedOff": "Anda dapat menonaktifkan pertanyaan ini di pengaturan",
   "link.cancel": "Batal",
   "link.copied": "Tautan disalin",
   "link.copy": "Salin tautan",
   "link.copyFailed": "Tautan tidak dapat disalin",
   "link.failed": "Tautan tidak dapat dibuka",
   "link.open": "Buka",
+  "link.says": "Tautan ini bertuliskan {shown}, tetapi mengarah ke {host}",
   "link.tagsRemoved": {
     "other": "Lyonoyl Mail menghapus {count} penanda pelacakan dari tautan ini"
   },
@@ -656,6 +658,8 @@
   "settings.appIcon": "Ikon aplikasi",
   "settings.appearance": "Tampilan",
   "settings.appliesAtOnce": "Setiap pilihan di sini langsung berlaku dan tersimpan",
+  "settings.askBeforeLinks": "Tanyakan sebelum membuka tautan",
+  "settings.askBeforeLinksHint": "Lyonoyl Mail menampilkan alamat asli di balik tautan dan hanya membuka tautan itu jika Anda memintanya. Jika opsi ini dinonaktifkan, Anda tetap akan ditanya tentang tautan yang bertuliskan nama suatu situs, tetapi mengarah ke situs lain",
   "settings.asking": "Menghitung…",
   "settings.checkForUpdates": "Periksa pembaruan secara otomatis",
   "settings.checkForUpdatesHint": "Lyonoyl Mail mencari versi baru secara otomatis dan hanya menginstalnya jika Anda memintanya",

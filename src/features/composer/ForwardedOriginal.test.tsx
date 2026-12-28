@@ -15,16 +15,23 @@ vi.mock("@/shared/ipc/client", async () => {
     openOriginalBody: vi.fn(),
     closeMessageBody: vi.fn(),
     onMessageLink: vi.fn(),
+    openLink: vi.fn(),
     writeFromLink: vi.fn(),
   };
 });
 
-const { openOriginalBody, closeMessageBody, onMessageLink, writeFromLink } =
-  await import("@/shared/ipc/client");
+const {
+  openOriginalBody,
+  closeMessageBody,
+  onMessageLink,
+  openLink,
+  writeFromLink,
+} = await import("@/shared/ipc/client");
 const writingFrom = vi.mocked(writeFromLink);
 const drawing = vi.mocked(openOriginalBody);
 const closing = vi.mocked(closeMessageBody);
 const listening = vi.mocked(onMessageLink);
+const opening = vi.mocked(openLink);
 
 /** The handler the frame registered, so a test can play a link being followed. */
 let followed: ((link: LinkAsked) => void) | null = null;
@@ -50,6 +57,8 @@ function aLink(over: Partial<LinkAsked> = {}): LinkAsked {
     hostAsWritten: null,
     url: "https://example.com/a",
     tagsRemoved: 0,
+    says: null,
+    alwaysAsked: false,
     mailto: false,
     ...over,
   };
@@ -70,6 +79,8 @@ beforeEach(() => {
   closing.mockReset();
   closing.mockResolvedValue(undefined);
   listening.mockReset();
+  opening.mockReset();
+  opening.mockResolvedValue(undefined);
   followed = null;
   listening.mockImplementation(async (handler) => {
     followed = handler;
@@ -132,6 +143,24 @@ describe("the message passed on in its own form", () => {
     expect((await screen.findByRole("dialog")).textContent).toMatch(
       /example\.com/,
     );
+  });
+
+  it("opens a link followed in it at once where the question is turned off", async () => {
+    render(
+      <I18nProvider initial="en">
+        <ForwardedOriginal
+          token="t-original"
+          fromAccount={null}
+          askBeforeLinks={false}
+        />
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(followed).not.toBeNull());
+
+    act(() => followed?.(aLink()));
+
+    await waitFor(() => expect(opening).toHaveBeenCalledWith("l-1"));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("opens a new message for a mail link followed in it, from the account the message came to", async () => {

@@ -271,6 +271,45 @@ impl LookForUpdates {
     }
 }
 
+/// Whether a link in a message is asked about before it opens.
+///
+/// Asked until the person turns it off, because the question is where the real address behind a link
+/// is seen. A link that pretends to lead somewhere else is asked about whatever is stored here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AskBeforeLinks {
+    /// Every link is asked about.
+    #[default]
+    Yes,
+    /// Only a link that pretends is.
+    No,
+}
+
+impl AskBeforeLinks {
+    /// The text that goes into the settings store. Stored, so it must not be renamed.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Yes => "yes",
+            Self::No => "no",
+        }
+    }
+
+    /// What the store holds, read back.
+    ///
+    /// Only an exact *no* turns the question off. A value this build cannot read was written by
+    /// another one, and a link is never opened unasked on the strength of a word nobody here can read.
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "no" => Self::No,
+            _ => Self::Yes,
+        }
+    }
+
+    /// Whether every link is asked about.
+    pub fn asks(self) -> bool {
+        matches!(self, Self::Yes)
+    }
+}
+
 /// Whether this copy shares anonymous reports about what fails in it.
 ///
 /// Off until the person turns it on. A report leaves this device for the project, and nothing
@@ -444,6 +483,7 @@ pub struct Preferences {
     new_mail_notice: NewMailNotice,
     notice_shows: NoticeShows,
     show_pictures: ShowPictures,
+    ask_before_links: AskBeforeLinks,
     look_for_updates: LookForUpdates,
     share_anonymous_data: ShareAnonymousData,
     app_icon: AppIcon,
@@ -461,6 +501,10 @@ impl Preferences {
 
     pub fn show_pictures(&self) -> ShowPictures {
         self.show_pictures
+    }
+
+    pub fn ask_before_links(&self) -> AskBeforeLinks {
+        self.ask_before_links
     }
 
     pub fn look_for_updates(&self) -> LookForUpdates {
@@ -544,6 +588,11 @@ impl Preferences {
 
     pub fn with_show_pictures(mut self, show_pictures: ShowPictures) -> Self {
         self.show_pictures = show_pictures;
+        self
+    }
+
+    pub fn with_ask_before_links(mut self, ask: AskBeforeLinks) -> Self {
+        self.ask_before_links = ask;
         self
     }
 
@@ -804,6 +853,44 @@ mod tests {
         assert_eq!(after.show_pictures(), before.show_pictures());
         assert_eq!(after.new_mail_notice(), before.new_mail_notice());
         assert_eq!(after.language(), before.language());
+    }
+
+    #[test]
+    fn a_fresh_install_asks_before_every_link() {
+        assert_eq!(AskBeforeLinks::default(), AskBeforeLinks::Yes);
+        assert!(Preferences::default().ask_before_links().asks());
+    }
+
+    #[test]
+    fn both_answers_about_links_survive_being_written_down_and_read_back() {
+        for answer in [AskBeforeLinks::Yes, AskBeforeLinks::No] {
+            assert_eq!(AskBeforeLinks::parse(answer.as_str()), answer, "{answer:?}");
+        }
+        assert!(!AskBeforeLinks::No.asks());
+    }
+
+    #[test]
+    fn only_a_stored_no_stops_asking_about_links() {
+        for written in ["", "No", "NO", "false", "0", "off", "never", "no "] {
+            assert_eq!(
+                AskBeforeLinks::parse(written),
+                AskBeforeLinks::Yes,
+                "{written:?} was read as a no"
+            );
+        }
+    }
+
+    #[test]
+    fn turning_the_question_about_links_off_changes_nothing_else() {
+        let before = Preferences::default()
+            .with_theme(Theme::Dark)
+            .with_show_pictures(ShowPictures::Always)
+            .with_look_for_updates(LookForUpdates::OnceADay);
+
+        let after = before.clone().with_ask_before_links(AskBeforeLinks::No);
+
+        assert_eq!(after.ask_before_links(), AskBeforeLinks::No);
+        assert_eq!(after.with_ask_before_links(AskBeforeLinks::Yes), before);
     }
 
     #[test]

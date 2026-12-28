@@ -289,6 +289,8 @@ describe("MessageBody", () => {
       hostAsWritten: "xn--80ajf9b.example",
       url: "https://xn--80ajf9b.example/offer?who=you",
       tagsRemoved: 0,
+      says: null,
+      alwaysAsked: true,
       mailto: false,
     });
 
@@ -321,6 +323,8 @@ describe("MessageBody", () => {
       hostAsWritten: null,
       url: "https://example.com/a",
       tagsRemoved: 0,
+      says: null,
+      alwaysAsked: false,
       mailto: false,
     });
     await screen.findByRole("dialog");
@@ -340,6 +344,8 @@ describe("MessageBody", () => {
       hostAsWritten: null,
       url: "https://example.com/a",
       tagsRemoved: 0,
+      says: null,
+      alwaysAsked: false,
       mailto: false,
     });
     await screen.findByRole("dialog");
@@ -348,6 +354,43 @@ describe("MessageBody", () => {
 
     expect(follow).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("opens a link at once where the question is turned off, but not one that pretends", async () => {
+    render(
+      <I18nProvider initial="en">
+        <MessageBody messageId="7" askBeforeLinks={false} />
+      </I18nProvider>,
+    );
+    await screen.findByTitle(/message body/i);
+    const link: LinkAsked = {
+      name: "abc",
+      host: "example.com",
+      hostAsWritten: null,
+      url: "https://example.com/a",
+      tagsRemoved: 0,
+      says: null,
+      alwaysAsked: false,
+      mailto: false,
+    };
+
+    act(() => followed?.(link));
+
+    await waitFor(() => expect(follow).toHaveBeenCalledWith("abc"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    follow.mockClear();
+    act(() =>
+      followed?.({
+        ...link,
+        name: "def",
+        says: "example.net",
+        alwaysAsked: true,
+      }),
+    );
+
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(follow).not.toHaveBeenCalled();
   });
 
   it("opens a new message for a mail link rather than asking about it", async () => {
@@ -368,6 +411,8 @@ describe("MessageBody", () => {
         hostAsWritten: null,
         url: "mailto:zeta@example.com",
         tagsRemoved: 0,
+        says: null,
+        alwaysAsked: false,
         mailto: true,
       });
     });
@@ -387,6 +432,8 @@ describe("MessageBody", () => {
       hostAsWritten: null,
       url: "mailto:zeta@example.com",
       tagsRemoved: 0,
+      says: null,
+      alwaysAsked: false,
       mailto: true,
     });
 
@@ -408,6 +455,8 @@ describe("MessageBody", () => {
       hostAsWritten: null,
       url: "https://example.com/a",
       tagsRemoved: 0,
+      says: null,
+      alwaysAsked: false,
       mailto: false,
     });
 
@@ -437,6 +486,8 @@ describe("MessageBody", () => {
         hostAsWritten: null,
         url: "mailto:zeta@example.com",
         tagsRemoved: 0,
+        says: null,
+        alwaysAsked: false,
         mailto: true,
       });
     });
@@ -761,6 +812,8 @@ describe("MessageBody", () => {
       hostAsWritten: null,
       url: "https://example.com/a",
       tagsRemoved: 0,
+      says: null,
+      alwaysAsked: false,
       mailto: false,
     });
   }

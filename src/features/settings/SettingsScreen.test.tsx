@@ -41,6 +41,7 @@ vi.mock("@/shared/ipc/client", async () => {
     setShowPictures: vi.fn(),
     setLookForUpdates: vi.fn(),
     setShareAnonymousData: vi.fn(),
+    setAskBeforeLinks: vi.fn(),
     showWhereTheJournalWrites: vi.fn(),
     openTheSupportPage: vi.fn(),
     thisVersion: vi.fn(),
@@ -107,6 +108,7 @@ const notice = vi.mocked(client.setNewMailNotice);
 const parts = vi.mocked(client.setNoticeShows);
 const pictures = vi.mocked(client.setShowPictures);
 const sharing = vi.mocked(client.setShareAnonymousData);
+const links = vi.mocked(client.setAskBeforeLinks);
 const lookingFor = vi.mocked(client.setLookForUpdates);
 const theJournal = vi.mocked(client.showWhereTheJournalWrites);
 const supportPage = vi.mocked(client.openTheSupportPage);
@@ -162,6 +164,7 @@ const STORED: PreferencesDto = {
   newMailNotice: "inbox",
   noticeShows: { sender: true, subject: true, preview: true },
   showPictures: "whenAsked",
+  askBeforeLinks: true,
   lookForUpdates: "notAsked",
   shareAnonymousData: false,
   welcomed: true,
@@ -229,6 +232,7 @@ beforeEach(() => {
     notice,
     pictures,
     sharing,
+    links,
   ])
     write.mockReset();
   theJournal.mockReset();
@@ -265,6 +269,7 @@ beforeEach(() => {
   });
   pictures.mockResolvedValue({ ...STORED, showPictures: "always" });
   sharing.mockResolvedValue({ ...STORED, shareAnonymousData: true });
+  links.mockResolvedValue({ ...STORED, askBeforeLinks: false });
   // A system that cannot change the picture of a running application, unless a test says otherwise.
   wearable.mockReset();
   wearable.mockResolvedValue(false);
@@ -630,6 +635,40 @@ describe("SettingsScreen", () => {
     await vi.waitFor(() => expect(sharing).toHaveBeenCalled());
     expect(changed).not.toHaveBeenCalled();
     expect(box.checked).toBe(false);
+  });
+
+  it("asks before a link opens until somebody unticks the box, and says when it asks all the same", async () => {
+    const { changed } = renderSettings();
+    const box = screen.getByRole("checkbox", {
+      name: "Ask before opening a link",
+    }) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    expect(
+      document.getElementById(box.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toMatch(/you are still asked about a link that names one site but leads to another$/);
+
+    fireEvent.click(box);
+
+    expect(links).toHaveBeenCalledWith(false);
+    await vi.waitFor(() =>
+      expect(changed).toHaveBeenCalledWith({
+        ...STORED,
+        askBeforeLinks: false,
+      }),
+    );
+  });
+
+  it("shows the box about links empty for somebody who turned it off, and ticks it on asking", () => {
+    renderSettings({ ...STORED, askBeforeLinks: false });
+    const box = screen.getByRole("checkbox", {
+      name: "Ask before opening a link",
+    }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+
+    fireEvent.click(box);
+
+    expect(links).toHaveBeenCalledWith(true);
   });
 
   it("leaves the light control where it was when the write did not happen", async () => {

@@ -9,8 +9,8 @@ use crate::commands::error::{CommandError, ErrorCode};
 use crate::ports::settings_repository::DeviceStateRepository;
 use crate::AppState;
 use lyonoyl_domain::preferences::{
-    AppIcon, DarkScheme, Density, Language, LightScheme, LookForUpdates, NewMailNotice,
-    NoticeShows, Preferences, ShareAnonymousData, ShowPictures, Theme,
+    AppIcon, AskBeforeLinks, DarkScheme, Density, Language, LightScheme, LookForUpdates,
+    NewMailNotice, NoticeShows, Preferences, ShareAnonymousData, ShowPictures, Theme,
 };
 use lyonoyl_domain::window::{Pane, PaneWidth};
 
@@ -212,6 +212,8 @@ pub struct PreferencesDto {
     pub new_mail_notice: NewMailNoticeDto,
     pub notice_shows: NoticeShowsDto,
     pub show_pictures: ShowPicturesDto,
+    /// Whether every link is asked about before it opens. With this off, only one that pretends is.
+    pub ask_before_links: bool,
     pub look_for_updates: LookForUpdatesDto,
     /// Whether anonymous reports about failures are shared: a yes or a no, one box to tick.
     pub share_anonymous_data: bool,
@@ -262,6 +264,7 @@ impl From<Preferences> for PreferencesDto {
             new_mail_notice: preferences.new_mail_notice().into(),
             notice_shows: preferences.notice_shows().into(),
             show_pictures: preferences.show_pictures().into(),
+            ask_before_links: preferences.ask_before_links().asks(),
             look_for_updates: preferences.look_for_updates().into(),
             share_anonymous_data: preferences.share_anonymous_data().shares(),
             app_icon: preferences.app_icon().into(),
@@ -477,6 +480,7 @@ pub enum PreferenceChangeDto {
     NewMailNotice(NewMailNoticeDto),
     NoticeShows(NoticeShowsDto),
     ShowPictures(ShowPicturesDto),
+    AskBeforeLinks(bool),
     LookForUpdates(LookForUpdatesDto),
     ShareAnonymousData(bool),
     Welcomed(bool),
@@ -506,6 +510,11 @@ impl TryFrom<PreferenceChangeDto> for PreferenceChange {
             PreferenceChangeDto::NewMailNotice(notice) => Self::NewMailNotice(notice.into()),
             PreferenceChangeDto::NoticeShows(shows) => Self::NoticeShows(shows.into()),
             PreferenceChangeDto::ShowPictures(pictures) => Self::ShowPictures(pictures.into()),
+            PreferenceChangeDto::AskBeforeLinks(ask) => Self::AskBeforeLinks(if ask {
+                AskBeforeLinks::Yes
+            } else {
+                AskBeforeLinks::No
+            }),
             PreferenceChangeDto::LookForUpdates(look) => Self::LookForUpdates(look.into()),
             PreferenceChangeDto::ShareAnonymousData(share) => Self::ShareAnonymousData(if share {
                 ShareAnonymousData::Yes
@@ -642,6 +651,28 @@ mod tests {
             .share_anonymous_data
         );
         assert!(!PreferencesDto::from(Preferences::default()).share_anonymous_data);
+    }
+
+    #[test]
+    fn the_answer_about_links_travels_as_a_plain_yes_or_no() {
+        for (sent, meant) in [("true", AskBeforeLinks::Yes), ("false", AskBeforeLinks::No)] {
+            let change: PreferenceChangeDto =
+                serde_json::from_str(&format!(r#"{{"askBeforeLinks":{sent}}}"#))
+                    .expect("one preference");
+            assert!(
+                matches!(
+                    PreferenceChange::try_from(change).expect("a change"),
+                    PreferenceChange::AskBeforeLinks(answer) if answer == meant
+                ),
+                "{sent}"
+            );
+        }
+
+        assert!(PreferencesDto::from(Preferences::default()).ask_before_links);
+        assert!(
+            !PreferencesDto::from(Preferences::default().with_ask_before_links(AskBeforeLinks::No))
+                .ask_before_links
+        );
     }
 
     #[test]

@@ -243,6 +243,15 @@ export function setShowPictures(
   return invoke<PreferencesDto>("set_preference", { change: { showPictures } });
 }
 
+/** Whether every link in a message is asked about before it opens. */
+export function setAskBeforeLinks(
+  askBeforeLinks: boolean,
+): Promise<PreferencesDto> {
+  return invoke<PreferencesDto>("set_preference", {
+    change: { askBeforeLinks },
+  });
+}
+
 /** Whether this copy shares anonymous reports about what fails in it. */
 export function setShareAnonymousData(
   shareAnonymousData: boolean,

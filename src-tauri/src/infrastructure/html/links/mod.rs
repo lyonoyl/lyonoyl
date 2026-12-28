@@ -1,12 +1,16 @@
 //! What a link in a message opens, whichever way it came: from markup, from the text of a message,
 //! or from one sent from here. What the page holds is a name, and the address stays on this side.
 
+mod pretending;
 mod tracking;
+mod words;
 
 use url::Url;
 
 use crate::ports::body::Link;
 
+#[cfg(any(test, fuzzing))]
+pub(super) use pretending::another_site;
 pub use tracking::without_tags;
 
 /// The schemes a link may be offered in.
@@ -32,13 +36,26 @@ pub fn openable(written: &str) -> Option<Url> {
     OPENABLE.contains(&parsed.scheme()).then_some(parsed)
 }
 
-/// A link as it is offered under `name`: what it opens, without the tags that only track.
-pub(super) fn offered(name: String, opens: Url) -> Link {
+/// A link as it is offered under `name`: what it opens, without the tags that only track, and the
+/// other site its words name, if they name one.
+pub(super) fn offered(name: String, opens: Url, words: &str) -> Link {
     let (opens, tags) = without_tags(opens);
 
     Link {
         name,
+        says: pretending::another_site(words, opens.as_str()),
         url: opens.into(),
         tags,
+    }
+}
+
+/// The links of a page once it is drawn, each with the other site its words on the page name.
+pub(super) fn read_on(page: &str, links: &mut [Link]) {
+    let words = words::on_links(page);
+
+    for link in links {
+        link.says = words
+            .get(link.name.as_str())
+            .and_then(|words| pretending::another_site(words, &link.url));
     }
 }

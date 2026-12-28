@@ -365,12 +365,14 @@
   "keys.title": "キーボードショートカット",
   "keys.walk": "メッセージを開かずに枠を移動",
   "link.body": "Lyonoyl Mail の外部にある、このメッセージの差出人が選んだサイトへのリンクです",
+  "link.canBeTurnedOff": "この確認は設定でオフにできます",
   "link.cancel": "キャンセル",
   "link.copied": "リンクをコピーしました",
   "link.copy": "リンクをコピー",
   "link.copyFailed": "リンクをコピーできませんでした",
   "link.failed": "リンクを開けませんでした",
   "link.open": "開く",
+  "link.says": "リンクには {shown} と書かれていますが、実際のリンク先は {host} です",
   "link.tagsRemoved": {
     "other": "Lyonoyl Mail がこのリンクから追跡用の文字列を {count} 個取り除きました"
   },
@@ -656,6 +658,8 @@
   "settings.appIcon": "アプリのアイコン",
   "settings.appearance": "外観",
   "settings.appliesAtOnce": "ここでの選択はすぐに反映され、保存されます",
+  "settings.askBeforeLinks": "リンクを開く前に確認する",
+  "settings.askBeforeLinksHint": "Lyonoyl Mail は実際のリンク先を表示し、許可したときだけリンクを開きます。オフにしても、書かれているサイトとは別のサイトにつながるリンクについては、引き続き確認します",
   "settings.asking": "計算中…",
   "settings.checkForUpdates": "アップデートを自動的に確認する",
   "settings.checkForUpdatesHint": "Lyonoyl Mail は新しいバージョンがないか自動的に確認し、インストールは許可したときだけ行います",

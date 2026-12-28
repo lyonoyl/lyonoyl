@@ -48,6 +48,7 @@ export function ReadingPane({
   onFiled,
   nothingToChoose,
   showPictures,
+  askBeforeLinks,
   changed,
   onChangesSeen,
   choice,
@@ -77,6 +78,8 @@ export function ReadingPane({
   /** Whether the list beside it holds nothing, and what of: nothing at all, or nothing unread. */
   nothingToChoose: false | "nothing" | "nothingUnread";
   showPictures: ShowPicturesDto;
+  /** Whether every link in a message is asked about before it opens, or only one that pretends. */
+  askBeforeLinks: boolean;
   /** What changed in the version now running, until it is closed; `null` on every other start. */
   changed: WhatChangedDto | null;
   /** Closes what changed for good. */
@@ -197,6 +200,7 @@ export function ReadingPane({
         <SentHereReader
           sent={sentHere}
           accountId={sentFrom}
+          askBeforeLinks={askBeforeLinks}
           onWrite={onWrite}
         />
       </section>
@@ -230,6 +234,9 @@ export function ReadingPane({
                   onFiled={() => {}}
                   nothingToChoose={false}
                   showPictures={showPictures}
+                  // Every link is asked about in the message on its way out: it hears of one
+                  // followed underneath too, and two readers would open it twice.
+                  askBeforeLinks
                 />
               </div>,
             ]),
@@ -260,6 +267,7 @@ export function ReadingPane({
               onFiled={onFiled}
               nothingToChoose={nothingToChoose}
               showPictures={showPictures}
+              askBeforeLinks={askBeforeLinks}
             />
           )}
         </div>,

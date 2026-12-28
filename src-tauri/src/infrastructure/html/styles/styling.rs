@@ -338,6 +338,57 @@ pub(in crate::infrastructure::html) fn declarations(style: &str) -> Vec<&str> {
     found
 }
 
+/// The declarations of a cleaned style, each its property and its value.
+pub(in crate::infrastructure::html) fn properties_in(style: &str) -> Vec<(&str, &str)> {
+    declarations(style)
+        .into_iter()
+        .filter_map(|declaration| declaration.split_once(':'))
+        .collect()
+}
+
+/// What these declarations come to say of one thing, which any of the properties `spoken_of` may
+/// speak of: of several the engine goes by the last, or by the last `!important` where there is one.
+/// Nothing where none speaks of it.
+pub(in crate::infrastructure::html) fn settled(
+    style: &[(&str, &str)],
+    spoken_of: &[&str],
+) -> String {
+    style
+        .iter()
+        .filter(|(property, _)| spoken_of.contains(property))
+        .max_by_key(|(_, value)| value.contains('!'))
+        .and_then(|(_, value)| bare(value))
+        .unwrap_or_default()
+}
+
+/// Whether an element that says this of its look is not drawn, nor anything in it.
+pub(in crate::infrastructure::html) fn is_hidden(style: &[(&str, &str)]) -> bool {
+    settled(style, &["display"]) == "none" || in_pixels(&settled(style, &["opacity"])) == Some(0.0)
+}
+
+/// How many pixels a length comes to, where that is the same wherever it stands: none of any unit,
+/// and so many of one that is told from nothing around it.
+pub(in crate::infrastructure::html) fn in_pixels(length: &str) -> Option<f32> {
+    let unit = length
+        .find(|character: char| !"+-.0123456789".contains(character))
+        .unwrap_or(length.len());
+    let (number, unit) = length.split_at(unit);
+    let number: f32 = number.parse().ok()?;
+    let pixels = match unit {
+        "px" => 1.0,
+        "pt" => 4.0 / 3.0,
+        "pc" | "rem" => 16.0,
+        "in" => 96.0,
+        "cm" => 96.0 / 2.54,
+        "mm" => 9.6 / 2.54,
+        "q" => 2.4 / 2.54,
+        _ if number == 0.0 => 0.0,
+        _ => return None,
+    };
+
+    Some(number * pixels)
+}
+
 /// The bytes of a stretch of CSS that stand outside its quotes and its addresses, each with its
 /// place.
 ///
@@ -700,3 +751,7 @@ fn what_is_kept(
 
     ((!kept.is_empty()).then(|| kept.join(";")), blocked, never)
 }
+
+#[cfg(test)]
+#[path = "styling_tests.rs"]
+mod tests;

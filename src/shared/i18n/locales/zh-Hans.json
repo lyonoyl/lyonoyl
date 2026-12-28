@@ -365,12 +365,14 @@
   "keys.title": "键盘快捷键",
   "keys.walk": "只移动边框，不打开邮件",
   "link.body": "打开此链接将离开 Lyonoyl Mail，前往由这封邮件的发件人选定的网站",
+  "link.canBeTurnedOff": "你可以在设置中关闭这项询问",
   "link.cancel": "取消",
   "link.copied": "已拷贝链接",
   "link.copy": "拷贝链接",
   "link.copyFailed": "无法拷贝链接",
   "link.failed": "无法打开链接",
   "link.open": "打开",
+  "link.says": "此链接的文字写的是 {shown}，但实际指向 {host}",
   "link.tagsRemoved": {
     "other": "Lyonoyl Mail 已从此链接中移除 {count} 个追踪参数"
   },
@@ -656,6 +658,8 @@
   "settings.appIcon": "应用图标",
   "settings.appearance": "外观",
   "settings.appliesAtOnce": "这里的每项选择都会立即生效并保存",
+  "settings.askBeforeLinks": "打开链接前先询问",
+  "settings.askBeforeLinksHint": "Lyonoyl Mail 会显示链接真正指向的网址，只有在你同意后才会打开。关闭此选项后，如果链接的文字写的是一个网站，实际却指向另一个网站，Lyonoyl Mail 仍会询问你",
   "settings.asking": "正在计算…",
   "settings.checkForUpdates": "自动检查更新",
   "settings.checkForUpdatesHint": "Lyonoyl Mail 会自动检查是否有新版本，只有在你同意后才会安装",

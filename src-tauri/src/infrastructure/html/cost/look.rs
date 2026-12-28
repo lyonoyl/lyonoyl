@@ -13,7 +13,7 @@ use super::letters::Letters;
 use super::lines;
 use super::tables::{self, Part, Widths};
 use crate::infrastructure::html::styles::stylesheets::written_rules;
-use crate::infrastructure::html::styles::styling::{bare, declarations, draws_under};
+use crate::infrastructure::html::styles::styling::{draws_under, properties_in, settled};
 
 /// How many of the engine's small steps a message may come to before it is shown as text instead.
 ///
@@ -64,6 +64,15 @@ const IN_A_LINE: [&str; 13] = [
     "a", "abbr", "b", "code", "em", "i", "s", "small", "span", "strong", "sub", "sup", "u",
 ];
 
+/// Whether an element of this name stands in the lines of what is around it, `display` being what it
+/// says of that itself, where it says anything.
+pub(in crate::infrastructure::html) fn stands_in_a_line(name: &str, display: &str) -> bool {
+    match display {
+        "" => IN_A_LINE.contains(&name),
+        said => said == "inline",
+    }
+}
+
 impl Look {
     /// What an element of this name says with these attributes, as `styling` leaves them.
     pub(super) fn of(name: &QualName, attributes: &[Attribute]) -> Self {
@@ -73,32 +82,20 @@ impl Look {
                 .find(|attribute| &*attribute.name.local == wanted)
                 .map_or("", |attribute| &*attribute.value)
         };
-        let style: Vec<(&str, &str)> = declarations(said("style"))
-            .into_iter()
-            .filter_map(|declaration| declaration.split_once(':'))
-            .collect();
-        // Of several, the engine goes by the last, or by the last `!important` where there is one.
-        let settled = |wanted: &str| {
-            style
-                .iter()
-                .filter(|(property, _)| *property == wanted)
-                .max_by_key(|(_, value)| value.contains('!'))
-                .and_then(|(_, value)| bare(value))
-                .unwrap_or_default()
-        };
+        let style = properties_in(said("style"));
         let a_share_of = |wanted: fn(&str) -> bool| {
             style
                 .iter()
                 .any(|(property, value)| wanted(property) && value.contains('%'))
         };
 
-        let display = settled("display");
+        let display = settled(&style, &["display"]);
         let a_table = match &*display {
             "" => name.local == local_name!("table"),
             said => said.contains("table"),
         };
         let named = Part::named(&name.local, said("colspan"), said("rowspan"));
-        let floats = match &*settled("float") {
+        let floats = match &*settled(&style, &["float"]) {
             "" => {
                 matches!(name.local, local_name!("table") | local_name!("img"))
                     && ["left", "right"]
@@ -118,11 +115,7 @@ impl Look {
             part: named.displayed(&display),
             words_beside: matches!(named, Part::Other | Part::Table),
             borders: Widths::of(&style),
-            inline: !floats
-                && match &*display {
-                    "" => IN_A_LINE.contains(&&*name.local),
-                    said => said == "inline",
-                },
+            inline: !floats && stands_in_a_line(&name.local, &display),
             draws_under: style
                 .iter()
                 .any(|(property, value)| draws_under(property, value)),
@@ -154,9 +147,8 @@ pub(super) fn steps(elements: &[Placed], sheet: &str) -> u64 {
     // The elements a rule draws under, by the last name of its selector.
     let mut drawn_under = Vec::new();
     written_rules(sheet, &mut |selector, block| {
-        if declarations(block)
+        if properties_in(block)
             .into_iter()
-            .filter_map(|declaration| declaration.split_once(':'))
             .any(|(property, value)| draws_under(property, value))
         {
             let name = selector.rsplit([' ', '>', '+']).next().unwrap_or_default();

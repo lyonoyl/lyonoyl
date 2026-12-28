@@ -70,6 +70,8 @@ pub struct Link {
     pub url: String,
     /// How many of those were taken out of it, which the person is told before it opens.
     pub tags: u32,
+    /// The site its words name while it leads to another, as it is shown to a person.
+    pub says: Option<String>,
 }
 
 /// A picture the body points at that lives somewhere else, behind a name in the same way.

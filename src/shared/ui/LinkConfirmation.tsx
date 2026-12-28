@@ -6,8 +6,14 @@ import type { LinkAsked } from "@/shared/ipc/generated/LinkAsked";
 import { CopyLink } from "@/shared/ui/CopyLink";
 import { Button } from "@/shared/ui/primitives/button";
 
-/** A link somebody followed, waiting for an answer, and whether opening it has already failed once. */
-export type Asked = { link: LinkAsked; failed: boolean };
+/** A link somebody followed, waiting for an answer. */
+export type Asked = {
+  link: LinkAsked;
+  /** Whether opening it has already failed once. */
+  failed: boolean;
+  /** Whether it is asked about only because the settings say to ask about every link. */
+  canBeTurnedOff: boolean;
+};
 
 /**
  * The question asked before anything leaves this machine.
@@ -35,8 +41,9 @@ export function LinkConfirmation({
   // Focus goes to the refusal, not to the opening. This panel appears because somebody clicked a
   // link inside a message, and a message is hostile input: a stray Enter must decline. Without
   // this, focus stayed wherever it was and the panel was a wall that keyboard could not answer.
+  // The panel stays at its top all the same: where the link leads is read before the answer.
   useEffect(() => {
-    refuse.current?.focus();
+    refuse.current?.focus({ preventScroll: true });
   }, []);
 
   return (
@@ -53,7 +60,10 @@ export function LinkConfirmation({
         role="dialog"
         aria-modal="true"
         aria-labelledby="link-title"
-        className="flex w-full max-w-lg flex-col gap-4 rounded-lg border border-border bg-background p-6 shadow-lg"
+        // A name runs to 253 characters, and its end is what says whose site it is: it is broken
+        // wherever it must be, so that all of it is seen. What is taller than the window then
+        // scrolls inside the panel.
+        className="flex max-h-full w-full max-w-lg flex-col gap-4 overflow-y-auto rounded-lg border border-border bg-background p-6 [overflow-wrap:anywhere] shadow-lg"
       >
         <h1 id="link-title" className="text-lg font-semibold tracking-tight">
           {t("link.title")}
@@ -67,6 +77,16 @@ export function LinkConfirmation({
             className="text-xl font-semibold tracking-tight [text-align:match-parent]"
           >
             {link.host}
+          </p>
+        )}
+        {/* Named as the link itself writes it: a name that only looks like the one the words say
+            would read as the same name twice. */}
+        {link.says && (
+          <p className="text-sm font-medium">
+            {t("link.says", {
+              shown: link.says,
+              host: link.hostAsWritten ?? link.host,
+            })}
           </p>
         )}
         {link.hostAsWritten && (
@@ -101,6 +121,11 @@ export function LinkConfirmation({
           </p>
         )}
         <p className="text-sm text-muted-foreground">{t("link.body")}</p>
+        {asked.canBeTurnedOff && (
+          <p className="text-sm text-muted-foreground">
+            {t("link.canBeTurnedOff")}
+          </p>
+        )}
         {asked.failed && (
           <p role="alert" className="text-sm text-destructive">
             {t("link.failed")}

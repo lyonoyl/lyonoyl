@@ -52,6 +52,7 @@ const FRESH: PreferencesDto = {
   newMailNotice: "inbox",
   noticeShows: { sender: true, subject: true, preview: true },
   showPictures: "whenAsked",
+  askBeforeLinks: true,
   lookForUpdates: "notAsked",
   shareAnonymousData: false,
   welcomed: false,

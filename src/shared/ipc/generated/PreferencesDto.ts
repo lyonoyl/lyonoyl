@@ -10,7 +10,11 @@ import type { NoticeShowsDto } from "./NoticeShowsDto";
 import type { ShowPicturesDto } from "./ShowPicturesDto";
 import type { ThemeDto } from "./ThemeDto";
 
-export type PreferencesDto = { theme: ThemeDto, darkScheme: DarkSchemeDto, lightScheme: LightSchemeDto, appIcon: AppIconDto, density: DensityDto, language: LanguageDto, newMailNotice: NewMailNoticeDto, noticeShows: NoticeShowsDto, showPictures: ShowPicturesDto, lookForUpdates: LookForUpdatesDto, 
+export type PreferencesDto = { theme: ThemeDto, darkScheme: DarkSchemeDto, lightScheme: LightSchemeDto, appIcon: AppIconDto, density: DensityDto, language: LanguageDto, newMailNotice: NewMailNoticeDto, noticeShows: NoticeShowsDto, showPictures: ShowPicturesDto, 
+/**
+ * Whether every link is asked about before it opens. With this off, only one that pretends is.
+ */
+askBeforeLinks: boolean, lookForUpdates: LookForUpdatesDto, 
 /**
  * Whether anonymous reports about failures are shared: a yes or a no, one box to tick.
  */

@@ -516,8 +516,8 @@ impl BodyBeingRead {
 
     /// Holds an address a person wrote, under a name of its own, for them to be asked about and for
     /// [`Self::link`] to find when they say yes. The one held before is let go.
-    pub fn hold_written_link(&self, address: url::Url) -> Option<Link> {
-        let link = links::offered(random_name()?, address);
+    pub fn hold_written_link(&self, address: url::Url, written: &str) -> Option<Link> {
+        let link = links::offered(random_name()?, address, written);
         self.held
             .lock()
             .expect("the lock is never poisoned")

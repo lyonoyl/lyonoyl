@@ -365,12 +365,14 @@
   "keys.title": "แป้นพิมพ์ลัด",
   "keys.walk": "เลื่อนกรอบโดยไม่เปิดอีเมล",
   "link.body": "ลิงก์นี้จะพาคุณออกไปนอก Lyonoyl Mail ไปยังเว็บไซต์ที่ผู้ส่งอีเมลนี้เป็นผู้เลือก",
+  "link.canBeTurnedOff": "คุณปิดการถามก่อนเปิดลิงก์ได้ในการตั้งค่า",
   "link.cancel": "ยกเลิก",
   "link.copied": "คัดลอกลิงก์แล้ว",
   "link.copy": "คัดลอกลิงก์",
   "link.copyFailed": "คัดลอกลิงก์ไม่ได้",
   "link.failed": "เปิดลิงก์ไม่ได้",
   "link.open": "เปิด",
+  "link.says": "ข้อความบนลิงก์ระบุว่า {shown} แต่ลิงก์นี้จะพาคุณไปยัง {host}",
   "link.tagsRemoved": {
     "other": "Lyonoyl Mail ตัดส่วนที่ใช้ติดตามคุณออกจากลิงก์นี้แล้ว {count} ส่วน"
   },
@@ -656,6 +658,8 @@
   "settings.appIcon": "ไอคอนแอป",
   "settings.appearance": "รูปลักษณ์",
   "settings.appliesAtOnce": "ทุกตัวเลือกที่นี่มีผลทันทีและบันทึกไว้โดยอัตโนมัติ",
+  "settings.askBeforeLinks": "ถามก่อนเปิดลิงก์",
+  "settings.askBeforeLinksHint": "Lyonoyl Mail จะแสดงที่อยู่จริงของลิงก์ และจะเปิดก็ต่อเมื่อคุณสั่งเท่านั้น แม้ปิดตัวเลือกนี้ไว้ Lyonoyl Mail ก็จะยังถามก่อนเปิดลิงก์ที่ระบุชื่อเว็บไซต์หนึ่งแต่พาไปยังอีกเว็บไซต์หนึ่ง",
   "settings.asking": "กำลังคำนวณ…",
   "settings.checkForUpdates": "ตรวจหาการอัปเดตโดยอัตโนมัติ",
   "settings.checkForUpdatesHint": "Lyonoyl Mail คอยตรวจหาเวอร์ชันใหม่ให้เอง และจะติดตั้งก็ต่อเมื่อคุณสั่งเท่านั้น",

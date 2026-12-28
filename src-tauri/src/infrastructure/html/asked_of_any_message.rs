@@ -15,7 +15,7 @@ use lyonoyl_domain::outgoing::EmailAddress;
 use mail_parser::MessageParser;
 
 use super::cost::nesting::{DEEPEST_NESTING, MOST_ELEMENTS};
-use super::links::without_tags;
+use super::links::{another_site, without_tags};
 use super::original::as_message;
 use super::parts::files::to_pass_on;
 use super::parts::words::words_to_index;
@@ -207,6 +207,9 @@ pub fn a_link(written: &str) {
         opens_as_shown(&link.url);
     }
 
+    // The words of a link, whichever they are, on one that leads to a site.
+    names_a_site(another_site(written, "https://example.com/").as_deref());
+
     let Ok(asked) = MailLink::parse(written) else {
         return;
     };
@@ -311,6 +314,7 @@ fn a_body(body: &RenderedBody) {
             }
             None => panic!("a link is offered that nothing here opens"),
         }
+        names_a_site(link.says.as_deref());
     }
     for picture in &body.remote {
         assert!(fetchable(&picture.url), "a picture is fetched by no scheme");
@@ -428,6 +432,14 @@ fn a_file_name(name: &str) {
                 )
         }),
         "a file's name leads somewhere, or reads as another"
+    );
+}
+
+/// That the site a link is said to name can stand in the sentence that names it.
+fn names_a_site(says: Option<&str>) {
+    assert!(
+        says.is_none_or(|says| one_word(says) && !says.chars().any(reorders_text)),
+        "a link names a site no person can read"
     );
 }
 

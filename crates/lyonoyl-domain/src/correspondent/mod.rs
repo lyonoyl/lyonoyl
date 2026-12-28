@@ -286,13 +286,32 @@ fn offerable(written: &str) -> Option<EmailAddress> {
     EmailAddress::parse(written).ok()
 }
 
-/// A character drawn as nothing at all: a soft hyphen, a zero-width space, joiner or non-joiner, a
-/// word joiner or an invisible operator, or a byte order mark. Two addresses that differ by one of
+/// Whether a character is drawn as nothing at all: a soft hyphen, a zero-width space or joiner, a
+/// mark that chooses how the letter before it is drawn, a filler. Two addresses that differ by one of
 /// these look the same.
-fn takes_no_room(character: char) -> bool {
+///
+/// The characters of Unicode with the standard's `Default_Ignorable_Code_Point` property, but for
+/// those that turn text around, which [`reorders_text`] names. Public because the words of a link are
+/// read without them too, and there is one such list.
+pub fn takes_no_room(character: char) -> bool {
     matches!(
         character,
-        '\u{00AD}' | '\u{200B}'..='\u{200D}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}'
+        '\u{00AD}'
+            | '\u{034F}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
+            | '\u{180B}'..='\u{180F}'
+            | '\u{200B}'..='\u{200D}'
+            | '\u{2060}'..='\u{2065}'
+            | '\u{206A}'..='\u{206F}'
+            | '\u{3164}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{FFF0}'..='\u{FFF8}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0000}'..='\u{E0FFF}'
     )
 }
 

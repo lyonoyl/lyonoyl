@@ -1930,6 +1930,8 @@ describe("MessageReader, a mail link followed in the message", () => {
     hostAsWritten: null,
     url: "mailto:kappa@example.net",
     tagsRemoved: 0,
+    says: null,
+    alwaysAsked: false,
     mailto: true,
   };
 

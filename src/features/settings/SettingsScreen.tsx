@@ -29,6 +29,7 @@ import {
   renameAccountGroup,
   appIconsWearable,
   setAppIcon,
+  setAskBeforeLinks,
   setDarkScheme,
   setLightScheme,
   setNewMailNotice,
@@ -560,6 +561,13 @@ export function SettingsScreen({
             chosen: preferences.showPictures === pictures.value,
           }))}
           onChoose={(value) => apply(setShowPictures(value as ShowPicturesDto))}
+        />
+
+        <Checkbox
+          label={t("settings.askBeforeLinks")}
+          hint={t("settings.askBeforeLinksHint")}
+          checked={preferences.askBeforeLinks}
+          onChange={(ask) => apply(setAskBeforeLinks(ask))}
         />
       </Section>
 

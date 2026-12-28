@@ -372,7 +372,7 @@ pub async fn ask_about_a_written_link(
 
     let link = state
         .bodies
-        .hold_written_link(address)
+        .hold_written_link(address, &written)
         .ok_or_else(|| CommandError::new(ErrorCode::Internal, "The link could not be held."))?;
 
     Ok(asked_about(&link))
@@ -456,7 +456,7 @@ mod tests {
 
         let hold = |address: &str| {
             bodies
-                .hold_written_link(address.parse().expect("an address"))
+                .hold_written_link(address.parse().expect("an address"), address)
                 .expect("named")
         };
 
@@ -481,10 +481,52 @@ mod tests {
         let written = "https://example.com/a?id=7&utm_source=letter";
         let address = address_written_in(&format!("Look: {written}"), written).expect("found");
 
-        let link = bodies.hold_written_link(address).expect("named");
+        let link = bodies.hold_written_link(address, written).expect("named");
 
         assert_eq!(link.url, "https://example.com/a?id=7");
         assert_eq!(asked_about(&link).tags_removed, 1);
+    }
+
+    #[test]
+    fn a_link_that_pretends_is_asked_about_whatever_the_settings_say() {
+        let opening = |url: &str, says: Option<&str>| {
+            asked_about(&Link {
+                name: "held".to_owned(),
+                url: url.to_owned(),
+                tags: 0,
+                says: says.map(str::to_owned),
+            })
+        };
+
+        let plain = opening("https://example.com/", None);
+        assert_eq!((plain.says, plain.always_asked), (None, false));
+
+        let names_another = opening("https://example.com/", Some("example.net"));
+        assert_eq!(names_another.says.as_deref(), Some("example.net"));
+        assert!(names_another.always_asked);
+
+        // The Greek letters of "zeta", which only the panel shows for what they are.
+        let in_other_letters = opening("https://xn--jxagn1d.example/", None);
+        assert_eq!(in_other_letters.host, "ζήτα.example");
+        assert_eq!(
+            in_other_letters.host_as_written.as_deref(),
+            Some("xn--jxagn1d.example")
+        );
+        assert_eq!(in_other_letters.says, None);
+        assert!(in_other_letters.always_asked);
+    }
+
+    #[test]
+    fn an_address_in_a_message_sent_from_here_can_pretend_too() {
+        // Quoted from somebody else's, as an answer quotes what it answers.
+        let written = "https://example.net@example.com/";
+        let address = address_written_in(&format!("> {written}"), written).expect("found");
+
+        let link = serving::BodyBeingRead::default()
+            .hold_written_link(address, written)
+            .expect("named");
+
+        assert_eq!(link.says.as_deref(), Some("example.net"));
     }
 
     #[test]
@@ -536,6 +578,11 @@ pub struct LinkAsked {
     /// How many tags that only track were taken out of the address, which is shown, copied, and
     /// opened without them.
     pub tags_removed: u32,
+    /// The site the words of the link name, when it leads to another.
+    pub says: Option<String>,
+    /// Whether the person is asked about it even with the question turned off: its words name
+    /// another site, or its host is written in other letters than it shows.
+    pub always_asked: bool,
     /// Whether the link asks for a message to be written rather than for a page: such a link
     /// opens a new message here, written from the account the message came to, and is not asked
     /// about.
@@ -563,7 +610,9 @@ pub fn asked_about(link: &Link) -> LinkAsked {
     LinkAsked {
         name: link.name.clone(),
         host: decoded,
+        always_asked: link.says.is_some() || host_as_written.is_some(),
         host_as_written,
+        says: link.says.clone(),
         mailto: parsed.is_some_and(|parsed| parsed.scheme() == "mailto"),
         tags_removed: link.tags,
         // Shown whole, so what a message wrote into it is shown whole. A right-to-left override in

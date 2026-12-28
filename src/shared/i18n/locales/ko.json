@@ -365,12 +365,14 @@
   "keys.title": "키보드 단축키",
   "keys.walk": "메일을 열지 않고 테두리만 옮기기",
   "link.body": "이 링크는 Lyonoyl Mail을 벗어나, 이 메일을 보낸 사람이 정한 사이트로 연결됩니다",
+  "link.canBeTurnedOff": "링크를 열기 전에 이렇게 묻는 기능은 설정에서 끌 수 있습니다",
   "link.cancel": "취소",
   "link.copied": "링크를 복사했습니다",
   "link.copy": "링크 복사",
   "link.copyFailed": "링크를 복사하지 못했습니다",
   "link.failed": "링크를 열지 못했습니다",
   "link.open": "열기",
+  "link.says": "이 링크에는 {shown} 주소가 적혀 있지만, 실제로는 {host} 사이트로 연결됩니다",
   "link.tagsRemoved": {
     "other": "Lyonoyl Mail이 이 링크에서 추적 요소 {count}개를 제거했습니다"
   },
@@ -656,6 +658,8 @@
   "settings.appIcon": "앱 아이콘",
   "settings.appearance": "모양",
   "settings.appliesAtOnce": "여기서 선택한 내용은 바로 적용되고 저장됩니다",
+  "settings.askBeforeLinks": "링크를 열기 전에 묻기",
+  "settings.askBeforeLinksHint": "Lyonoyl Mail은 링크가 실제로 연결되는 주소를 먼저 보여 주고, 원하실 때만 링크를 엽니다. 이 설정을 꺼도 링크에 적힌 사이트와 실제로 연결되는 사이트가 다르면 열기 전에 묻습니다",
   "settings.asking": "계산 중…",
   "settings.checkForUpdates": "자동으로 업데이트 확인",
   "settings.checkForUpdatesHint": "Lyonoyl Mail은 새 버전이 있는지 자동으로 확인하고, 원하실 때만 설치합니다",

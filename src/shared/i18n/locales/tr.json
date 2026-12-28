@@ -375,12 +375,14 @@
   "keys.title": "Klavye kısayolları",
   "keys.walk": "Çerçeveyi ileti açmadan taşı",
   "link.body": "Sizi Lyonoyl Mail dışına, bu iletiyi gönderen kişinin seçtiği bir siteye götürür",
+  "link.canBeTurnedOff": "Bu onay sorusunu ayarlardan kapatabilirsiniz",
   "link.cancel": "Vazgeç",
   "link.copied": "Bağlantı kopyalandı",
   "link.copy": "Bağlantıyı kopyala",
   "link.copyFailed": "Bağlantı kopyalanamadı",
   "link.failed": "Bağlantı açılamadı",
   "link.open": "Aç",
+  "link.says": "Bu bağlantıda {shown} yazıyor, ancak bağlantı sizi {host} sitesine götürüyor",
   "link.tagsRemoved": {
     "one": "Lyonoyl Mail bu bağlantıdaki bir izleme kodunu kaldırdı",
     "other": "Lyonoyl Mail bu bağlantıdaki {count} izleme kodunu kaldırdı"
@@ -684,6 +686,8 @@
   "settings.appIcon": "Uygulama simgesi",
   "settings.appearance": "Görünüm",
   "settings.appliesAtOnce": "Buradaki her seçim hemen uygulanır ve saklanır",
+  "settings.askBeforeLinks": "Bağlantıları açmadan önce sor",
+  "settings.askBeforeLinksHint": "Lyonoyl Mail bir bağlantının gerçek adresini gösterir ve bağlantıyı yalnızca siz onayladığınızda açar. Bu ayar kapalı olsa bile, üzerinde bir sitenin adı yazan ama başka bir siteye götüren bağlantılar açılmadan önce size yine sorulur",
   "settings.asking": "Hesaplanıyor…",
   "settings.checkForUpdates": "Güncellemeleri otomatik olarak denetle",
   "settings.checkForUpdatesHint": "Lyonoyl Mail yeni bir sürüm olup olmadığını kendiliğinden denetler ve yalnızca siz onayladığınızda kurar",

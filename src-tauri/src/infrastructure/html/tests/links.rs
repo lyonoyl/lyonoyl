@@ -114,6 +114,75 @@ fn a_link_in_a_messages_text_opens_without_its_tags_and_is_drawn_as_written() {
     );
 }
 
+/// What each link of a message says it leads to, where that is somewhere else.
+fn says(raw: &[u8]) -> Vec<Option<String>> {
+    body_of(raw, Viewing::plainly())
+        .links
+        .into_iter()
+        .map(|link| link.says)
+        .collect()
+}
+
+#[test]
+fn a_link_says_the_site_its_words_name_when_it_leads_to_another() {
+    let raw = html_message(&[
+        "<p><a href=\"https://example.net/\">Sign in at <b>example</b>.com</a>",
+        "<a href=\"https://example.com/a\">www.example.com</a>",
+        "<a href=\"https://example.net/\">www.example.org<br>and more</a>",
+        "<a href=\"https://example.net/\">read more</a>",
+        "<a href=\"https://example.net/\"><i style=\"display:none\">example.com</i>here</a>",
+        "<a href=\"mailto:zeta@example.com\">example.net</a></p>",
+    ]);
+
+    assert_eq!(
+        says(&raw),
+        [
+            Some("example.com".to_owned()),
+            None,
+            Some("www.example.org".to_owned()),
+            None,
+            None,
+            None
+        ]
+    );
+}
+
+#[test]
+fn a_name_broken_to_fit_the_window_is_still_one_name() {
+    // Its middle is where a word this long is given somewhere to break.
+    let before = "a".repeat(1_993);
+    let raw = html_message(&[&format!(
+        "<p><a href=\"https://example.net/\">{before}(example.com)</a></p>"
+    )]);
+
+    let rendered = body_of(&raw, Viewing::plainly());
+
+    assert!(
+        rendered.html.contains("(exampl<wbr>e.com)"),
+        "{}",
+        rendered.html
+    );
+    assert_eq!(rendered.links[0].says.as_deref(), Some("example.com"));
+}
+
+#[test]
+fn an_address_in_a_text_says_the_site_written_in_front_of_its_host() {
+    let written = "Pay at https://example.com@example.net/ or https://example.org/ today";
+
+    assert_eq!(
+        says(&text_message(&[written])),
+        [Some("example.com".to_owned()), None]
+    );
+    // And so it does in markup, as the words of a link that opens the very same.
+    let address = "https://example.com@example.net/";
+    assert_eq!(
+        says(&html_message(&[&format!(
+            "<p><a href=\"{address}\">{address}</a></p>"
+        )])),
+        [Some("example.com".to_owned())]
+    );
+}
+
 #[test]
 fn a_picture_is_asked_for_at_the_address_it_was_given() {
     // Its tags stay: nobody is shown the address, and a picture is found by the whole of it.

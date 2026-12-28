@@ -39,7 +39,8 @@ How Lyonoyl Mail is built to do this, and what it does not cover, is in [the thr
 
 ## No link can pretend
 
-- Before a link opens, you see the real address behind it.
+- Before a link opens, you see the real address behind it, until you choose otherwise in the settings.
+- When the words of a link give one site's address and it leads to another, Lyonoyl Mail tells you both and asks, whatever you chose.
 - The address you are shown is read by the same code that opens it, so what you allow is what opens.
 - When a site's name is spelled with letters that look like others, you also see how the link itself writes it.
 - A link whose address cannot be read is never offered.

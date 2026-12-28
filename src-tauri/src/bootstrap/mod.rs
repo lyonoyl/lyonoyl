@@ -752,6 +752,7 @@ mod tests {
             name: "held".to_owned(),
             url: url.to_owned(),
             tags: 0,
+            says: None,
         }
     }
 

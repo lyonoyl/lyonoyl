@@ -14,8 +14,9 @@ import type { BodyFormDto } from "@/shared/ipc/generated/BodyFormDto";
 import type { CommandError } from "@/shared/ipc/generated/CommandError";
 import type { MessageBodyDto } from "@/shared/ipc/generated/MessageBodyDto";
 import type { ShowPicturesDto } from "@/shared/ipc/generated/ShowPicturesDto";
-import { LinkConfirmation, type Asked } from "@/shared/ui/LinkConfirmation";
+import { LinkConfirmation } from "@/shared/ui/LinkConfirmation";
 import { MessageFrame } from "@/shared/ui/MessageFrame";
+import { useLinkQuestion } from "@/shared/ui/useLinkQuestion";
 
 import { Attachments } from "./Attachments";
 
@@ -54,12 +55,15 @@ function theLookOfTheWindow(): string {
 export function MessageBody({
   messageId,
   showPictures = "whenAsked",
+  askBeforeLinks = true,
   onMailLink,
   onPrintable,
 }: {
   messageId: string;
   /** What the reader has said, once, about pictures that live on somebody else's machine. */
   showPictures?: ShowPicturesDto;
+  /** Whether every link in it is asked about before it opens, or only one that pretends. */
+  askBeforeLinks?: boolean;
   /**
    * Told when a mail link in the message was followed, by the name the core knows it by: such a
    * link opens a new message instead of being asked about. Without this, it is asked about like any
@@ -74,7 +78,7 @@ export function MessageBody({
 }) {
   const { t } = useI18n();
   const [state, setState] = useState<State>({ status: "loading" });
-  const [asked, setAsked] = useState<Asked | null>(null);
+  const { asked, follow, onCancel, onFailed } = useLinkQuestion(askBeforeLinks);
   /** Which way the reader is looking at this message. */
   const [form, setForm] = useState<BodyFormDto>("sent");
   /** Whether the pictures this message points at are being fetched.
@@ -152,7 +156,7 @@ export function MessageBody({
     onMessageLink((link) => {
       if (!active) return;
       if (link.mailto && mailLink.current) mailLink.current(link.name);
-      else setAsked({ link, failed: false });
+      else follow(link);
     })
       .then((unlisten) => {
         if (active) stop = unlisten;
@@ -166,7 +170,7 @@ export function MessageBody({
       active = false;
       stop?.();
     };
-  }, []);
+  }, [follow]);
 
   /** Which message the body on screen belongs to, so a redraw is told from an opening. */
   const shownFor = useRef<string | null>(null);
@@ -407,8 +411,8 @@ export function MessageBody({
       {asked && (
         <LinkConfirmation
           asked={asked}
-          onCancel={() => setAsked(null)}
-          onFailed={() => setAsked({ ...asked, failed: true })}
+          onCancel={onCancel}
+          onFailed={onFailed}
         />
       )}
       <div className="flex items-center gap-3 border-b border-border bg-muted px-6 py-2">

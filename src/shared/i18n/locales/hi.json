@@ -375,12 +375,14 @@
   "keys.title": "कीबोर्ड शॉर्टकट",
   "keys.walk": "संदेश खोले बिना घेरे को ऊपर-नीचे ले जाएं",
   "link.body": "यह Lyonoyl Mail से बाहर, उस साइट पर ले जाता है जिसे इस संदेश को भेजने वाले ने चुना है",
+  "link.canBeTurnedOff": "आप सेटिंग में चुन सकते हैं कि यह सवाल पूछा जाए या नहीं",
   "link.cancel": "रद्द करें",
   "link.copied": "लिंक कॉपी हो गया",
   "link.copy": "लिंक कॉपी करें",
   "link.copyFailed": "लिंक कॉपी नहीं हो सका",
   "link.failed": "लिंक खोला नहीं जा सका",
   "link.open": "खोलें",
+  "link.says": "इस लिंक पर {shown} लिखा है, लेकिन यह {host} पर ले जाता है",
   "link.tagsRemoved": {
     "one": "Lyonoyl Mail ने इस लिंक में से आपको ट्रैक करने वाला {count} हिस्सा हटा दिया है",
     "other": "Lyonoyl Mail ने इस लिंक में से आपको ट्रैक करने वाले {count} हिस्से हटा दिए हैं"
@@ -684,6 +686,8 @@
   "settings.appIcon": "ऐप आइकॉन",
   "settings.appearance": "दिखावट",
   "settings.appliesAtOnce": "यहाँ आपका हर चुनाव तुरंत लागू होता है और सहेज लिया जाता है",
+  "settings.askBeforeLinks": "लिंक खोलने से पहले पूछें",
+  "settings.askBeforeLinksHint": "Lyonoyl Mail लिंक का असली पता दिखाता है और लिंक को तभी खोलता है जब आप कहें। यह सेटिंग बंद होने पर भी ऐसे लिंक के बारे में आपसे पूछा जाता है जिस पर एक साइट का नाम लिखा हो, लेकिन जो किसी दूसरी साइट पर ले जाता हो",
   "settings.asking": "हिसाब लगाया जा रहा है…",
   "settings.checkForUpdates": "अपडेट की जाँच अपने-आप होने दें",
   "settings.checkForUpdatesHint": "Lyonoyl Mail अपने-आप देखता है कि नया वर्शन आया है या नहीं, और उसे तभी इंस्टॉल करता है जब आप कहें",

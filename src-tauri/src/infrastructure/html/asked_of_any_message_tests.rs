@@ -116,6 +116,7 @@ fn a_page_that_keeps_every_promise_is_not_refused() {
             name: name.clone(),
             url: "https://example.com/".to_owned(),
             tags: 0,
+            says: None,
         }],
         remote: vec![RemotePicture {
             name: picture.clone(),
@@ -144,11 +145,33 @@ fn a_link_that_opens_something_else_or_carries_a_tag_is_refused() {
                 name: "a".repeat(64),
                 url: url.to_owned(),
                 tags: 0,
+                says: None,
             }],
             ..RenderedBody::nothing()
         };
         assert!(refused(|| a_body(&body)), "{url} was let through");
     }
+}
+
+#[test]
+fn a_link_that_names_a_site_nobody_can_read_is_refused() {
+    let naming = |says: &str| RenderedBody {
+        links: vec![Link {
+            name: "a".repeat(64),
+            url: "https://example.com/".to_owned(),
+            tags: 0,
+            says: Some(says.to_owned()),
+        }],
+        ..RenderedBody::nothing()
+    };
+
+    for says in ["", "example.net now", "example\u{202E}ten.net"] {
+        assert!(
+            refused(|| a_body(&naming(says))),
+            "{says:?} was let through"
+        );
+    }
+    a_body(&naming("example.net"));
 }
 
 #[test]

@@ -1,8 +1,11 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { Filed } from "@/features/message-list/filing/filed";
 import { I18nProvider } from "@/shared/i18n";
+import type { LinkAsked } from "@/shared/ipc/generated/LinkAsked";
 import type { MessageDetailsDto } from "@/shared/ipc/generated/MessageDetailsDto";
+import type { SentHereDto } from "@/shared/ipc/generated/SentHereDto";
 import { ReadingPane } from "./ReadingPane";
 
 vi.mock("@/shared/ipc/client", async () => {
@@ -15,6 +18,8 @@ vi.mock("@/shared/ipc/client", async () => {
     openMessageBody: vi.fn(),
     closeMessageBody: vi.fn(),
     onMessageLink: vi.fn(),
+    openLink: vi.fn(),
+    askAboutAWrittenLink: vi.fn(),
     onPictureMissing: vi.fn(),
     printMessage: vi.fn(),
     setMenuPrintOffered: vi.fn(),
@@ -26,6 +31,7 @@ const client = await import("@/shared/ipc/client");
 const printing = vi.mocked(client.printMessage);
 const offering = vi.mocked(client.setMenuPrintOffered);
 const hearing = vi.mocked(client.onPrintAsked);
+const opening = vi.mocked(client.openLink);
 
 const DETAILS: MessageDetailsDto = {
   messageId: "42",
@@ -51,8 +57,35 @@ const DETAILS: MessageDetailsDto = {
 let chosen: () => void = () => {};
 /** Whether the listener for it is still in place. */
 let listening = false;
+/** Everything that hears of a link followed in a message, which is every reader on the screen. */
+const hearers = new Set<(link: LinkAsked) => void>();
+
+/** A link followed in the message, as the core tells everything that listens. */
+function follow(link: LinkAsked) {
+  act(() => {
+    for (const hear of [...hearers]) hear(link);
+  });
+}
+
+const LINK: LinkAsked = {
+  name: "held-1",
+  host: "example.com",
+  hostAsWritten: null,
+  url: "https://example.com/agenda",
+  tagsRemoved: 0,
+  says: null,
+  alwaysAsked: false,
+  mailto: false,
+};
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 beforeEach(() => {
+  opening.mockReset();
+  opening.mockResolvedValue(undefined);
+  hearers.clear();
   vi.mocked(client.getMessage).mockResolvedValue(DETAILS);
   vi.mocked(client.openMessageBody).mockResolvedValue({
     name: "deadbeef",
@@ -65,7 +98,10 @@ beforeEach(() => {
     attachments: [],
   });
   vi.mocked(client.closeMessageBody).mockResolvedValue(undefined);
-  vi.mocked(client.onMessageLink).mockResolvedValue(() => {});
+  vi.mocked(client.onMessageLink).mockImplementation(async (hear) => {
+    hearers.add(hear);
+    return () => hearers.delete(hear);
+  });
   vi.mocked(client.onPictureMissing).mockResolvedValue(() => {});
   printing.mockReset();
   printing.mockResolvedValue(undefined);
@@ -88,14 +124,17 @@ function pane({
     messageId: string;
     folderId: string | null;
   } | null,
+  sentHere = null as SentHereDto | null,
+  filed = null as Filed | null,
+  askBeforeLinks = true,
 } = {}) {
   return (
     <I18nProvider initial="en">
       <ReadingPane
-        sentHere={null}
-        sentFrom={null}
+        sentHere={sentHere}
+        sentFrom="acc-1"
         opened={opened}
-        filed={null}
+        filed={filed}
         asked={null}
         onReply={vi.fn()}
         onForward={vi.fn()}
@@ -104,6 +143,7 @@ function pane({
         onFiled={vi.fn()}
         nothingToChoose={false}
         showPictures="whenAsked"
+        askBeforeLinks={askBeforeLinks}
         changed={null}
         onChangesSeen={vi.fn()}
         choice={null}
@@ -203,5 +243,80 @@ describe("ReadingPane, printing", () => {
 
     expect(offering).toHaveBeenLastCalledWith(false);
     expect(listening).toBe(false);
+  });
+});
+
+describe("ReadingPane, a link followed in the message", () => {
+  const question = () => screen.queryByRole("dialog", { name: "Open this link?" });
+
+  it("is asked about, unless the question is turned off", async () => {
+    const { rerender } = render(pane());
+    await drawn();
+
+    follow(LINK);
+    expect(question()).not.toBeNull();
+    expect(opening).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    rerender(pane({ askBeforeLinks: false }));
+    follow(LINK);
+    await waitFor(() => expect(opening).toHaveBeenCalledWith("held-1"));
+    expect(question()).toBeNull();
+  });
+
+  it("opens once while another message is on its way out over it", async () => {
+    // Both hear of it: the one leaving is still on the screen, and is still listening.
+    const off = { askBeforeLinks: false };
+    const { container, rerender } = render(pane(off));
+    await drawn();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const filed: Filed = {
+      messageId: "42",
+      folderId: "1",
+      what: "archived",
+    } as Filed;
+    rerender(pane({ ...off, filed }));
+    rerender(
+      pane({ ...off, filed, opened: { messageId: "43", folderId: "1" } }),
+    );
+    for (let turn = 0; turn < 10; turn += 1) await act(async () => {});
+    expect(container.querySelector("[data-leaving]")).not.toBeNull();
+    expect(hearers.size).toBe(2);
+
+    follow(LINK);
+
+    expect(opening).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens at once in a message sent from here too, with the question turned off", async () => {
+    vi.mocked(client.askAboutAWrittenLink).mockResolvedValue(LINK);
+    render(
+      pane({
+        askBeforeLinks: false,
+        opened: null,
+        sentHere: {
+          id: 4,
+          sentAs: "<4@example.com>",
+          sender: "zeta@example.com",
+          senderName: null,
+          to: ["kappa@example.net"],
+          cc: [],
+          bcc: [],
+          subject: "About Tuesday",
+          body: "See https://example.com/agenda now",
+          preview: "See https://example.com/agenda now",
+          files: [],
+          writtenAt: 1_700_000_000,
+          onItsWay: true,
+        },
+      }),
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "https://example.com/agenda" }),
+    );
+
+    await waitFor(() => expect(opening).toHaveBeenCalledWith("held-1"));
+    expect(question()).toBeNull();
   });
 });

@@ -508,13 +508,14 @@ fn drawn(
 
     // Only the ones that survived the cleaning: a link inside markup the sanitizer dropped was
     // given a name and then thrown away with the element that carried it.
-    links.extend(
-        offered
-            .lock()
-            .expect("the lock is never poisoned")
-            .drain(..)
-            .filter(|link| named.contains(link.name.as_str())),
-    );
+    let mut offered: Vec<Link> = offered
+        .lock()
+        .expect("the lock is never poisoned")
+        .drain(..)
+        .filter(|link| named.contains(link.name.as_str()))
+        .collect();
+    links::read_on(&cleaned, &mut offered);
+    links.extend(offered);
 
     let pointed_at: Vec<RemotePicture> = pointed_at
         .lock()

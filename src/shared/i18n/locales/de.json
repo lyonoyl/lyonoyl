@@ -375,12 +375,14 @@
   "keys.title": "Tastenkürzel",
   "keys.walk": "Rahmen bewegen, ohne eine Nachricht zu öffnen",
   "link.body": "Der Link führt aus Lyonoyl Mail hinaus zu einer Website, die der Absender dieser Nachricht gewählt hat",
+  "link.canBeTurnedOff": "Sie können diese Nachfrage in den Einstellungen ausschalten",
   "link.cancel": "Abbrechen",
   "link.copied": "Link kopiert",
   "link.copy": "Link kopieren",
   "link.copyFailed": "Der Link konnte nicht kopiert werden",
   "link.failed": "Der Link konnte nicht geöffnet werden",
   "link.open": "Öffnen",
+  "link.says": "Im Linktext steht {shown}, der Link führt aber zu {host}",
   "link.tagsRemoved": {
     "one": "Lyonoyl Mail hat aus diesem Link einen Zusatz entfernt, mit dem sich Ihre Aktivitäten verfolgen lassen",
     "other": "Lyonoyl Mail hat aus diesem Link {count} Zusätze entfernt, mit denen sich Ihre Aktivitäten verfolgen lassen"
@@ -684,6 +686,8 @@
   "settings.appIcon": "App-Symbol",
   "settings.appearance": "Erscheinungsbild",
   "settings.appliesAtOnce": "Jede Auswahl hier gilt sofort und bleibt erhalten",
+  "settings.askBeforeLinks": "Vor dem Öffnen eines Links nachfragen",
+  "settings.askBeforeLinksHint": "Lyonoyl Mail zeigt Ihnen, wohin ein Link wirklich führt, und öffnet ihn nur, wenn Sie es möchten. Ist diese Option ausgeschaltet, fragt Lyonoyl Mail weiterhin nach, wenn im Linktext eine Website steht, der Link aber zu einer anderen führt",
   "settings.asking": "Wird ermittelt…",
   "settings.checkForUpdates": "Automatisch nach Updates suchen",
   "settings.checkForUpdatesHint": "Lyonoyl Mail sucht selbstständig nach neuen Versionen und installiert sie nur, wenn Sie es möchten",

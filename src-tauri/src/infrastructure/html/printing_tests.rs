@@ -269,6 +269,7 @@ fn a_printed_page_offers_none_of_the_links_of_its_body() {
                     name: name.clone(),
                     url: "https://example.com/".to_owned(),
                     tags: 0,
+                    says: None,
                 }],
             ),
             None,

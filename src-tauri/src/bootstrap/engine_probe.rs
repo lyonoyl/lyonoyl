@@ -227,6 +227,7 @@ fn the_message(doorbell: SocketAddr) -> RenderedBody {
             name: link,
             url: "https://elsewhere.invalid/where-the-link-goes".to_owned(),
             tags: 0,
+            says: None,
         }],
         remote: Vec::new(),
         kind: BodyKind::Html,
