@@ -55,6 +55,9 @@ pub struct MessageBodyDto {
     /// A host that was unreachable or answered with something else. One of these may be there the
     /// next time somebody asks.
     pub remote_blocked: u32,
+    /// How many pictures nobody can see the message wanted from elsewhere. They are fetched for
+    /// nobody, asked for or not, and are in none of the other counts.
+    pub remote_invisible: u32,
     /// How many are not shown here: a kind this build does not draw, or one too large to hold.
     ///
     /// Apart from the count above on purpose: asking again cannot help with one of these, and a
@@ -246,6 +249,7 @@ fn held_for_the_frame(
         }
         .to_owned(),
         remote_blocked: rendered.remote_blocked,
+        remote_invisible: rendered.remote_invisible,
         remote_not_shown: rendered.remote_not_shown,
         remote_not_had: rendered.remote_not_had,
         truncated: rendered.truncated,
@@ -527,6 +531,32 @@ mod tests {
             .expect("named");
 
         assert_eq!(link.says.as_deref(), Some("example.net"));
+    }
+
+    #[test]
+    fn the_window_is_told_what_became_of_the_pictures_each_number_under_its_own_name() {
+        let told = held_for_the_frame(
+            &serving::BodyBeingRead::default(),
+            &crate::ports::body::RenderedBody {
+                remote_blocked: 1,
+                remote_invisible: 2,
+                remote_not_shown: 3,
+                remote_not_had: 4,
+                ..crate::ports::body::RenderedBody::nothing()
+            },
+            None,
+        )
+        .expect("a body held for the frame");
+
+        assert_eq!(
+            (
+                told.remote_blocked,
+                told.remote_invisible,
+                told.remote_not_shown,
+                told.remote_not_had,
+            ),
+            (1, 2, 3, 4)
+        );
     }
 
     #[test]

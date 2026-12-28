@@ -19,7 +19,7 @@ use super::links::{another_site, without_tags};
 use super::original::as_message;
 use super::parts::files::to_pass_on;
 use super::parts::words::words_to_index;
-use super::serving::{page_around, LAST_WORD, LINKS};
+use super::serving::{names_in, page_around, LAST_WORD, LINKS};
 use super::{links_in, openable, picture_served_as, rendered_from, LARGEST_MESSAGE};
 use crate::infrastructure::http::fetchable;
 use crate::infrastructure::imap::described_whole;
@@ -95,25 +95,20 @@ pub fn a_message(raw: &[u8]) {
         form: BodyForm::Sent,
         pictures: Pictures::Blocked,
     };
-    for viewing in [
-        plainly,
-        Viewing {
-            pictures: Pictures::Shown,
-            ..plainly
-        },
-        Viewing {
-            form: BodyForm::Text,
-            ..plainly
-        },
-        Viewing {
-            form: BodyForm::Source,
-            ..plainly
-        },
-    ] {
-        let body = rendered_from(raw, viewing);
-        a_body(&body);
+    the_same_pictures(
+        &read_as(raw, plainly),
+        &read_as(
+            raw,
+            Viewing {
+                pictures: Pictures::Shown,
+                ..plainly
+            },
+        ),
+    );
+    for form in [BodyForm::Text, BodyForm::Source] {
+        let body = read_as(raw, Viewing { form, ..plainly });
         assert!(
-            viewing.pictures == Pictures::Shown || body.remote.is_empty(),
+            body.remote.is_empty(),
             "a picture is fetched for a message opened without them"
         );
     }
@@ -138,15 +133,46 @@ pub fn a_message(raw: &[u8]) {
 pub fn a_markup(html: &str) {
     let raw = format!("Content-Type: text/html; charset=utf-8\r\n\r\n{html}");
 
-    for pictures in [Pictures::Blocked, Pictures::Shown] {
-        a_body(&rendered_from(
+    let [waiting, asked_for] = [Pictures::Blocked, Pictures::Shown].map(|pictures| {
+        read_as(
             raw.as_bytes(),
             Viewing {
                 form: BodyForm::Sent,
                 pictures,
             },
-        ));
+        )
+    });
+    the_same_pictures(&waiting, &asked_for);
+}
+
+/// A message read one way, once it is what was promised of it.
+fn read_as(raw: &[u8], viewing: Viewing) -> RenderedBody {
+    let body = rendered_from(raw, viewing);
+    a_body(&body);
+
+    body
+}
+
+/// That a message opened without its pictures fetches none, and says of them what it turns out to be
+/// once they are asked for: how many nobody can see, and how many there are to load.
+fn the_same_pictures(waiting: &RenderedBody, asked_for: &RenderedBody) {
+    assert!(
+        waiting.remote.is_empty(),
+        "a picture is fetched for a message opened without them"
+    );
+    // One shown in its own form, and as its text the other way, has no pictures to compare.
+    if waiting.kind != asked_for.kind {
+        return;
     }
+    assert_eq!(
+        waiting.remote_invisible, asked_for.remote_invisible,
+        "a picture nobody can see is another one once the pictures are asked for"
+    );
+    assert_eq!(
+        waiting.remote_blocked as usize,
+        asked_for.remote.len() + asked_for.remote_blocked as usize,
+        "asking for the pictures loads another number of them than were said to wait"
+    );
 }
 
 /// The row the list shows for a message, read from its headers and the first of its text.
@@ -316,8 +342,13 @@ fn a_body(body: &RenderedBody) {
         }
         names_a_site(link.says.as_deref());
     }
+    let drawn = names_in(&body.html);
     for picture in &body.remote {
         assert!(fetchable(&picture.url), "a picture is fetched by no scheme");
+        assert!(
+            drawn.contains(picture.name.as_str()),
+            "a picture is fetched that is not on the page"
+        );
     }
     for part in &body.parts {
         assert_eq!(

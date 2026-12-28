@@ -597,6 +597,10 @@
   "reading.forwardWays": "Weiterleitungsoptionen",
   "reading.forwardWhole": "Als Anhang weiterleiten",
   "reading.from": "Von",
+  "reading.invisibleBlocked": {
+    "one": "Ein unsichtbares Bild wurde blockiert, damit es Ihre Aktivitäten nicht verfolgen kann",
+    "other": "{count} unsichtbare Bilder wurden blockiert, damit sie Ihre Aktivitäten nicht verfolgen können"
+  },
   "reading.print": "Drucken",
   "reading.printFailed": "Lyonoyl Mail konnte diese Nachricht nicht drucken. Versuchen Sie es gleich erneut",
   "reading.unknownSender": "Unbekannter Absender",
@@ -740,7 +744,7 @@
   "settings.open": "Einstellungen",
   "settings.pictures": "Externe Bilder",
   "settings.picturesAlways": "Immer anzeigen",
-  "settings.picturesHint": "Ein Bild, auf das eine Nachricht verweist, liegt auf einem fremden Rechner, und beim Abrufen erfährt dieser Rechner, dass Sie die Nachricht gerade geöffnet haben. „Nachfragen“ zeigt bei jeder Nachricht eine Schaltfläche; „Immer anzeigen“ lädt die Bilder beim Lesen. In beiden Fällen gelangt die Nachricht selbst nie ins Netz – das Bild wird hier abgerufen und ihr übergeben",
+  "settings.picturesHint": "Wird ein Bild aus dem Internet geladen, kann der Absender erfahren, dass Sie die Nachricht geöffnet haben. „Nachfragen“ lädt Bilder nur, wenn Sie über einer Nachricht auf „Bilder anzeigen“ klicken; „Immer anzeigen“ lädt sie, sobald Sie die Nachricht öffnen. Unsichtbare Bilder, die Lyonoyl Mail erkennt, werden nie geladen und können Ihre Aktivitäten daher nicht verfolgen",
   "settings.picturesWhenAsked": "Nachfragen",
   "settings.reading": "Lesen",
   "settings.removeAccount": "Dieses Postfach entfernen",

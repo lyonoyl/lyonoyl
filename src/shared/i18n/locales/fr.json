@@ -619,6 +619,11 @@
   "reading.forwardWays": "Options de transfert",
   "reading.forwardWhole": "Transférer en pièce jointe",
   "reading.from": "De",
+  "reading.invisibleBlocked": {
+    "one": "{count} image invisible a été bloquée et ne peut donc pas vous pister",
+    "many": "{count} images invisibles ont été bloquées et ne peuvent donc pas vous pister",
+    "other": "{count} images invisibles ont été bloquées et ne peuvent donc pas vous pister"
+  },
   "reading.print": "Imprimer",
   "reading.printFailed": "Lyonoyl Mail n’a pas pu imprimer ce message. Réessayez dans un instant",
   "reading.unknownSender": "Expéditeur inconnu",
@@ -768,7 +773,7 @@
   "settings.open": "Réglages",
   "settings.pictures": "Images hébergées hors du message",
   "settings.picturesAlways": "Les afficher",
-  "settings.picturesHint": "Une image vers laquelle pointe un message se trouve sur la machine de quelqu’un d’autre, et la récupérer signale à cette machine que votre courrier vient d’être ouvert. « Me demander » place un bouton sur chaque message ; « Les afficher » récupère les images au fil de votre lecture. Dans les deux cas, le message lui-même n’accède jamais au réseau : l’image est récupérée ici, puis lui est transmise",
+  "settings.picturesHint": "Charger une image depuis le Web peut révéler à l’expéditeur que vous avez ouvert le message. Avec « Me demander », les images ne se chargent que lorsque vous cliquez sur « Afficher les images » au-dessus d’un message ; avec « Les afficher », elles se chargent dès que vous ouvrez le message. Lyonoyl Mail ne charge jamais les images invisibles qu’il détecte : elles ne peuvent donc pas vous pister",
   "settings.picturesWhenAsked": "Me demander",
   "settings.reading": "Lecture",
   "settings.removeAccount": "Retirer ce compte",

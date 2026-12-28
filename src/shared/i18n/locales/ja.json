@@ -575,6 +575,9 @@
   "reading.forwardWays": "転送方法",
   "reading.forwardWhole": "添付ファイルとして転送",
   "reading.from": "差出人",
+  "reading.invisibleBlocked": {
+    "other": "追跡を防ぐため、目に見えない画像を {count} 枚ブロックしました"
+  },
   "reading.print": "印刷",
   "reading.printFailed": "Lyonoyl Mail はこのメッセージを印刷できませんでした。しばらくしてから、もう一度お試しください",
   "reading.unknownSender": "差出人不明",
@@ -712,7 +715,7 @@
   "settings.open": "設定",
   "settings.pictures": "外部に置かれた画像",
   "settings.picturesAlways": "表示する",
-  "settings.picturesHint": "メッセージが参照する画像は他人のコンピューター上にあり、画像を取得すると、メールが今開かれたことがそのコンピューターに伝わります。「確認する」では各メッセージにボタンが表示され、「表示する」では読むと同時に画像を取得します。どちらの場合もメッセージ自体がネットワークにアクセスすることはなく、画像はアプリが取得してメッセージに渡します",
+  "settings.picturesHint": "ウェブ上の画像を読み込むと、メッセージを開いたことが差出人に伝わる場合があります。「確認する」では、メッセージの上にある「画像を表示」を押したときだけ画像を読み込み、「表示する」では、メッセージを開くとすぐに読み込みます。Lyonoyl Mail が検出した目に見えない画像は、どちらの設定でも読み込まれないため、追跡に使われることはありません",
   "settings.picturesWhenAsked": "確認する",
   "settings.reading": "閲覧",
   "settings.removeAccount": "このアカウントを削除",

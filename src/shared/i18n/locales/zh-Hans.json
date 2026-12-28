@@ -575,6 +575,9 @@
   "reading.forwardWays": "转发方式",
   "reading.forwardWhole": "作为附件转发",
   "reading.from": "发件人",
+  "reading.invisibleBlocked": {
+    "other": "{count} 张隐形图片已被拦截，无法追踪你"
+  },
   "reading.print": "打印",
   "reading.printFailed": "Lyonoyl Mail 未能打印此邮件，请稍后再试",
   "reading.unknownSender": "未知发件人",
@@ -712,7 +715,7 @@
   "settings.open": "设置",
   "settings.pictures": "邮件引用的外部图片",
   "settings.picturesAlways": "直接显示",
-  "settings.picturesHint": "邮件引用的图片存放在别人的服务器上，获取图片会让对方知道你刚刚打开了这封邮件。“询问我”会在每封邮件上留一个按钮；“直接显示”会在你阅读时获取图片。无论哪种方式，邮件本身都不会接触网络——图片由本应用获取后再交给邮件显示",
+  "settings.picturesHint": "加载来自网络的图片，可能会让发件人知道你打开了这封邮件。选择“询问我”，只有在你点击邮件上方的“显示图片”后才会加载图片；选择“直接显示”，打开邮件时就会立即加载。Lyonoyl Mail 绝不会加载它发现的隐形图片，因此这些图片无法追踪你",
   "settings.picturesWhenAsked": "询问我",
   "settings.reading": "阅读",
   "settings.removeAccount": "移除此邮箱",

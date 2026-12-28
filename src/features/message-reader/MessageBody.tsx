@@ -401,6 +401,9 @@ export function MessageBody({
     wasAskedFor &&
       nowhereToGet > 0 &&
       t("reading.picturesNowhereToGet", { count: nowhereToGet }),
+    // Said whatever was asked for: these are loaded for nobody, so no press goes with them.
+    body.remoteInvisible > 0 &&
+      t("reading.invisibleBlocked", { count: body.remoteInvisible }),
     notShown > 0 && t("reading.picturesNotShown", { count: notShown }),
     wentMissing && t("reading.picturesWentMissing"),
     body.truncated && t("reading.bodyTruncated"),
@@ -415,33 +418,41 @@ export function MessageBody({
           onFailed={onFailed}
         />
       )}
-      <div className="flex items-center gap-3 border-b border-border bg-muted px-6 py-2">
-        <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-          {/* Apart, because each is a sentence of its own and none ends with a stop. */}
-          {notices.join(" \u00b7 ")}
-        </p>
-        {/* Offered only where a second press could change something: the ones this build never
-            asked about are not going to arrive by being asked for again. */}
-        {(fetching || wentMissing || (wasAskedFor ? notHad : missing) > 0) && (
-          <button
-            type="button"
-            disabled={fetching}
-            onClick={() => {
-              setPictures(true);
-              // Asking again when the answer is already yes: the attempt is what makes the request
-              // happen a second time, and a host that was down a moment ago may not be.
-              setAttempt((made) => made + 1);
-            }}
-            className="shrink-0 rounded border border-border px-2 py-0.5 text-xs disabled:opacity-60"
-          >
-            {fetching
-              ? t("reading.fetchingPictures")
-              : wasAskedFor || wentMissing
-                ? t("reading.tryPicturesAgain")
-                : t("reading.showPictures")}
-          </button>
+      {/* Over as many lines as it takes: where the pane is narrow, what is said comes first and what
+          can be pressed goes under it. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border bg-muted px-6 py-2">
+        {notices.length > 0 && (
+          <p className="min-w-0 grow basis-64 text-xs text-muted-foreground">
+            {/* Apart, because each is a sentence of its own and none ends with a stop. */}
+            {notices.join(" \u00b7 ")}
+          </p>
         )}
-        <HowToLook form={form} onChange={setForm} />
+        <div className="ms-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
+          {/* Offered only where a second press could change something: the ones this build never
+              asked about are not going to arrive by being asked for again. */}
+          {(fetching ||
+            wentMissing ||
+            (wasAskedFor ? notHad : missing) > 0) && (
+            <button
+              type="button"
+              disabled={fetching}
+              onClick={() => {
+                setPictures(true);
+                // Asking again when the answer is already yes: the attempt is what makes the
+                // request happen a second time, and a host that was down a moment ago may not be.
+                setAttempt((made) => made + 1);
+              }}
+              className="shrink-0 rounded border border-border px-2 py-0.5 text-xs disabled:opacity-60"
+            >
+              {fetching
+                ? t("reading.fetchingPictures")
+                : wasAskedFor || wentMissing
+                  ? t("reading.tryPicturesAgain")
+                  : t("reading.showPictures")}
+            </button>
+          )}
+          <HowToLook form={form} onChange={setForm} />
+        </div>
       </div>
       {/* Never less than a few lines of it: everything else in the pane has a height of its own, so
           in a small window a long list of files would leave the message none, with nothing to scroll

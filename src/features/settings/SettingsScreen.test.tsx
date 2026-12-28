@@ -1525,15 +1525,15 @@ describe("SettingsScreen, being told that mail arrived", () => {
     expect(screen.queryByText(/built without the key/i)).toBeNull();
   });
 
-  it("says what fetching a picture tells the machine it is fetched from", async () => {
+  it("says what loading a picture from the web tells the sender", async () => {
     // The cost of the answer, in front of the person choosing it. Without it "show them" reads as
     // a convenience rather than as agreeing to be counted by whoever sent the message.
     renderSettings();
 
-    const hint = await screen.findByText(/somebody else.s machine/i);
-    expect(hint.textContent).toMatch(/opened just now/i);
-    // And the half that stays true either way, so the choice is not read as one about safety.
-    expect(hint.textContent).toMatch(/never reaches the network/i);
+    const hint = await screen.findByText(/can tell the sender/i);
+    expect(hint.textContent).toMatch(/you opened the message/i);
+    // And the half that holds whichever is chosen.
+    expect(hint.textContent).toMatch(/never loads the invisible pictures/i);
   });
 
   it("shows the log folder rather than naming it", async () => {

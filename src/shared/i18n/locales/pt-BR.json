@@ -619,6 +619,11 @@
   "reading.forwardWays": "Formas de encaminhar",
   "reading.forwardWhole": "Encaminhar como anexo",
   "reading.from": "De",
+  "reading.invisibleBlocked": {
+    "one": "{count} imagem invisível foi bloqueada e não pode rastrear você",
+    "many": "{count} imagens invisíveis foram bloqueadas e não podem rastrear você",
+    "other": "{count} imagens invisíveis foram bloqueadas e não podem rastrear você"
+  },
   "reading.print": "Imprimir",
   "reading.printFailed": "O Lyonoyl Mail não conseguiu imprimir esta mensagem. Tente novamente em instantes",
   "reading.unknownSender": "Remetente desconhecido",
@@ -768,7 +773,7 @@
   "settings.open": "Configurações",
   "settings.pictures": "Imagens guardadas fora da mensagem",
   "settings.picturesAlways": "Mostrar",
-  "settings.picturesHint": "Uma imagem indicada por uma mensagem fica no computador de outra pessoa, e buscá-la avisa esse computador de que o e-mail acabou de ser aberto. “Perguntar” deixa um botão em cada mensagem; “Mostrar” busca as imagens enquanto você lê. De qualquer forma, a mensagem em si nunca acessa a rede — a imagem é buscada aqui e entregue a ela",
+  "settings.picturesHint": "Quando uma imagem da internet é carregada, quem enviou a mensagem pode descobrir que você a abriu. “Perguntar” só carrega as imagens quando você clica em “Mostrar imagens” acima da mensagem; “Mostrar” carrega as imagens assim que você abre a mensagem. O Lyonoyl Mail nunca carrega as imagens invisíveis que encontra; assim, elas não podem rastrear você",
   "settings.picturesWhenAsked": "Perguntar",
   "settings.reading": "Leitura",
   "settings.removeAccount": "Remover esta conta",

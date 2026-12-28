@@ -7,10 +7,12 @@
 //! What comes back is already sanitized. This use case never sees HTML that has not been through
 //! the renderer, and what it hands back does not cross IPC as a string.
 
+use std::collections::HashSet;
+
 use crate::application::error::UseCaseError;
 use crate::application::whole_message::WholeMessage;
 use crate::ports::account_repository::AccountRepository;
-use crate::ports::body::{BodyRenderer, InlinePart, RenderedBody, Viewing};
+use crate::ports::body::{without_pictures, BodyRenderer, InlinePart, RenderedBody, Viewing};
 use crate::ports::credential_store::CredentialStore;
 use crate::ports::mail_provider::ProviderFactory;
 use crate::ports::message_bodies::MessageBodies;
@@ -121,9 +123,9 @@ where
 pub(crate) fn put_the_pictures_in(body: &mut RenderedBody, fetched: Vec<PictureOutcome>) {
     let mut missing = 0;
     let mut not_a_kind_shown_here = 0;
-    let mut nothing_behind_them: Vec<String> = Vec::new();
+    let mut nothing_behind_them: HashSet<&str> = HashSet::new();
 
-    for (pointed_at, got) in body.remote.clone().iter().zip(fetched) {
+    for (pointed_at, got) in body.remote.iter().zip(fetched) {
         match got {
             PictureOutcome::Shown(picture) => body.parts.push(InlinePart {
                 name: pointed_at.name.clone(),
@@ -134,13 +136,13 @@ pub(crate) fn put_the_pictures_in(body: &mut RenderedBody, fetched: Vec<PictureO
             // be up.
             PictureOutcome::CouldNotBeHad => {
                 missing += 1;
-                nothing_behind_them.push(pointed_at.name.clone());
+                nothing_behind_them.insert(&pointed_at.name);
             }
             // This one arrived. Counting it with the others would send a reader back to ask again
             // for something that will not become showable by being asked twice.
             PictureOutcome::NotAKindShownHere => {
                 not_a_kind_shown_here += 1;
-                nothing_behind_them.push(pointed_at.name.clone());
+                nothing_behind_them.insert(&pointed_at.name);
             }
         }
     }
@@ -151,17 +153,11 @@ pub(crate) fn put_the_pictures_in(body: &mut RenderedBody, fetched: Vec<PictureO
     // broken picture where the message meant one, and counted a second time as a picture gone
     // missing when the reader has already been told the number.
     //
-    // The attribute and nothing else: what the message wrote around it — its size, the cell it sits
+    // The picture and nothing else: what the message wrote around it — its size, the cell it sits
     // in — is the message's own and stays. An `img` with no source asks for nothing, which is the
-    // whole point. A name is 32 bytes of randomness minted for one render and
-    // written by the sanitizer in exactly this form, so there is one place it can appear and no
-    // message can spell it by accident.
-    for name in &nothing_behind_them {
-        body.html = body.html.replace(&format!(" src=\"/{name}\""), "");
-        // The same taking-back for a picture a style draws, which is written another way. Left in,
-        // it is the identical fault one shape along: the frame asks the store for a name it does
-        // not hold, and draws nothing where the message meant a background.
-        body.html = body.html.replace(&format!("url(/{name})"), "none");
+    // whole point, and the same goes for a picture a style draws.
+    if !nothing_behind_them.is_empty() {
+        body.html = without_pictures(&body.html, &nothing_behind_them);
     }
 
     // Counted with the ones nobody asked for: what the number means to a reader is "this many
@@ -446,6 +442,7 @@ mod tests {
                 remote: Vec::new(),
                 kind: BodyKind::Html,
                 remote_blocked: 2,
+                remote_invisible: 0,
                 remote_not_shown: 0,
                 remote_not_had: 0,
                 truncated: false,
@@ -748,6 +745,7 @@ mod tests {
                 ],
                 kind: BodyKind::Html,
                 remote_blocked: 0,
+                remote_invisible: 0,
                 remote_not_shown: 0,
                 remote_not_had: 0,
                 truncated: false,
@@ -861,6 +859,35 @@ mod tests {
         // about: a host that was down a moment ago may not be.
         assert_eq!(body.remote_not_had, 1, "the one that did not is counted");
         assert_eq!(body.remote_blocked, 0, "both were asked about");
+    }
+
+    #[test]
+    fn a_picture_that_came_and_is_of_no_kind_shown_here_stops_being_pointed_at() {
+        let mut body = RenderedBody {
+            html: "<img src=\"/odd\"><img src=\"/here\">".to_owned(),
+            remote: ["odd", "here"]
+                .map(|name| RemotePicture {
+                    name: name.to_owned(),
+                    url: format!("https://elsewhere.invalid/{name}"),
+                })
+                .into(),
+            ..RenderedBody::nothing()
+        };
+
+        put_the_pictures_in(
+            &mut body,
+            vec![
+                PictureOutcome::NotAKindShownHere,
+                PictureOutcome::Shown(FetchedPicture {
+                    content_type: "image/png".to_owned(),
+                    bytes: vec![1, 2, 3],
+                }),
+            ],
+        );
+
+        assert!(!body.html.contains("/odd"), "{}", body.html);
+        assert!(body.html.contains("src=\"/here\""), "{}", body.html);
+        assert_eq!((body.remote_not_shown, body.remote_not_had), (1, 0));
     }
 
     #[test]

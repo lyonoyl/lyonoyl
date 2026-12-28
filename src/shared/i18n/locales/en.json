@@ -597,6 +597,10 @@
   "reading.forwardWays": "Ways to forward",
   "reading.forwardWhole": "Forward as attachment",
   "reading.from": "From",
+  "reading.invisibleBlocked": {
+    "one": "One invisible picture was blocked, so it cannot track you",
+    "other": "{count} invisible pictures were blocked, so they cannot track you"
+  },
   "reading.print": "Print",
   "reading.printFailed": "Lyonoyl Mail could not print this message. Try again in a moment",
   "reading.unknownSender": "Unknown sender",
@@ -740,7 +744,7 @@
   "settings.open": "Settings",
   "settings.pictures": "Pictures a message keeps elsewhere",
   "settings.picturesAlways": "Show them",
-  "settings.picturesHint": "A picture a message points at lives on somebody else's machine, and fetching one tells that machine your mail was opened just now. “Ask me” leaves a button on each message; “Show them” fetches them as you read. Either way the message never reaches the network itself — the picture is fetched here and handed to it",
+  "settings.picturesHint": "Loading a picture from the web can tell the sender that you opened the message. “Ask me” loads pictures only when you press “Show pictures” above a message, and “Show them” loads them as soon as you open the message. Lyonoyl Mail never loads the invisible pictures it finds, so they cannot track you",
   "settings.picturesWhenAsked": "Ask me",
   "settings.reading": "Reading",
   "settings.removeAccount": "Remove this account",

@@ -10,13 +10,15 @@ use super::parts::written_in::picture_written_in;
 use super::serving::{self, LINKS};
 use super::styles::styles_that_draw;
 use super::styles::styling::{filtered_style, plain_value};
-use crate::ports::body::{InlinePart, Link, Pictures, RemotePicture};
+use crate::ports::body::{InlinePart, Link, RemotePicture};
 
 /// What the cleaning keeps a running answer in.
 ///
 /// One value rather than six arguments: what a picture turned out to be is one question with
 /// several answers, and the cleaner is handed the place to put them.
 pub(super) struct Counting {
+    /// The pictures an element names that are neither in the message nor at an address this build
+    /// fetches.
     pub(super) blocked: Arc<AtomicU32>,
     pub(super) not_shown: Arc<AtomicU32>,
     pub(super) written_in: Arc<Mutex<Vec<InlinePart>>>,
@@ -46,7 +48,6 @@ pub(super) fn cleaner(
     inside: Arc<HashMap<String, String>>,
     offered: Arc<Mutex<Vec<Link>>>,
     pointed_at: Arc<Mutex<Vec<RemotePicture>>>,
-    remote: Pictures,
 ) -> ammonia::Builder<'static> {
     let mut builder = ammonia::Builder::default();
 
@@ -159,19 +160,17 @@ pub(super) fn cleaner(
                 // address leaves, this application fetches it if the reader asked, and what stays
                 // is a name served from here. Before this, such a picture was refused outright and
                 // counted by nobody — an empty box where a logo belongs, with nothing to press.
-                let (kept, blocked, never) = filtered_style(value, |address| {
+                let (kept, never) = filtered_style(value, |address| {
                     styles_that_draw::a_picture_a_stylesheet_points_at(
                         address,
                         &counting,
                         &pointed_at,
-                        remote,
                         &inside,
                     )
                 });
 
                 // After the filter and not before it: what is counted is what survived, so a
                 // number in front of a reader always has a picture behind it.
-                counting.blocked.fetch_add(blocked, Ordering::SeqCst);
                 counting.not_shown.fetch_add(never, Ordering::SeqCst);
 
                 return kept.map(std::borrow::Cow::Owned);
@@ -201,7 +200,9 @@ pub(super) fn cleaner(
             if element == "img" && attribute == "src" {
                 // A picture that travelled inside the message is served from beside the body, by a
                 // name that means nothing outside this moment. One that lives somewhere else is
-                // counted and taken out: fetching it would tell its owner the message was opened.
+                // given a name too, and `pictures` settles whether it is fetched: fetching it tells
+                // its owner the message was opened.
+                //
                 // Written into the body itself. Already in hand: nothing is fetched, and nobody
                 // learns the message was opened.
                 if let Some((kind, bytes)) = picture_written_in(value) {
@@ -236,12 +237,11 @@ pub(super) fn cleaner(
                     }
                 }
 
-                // Somewhere else, and the reader asked for it: the body gets a name, and the
-                // bytes are fetched by this application and put under that name. The frame still
-                // reaches nothing but this origin.
+                // Somewhere else: where it is fetched, this application fetches it and puts the
+                // bytes under that name. The frame still reaches nothing but this origin.
                 let address = as_an_address(value);
 
-                if remote == Pictures::Shown && crate::infrastructure::http::fetchable(&address) {
+                if crate::infrastructure::http::fetchable(&address) {
                     if let Some(name) = serving::random_name() {
                         pointed_at.lock().expect("the lock is never poisoned").push(
                             RemotePicture {

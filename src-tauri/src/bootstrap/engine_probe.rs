@@ -232,6 +232,7 @@ fn the_message(doorbell: SocketAddr) -> RenderedBody {
         remote: Vec::new(),
         kind: BodyKind::Html,
         remote_blocked: 0,
+        remote_invisible: 0,
         remote_not_shown: 0,
         remote_not_had: 0,
         truncated: false,

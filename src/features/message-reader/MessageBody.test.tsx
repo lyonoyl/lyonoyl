@@ -52,6 +52,7 @@ function body(over: Partial<MessageBodyDto> = {}): MessageBodyDto {
     url: "lyomsg://localhost/deadbeef",
     kind: "html",
     remoteBlocked: 0,
+    remoteInvisible: 0,
     remoteNotShown: 0,
     remoteNotHad: 0,
     truncated: false,
@@ -561,6 +562,60 @@ describe("MessageBody", () => {
     expect(screen.getByRole("button", { name: /show pictures/i })).toBeTruthy();
   });
 
+  it("says how many pictures nobody can see were blocked, and offers no press for them", async () => {
+    // They are loaded for nobody, so a button beside the sentence would be one that does nothing.
+    open.mockResolvedValue(body({ remoteInvisible: 2 }));
+    show("7");
+    await screen.findByTitle(/message body/i);
+
+    expect(
+      screen.getByText(
+        "2 invisible pictures were blocked, so they cannot track you",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /pictures/i })).toBeNull();
+  });
+
+  it("goes on saying what was blocked once the other pictures are there", async () => {
+    // The press is about the pictures there is something to see in. What it never loads stays said,
+    // or the message would seem to have loaded all it asked for.
+    open.mockImplementation((_messageId, _form, pictures) =>
+      Promise.resolve(
+        body({ remoteBlocked: pictures ? 0 : 3, remoteInvisible: 1 }),
+      ),
+    );
+    show("7");
+    await screen.findByTitle(/message body/i);
+    expect(
+      screen.getByText(
+        "3 pictures were not loaded \u00b7 One invisible picture was blocked, so it cannot track you",
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /show pictures/i }));
+
+    expect(
+      await screen.findByText(
+        "One invisible picture was blocked, so it cannot track you",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /pictures/i })).toBeNull();
+  });
+
+  it("asks for nothing a second time where nobody can see the pictures there are", async () => {
+    // Show them, says the setting, and there is nothing to show: a second render of the same thing
+    // would bring no picture.
+    open.mockImplementation(() =>
+      Promise.resolve(body({ remoteInvisible: 4 })),
+    );
+    show("7", "always");
+    await screen.findByText(/4 invisible pictures were blocked/i);
+
+    // A second request says so on the button from the moment the message is on screen.
+    expect(screen.queryByRole("button", { name: /pictures/i })).toBeNull();
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
   it("offers to fetch the pictures, and does not until it is asked", async () => {
     // Fetching one tells its host that this message was opened, by whom and when. Nothing is
     // fetched on the reader's behalf without the reader saying so.
@@ -864,6 +919,7 @@ describe("MessageBody, the files a message came with", () => {
       url: "lyonoyl-body://body-1",
       kind: "html",
       remoteBlocked: 0,
+      remoteInvisible: 0,
       remoteNotShown: 0,
       remoteNotHad: 0,
       truncated: false,

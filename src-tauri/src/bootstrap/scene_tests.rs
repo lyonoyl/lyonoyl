@@ -525,10 +525,11 @@ fn every_message_kept_here_in_html_shows_whole_with_its_pictures() {
                 assert_eq!(
                     (
                         body.remote_blocked,
+                        body.remote_invisible,
                         body.remote_not_shown,
                         body.remote_not_had
                     ),
-                    (0, 0, 0),
+                    (0, 0, 0, 0),
                     "{place}: a picture it shows is not inside it"
                 );
                 assert_eq!(body.parts.len(), html.pictures.len(), "{place}");

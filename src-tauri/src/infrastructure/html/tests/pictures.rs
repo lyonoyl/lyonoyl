@@ -138,7 +138,11 @@ fn a_message_that_wants_to_report_back_is_counted_and_stopped() {
     let rendered = body_of(&named("hostile-remote-content.eml"), Viewing::plainly());
 
     nothing_that_runs(&rendered.html, "remote-content");
-    assert_eq!(rendered.remote_blocked, 2, "both pictures are counted");
+    assert_eq!(
+        (rendered.remote_blocked, rendered.remote_invisible),
+        (1, 1),
+        "the one that waits to be asked for, and the one nobody can see"
+    );
     // The link is offered rather than removed: it leads to this application, which asks
     // before anything leaves the machine.
     assert_eq!(rendered.links.len(), 1);
@@ -163,8 +167,12 @@ fn a_picture_somewhere_else_is_named_rather_than_fetched_by_the_frame() {
         },
     );
 
-    assert_eq!(shown.remote.len(), 2, "both pictures are named");
-    assert_eq!(shown.remote_blocked, 0, "nothing was blocked this time");
+    assert_eq!(shown.remote.len(), 1, "the picture is named");
+    assert_eq!(
+        (shown.remote_blocked, shown.remote_invisible),
+        (0, 1),
+        "nothing was blocked this time but the one nobody can see"
+    );
     for pointed_at in &shown.remote {
         assert!(pointed_at.url.starts_with("http"), "{}", pointed_at.url);
         assert!(shown
@@ -185,7 +193,66 @@ fn nothing_is_named_when_the_reader_did_not_ask() {
     let blocked = body_of(&raw, Viewing::plainly());
 
     assert!(blocked.remote.is_empty());
-    assert_eq!(blocked.remote_blocked, 2);
+    assert_eq!((blocked.remote_blocked, blocked.remote_invisible), (1, 1));
+}
+
+#[test]
+fn a_picture_nobody_can_see_is_fetched_for_nobody() {
+    // One of one pixel, one inside something hidden, and one drawn by the style of something hidden,
+    // beside a picture there is something to see in. Asked for or not, the three are counted by
+    // themselves, and nothing of them is left for the frame to ask for.
+    let raw = html_message(&[
+        "<p><img src=\"https://example.com/logo.png\" width=\"90\" height=\"30\"></p>",
+        "<div style=\"display:none\"><img src=\"https://example.com/hidden.png\"></div>",
+        "<p style=\"opacity:0;background:url(https://example.com/ground.png)\">x</p>",
+        "<img src=\"https://example.com/open.gif?reader=0\" width=\"1\" height=\"1\">",
+    ]);
+
+    for (pictures, waiting, fetched) in [(Pictures::Blocked, 1, 0), (Pictures::Shown, 0, 1)] {
+        let body = body_of(
+            &raw,
+            Viewing {
+                form: BodyForm::Sent,
+                pictures,
+            },
+        );
+
+        assert_eq!(body.remote_invisible, 3, "{pictures:?}");
+        assert_eq!(body.remote_blocked, waiting, "{pictures:?}");
+        let addresses: Vec<&str> = body.remote.iter().map(|one| one.url.as_str()).collect();
+        assert_eq!(addresses, vec!["https://example.com/logo.png"; fetched]);
+        assert_eq!(
+            serving::names_in(&body.html).len(),
+            fetched,
+            "the page points at a picture that never comes: {}",
+            body.html
+        );
+    }
+}
+
+#[test]
+fn a_picture_hidden_in_a_way_that_is_not_passed_on_is_one_to_see() {
+    // The cleaning drops what would have hidden it, so the frame draws it: called invisible, it would
+    // be an empty place no press fills.
+    for hiding in [
+        "visibility:hidden",
+        "position:absolute;left:-9999px",
+        "clip-path:inset(100%)",
+        "transform:scale(0)",
+    ] {
+        let body = body_of(
+            &html_message(&[&format!(
+                "<img src=\"https://example.com/a.png\" style=\"{hiding}\">"
+            )]),
+            Viewing::plainly(),
+        );
+
+        assert_eq!(
+            (body.remote_blocked, body.remote_invisible),
+            (1, 0),
+            "{hiding}"
+        );
+    }
 }
 
 #[test]
@@ -298,11 +365,12 @@ fn a_picture_written_into_the_body_survives_the_folding_a_message_puts_in_it() {
 /// message's business, and none of it may decide whether the picture is on screen.
 #[test]
 fn the_pictures_of_a_real_message_survive_being_read() {
-    // (fixture, pictures the message points at somewhere else, pictures it carries in itself)
-    for (name, elsewhere, carried) in [
-        ("rating-stars-deep-in-tables", 10usize, 0usize),
-        ("signature-picture-inside-the-message", 1, 1),
-        ("newsletter-pictures-behind-conditionals", 5, 0),
+    // (fixture, pictures the message points at somewhere else, the ones among those that nobody can
+    // see, pictures it carries in itself)
+    for (name, elsewhere, invisible, carried) in [
+        ("rating-stars-deep-in-tables", 7usize, 3, 0usize),
+        ("signature-picture-inside-the-message", 0, 1, 1),
+        ("newsletter-pictures-behind-conditionals", 4, 1, 0),
     ] {
         let raw = std::fs::read(format!("../tests/fixtures/eml/{name}.eml"))
             .expect("the corpus holds it");
@@ -320,6 +388,7 @@ fn the_pictures_of_a_real_message_survive_being_read() {
             refused.remote_blocked as usize, elsewhere,
             "{name}: the reader is told nothing about {elsewhere} pictures"
         );
+        assert_eq!(refused.remote_invisible, invisible, "{name}");
         assert!(
             refused.remote.is_empty(),
             "{name}: fetched without being asked"
@@ -341,8 +410,9 @@ fn the_pictures_of_a_real_message_survive_being_read() {
         assert_eq!(
             asked.remote.len(),
             elsewhere,
-            "{name}: not all of them are fetched"
+            "{name}: not all of them are fetched, or one nobody can see is"
         );
+        assert_eq!(asked.remote_invisible, invisible, "{name}");
         assert_eq!(
             asked.remote_blocked, 0,
             "{name}: counted as refused after being asked for"
@@ -491,14 +561,14 @@ fn a_url_in_a_property_that_draws_no_picture_is_nobody_s_picture() {
     let mut asked: Vec<String> = Vec::new();
     let mut ask = |address: &str| {
         asked.push(address.to_owned());
-        styling::ThePicture::NotAskedFor
+        styling::ThePicture::NeverArriving
     };
     styling::pictures_pointed_at(sheet, &mut ask);
     let mut room = stylesheets::Room::whole();
     let drawn = stylesheets::rebuilt(sheet, &mut room, &mut ask);
 
     assert!(asked.is_empty(), "asked about {asked:?}");
-    assert_eq!(drawn, (String::new(), 0, 0));
+    assert_eq!(drawn, (String::new(), 0));
 }
 
 #[test]

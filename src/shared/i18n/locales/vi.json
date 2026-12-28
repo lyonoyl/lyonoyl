@@ -575,6 +575,9 @@
   "reading.forwardWays": "Các cách chuyển tiếp",
   "reading.forwardWhole": "Chuyển tiếp dưới dạng tệp đính kèm",
   "reading.from": "Từ",
+  "reading.invisibleBlocked": {
+    "other": "{count} ảnh vô hình đã bị chặn nên không thể theo dõi bạn"
+  },
   "reading.print": "In",
   "reading.printFailed": "Lyonoyl Mail không in được thư này. Hãy thử lại sau một lát",
   "reading.unknownSender": "Người gửi không xác định",
@@ -712,7 +715,7 @@
   "settings.open": "Cài đặt",
   "settings.pictures": "Hình ảnh nằm ngoài thư",
   "settings.picturesAlways": "Luôn hiện",
-  "settings.picturesHint": "Hình ảnh mà thư liên kết tới nằm trên máy của người khác, và việc tải ảnh sẽ báo cho máy đó biết thư của bạn vừa được mở. “Hỏi tôi” để lại một nút trên mỗi thư; “Luôn hiện” tải ảnh ngay khi bạn đọc. Dù chọn cách nào, bản thân thư cũng không bao giờ tự kết nối mạng — ảnh được ứng dụng tải về rồi mới đưa vào thư",
+  "settings.picturesHint": "Việc tải ảnh từ internet có thể cho người gửi biết bạn đã mở thư. “Hỏi tôi” chỉ tải ảnh khi bạn nhấn “Hiện hình ảnh” phía trên thư; “Luôn hiện” tải ảnh ngay khi bạn mở thư. Lyonoyl Mail không bao giờ tải những ảnh vô hình mà ứng dụng phát hiện được, nên chúng không thể theo dõi bạn",
   "settings.picturesWhenAsked": "Hỏi tôi",
   "settings.reading": "Đọc thư",
   "settings.removeAccount": "Xóa tài khoản này khỏi Lyonoyl Mail",

@@ -575,6 +575,9 @@
   "reading.forwardWays": "Pilih cara meneruskan",
   "reading.forwardWhole": "Teruskan sebagai lampiran",
   "reading.from": "Dari",
+  "reading.invisibleBlocked": {
+    "other": "{count} gambar tak terlihat diblokir agar tidak dapat melacak Anda"
+  },
   "reading.print": "Cetak",
   "reading.printFailed": "Lyonoyl Mail tidak dapat mencetak pesan ini. Tunggu sebentar, lalu coba lagi",
   "reading.unknownSender": "Pengirim tidak dikenal",
@@ -712,7 +715,7 @@
   "settings.open": "Pengaturan",
   "settings.pictures": "Gambar yang tersimpan di luar pesan",
   "settings.picturesAlways": "Selalu tampilkan",
-  "settings.picturesHint": "Gambar yang ditautkan pesan tersimpan di komputer milik orang lain, dan mengambilnya akan memberi tahu komputer itu bahwa email Anda baru saja dibuka. “Tanyakan dulu” menampilkan tombol di setiap pesan; “Selalu tampilkan” mengambil gambar saat Anda membaca. Apa pun pilihannya, pesan itu sendiri tidak pernah mengakses jaringan — gambar diambil oleh aplikasi ini, lalu diserahkan ke pesan tersebut",
+  "settings.picturesHint": "Memuat gambar dari internet dapat memberi tahu pengirim bahwa Anda telah membuka pesannya. Dengan “Tanyakan dulu”, gambar hanya dimuat jika Anda menekan “Tampilkan gambar” di atas pesan; dengan “Selalu tampilkan”, gambar langsung dimuat begitu Anda membuka pesan. Lyonoyl Mail tidak pernah memuat gambar tak terlihat yang ditemukannya, sehingga gambar tersebut tidak dapat melacak Anda",
   "settings.picturesWhenAsked": "Tanyakan dulu",
   "settings.reading": "Membaca",
   "settings.removeAccount": "Hapus akun ini",

@@ -1,7 +1,8 @@
-use std::time::{Duration, Instant};
+use std::hint::black_box;
 
 use super::*;
 use crate::infrastructure::html::openable;
+use crate::testing::cost::{growth, AS_THE_LENGTH};
 
 /// The address a link written so is offered as, and how many tags were taken out of it.
 fn offered(written: &str) -> (String, u32) {
@@ -175,16 +176,18 @@ fn every_name_is_written_as_it_is_compared_and_once() {
 
 #[test]
 fn an_address_is_read_in_time_however_many_parameters_it_has() {
-    let written = format!("https://example.com/?{}", "a&".repeat(700_000));
-    let address = openable(&written).expect("an address");
+    for parameter in ["a&", "utm_source=a&"] {
+        let grew = growth(
+            |many| {
+                openable(&format!("https://example.com/?{}", parameter.repeat(many)))
+                    .expect("an address")
+            },
+            |address| {
+                black_box(without_tags(address.clone()));
+            },
+            500,
+        );
 
-    let began = Instant::now();
-    let (_, tags) = without_tags(address);
-
-    assert_eq!(tags, 0);
-    assert!(
-        began.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        began.elapsed()
-    );
+        assert!(grew < AS_THE_LENGTH, "{parameter} {grew}");
+    }
 }

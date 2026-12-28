@@ -259,11 +259,9 @@ fn said_by_a_rule(property: &str, bare: &str) -> bool {
 
 /// What became of one address a stylesheet points at.
 pub(crate) enum ThePicture {
-    /// Served from here, under this name.
+    /// Drawn under this name: one the message carries, or one from a host, which `pictures` leaves on
+    /// the page or takes off it.
     ServedAs(String),
-    /// Not fetched, and the reader may ask: a picture from a host, on a message opened without
-    /// asking for them.
-    NotAskedFor,
     /// Nothing will make this one appear: not an address this build fetches, or no name to be had.
     NeverArriving,
 }
@@ -487,10 +485,11 @@ fn one_url_token(after: &str) -> Option<(&str, usize)> {
 ///
 /// The same road a picture in an `<img>` already travels, and for the same reason: a background
 /// fetched from a host tells its owner the message was opened, the hour, and roughly where from.
-/// So nothing is fetched by the frame — the address is taken out, this application fetches it if
-/// the reader asked, and what goes into the stylesheet is a name that means nothing anywhere else.
+/// So nothing is fetched by the frame — the address is taken out, `pictures` settles whether this
+/// application fetches it, and what goes into the stylesheet is a name that means nothing anywhere
+/// else.
 ///
-/// An address that is not to be shown becomes `none`, which is a value every property that takes a
+/// An address nothing comes from becomes `none`, which is a value every property that takes a
 /// picture accepts. The declaration around it — the colour, the position, the repeat — is the
 /// message's own and stays.
 ///
@@ -505,11 +504,10 @@ fn one_url_token(after: &str) -> Option<(&str, usize)> {
 fn pictures_a_value_points_at(
     value: &str,
     asked: &mut impl FnMut(&str) -> ThePicture,
-) -> (String, u32, u32) {
+) -> (String, u32) {
     let lowered = value.to_ascii_lowercase();
     let mut written = String::with_capacity(value.len());
     let mut from = 0;
-    let mut blocked = 0;
     let mut never = 0;
 
     while let Some(found) = lowered[from..].find("url(") {
@@ -532,10 +530,6 @@ fn pictures_a_value_points_at(
                 written.push_str(&name);
                 written.push(')');
             }
-            ThePicture::NotAskedFor => {
-                blocked += 1;
-                written.push_str("none");
-            }
             ThePicture::NeverArriving => {
                 never += 1;
                 written.push_str("none");
@@ -547,7 +541,7 @@ fn pictures_a_value_points_at(
 
     written.push_str(&value[from..]);
 
-    (written, blocked, never)
+    (written, never)
 }
 
 /// Hands `asked` every picture a whole stylesheet draws: how the sheet of a message passed on in its
@@ -672,21 +666,22 @@ fn a_picture_drawn_in_a_style_is_dropped(value: &str, property: &str) {
     }
 }
 
-/// The declarations of a style attribute this build keeps, or nothing when it keeps none.
+/// The declarations of a style attribute this build keeps, or nothing when it keeps none, and how
+/// many of the pictures they draw never arrive.
 ///
 /// Rebuilt rather than trimmed: what leaves here is written by this function out of properties it
 /// recognises and values it has looked at, so whatever shape the message wrote it in is gone.
 pub(crate) fn filtered_style(
     style: &str,
     mut asked: impl FnMut(&str) -> ThePicture,
-) -> (Option<String>, u32, u32) {
+) -> (Option<String>, u32) {
     // Before the walk and not after it. This is the bound on how much of a message's writing is
     // read at all, and a bound checked once the reading is done bounds nothing.
     if style.len() > LONGEST_STYLE {
         // Said out loud, because crossing it is otherwise the quietest way a picture disappears:
         // the whole attribute goes, nothing is counted, and the reader is told nothing at all.
         said_a_bound_was_crossed("style.tooLong", style.len());
-        return (None, 0, 0);
+        return (None, 0);
     }
 
     what_is_kept(style, &mut asked, |_, _| true)
@@ -698,7 +693,7 @@ pub(crate) fn filtered_style(
 pub(super) fn filtered_rule(
     declarations: &str,
     asked: &mut impl FnMut(&str) -> ThePicture,
-) -> (Option<String>, u32, u32) {
+) -> (Option<String>, u32) {
     what_is_kept(declarations, asked, said_by_a_rule)
 }
 
@@ -707,9 +702,8 @@ fn what_is_kept(
     list: &str,
     asked: &mut impl FnMut(&str) -> ThePicture,
     allowed: impl Fn(&str, &str) -> bool,
-) -> (Option<String>, u32, u32) {
+) -> (Option<String>, u32) {
     let mut kept: Vec<String> = Vec::new();
-    let mut blocked = 0;
     let mut never = 0;
 
     for declaration in declarations(list) {
@@ -731,9 +725,9 @@ fn what_is_kept(
         // attribute for a reason a reader is told about: what is counted has to be what survives.
         // Counted before this loop, a picture in a declaration the loop then dropped was a number
         // in front of somebody with nothing behind it and a press that could not help.
-        let (value, went, gone) = match draws_a_picture(&property) {
+        let (value, gone) = match draws_a_picture(&property) {
             true => pictures_a_value_points_at(value, asked),
-            false => (value.to_owned(), 0, 0),
+            false => (value.to_owned(), 0),
         };
 
         let passes = safe_value(&value)
@@ -744,12 +738,11 @@ fn what_is_kept(
             continue;
         }
 
-        blocked += went;
         never += gone;
         kept.push(format!("{property}:{value}"));
     }
 
-    ((!kept.is_empty()).then(|| kept.join(";")), blocked, never)
+    ((!kept.is_empty()).then(|| kept.join(";")), never)
 }
 
 #[cfg(test)]

@@ -15,6 +15,7 @@ mod cleaning;
 mod cost;
 mod links;
 mod parts;
+mod pictures;
 pub mod printing;
 pub mod serving;
 mod styles;
@@ -373,9 +374,9 @@ const A_PIECE: &str = "<div style=\"display:flow-root;margin:0 0 12px\">";
 /// The pieces drawn one under another, and the places of the pictures drawn where a page points at
 /// them, or nothing where writing them out takes too long.
 ///
-/// Each page is cleaned against the allowlist on its own, with every picture and link it names
-/// counted and put behind a name, so that nothing left open in one reaches into the next. Only for
-/// pages within every bound: this is where one becomes a tree.
+/// Each page is cleaned against the allowlist on its own, with every picture and link it names put
+/// behind a name, so that nothing left open in one reaches into the next. Only for pages within every
+/// bound: this is where one becomes a tree.
 fn drawn(
     written: &[Written<'_>],
     mut truncated: bool,
@@ -416,7 +417,6 @@ fn drawn(
             Arc::clone(&inside),
             Arc::clone(&offered),
             Arc::clone(&pointed_at),
-            remote,
         )
         .clean(html);
         let cleaned = writing.piece(|into| cleaned.write_to(into))?;
@@ -431,7 +431,6 @@ fn drawn(
             &mut room,
             &counting(),
             &pointed_at,
-            remote,
             &inside,
         );
         pages.push(with_places_to_break(cleaned));
@@ -487,6 +486,9 @@ fn drawn(
         cleaned.push_str("</div>");
     }
 
+    let pointed_at = std::mem::take(&mut *pointed_at.lock().expect("the lock is never poisoned"));
+    let settled = pictures::settled(cleaned, pointed_at, remote);
+    let cleaned = settled.page;
     let named = serving::names_in(&cleaned);
 
     // Only the ones the body actually refers to: a part nobody points at is an attachment, and an
@@ -517,13 +519,6 @@ fn drawn(
     links::read_on(&cleaned, &mut offered);
     links.extend(offered);
 
-    let pointed_at: Vec<RemotePicture> = pointed_at
-        .lock()
-        .expect("the lock is never poisoned")
-        .drain(..)
-        .filter(|picture| named.contains(picture.name.as_str()))
-        .collect();
-
     let body = RenderedBody {
         // Listed by whoever asked for the drawing, because a body shown as text lists more.
         attachments: Vec::new(),
@@ -531,9 +526,10 @@ fn drawn(
         html: cleaned,
         parts: referred,
         links,
-        remote: pointed_at,
+        remote: settled.fetched,
         kind: BodyKind::Html,
-        remote_blocked: blocked.load(Ordering::SeqCst),
+        remote_blocked: blocked.load(Ordering::SeqCst) + settled.waiting,
+        remote_invisible: settled.invisible,
         remote_not_shown: not_shown.load(Ordering::SeqCst),
         remote_not_had: 0,
         truncated,
@@ -557,6 +553,7 @@ fn drawn(
                 ("held", Value::Count(body.parts.len() as u64)),
                 ("toFetch", Value::Count(body.remote.len() as u64)),
                 ("blocked", Value::Count(u64::from(body.remote_blocked))),
+                ("invisible", Value::Count(u64::from(body.remote_invisible))),
                 ("notShown", Value::Count(u64::from(body.remote_not_shown))),
                 ("links", Value::Count(body.links.len() as u64)),
                 ("truncated", Value::Yes(body.truncated)),

@@ -53,6 +53,7 @@ How Lyonoyl Mail is built to do this, and what it does not cover, is in [the thr
 
 - Pictures from the web load only when you ask, message by message, until you choose otherwise in the settings.
 - Even then the message reaches no server itself: Lyonoyl Mail fetches each picture and hands it to the frame.
+- The invisible pictures Lyonoyl Mail finds in a message are never loaded, whatever you choose, and it tells you how many it blocked.
 - A picture is fetched with no cookies and no referrer, naming the product alone.
 - No address outside the public internet is asked for a picture, every redirect on the way is checked again, and none may drop encryption.
 - Before a link opens, Lyonoyl Mail removes the tracking tags it knows from its address, and says how many when it asks you about the link.

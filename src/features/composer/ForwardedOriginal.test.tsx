@@ -42,6 +42,7 @@ function body(over: Partial<MessageBodyDto> = {}): MessageBodyDto {
     url: "lyomsg://localhost/b-1",
     kind: "html",
     remoteBlocked: 0,
+    remoteInvisible: 0,
     remoteNotShown: 0,
     remoteNotHad: 0,
     truncated: false,

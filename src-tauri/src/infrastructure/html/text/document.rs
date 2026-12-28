@@ -75,6 +75,7 @@ pub(in crate::infrastructure::html) fn from_text(text: &str, addresses: Addresse
         remote: Vec::new(),
         kind: BodyKind::PlainText,
         remote_blocked: 0,
+        remote_invisible: 0,
         remote_not_shown: 0,
         remote_not_had: 0,
         truncated,

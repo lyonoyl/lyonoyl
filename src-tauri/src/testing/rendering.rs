@@ -193,6 +193,7 @@ fn a_body_pointing_at_two() -> RenderedBody {
         ],
         kind: BodyKind::Html,
         remote_blocked: 0,
+        remote_invisible: 0,
         remote_not_shown: 0,
         remote_not_had: 0,
         truncated: false,

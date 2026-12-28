@@ -4,6 +4,8 @@
 //! with a body, and what turns bytes into one is an adapter it never names. The result of rendering
 //! never crosses IPC as a string — what crosses is the address it is served at.
 
+use std::collections::HashSet;
+
 /// What a message turned out to be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BodyKind {
@@ -96,12 +98,15 @@ pub struct RenderedBody {
     /// The links the body offers, each behind a name.
     pub links: Vec<Link>,
     /// The pictures the body points at that live somewhere else, each already behind a name the
-    /// body refers to. Empty unless the reader asked for them; the bytes are fetched separately
-    /// and put under these names.
+    /// body refers to. Empty unless the reader asked for them, and without the ones nobody can see;
+    /// the bytes are fetched separately and put under these names.
     pub remote: Vec<RemotePicture>,
     pub kind: BodyKind,
     /// How many pictures the message wanted fetched from somewhere else.
     pub remote_blocked: u32,
+    /// How many pictures nobody can see it wanted fetched from somewhere else. They are fetched for
+    /// nobody, asked for or not, and are in none of the other counts.
+    pub remote_invisible: u32,
     /// How many arrived and are not of a kind this build shows. Kept apart from the count above:
     /// one of them may be there next time, and one of these never will.
     pub remote_not_shown: u32,
@@ -135,6 +140,7 @@ impl RenderedBody {
             remote: Vec::new(),
             kind: BodyKind::Nothing,
             remote_blocked: 0,
+            remote_invisible: 0,
             remote_not_shown: 0,
             remote_not_had: 0,
             truncated: false,
@@ -150,6 +156,42 @@ impl RenderedBody {
             ..Self::nothing()
         }
     }
+}
+
+/// A page without the pictures of these names: an element keeps its place and its size and points at
+/// nothing, and what a style draws becomes `none`, which every property that takes a picture accepts.
+///
+/// A picture stands on a page in one of two ways, `src="/name"` and `url(/name)`, under a name no
+/// message can spell. All of them are taken out in one pass: looking the page through for one after
+/// another costs the two multiplied, and how many there are is the sender's to choose.
+pub fn without_pictures(page: &str, names: &HashSet<&str>) -> String {
+    let longest = names.iter().map(|name| name.len()).max().unwrap_or(0);
+    let mut written = String::with_capacity(page.len());
+    let mut from = 0;
+
+    for (slash, _) in page.match_indices('/') {
+        let begins = slash + 1;
+        let closes = page.as_bytes()[begins..]
+            .iter()
+            .take(longest + 1)
+            .position(|byte| matches!(byte, b'"' | b')'))
+            .map(|length| begins + length)
+            .filter(|closes| names.contains(&page[begins..*closes]));
+        let before = &page[from..slash];
+        let drawn_by = [(" src=\"", ""), ("url(", "none")]
+            .into_iter()
+            .find_map(|(opens, instead)| Some((before.strip_suffix(opens)?, instead)));
+        let (Some(closes), Some((before, instead))) = (closes, drawn_by) else {
+            continue;
+        };
+
+        written.push_str(before);
+        written.push_str(instead);
+        from = closes + 1;
+    }
+
+    written.push_str(&page[from..]);
+    written
 }
 
 /// How a message is being looked at.
@@ -209,5 +251,56 @@ pub trait BodyRenderer: Send + Sync {
 impl<B: BodyRenderer + ?Sized> BodyRenderer for &B {
     fn render(&self, raw: &[u8], viewing: Viewing) -> RenderedBody {
         (**self).render(raw, viewing)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::cost::{growth, AS_THE_LENGTH};
+
+    #[test]
+    fn a_picture_is_taken_off_a_page_whichever_way_it_stands_there() {
+        let page = "<p style=\"background:#fff url(/gone) no-repeat,url(/here)\">\u{e9}</p>\
+                    <img alt=\"\" src=\"/gone\" width=\"9\"><img src=\"/gone\"><img src=\"/here\">";
+
+        assert_eq!(
+            without_pictures(page, &HashSet::from(["gone"])),
+            "<p style=\"background:#fff none no-repeat,url(/here)\">\u{e9}</p>\
+             <img alt=\"\" width=\"9\"><img><img src=\"/here\">"
+        );
+    }
+
+    #[test]
+    fn nothing_but_the_pictures_named_is_taken_off_a_page() {
+        // The name of something else, words that read as one, and one that goes on.
+        let page = "<a href=\"/gone\">/gone) and/or \"/gone\"</a><img src=\"/gone.png\">\
+                    <img src=\"/gon\"><p style=\"background:url(/\u{e9}gone)\">//</p>/";
+
+        for names in [HashSet::new(), HashSet::from(["gone"])] {
+            assert_eq!(without_pictures(page, &names), page);
+        }
+    }
+
+    #[test]
+    fn taking_pictures_off_a_page_costs_no_more_than_its_length() {
+        let many = |units: usize| {
+            let names: Vec<String> = (0..units).map(|at| format!("{at:064x}")).collect();
+            let page = names
+                .iter()
+                .map(|name| format!("url(/{name}),"))
+                .collect::<String>();
+            (page, names)
+        };
+
+        let grew = growth(
+            many,
+            |(page, names)| {
+                let names = names.iter().map(String::as_str).collect();
+                drop(without_pictures(page, &names));
+            },
+            400,
+        );
+        assert!(grew < AS_THE_LENGTH, "took {grew:.1} times as long");
     }
 }

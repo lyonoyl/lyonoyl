@@ -575,6 +575,9 @@
   "reading.forwardWays": "전달 방법",
   "reading.forwardWhole": "첨부 파일로 전달",
   "reading.from": "보낸 사람",
+  "reading.invisibleBlocked": {
+    "other": "보이지 않는 이미지 {count}개를 추적에 쓰이지 않도록 차단했습니다"
+  },
   "reading.print": "인쇄",
   "reading.printFailed": "Lyonoyl Mail이 이 메일을 인쇄하지 못했습니다. 잠시 후 다시 시도하세요",
   "reading.unknownSender": "알 수 없는 발신자",
@@ -712,7 +715,7 @@
   "settings.open": "설정",
   "settings.pictures": "외부에 있는 이미지",
   "settings.picturesAlways": "항상 표시",
-  "settings.picturesHint": "메일이 가리키는 이미지는 다른 사람의 컴퓨터에 있으며, 이미지를 가져오면 그 컴퓨터는 방금 메일이 열렸다는 사실을 알게 됩니다. ‘매번 묻기’를 선택하면 메일마다 버튼이 표시되고, ‘항상 표시’를 선택하면 메일을 읽을 때 이미지를 바로 가져옵니다. 어느 쪽이든 메일이 직접 네트워크에 접근하는 일은 없으며, 이미지는 앱이 가져와서 메일에 넘겨줍니다",
+  "settings.picturesHint": "인터넷에 있는 이미지를 불러오면 메일을 열었다는 사실이 보낸 사람에게 알려질 수 있습니다. ‘매번 묻기’를 선택하면 메일 위에 있는 ‘이미지 표시’를 누를 때만 이미지를 불러오고, ‘항상 표시’를 선택하면 메일을 여는 즉시 불러옵니다. 어느 쪽을 선택하든 Lyonoyl Mail은 보이지 않는 이미지를 발견하면 절대 불러오지 않으므로, 이런 이미지는 추적에 쓰일 수 없습니다",
   "settings.picturesWhenAsked": "매번 묻기",
   "settings.reading": "읽기",
   "settings.removeAccount": "이 계정 제거",
