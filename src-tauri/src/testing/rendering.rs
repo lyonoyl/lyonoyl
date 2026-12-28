@@ -12,7 +12,7 @@
 use crate::application::open_message::put_the_pictures_in;
 use crate::infrastructure::html::body_of;
 use crate::infrastructure::html::serving::BodyBeingRead;
-use crate::ports::body::{BodyForm, BodyKind, Link, Pictures, RenderedBody, Viewing};
+use crate::ports::body::{BodyForm, BodyKind, Pictures, RemotePicture, RenderedBody, Viewing};
 use crate::ports::pictures::{FetchedPicture, PictureOutcome};
 
 /// The corpus, which is where every parsing and rendering bug this product has found is kept.
@@ -182,11 +182,11 @@ fn a_body_pointing_at_two() -> RenderedBody {
         parts: Vec::new(),
         links: Vec::new(),
         remote: vec![
-            Link {
+            RemotePicture {
                 name: "one".to_owned(),
                 url: "https://example.net/one.png".to_owned(),
             },
-            Link {
+            RemotePicture {
                 name: "two".to_owned(),
                 url: "https://example.net/two.png".to_owned(),
             },

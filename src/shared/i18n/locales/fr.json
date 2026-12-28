@@ -391,6 +391,11 @@
   "link.copyFailed": "Impossible de copier le lien",
   "link.failed": "Impossible d’ouvrir le lien",
   "link.open": "Ouvrir",
+  "link.tagsRemoved": {
+    "one": "Lyonoyl Mail a retiré de ce lien {count} élément de pistage",
+    "many": "Lyonoyl Mail a retiré de ce lien {count} éléments de pistage",
+    "other": "Lyonoyl Mail a retiré de ce lien {count} éléments de pistage"
+  },
   "link.title": "Ouvrir ce lien ?",
   "link.writtenAs": "Dans le lien lui-même, ce nom s’écrit {written}",
   "list.accountNotAnswering": "Le courrier n’a pas pu être chargé pour {accounts} : il n’est donc pas affiché ici",

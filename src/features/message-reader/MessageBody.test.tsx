@@ -288,6 +288,7 @@ describe("MessageBody", () => {
       host: "ζήτα.example",
       hostAsWritten: "xn--80ajf9b.example",
       url: "https://xn--80ajf9b.example/offer?who=you",
+      tagsRemoved: 0,
       mailto: false,
     });
 
@@ -319,6 +320,7 @@ describe("MessageBody", () => {
       host: "example.com",
       hostAsWritten: null,
       url: "https://example.com/a",
+      tagsRemoved: 0,
       mailto: false,
     });
     await screen.findByRole("dialog");
@@ -337,6 +339,7 @@ describe("MessageBody", () => {
       host: "example.com",
       hostAsWritten: null,
       url: "https://example.com/a",
+      tagsRemoved: 0,
       mailto: false,
     });
     await screen.findByRole("dialog");
@@ -364,6 +367,7 @@ describe("MessageBody", () => {
         host: "",
         hostAsWritten: null,
         url: "mailto:zeta@example.com",
+        tagsRemoved: 0,
         mailto: true,
       });
     });
@@ -382,6 +386,7 @@ describe("MessageBody", () => {
       host: "",
       hostAsWritten: null,
       url: "mailto:zeta@example.com",
+      tagsRemoved: 0,
       mailto: true,
     });
 
@@ -402,6 +407,7 @@ describe("MessageBody", () => {
       host: "example.com",
       hostAsWritten: null,
       url: "https://example.com/a",
+      tagsRemoved: 0,
       mailto: false,
     });
 
@@ -430,6 +436,7 @@ describe("MessageBody", () => {
         host: "",
         hostAsWritten: null,
         url: "mailto:zeta@example.com",
+        tagsRemoved: 0,
         mailto: true,
       });
     });
@@ -753,6 +760,7 @@ describe("MessageBody", () => {
       host: "example.com",
       hostAsWritten: null,
       url: "https://example.com/a",
+      tagsRemoved: 0,
       mailto: false,
     });
   }

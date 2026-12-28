@@ -49,6 +49,7 @@ function aLink(over: Partial<LinkAsked> = {}): LinkAsked {
     host: "example.com",
     hostAsWritten: null,
     url: "https://example.com/a",
+    tagsRemoved: 0,
     mailto: false,
     ...over,
   };

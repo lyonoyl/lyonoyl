@@ -18,7 +18,7 @@ use crate::infrastructure::html::parts::written_in::picture_written_in;
 use crate::infrastructure::html::serving;
 use crate::infrastructure::html::tags::tag_ends;
 use crate::infrastructure::journal::journal;
-use crate::ports::body::{InlinePart, Link, Pictures};
+use crate::ports::body::{InlinePart, Pictures, RemotePicture};
 use crate::ports::journal::{Journal, Note, Value, Word};
 
 /// Every `<style>` block of a cleaned document written anew, with its pictures served from here.
@@ -40,7 +40,7 @@ pub(in crate::infrastructure::html) fn stylesheets_pointing_at_pictures(
     html: &str,
     room: &mut stylesheets::Room,
     counting: &Counting,
-    pointed_at: &Mutex<Vec<Link>>,
+    pointed_at: &Mutex<Vec<RemotePicture>>,
     remote: Pictures,
     inside: &std::collections::HashMap<String, String>,
 ) -> String {
@@ -143,7 +143,7 @@ fn a_tag_at(html: &str, tag: &str) -> Option<usize> {
 pub(in crate::infrastructure::html) fn a_picture_a_stylesheet_points_at(
     address: &str,
     counting: &Counting,
-    pointed_at: &Mutex<Vec<Link>>,
+    pointed_at: &Mutex<Vec<RemotePicture>>,
     remote: Pictures,
     inside: &std::collections::HashMap<String, String>,
 ) -> styling::ThePicture {
@@ -208,7 +208,7 @@ pub(in crate::infrastructure::html) fn a_picture_a_stylesheet_points_at(
     pointed_at
         .lock()
         .expect("the lock is never poisoned")
-        .push(Link {
+        .push(RemotePicture {
             name: name.clone(),
             url: address,
         });

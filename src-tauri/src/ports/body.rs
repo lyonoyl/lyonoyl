@@ -63,8 +63,18 @@ pub struct Attached {
 ///
 /// The body never holds the address: what it holds is a name that means nothing outside the moment
 /// the message is open, and following it reaches this application rather than the network.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Link {
+    pub name: String,
+    /// What it opens: the address the message gave, without the tags that only track.
+    pub url: String,
+    /// How many of those were taken out of it, which the person is told before it opens.
+    pub tags: u32,
+}
+
+/// A picture the body points at that lives somewhere else, behind a name in the same way.
+#[derive(Debug, Clone)]
+pub struct RemotePicture {
     pub name: String,
     pub url: String,
 }
@@ -86,7 +96,7 @@ pub struct RenderedBody {
     /// The pictures the body points at that live somewhere else, each already behind a name the
     /// body refers to. Empty unless the reader asked for them; the bytes are fetched separately
     /// and put under these names.
-    pub remote: Vec<Link>,
+    pub remote: Vec<RemotePicture>,
     pub kind: BodyKind,
     /// How many pictures the message wanted fetched from somewhere else.
     pub remote_blocked: u32,

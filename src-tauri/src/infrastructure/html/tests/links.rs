@@ -70,6 +70,75 @@ fn a_link_is_kept_as_the_parser_writes_it_out() {
 }
 
 #[test]
+fn a_link_is_offered_without_the_tags_that_only_track() {
+    // In the markup `&` is written as `&amp;`, and a plain one is read the same. A tag is taken out
+    // of the address and told of, never silently.
+    let raw = html_message(&[
+        "<p><a href=\"https://example.com/news?id=7&amp;utm_source=letter&utm_medium=email#top\">\
+         read</a></p>",
+        "<p><a href=\"https://example.com/news?id=7\">read</a></p>",
+    ]);
+
+    let rendered = body_of(&raw, Viewing::plainly());
+
+    let offered: Vec<(&str, u32)> = rendered
+        .links
+        .iter()
+        .map(|link| (link.url.as_str(), link.tags))
+        .collect();
+    assert_eq!(
+        offered,
+        [
+            ("https://example.com/news?id=7#top", 2),
+            ("https://example.com/news?id=7", 0)
+        ]
+    );
+}
+
+#[test]
+fn a_link_in_a_messages_text_opens_without_its_tags_and_is_drawn_as_written() {
+    let rendered = body_of(
+        &text_message(&["Look: https://example.com/a?utm_source=letter&id=7 today"]),
+        Viewing::plainly(),
+    );
+
+    let [link] = rendered.links.as_slice() else {
+        panic!("one link: {}", rendered.html);
+    };
+    assert_eq!(link.url, "https://example.com/a?id=7");
+    assert_eq!(link.tags, 1);
+    assert!(
+        rendered.html.contains("utm_source"),
+        "what the sender wrote is changed: {}",
+        rendered.html
+    );
+}
+
+#[test]
+fn a_picture_is_asked_for_at_the_address_it_was_given() {
+    // Its tags stay: nobody is shown the address, and a picture is found by the whole of it.
+    let raw = html_message(&[
+        "<p><img src=\"https://example.com/a.png?utm_source=letter&amp;id=7\"></p>",
+    ]);
+
+    let rendered = body_of(
+        &raw,
+        Viewing {
+            pictures: Pictures::Shown,
+            ..Viewing::plainly()
+        },
+    );
+
+    let [picture] = rendered.remote.as_slice() else {
+        panic!("one picture: {}", rendered.html);
+    };
+    assert_eq!(
+        picture.url,
+        "https://example.com/a.png?utm_source=letter&id=7"
+    );
+}
+
+#[test]
 fn a_link_is_handed_over_as_it_was_kept() {
     // Read again when the person says yes, and what is handed to the system is what that reading
     // writes out. For an address kept the way it is offered, that is the same string, so the

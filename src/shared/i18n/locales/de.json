@@ -381,6 +381,10 @@
   "link.copyFailed": "Der Link konnte nicht kopiert werden",
   "link.failed": "Der Link konnte nicht geöffnet werden",
   "link.open": "Öffnen",
+  "link.tagsRemoved": {
+    "one": "Lyonoyl Mail hat aus diesem Link einen Zusatz entfernt, mit dem sich Ihre Aktivitäten verfolgen lassen",
+    "other": "Lyonoyl Mail hat aus diesem Link {count} Zusätze entfernt, mit denen sich Ihre Aktivitäten verfolgen lassen"
+  },
   "link.title": "Diesen Link öffnen?",
   "link.writtenAs": "Im Link selbst lautet dieser Name {written}",
   "list.accountNotAnswering": "{accounts}: Die E-Mails konnten nicht geladen werden und fehlen deshalb hier",

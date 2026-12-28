@@ -95,6 +95,11 @@ export function LinkConfirmation({
             {t("link.copyFailed")}
           </p>
         )}
+        {link.tagsRemoved > 0 && (
+          <p className="text-sm text-muted-foreground">
+            {t("link.tagsRemoved", { count: link.tagsRemoved })}
+          </p>
+        )}
         <p className="text-sm text-muted-foreground">{t("link.body")}</p>
         {asked.failed && (
           <p role="alert" className="text-sm text-destructive">

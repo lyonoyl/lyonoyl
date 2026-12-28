@@ -202,6 +202,7 @@ describe("a message sent from here, in the reader", () => {
       host: "example.com",
       hostAsWritten: null,
       url: "https://example.com/agenda",
+      tagsRemoved: 0,
       mailto: false,
     });
     const article = show({ ...SENT, body: "See https://example.com/agenda now" });
@@ -224,6 +225,7 @@ describe("a message sent from here, in the reader", () => {
       host: "",
       hostAsWritten: null,
       url: "mailto:kappa@example.net",
+      tagsRemoved: 0,
       mailto: true,
     });
     writingFrom.mockResolvedValue({
@@ -272,6 +274,7 @@ describe("a message sent from here, in the reader", () => {
       host: "example.com",
       hostAsWritten: null,
       url: "https://example.com/agenda",
+      tagsRemoved: 0,
       mailto: false,
     });
     const onWrite = vi.fn();
@@ -304,6 +307,7 @@ describe("a message sent from here, in the reader", () => {
       host: "",
       hostAsWritten: null,
       url: "mailto:kappa@example.net",
+      tagsRemoved: 0,
       mailto: true,
     });
     const article = show({ ...SENT, body: "Write to kappa@example.net" });

@@ -744,6 +744,16 @@ fn open_and_migrate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ports::body::Link;
+
+    /// A link that opens this address.
+    fn opening(url: &str) -> Link {
+        Link {
+            name: "held".to_owned(),
+            url: url.to_owned(),
+            tags: 0,
+        }
+    }
 
     #[test]
     fn a_message_cannot_reverse_the_address_it_is_asking_about() {
@@ -751,7 +761,7 @@ mod tests {
         // right-to-left override inside the address reverses everything after it on the screen
         // while the bytes stay as they are, so a message could show one host and carry another —
         // in the one place built to answer exactly that question.
-        let asked = asked_about("Read more", "https://example.com/\u{202E}gpj.exe");
+        let asked = asked_about(&opening("https://example.com/\u{202E}gpj.exe"));
 
         assert!(
             !asked.url.contains('\u{202E}'),
@@ -774,10 +784,10 @@ mod tests {
     fn a_mail_link_is_told_apart_from_a_page() {
         // A mail link opens a new message here instead of being asked about; every other link is
         // asked about, whatever its address holds.
-        assert!(asked_about("Write", "mailto:zeta@example.com?subject=Hello").mailto);
-        assert!(asked_about("Write", "MAILTO:zeta@example.com").mailto);
-        assert!(!asked_about("Read", "https://example.com/mailto:zeta@example.com").mailto);
-        assert!(!asked_about("Read", "not an address at all").mailto);
+        assert!(asked_about(&opening("mailto:zeta@example.com?subject=Hello")).mailto);
+        assert!(asked_about(&opening("MAILTO:zeta@example.com")).mailto);
+        assert!(!asked_about(&opening("https://example.com/mailto:zeta@example.com")).mailto);
+        assert!(!asked_about(&opening("not an address at all")).mailto);
     }
 
     /// The host a reader that does not take a backslash for a slash finds in an address: RFC
@@ -816,7 +826,7 @@ mod tests {
         assert_eq!(rendered.links.len(), 1, "the link was not offered");
         let held = &rendered.links[0];
 
-        let asked = asked_about(&held.name, &held.url);
+        let asked = asked_about(held);
 
         assert!(!held.url.contains('\\'), "held as written: {}", held.url);
         assert_eq!(
@@ -1870,8 +1880,8 @@ pub fn link_followed(app: &tauri::AppHandle, name: &str) {
 
     let held = app.state::<crate::AppState>().bodies.clone();
 
-    if let Some(url) = held.link(name) {
-        let _ = app.emit(LINK_FOLLOWED, asked_about(name, &url));
+    if let Some(link) = held.link(name) {
+        let _ = app.emit(LINK_FOLLOWED, asked_about(&link));
     }
 }
 

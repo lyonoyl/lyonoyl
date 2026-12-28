@@ -13,6 +13,7 @@
 pub(crate) mod asked_of_any_message;
 mod cleaning;
 mod cost;
+mod links;
 mod parts;
 pub mod printing;
 pub mod serving;
@@ -26,6 +27,7 @@ mod text;
 // build holds the probe: a release has nobody to read this name.
 #[cfg(debug_assertions)]
 pub(crate) use cost::nesting::MOST_ELEMENTS;
+pub use links::openable;
 pub(crate) use parts::files::files_inside;
 pub use parts::files::MimeParts;
 pub use parts::original;
@@ -54,7 +56,8 @@ use text::long_words::with_places_to_break;
 use text::text_instead;
 
 use crate::ports::body::{
-    Attached, BodyForm, BodyKind, BodyRenderer, InlinePart, Link, Pictures, RenderedBody, Viewing,
+    Attached, BodyForm, BodyKind, BodyRenderer, InlinePart, Link, Pictures, RemotePicture,
+    RenderedBody, Viewing,
 };
 
 /// The largest message this build will parse.
@@ -196,29 +199,6 @@ fn in_words(texts: &[Piece<'_>], blank: bool) -> RenderedBody {
         None if blank || !texts.is_empty() => from_text("", Addresses::Linked),
         None => RenderedBody::nothing(),
     }
-}
-
-/// The schemes a link may be offered in.
-///
-/// What this build is willing to hand to the system when a person says yes. Anything else — a
-/// `file:` that would open something on this machine, a scheme some other application registered —
-/// is not something a message gets to offer.
-const OPENABLE: [&str; 3] = ["http", "https", "mailto"];
-
-/// The address a link is offered and opened as, or nothing when it is not one this build opens.
-///
-/// Read by the URL standard's parser and written back out by it, and that writing is the address
-/// from then on: the host the person is asked about, the address shown under it, and what is
-/// handed to the system are one string. As written in a message, an address is two addresses
-/// wherever two parsers disagree about it. `https://good.example\@evil.example/` is a path on
-/// `good.example` to the standard, which takes a backslash for a slash, and a sign-in at
-/// `evil.example` to the parser macOS opens links with — a panel naming the one host, and the
-/// other opening. Written out, the backslash is a slash, and there is nothing left for the second
-/// reader to read differently. An address the standard cannot read at all is not offered.
-pub fn openable(written: &str) -> Option<url::Url> {
-    let parsed = url::Url::parse(written).ok()?;
-
-    OPENABLE.contains(&parsed.scheme()).then_some(parsed)
 }
 
 /// The largest picture this build will serve from inside a message.
@@ -410,7 +390,7 @@ fn drawn(
     let written_in: Arc<Mutex<Vec<InlinePart>>> = Arc::new(Mutex::new(Vec::new()));
     let declined = Arc::new(declined);
     let offered: Arc<Mutex<Vec<Link>>> = Arc::new(Mutex::new(Vec::new()));
-    let pointed_at: Arc<Mutex<Vec<Link>>> = Arc::new(Mutex::new(Vec::new()));
+    let pointed_at: Arc<Mutex<Vec<RemotePicture>>> = Arc::new(Mutex::new(Vec::new()));
     let inside: Arc<HashMap<String, String>> = Arc::new(
         pictures
             .iter()
@@ -536,7 +516,7 @@ fn drawn(
             .filter(|link| named.contains(link.name.as_str())),
     );
 
-    let pointed_at: Vec<Link> = pointed_at
+    let pointed_at: Vec<RemotePicture> = pointed_at
         .lock()
         .expect("the lock is never poisoned")
         .drain(..)

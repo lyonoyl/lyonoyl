@@ -15,6 +15,7 @@ use lyonoyl_domain::outgoing::EmailAddress;
 use mail_parser::MessageParser;
 
 use super::cost::nesting::{DEEPEST_NESTING, MOST_ELEMENTS};
+use super::links::without_tags;
 use super::original::as_message;
 use super::parts::files::to_pass_on;
 use super::parts::words::words_to_index;
@@ -192,6 +193,7 @@ pub fn a_listing(raw: &[u8]) {
 pub fn a_link(written: &str) {
     if let Some(url) = openable(written) {
         opens_as_shown(&url);
+        leads_where_it_did(&url);
     }
 
     let mut read_to = 0;
@@ -303,7 +305,10 @@ fn a_body(body: &RenderedBody) {
 
     for link in &body.links {
         match openable(&link.url) {
-            Some(url) => assert_eq!(url.as_str(), link.url, "a link opens another address"),
+            Some(url) => {
+                assert_eq!(url.as_str(), link.url, "a link opens another address");
+                assert_eq!(without_tags(url).1, 0, "a link still carries a tag");
+            }
             None => panic!("a link is offered that nothing here opens"),
         }
     }
@@ -433,6 +438,46 @@ fn opens_as_shown(url: &url::Url) {
         Some(url),
         "an address read again is another address"
     );
+}
+
+/// That an address without the tags that only track is the same place, asked for the same things in
+/// the same order, and carries no such tag.
+fn leads_where_it_did(url: &url::Url) {
+    let (offered, tags) = without_tags(url.clone());
+
+    let mut alike = url.clone();
+    alike.set_query(offered.query());
+    assert_eq!(alike, offered, "a link without its tags leads elsewhere");
+
+    let mut written = asked_for(url).into_iter();
+    assert!(
+        asked_for(&offered)
+            .iter()
+            .all(|kept| written.by_ref().any(|asked| asked == *kept)),
+        "a link without its tags asks for something else"
+    );
+    assert_eq!(
+        asked_for(url).len() - asked_for(&offered).len(),
+        usize::try_from(tags).expect("a count"),
+        "a link loses more than the tags it is said to"
+    );
+
+    opens_as_shown(&offered);
+    assert_eq!(
+        without_tags(offered.clone()),
+        (offered, 0),
+        "a link still carries a tag"
+    );
+}
+
+/// What an address asks of the place it leads to, as it is written. Two `&` with nothing between
+/// them ask for nothing.
+fn asked_for(url: &url::Url) -> Vec<&str> {
+    url.query()
+        .unwrap_or_default()
+        .split('&')
+        .filter(|written| !written.is_empty())
+        .collect()
 }
 
 /// Whether something is a run of characters with nothing in it that ends a line or a word.

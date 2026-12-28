@@ -421,6 +421,14 @@
   "link.copyFailed": "تعذر نسخ الرابط",
   "link.failed": "تعذر فتح الرابط",
   "link.open": "فتح",
+  "link.tagsRemoved": {
+    "zero": "لم يُزل Lyonoyl Mail أي علامة تتبّع من هذا الرابط",
+    "one": "أزال Lyonoyl Mail علامة تتبّع واحدة من هذا الرابط",
+    "two": "أزال Lyonoyl Mail علامتَي تتبّع من هذا الرابط",
+    "few": "أزال Lyonoyl Mail {count} علامات تتبّع من هذا الرابط",
+    "many": "أزال Lyonoyl Mail {count} علامة تتبّع من هذا الرابط",
+    "other": "أزال Lyonoyl Mail {count} علامة تتبّع من هذا الرابط"
+  },
   "link.title": "فتح هذا الرابط؟",
   "link.writtenAs": "في الرابط نفسه، يُكتب هذا الاسم هكذا: {written}",
   "list.accountNotAnswering": "تعذر الوصول إلى البريد في {accounts}، لذا لا يظهر هنا",

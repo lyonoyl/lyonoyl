@@ -371,6 +371,9 @@
   "link.copyFailed": "Không sao chép được liên kết",
   "link.failed": "Không mở được liên kết",
   "link.open": "Mở",
+  "link.tagsRemoved": {
+    "other": "Lyonoyl Mail đã gỡ {count} đoạn mã theo dõi khỏi liên kết này"
+  },
   "link.title": "Mở liên kết này?",
   "link.writtenAs": "Trong liên kết, tên này thực ra được viết là {written}",
   "list.accountNotAnswering": "Không tải được thư của {accounts}, nên thư không được hiển thị ở đây",

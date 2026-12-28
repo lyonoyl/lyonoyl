@@ -371,6 +371,9 @@
   "link.copyFailed": "คัดลอกลิงก์ไม่ได้",
   "link.failed": "เปิดลิงก์ไม่ได้",
   "link.open": "เปิด",
+  "link.tagsRemoved": {
+    "other": "Lyonoyl Mail ตัดส่วนที่ใช้ติดตามคุณออกจากลิงก์นี้แล้ว {count} ส่วน"
+  },
   "link.title": "เปิดลิงก์นี้หรือไม่",
   "link.writtenAs": "ในตัวลิงก์จริง ชื่อนี้เขียนว่า {written}",
   "list.accountNotAnswering": "โหลดอีเมลของ {accounts} ไม่ได้ จึงไม่ได้แสดงไว้ที่นี่",

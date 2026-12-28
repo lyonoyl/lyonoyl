@@ -3871,6 +3871,7 @@ describe("reading, as the window does it", () => {
         host: "",
         hostAsWritten: null,
         url: "mailto:kappa@example.net",
+        tagsRemoved: 0,
         mailto: true,
       });
     });

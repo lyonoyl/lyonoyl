@@ -401,6 +401,12 @@
   "link.copyFailed": "Не удалось скопировать ссылку",
   "link.failed": "Ссылку не удалось открыть",
   "link.open": "Открыть",
+  "link.tagsRemoved": {
+    "one": "Lyonoyl Mail убрал {count} метку слежения из ссылки",
+    "few": "Lyonoyl Mail убрал {count} метки слежения из ссылки",
+    "many": "Lyonoyl Mail убрал {count} меток слежения из ссылки",
+    "other": "Lyonoyl Mail убрал {count} метки слежения из ссылки"
+  },
   "link.title": "Открыть ссылку?",
   "link.writtenAs": "В самой ссылке это имя записано как {written}",
   "list.accountNotAnswering": "{accounts}: почту не удалось загрузить, поэтому её здесь нет",

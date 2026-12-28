@@ -371,6 +371,9 @@
   "link.copyFailed": "Tautan tidak dapat disalin",
   "link.failed": "Tautan tidak dapat dibuka",
   "link.open": "Buka",
+  "link.tagsRemoved": {
+    "other": "Lyonoyl Mail menghapus {count} penanda pelacakan dari tautan ini"
+  },
   "link.title": "Buka tautan ini?",
   "link.writtenAs": "Di dalam tautannya sendiri, nama ini ditulis sebagai {written}",
   "list.accountNotAnswering": "Email di akun {accounts} tidak dapat dimuat, sehingga tidak ditampilkan di sini",

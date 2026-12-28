@@ -25,6 +25,11 @@ hostAsWritten: string | null,
  */
 url: string, 
 /**
+ * How many tags that only track were taken out of the address, which is shown, copied, and
+ * opened without them.
+ */
+tagsRemoved: number, 
+/**
  * Whether the link asks for a message to be written rather than for a page: such a link
  * opens a new message here, written from the account the message came to, and is not asked
  * about.

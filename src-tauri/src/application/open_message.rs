@@ -184,7 +184,7 @@ mod tests {
 
     use super::*;
     use crate::ports::account_repository::AccountRepositoryError;
-    use crate::ports::body::{BodyKind, Link};
+    use crate::ports::body::{BodyKind, RemotePicture};
     use crate::ports::credential::Credential;
     use crate::ports::credential_store::{CredentialError, CredentialRef};
     use crate::ports::mail_provider::{
@@ -737,11 +737,11 @@ mod tests {
                 parts: Vec::new(),
                 links: Vec::new(),
                 remote: vec![
-                    Link {
+                    RemotePicture {
                         name: "one".to_owned(),
                         url: "https://example.net/one.png".to_owned(),
                     },
-                    Link {
+                    RemotePicture {
                         name: "two".to_owned(),
                         url: "https://example.net/two.png".to_owned(),
                     },
@@ -872,11 +872,11 @@ mod tests {
             html: "<style>p{background-image:url(/gone)}h1{background-image:url(/here)}</style>"
                 .to_owned(),
             remote: vec![
-                Link {
+                RemotePicture {
                     name: "gone".to_owned(),
                     url: "https://elsewhere.invalid/a.png".to_owned(),
                 },
-                Link {
+                RemotePicture {
                     name: "here".to_owned(),
                     url: "https://elsewhere.invalid/b.png".to_owned(),
                 },

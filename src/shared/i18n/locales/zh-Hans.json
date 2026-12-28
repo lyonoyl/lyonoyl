@@ -371,6 +371,9 @@
   "link.copyFailed": "无法拷贝链接",
   "link.failed": "无法打开链接",
   "link.open": "打开",
+  "link.tagsRemoved": {
+    "other": "Lyonoyl Mail 已从此链接中移除 {count} 个追踪参数"
+  },
   "link.title": "要打开此链接吗？",
   "link.writtenAs": "在链接中，这个域名实际写作 {written}",
   "list.accountNotAnswering": "以下邮箱的邮件无法读取，因此未在此显示：{accounts}",

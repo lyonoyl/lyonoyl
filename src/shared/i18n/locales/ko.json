@@ -371,6 +371,9 @@
   "link.copyFailed": "링크를 복사하지 못했습니다",
   "link.failed": "링크를 열지 못했습니다",
   "link.open": "열기",
+  "link.tagsRemoved": {
+    "other": "Lyonoyl Mail이 이 링크에서 추적 요소 {count}개를 제거했습니다"
+  },
   "link.title": "이 링크를 여시겠습니까?",
   "link.writtenAs": "링크 원문에는 이 이름이 다음과 같이 적혀 있습니다: {written}",
   "list.accountNotAnswering": "{accounts} 계정의 메일을 불러올 수 없어 여기에 표시되지 않습니다",

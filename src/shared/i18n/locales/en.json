@@ -381,6 +381,10 @@
   "link.copyFailed": "The link could not be copied",
   "link.failed": "The link could not be opened",
   "link.open": "Open",
+  "link.tagsRemoved": {
+    "one": "Lyonoyl Mail removed one tracking tag from this link",
+    "other": "Lyonoyl Mail removed {count} tracking tags from this link"
+  },
   "link.title": "Open this link?",
   "link.writtenAs": "In the link itself, this name is written as {written}",
   "list.accountNotAnswering": "Mail in {accounts} could not be read, so it is not shown here",

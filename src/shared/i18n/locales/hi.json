@@ -381,6 +381,10 @@
   "link.copyFailed": "लिंक कॉपी नहीं हो सका",
   "link.failed": "लिंक खोला नहीं जा सका",
   "link.open": "खोलें",
+  "link.tagsRemoved": {
+    "one": "Lyonoyl Mail ने इस लिंक में से आपको ट्रैक करने वाला {count} हिस्सा हटा दिया है",
+    "other": "Lyonoyl Mail ने इस लिंक में से आपको ट्रैक करने वाले {count} हिस्से हटा दिए हैं"
+  },
   "link.title": "यह लिंक खोलें?",
   "link.writtenAs": "लिंक के अंदर यह नाम {written} के रूप में लिखा है",
   "list.accountNotAnswering": "{accounts} का मेल लोड नहीं हो सका, इसलिए वह यहाँ नहीं दिख रहा",

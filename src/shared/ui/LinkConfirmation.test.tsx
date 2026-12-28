@@ -23,6 +23,7 @@ const LINK: LinkAsked = {
   url: `https://example.com/a/${"long/".repeat(40)}path?query=1#part`,
   host: "example.com",
   hostAsWritten: null,
+  tagsRemoved: 0,
   mailto: false,
 };
 
@@ -36,12 +37,12 @@ function clipboardThat(written: () => Promise<void>) {
   return writeText;
 }
 
-function ask() {
+function ask(over: Partial<LinkAsked> = {}) {
   const onCancel = vi.fn();
   render(
     <I18nProvider initial="en">
       <LinkConfirmation
-        asked={{ link: LINK, failed: false }}
+        asked={{ link: { ...LINK, ...over }, failed: false }}
         onCancel={onCancel}
         onFailed={() => {}}
       />
@@ -168,5 +169,22 @@ describe("the panel asking before a link opens, copying its address", () => {
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Cancel" }),
     );
+  });
+});
+
+describe("the panel asking before a link opens, telling of the tags taken out of it", () => {
+  it.each([
+    [1, "Lyonoyl Mail removed one tracking tag from this link"],
+    [3, "Lyonoyl Mail removed 3 tracking tags from this link"],
+  ])("says how many of them there were: %i", (tagsRemoved, said) => {
+    ask({ tagsRemoved });
+
+    expect(screen.getByText(said)).toBeTruthy();
+  });
+
+  it("says nothing of tags where there were none", () => {
+    ask({ tagsRemoved: 0 });
+
+    expect(screen.queryByText(/tracking tag/)).toBeNull();
   });
 });

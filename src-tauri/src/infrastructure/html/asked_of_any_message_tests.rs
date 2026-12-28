@@ -1,6 +1,6 @@
 use super::*;
 use crate::infrastructure::html::tests::corpus;
-use crate::ports::body::Link;
+use crate::ports::body::{Link, RemotePicture};
 
 /// Whether asking this panics, which is how a broken promise is said.
 fn refused(asked: impl FnOnce() + std::panic::UnwindSafe) -> bool {
@@ -115,8 +115,9 @@ fn a_page_that_keeps_every_promise_is_not_refused() {
         links: vec![Link {
             name: name.clone(),
             url: "https://example.com/".to_owned(),
+            tags: 0,
         }],
-        remote: vec![Link {
+        remote: vec![RemotePicture {
             name: picture.clone(),
             url: "https://example.com/a.png".to_owned(),
         }],
@@ -131,12 +132,18 @@ fn a_page_that_keeps_every_promise_is_not_refused() {
 }
 
 #[test]
-fn a_link_that_opens_something_else_is_refused() {
-    for url in ["file:///etc/hosts", "https://EXAMPLE.com", "no address"] {
+fn a_link_that_opens_something_else_or_carries_a_tag_is_refused() {
+    for url in [
+        "file:///etc/hosts",
+        "https://EXAMPLE.com",
+        "no address",
+        "https://example.com/?utm_source=letter",
+    ] {
         let body = RenderedBody {
             links: vec![Link {
                 name: "a".repeat(64),
                 url: url.to_owned(),
+                tags: 0,
             }],
             ..RenderedBody::nothing()
         };

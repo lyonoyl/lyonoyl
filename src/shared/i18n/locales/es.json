@@ -391,6 +391,11 @@
   "link.copyFailed": "No se pudo copiar el enlace",
   "link.failed": "No se pudo abrir el enlace",
   "link.open": "Abrir",
+  "link.tagsRemoved": {
+    "one": "Lyonoyl Mail quitó de este enlace un elemento de rastreo",
+    "many": "Lyonoyl Mail quitó de este enlace {count} elementos de rastreo",
+    "other": "Lyonoyl Mail quitó de este enlace {count} elementos de rastreo"
+  },
   "link.title": "¿Abrir este enlace?",
   "link.writtenAs": "En el propio enlace, este nombre está escrito como {written}",
   "list.accountNotAnswering": "No se pudo leer el correo de {accounts}, así que no aparece aquí",

@@ -54,6 +54,7 @@ How Lyonoyl Mail is built to do this, and what it does not cover, is in [the thr
 - Even then the message reaches no server itself: Lyonoyl Mail fetches each picture and hands it to the frame.
 - A picture is fetched with no cookies and no referrer, naming the product alone.
 - No address outside the public internet is asked for a picture, every redirect on the way is checked again, and none may drop encryption.
+- Before a link opens, Lyonoyl Mail removes the tracking tags it knows from its address, and says how many when it asks you about the link.
 - Lyonoyl Mail never sends a read receipt.
 - It fetches no sender's picture and no site's icon, and loads nothing ahead of time.
 - A setting this version cannot read counts as asking first, so a mistake always lands on the careful side.

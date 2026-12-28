@@ -391,6 +391,11 @@
   "link.copyFailed": "Não foi possível copiar o link",
   "link.failed": "Não foi possível abrir o link",
   "link.open": "Abrir",
+  "link.tagsRemoved": {
+    "one": "O Lyonoyl Mail removeu {count} elemento de rastreamento deste link",
+    "many": "O Lyonoyl Mail removeu {count} elementos de rastreamento deste link",
+    "other": "O Lyonoyl Mail removeu {count} elementos de rastreamento deste link"
+  },
   "link.title": "Abrir este link?",
   "link.writtenAs": "No próprio link, este nome está escrito como {written}",
   "list.accountNotAnswering": "Não foi possível carregar os e-mails de {accounts}, por isso eles não aparecem aqui",

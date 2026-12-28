@@ -381,6 +381,10 @@
   "link.copyFailed": "Bağlantı kopyalanamadı",
   "link.failed": "Bağlantı açılamadı",
   "link.open": "Aç",
+  "link.tagsRemoved": {
+    "one": "Lyonoyl Mail bu bağlantıdaki bir izleme kodunu kaldırdı",
+    "other": "Lyonoyl Mail bu bağlantıdaki {count} izleme kodunu kaldırdı"
+  },
   "link.title": "Bu bağlantı açılsın mı?",
   "link.writtenAs": "Bağlantının kendisinde bu ad {written} olarak yazılmış",
   "list.accountNotAnswering": "{accounts} için postalar alınamadı, bu yüzden burada gösterilmiyor",

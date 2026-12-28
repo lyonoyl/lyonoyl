@@ -381,6 +381,10 @@
   "link.copyFailed": "لنک کاپی نہیں ہو سکا",
   "link.failed": "لنک نہیں کھل سکا",
   "link.open": "کھولیں",
+  "link.tagsRemoved": {
+    "one": "Lyonoyl Mail نے اس لنک سے ایک ایسا حصہ ہٹا دیا ہے جو آپ پر نظر رکھنے کے لیے تھا",
+    "other": "Lyonoyl Mail نے اس لنک سے {count} ایسے حصے ہٹا دیے ہیں جو آپ پر نظر رکھنے کے لیے تھے"
+  },
   "link.title": "کیا یہ لنک کھولا جائے؟",
   "link.writtenAs": "خود لنک میں یہ نام {written} کی صورت میں لکھا ہوا ہے",
   "list.accountNotAnswering": "{accounts} کی میل لوڈ نہیں ہو سکی، اس لیے وہ یہاں نظر نہیں آ رہی",

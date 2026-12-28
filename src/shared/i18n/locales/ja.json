@@ -371,6 +371,9 @@
   "link.copyFailed": "リンクをコピーできませんでした",
   "link.failed": "リンクを開けませんでした",
   "link.open": "開く",
+  "link.tagsRemoved": {
+    "other": "Lyonoyl Mail がこのリンクから追跡用の文字列を {count} 個取り除きました"
+  },
   "link.title": "このリンクを開きますか？",
   "link.writtenAs": "リンク内では、この名前は {written} と表記されています",
   "list.accountNotAnswering": "次のアカウントのメールは読み込めなかったため、ここには表示されていません：{accounts}",

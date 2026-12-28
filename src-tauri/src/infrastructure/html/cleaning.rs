@@ -5,12 +5,12 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use super::openable;
+use super::links::{self, openable};
 use super::parts::written_in::picture_written_in;
 use super::serving::{self, LINKS};
 use super::styles::styles_that_draw;
 use super::styles::styling::{filtered_style, plain_value};
-use crate::ports::body::{InlinePart, Link, Pictures};
+use crate::ports::body::{InlinePart, Link, Pictures, RemotePicture};
 
 /// What the cleaning keeps a running answer in.
 ///
@@ -45,7 +45,7 @@ pub(super) fn cleaner(
     counting: Counting,
     inside: Arc<HashMap<String, String>>,
     offered: Arc<Mutex<Vec<Link>>>,
-    pointed_at: Arc<Mutex<Vec<Link>>>,
+    pointed_at: Arc<Mutex<Vec<RemotePicture>>>,
     remote: Pictures,
 ) -> ammonia::Builder<'static> {
     let mut builder = ammonia::Builder::default();
@@ -243,13 +243,12 @@ pub(super) fn cleaner(
 
                 if remote == Pictures::Shown && crate::infrastructure::http::fetchable(&address) {
                     if let Some(name) = serving::random_name() {
-                        pointed_at
-                            .lock()
-                            .expect("the lock is never poisoned")
-                            .push(Link {
+                        pointed_at.lock().expect("the lock is never poisoned").push(
+                            RemotePicture {
                                 name: name.clone(),
                                 url: address,
-                            });
+                            },
+                        );
 
                         return Some(std::borrow::Cow::Owned(format!("/{name}")));
                     }
@@ -266,18 +265,15 @@ pub(super) fn cleaner(
                 // link a person is shown and asked about must be the one that was written, not
                 // the one the wrapping made of it.
                 //
-                // Kept in the spelling the parser writes out rather than the message's own: the
-                // same address, as the one string the person is asked about and the system is
-                // handed.
+                // Kept in the spelling the parser writes out rather than the message's own, and
+                // without the tags that only track: one string, which the person is asked about
+                // and the system is handed.
                 if let Some(address) = openable(&as_an_address(value)) {
                     if let Some(name) = serving::random_name() {
                         offered
                             .lock()
                             .expect("the lock is never poisoned")
-                            .push(Link {
-                                name: name.clone(),
-                                url: address.into(),
-                            });
+                            .push(links::offered(name.clone(), address));
 
                         return Some(std::borrow::Cow::Owned(format!("/{LINKS}/{name}")));
                     }

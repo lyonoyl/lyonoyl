@@ -381,6 +381,10 @@
   "link.copyFailed": "লিঙ্কটি কপি করা যায়নি",
   "link.failed": "লিঙ্কটি খোলা যায়নি",
   "link.open": "খুলুন",
+  "link.tagsRemoved": {
+    "one": "এই লিঙ্কে আপনার উপর নজর রাখার জন্য জুড়ে দেওয়া {count}টি অংশ Lyonoyl Mail সরিয়ে দিয়েছে",
+    "other": "এই লিঙ্কে আপনার উপর নজর রাখার জন্য জুড়ে দেওয়া {count}টি অংশ Lyonoyl Mail সরিয়ে দিয়েছে"
+  },
   "link.title": "এই লিঙ্কটি খুলবেন?",
   "link.writtenAs": "লিঙ্কে এই নামটি আসলে এভাবে লেখা আছে: {written}",
   "list.accountNotAnswering": "{accounts} অ্যাকাউন্টের মেল লোড করা যায়নি, তাই এখানে দেখানো হচ্ছে না",
