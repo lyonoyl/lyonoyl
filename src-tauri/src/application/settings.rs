@@ -4,8 +4,8 @@ use std::time::Instant;
 use crate::application::error::UseCaseError;
 use crate::ports::settings_repository::{DeviceStateRepository, PreferencesRepository};
 use lyonoyl_domain::preferences::{
-    AppIcon, DarkScheme, Density, Language, LightScheme, LookForUpdates, NewMailNotice,
-    NoticeShows, Preferences, ShareAnonymousData, ShowPictures, Theme,
+    AppIcon, AskBeforeLinks, DarkScheme, Density, Language, LightScheme, LookForUpdates,
+    NewMailNotice, NoticeShows, Preferences, ShareAnonymousData, ShowPictures, Theme,
 };
 use lyonoyl_domain::window::{ScreenArea, WindowMode, WindowPlacement};
 
@@ -47,6 +47,7 @@ pub enum PreferenceChange {
     /// back as the whole set.
     NoticeShows(NoticeShows),
     ShowPictures(ShowPictures),
+    AskBeforeLinks(AskBeforeLinks),
     LookForUpdates(LookForUpdates),
     ShareAnonymousData(ShareAnonymousData),
     /// The onboarding has been finished, or is to be shown again.
@@ -72,6 +73,7 @@ impl<R: PreferencesRepository> UpdatePreferences<R> {
             PreferenceChange::NewMailNotice(notice) => current.with_new_mail_notice(notice),
             PreferenceChange::NoticeShows(shows) => current.with_notice_shows(shows),
             PreferenceChange::ShowPictures(pictures) => current.with_show_pictures(pictures),
+            PreferenceChange::AskBeforeLinks(ask) => current.with_ask_before_links(ask),
             PreferenceChange::LookForUpdates(look) => current.with_look_for_updates(look),
             PreferenceChange::ShareAnonymousData(share) => current.with_share_anonymous_data(share),
             PreferenceChange::Welcomed(welcomed) => current.with_welcomed(welcomed),
@@ -500,6 +502,25 @@ mod tests {
             updated.dark_scheme(),
             DarkScheme::Nord,
             "the other side must survive"
+        );
+    }
+
+    #[test]
+    fn turning_the_question_about_links_off_keeps_it_and_leaves_the_answer_about_pictures() {
+        let repository = FakePreferences::default();
+        repository
+            .save(&Preferences::default().with_show_pictures(ShowPictures::Always))
+            .expect("seed");
+
+        let updated = UpdatePreferences::new(repository)
+            .execute(PreferenceChange::AskBeforeLinks(AskBeforeLinks::No))
+            .expect("update succeeds");
+
+        assert_eq!(updated.ask_before_links(), AskBeforeLinks::No);
+        assert_eq!(
+            updated.show_pictures(),
+            ShowPictures::Always,
+            "the other answer must survive"
         );
     }
 

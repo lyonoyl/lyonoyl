@@ -57,22 +57,20 @@ impl Room {
     }
 }
 
-/// What is kept of a sheet, and how many of the pictures it draws were left out: those the reader
-/// may ask for, and those that never arrive.
+/// What is kept of a sheet, and how many of the pictures it draws never arrive.
 #[derive(Default)]
 struct Kept {
     css: String,
-    blocked: u32,
     never: u32,
 }
 
-/// A stylesheet written anew, with the pictures it draws served from here, and how many of them were
-/// left out: those the reader may ask for, and those that never arrive.
+/// A stylesheet written anew, with the pictures it draws served from here, and how many of them
+/// never arrive.
 pub(in crate::infrastructure::html) fn rebuilt(
     css: &str,
     room: &mut Room,
     asked: &mut impl FnMut(&str) -> ThePicture,
-) -> (String, u32, u32) {
+) -> (String, u32) {
     let mut kept = Kept::default();
     rules_into(
         &mut kept,
@@ -82,7 +80,7 @@ pub(in crate::infrastructure::html) fn rebuilt(
         asked,
     );
 
-    (kept.css, kept.blocked, kept.never)
+    (kept.css, kept.never)
 }
 
 /// Whether an `@media` may begin where a rule is read. Inside one, another may not.
@@ -115,7 +113,6 @@ fn rules_into<A: FnMut(&str) -> ThePicture>(
             if !within.css.is_empty() {
                 kept.css
                     .push_str(&format!("@media {query}{{{}}}", within.css));
-                kept.blocked += within.blocked;
                 kept.never += within.never;
             }
             continue;
@@ -139,9 +136,8 @@ fn rules_into<A: FnMut(&str) -> ThePicture>(
         room.selectors -= selectors.len();
         room.declarations -= rule.block.len();
 
-        let (said, blocked, never) = filtered_rule(rule.block, asked);
+        let (said, never) = filtered_rule(rule.block, asked);
         let Some(said) = said else { continue };
-        kept.blocked += blocked;
         kept.never += never;
 
         // What a rule says of the face counts in `faces`, by the names alone: where it holds by an

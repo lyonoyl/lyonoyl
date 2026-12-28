@@ -202,6 +202,9 @@ describe("a message sent from here, in the reader", () => {
       host: "example.com",
       hostAsWritten: null,
       url: "https://example.com/agenda",
+      tagsRemoved: 0,
+      says: null,
+      alwaysAsked: false,
       mailto: false,
     });
     const article = show({ ...SENT, body: "See https://example.com/agenda now" });
@@ -218,12 +221,46 @@ describe("a message sent from here, in the reader", () => {
     expect(opening).toHaveBeenCalledWith("held-1");
   });
 
+  it("opens the address pressed at once where the question is turned off", async () => {
+    asking.mockResolvedValue({
+      name: "held-1",
+      host: "example.com",
+      hostAsWritten: null,
+      url: "https://example.com/agenda",
+      tagsRemoved: 0,
+      says: null,
+      alwaysAsked: false,
+      mailto: false,
+    });
+    render(
+      <I18nProvider initial="en">
+        <SentHereReader
+          sent={{ ...SENT, body: "See https://example.com/agenda now" }}
+          accountId="acc-1"
+          askBeforeLinks={false}
+        />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(
+      within(screen.getByRole("article")).getByRole("button", {
+        name: "https://example.com/agenda",
+      }),
+    );
+
+    await waitFor(() => expect(opening).toHaveBeenCalledWith("held-1"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("opens a new message for an address pressed, written from the account it was sent from", async () => {
     asking.mockResolvedValue({
       name: "held-2",
       host: "",
       hostAsWritten: null,
       url: "mailto:kappa@example.net",
+      tagsRemoved: 0,
+      says: null,
+      alwaysAsked: false,
       mailto: true,
     });
     writingFrom.mockResolvedValue({
@@ -272,6 +309,9 @@ describe("a message sent from here, in the reader", () => {
       host: "example.com",
       hostAsWritten: null,
       url: "https://example.com/agenda",
+      tagsRemoved: 0,
+      says: null,
+      alwaysAsked: false,
       mailto: false,
     });
     const onWrite = vi.fn();
@@ -304,6 +344,9 @@ describe("a message sent from here, in the reader", () => {
       host: "",
       hostAsWritten: null,
       url: "mailto:kappa@example.net",
+      tagsRemoved: 0,
+      says: null,
+      alwaysAsked: false,
       mailto: true,
     });
     const article = show({ ...SENT, body: "Write to kappa@example.net" });

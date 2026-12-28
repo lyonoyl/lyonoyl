@@ -15,10 +15,11 @@ use lyonoyl_domain::outgoing::EmailAddress;
 use mail_parser::MessageParser;
 
 use super::cost::nesting::{DEEPEST_NESTING, MOST_ELEMENTS};
+use super::links::{another_site, without_tags};
 use super::original::as_message;
 use super::parts::files::to_pass_on;
 use super::parts::words::words_to_index;
-use super::serving::{page_around, LAST_WORD, LINKS};
+use super::serving::{names_in, page_around, LAST_WORD, LINKS};
 use super::{links_in, openable, picture_served_as, rendered_from, LARGEST_MESSAGE};
 use crate::infrastructure::http::fetchable;
 use crate::infrastructure::imap::described_whole;
@@ -94,25 +95,20 @@ pub fn a_message(raw: &[u8]) {
         form: BodyForm::Sent,
         pictures: Pictures::Blocked,
     };
-    for viewing in [
-        plainly,
-        Viewing {
-            pictures: Pictures::Shown,
-            ..plainly
-        },
-        Viewing {
-            form: BodyForm::Text,
-            ..plainly
-        },
-        Viewing {
-            form: BodyForm::Source,
-            ..plainly
-        },
-    ] {
-        let body = rendered_from(raw, viewing);
-        a_body(&body);
+    the_same_pictures(
+        &read_as(raw, plainly),
+        &read_as(
+            raw,
+            Viewing {
+                pictures: Pictures::Shown,
+                ..plainly
+            },
+        ),
+    );
+    for form in [BodyForm::Text, BodyForm::Source] {
+        let body = read_as(raw, Viewing { form, ..plainly });
         assert!(
-            viewing.pictures == Pictures::Shown || body.remote.is_empty(),
+            body.remote.is_empty(),
             "a picture is fetched for a message opened without them"
         );
     }
@@ -137,15 +133,46 @@ pub fn a_message(raw: &[u8]) {
 pub fn a_markup(html: &str) {
     let raw = format!("Content-Type: text/html; charset=utf-8\r\n\r\n{html}");
 
-    for pictures in [Pictures::Blocked, Pictures::Shown] {
-        a_body(&rendered_from(
+    let [waiting, asked_for] = [Pictures::Blocked, Pictures::Shown].map(|pictures| {
+        read_as(
             raw.as_bytes(),
             Viewing {
                 form: BodyForm::Sent,
                 pictures,
             },
-        ));
+        )
+    });
+    the_same_pictures(&waiting, &asked_for);
+}
+
+/// A message read one way, once it is what was promised of it.
+fn read_as(raw: &[u8], viewing: Viewing) -> RenderedBody {
+    let body = rendered_from(raw, viewing);
+    a_body(&body);
+
+    body
+}
+
+/// That a message opened without its pictures fetches none, and says of them what it turns out to be
+/// once they are asked for: how many nobody can see, and how many there are to load.
+fn the_same_pictures(waiting: &RenderedBody, asked_for: &RenderedBody) {
+    assert!(
+        waiting.remote.is_empty(),
+        "a picture is fetched for a message opened without them"
+    );
+    // One shown in its own form, and as its text the other way, has no pictures to compare.
+    if waiting.kind != asked_for.kind {
+        return;
     }
+    assert_eq!(
+        waiting.remote_invisible, asked_for.remote_invisible,
+        "a picture nobody can see is another one once the pictures are asked for"
+    );
+    assert_eq!(
+        waiting.remote_blocked as usize,
+        asked_for.remote.len() + asked_for.remote_blocked as usize,
+        "asking for the pictures loads another number of them than were said to wait"
+    );
 }
 
 /// The row the list shows for a message, read from its headers and the first of its text.
@@ -192,6 +219,7 @@ pub fn a_listing(raw: &[u8]) {
 pub fn a_link(written: &str) {
     if let Some(url) = openable(written) {
         opens_as_shown(&url);
+        leads_where_it_did(&url);
     }
 
     let mut read_to = 0;
@@ -204,6 +232,9 @@ pub fn a_link(written: &str) {
         );
         opens_as_shown(&link.url);
     }
+
+    // The words of a link, whichever they are, on one that leads to a site.
+    names_a_site(another_site(written, "https://example.com/").as_deref());
 
     let Ok(asked) = MailLink::parse(written) else {
         return;
@@ -303,12 +334,21 @@ fn a_body(body: &RenderedBody) {
 
     for link in &body.links {
         match openable(&link.url) {
-            Some(url) => assert_eq!(url.as_str(), link.url, "a link opens another address"),
+            Some(url) => {
+                assert_eq!(url.as_str(), link.url, "a link opens another address");
+                assert_eq!(without_tags(url).1, 0, "a link still carries a tag");
+            }
             None => panic!("a link is offered that nothing here opens"),
         }
+        names_a_site(link.says.as_deref());
     }
+    let drawn = names_in(&body.html);
     for picture in &body.remote {
         assert!(fetchable(&picture.url), "a picture is fetched by no scheme");
+        assert!(
+            drawn.contains(picture.name.as_str()),
+            "a picture is fetched that is not on the page"
+        );
     }
     for part in &body.parts {
         assert_eq!(
@@ -426,6 +466,14 @@ fn a_file_name(name: &str) {
     );
 }
 
+/// That the site a link is said to name can stand in the sentence that names it.
+fn names_a_site(says: Option<&str>) {
+    assert!(
+        says.is_none_or(|says| one_word(says) && !says.chars().any(reorders_text)),
+        "a link names a site no person can read"
+    );
+}
+
 /// That an address opens as the one a person is shown: written out and read again, it is itself.
 fn opens_as_shown(url: &url::Url) {
     assert_eq!(
@@ -433,6 +481,46 @@ fn opens_as_shown(url: &url::Url) {
         Some(url),
         "an address read again is another address"
     );
+}
+
+/// That an address without the tags that only track is the same place, asked for the same things in
+/// the same order, and carries no such tag.
+fn leads_where_it_did(url: &url::Url) {
+    let (offered, tags) = without_tags(url.clone());
+
+    let mut alike = url.clone();
+    alike.set_query(offered.query());
+    assert_eq!(alike, offered, "a link without its tags leads elsewhere");
+
+    let mut written = asked_for(url).into_iter();
+    assert!(
+        asked_for(&offered)
+            .iter()
+            .all(|kept| written.by_ref().any(|asked| asked == *kept)),
+        "a link without its tags asks for something else"
+    );
+    assert_eq!(
+        asked_for(url).len() - asked_for(&offered).len(),
+        usize::try_from(tags).expect("a count"),
+        "a link loses more than the tags it is said to"
+    );
+
+    opens_as_shown(&offered);
+    assert_eq!(
+        without_tags(offered.clone()),
+        (offered, 0),
+        "a link still carries a tag"
+    );
+}
+
+/// What an address asks of the place it leads to, as it is written. Two `&` with nothing between
+/// them ask for nothing.
+fn asked_for(url: &url::Url) -> Vec<&str> {
+    url.query()
+        .unwrap_or_default()
+        .split('&')
+        .filter(|written| !written.is_empty())
+        .collect()
 }
 
 /// Whether something is a run of characters with nothing in it that ends a line or a word.

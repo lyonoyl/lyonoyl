@@ -226,10 +226,13 @@ fn the_message(doorbell: SocketAddr) -> RenderedBody {
         links: vec![crate::ports::body::Link {
             name: link,
             url: "https://elsewhere.invalid/where-the-link-goes".to_owned(),
+            tags: 0,
+            says: None,
         }],
         remote: Vec::new(),
         kind: BodyKind::Html,
         remote_blocked: 0,
+        remote_invisible: 0,
         remote_not_shown: 0,
         remote_not_had: 0,
         truncated: false,

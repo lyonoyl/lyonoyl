@@ -429,7 +429,7 @@ fn an_address_in_brackets_is_one_address_and_not_the_first_half_of_one() {
     // things at once: this application went and fetched an address nobody had written, and the
     // half left behind re-opened a string that swallowed every rule after it.
     let mut asked: Vec<String> = Vec::new();
-    let (served, _, _) = stylesheets::rebuilt(
+    let (served, _) = stylesheets::rebuilt(
         "p{background-image:url(\"https://elsewhere.invalid/logo(1).png\")}td{padding:8px}",
         &mut stylesheets::Room::whole(),
         &mut |address| {
@@ -487,7 +487,7 @@ fn a_stylesheet_longer_than_this_build_walks_is_not_walked() {
     let mut asked = 0;
     styling::pictures_pointed_at(&sheet, |_| {
         asked += 1;
-        styling::ThePicture::NotAskedFor
+        styling::ThePicture::NeverArriving
     });
 
     assert_eq!(asked, 0, "a stylesheet past the bound was walked");
@@ -507,7 +507,7 @@ fn the_largest_stylesheet_this_build_walks_is_walked_in_a_moment() {
     let mut asked = 0;
     styling::pictures_pointed_at(&sheet, |_| {
         asked += 1;
-        styling::ThePicture::NotAskedFor
+        styling::ThePicture::NeverArriving
     });
 
     assert_eq!(asked, 9_000);
@@ -524,27 +524,23 @@ fn a_style_attribute_past_its_bound_is_dropped_before_anything_walks_it() {
     assert!(long.len() > styling::LONGEST_STYLE);
 
     let mut asked = 0;
-    let (kept, blocked, never) = styling::filtered_style(&long, |_| {
+    let (kept, never) = styling::filtered_style(&long, |_| {
         asked += 1;
-        styling::ThePicture::NotAskedFor
+        styling::ThePicture::NeverArriving
     });
 
     assert_eq!(kept, None);
-    assert_eq!((asked, blocked, never), (0, 0, 0));
+    assert_eq!((asked, never), (0, 0));
 }
 
 #[test]
 fn what_is_counted_is_what_survived_the_filter() {
     // A picture in a declaration the filter then dropped was a number in front of somebody with
     // nothing behind it, and a press that could not help.
-    let (kept, blocked, never) = styling::filtered_style("background-image:url(a)/*", |_| {
-        styling::ThePicture::NotAskedFor
+    let (kept, never) = styling::filtered_style("background-image:url(a)/*", |_| {
+        styling::ThePicture::NeverArriving
     });
 
     assert_eq!(kept, None, "a comment reached the output");
-    assert_eq!(
-        (blocked, never),
-        (0, 0),
-        "a dropped declaration was counted"
-    );
+    assert_eq!(never, 0, "a dropped declaration was counted");
 }

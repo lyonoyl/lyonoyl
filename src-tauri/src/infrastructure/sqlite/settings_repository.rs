@@ -6,8 +6,9 @@ use crate::ports::settings_repository::{
 };
 use lyonoyl_domain::preferences::{
     asked_about_mail_links_for_store, asked_about_mail_links_from_store, welcomed_for_store,
-    welcomed_from_store, AppIcon, DarkScheme, Density, Language, LightScheme, LookForUpdates,
-    NewMailNotice, NoticeShows, Preferences, ShareAnonymousData, ShowPictures, Theme,
+    welcomed_from_store, AppIcon, AskBeforeLinks, DarkScheme, Density, Language, LightScheme,
+    LookForUpdates, NewMailNotice, NoticeShows, Preferences, ShareAnonymousData, ShowPictures,
+    Theme,
 };
 use lyonoyl_domain::window::{Pane, PaneWidth, WindowMode, WindowPlacement};
 
@@ -19,6 +20,7 @@ const KEY_LIGHT_SCHEME: &str = "appearance.lightScheme";
 const KEY_APP_ICON: &str = "appearance.appIcon";
 const KEY_NEW_MAIL_NOTICE: &str = "notice.newMail";
 const KEY_SHOW_PICTURES: &str = "reading.showPictures";
+const KEY_ASK_BEFORE_LINKS: &str = "reading.askBeforeLinks";
 const KEY_LOOK_FOR_UPDATES: &str = "updates.lookFor";
 const KEY_SHARE_ANONYMOUS_DATA: &str = "privacy.shareAnonymousData";
 const KEY_WELCOMED: &str = "onboarding.welcomed";
@@ -140,6 +142,10 @@ impl PreferencesRepository for SqlitePreferencesRepository {
                     // this build cannot read never turns fetching on for somebody.
                     preferences = preferences.with_show_pictures(ShowPictures::parse(&value));
                 }
+                KEY_ASK_BEFORE_LINKS => {
+                    // Only a stored no stops the asking: a word this build cannot read asks.
+                    preferences = preferences.with_ask_before_links(AskBeforeLinks::parse(&value));
+                }
                 KEY_LOOK_FOR_UPDATES => {
                     // A word this build cannot read is nobody having been asked: nothing reaches
                     // out on the strength of it, and the window asks again.
@@ -194,6 +200,10 @@ impl PreferencesRepository for SqlitePreferencesRepository {
                 NoticeShows::as_str(preferences.notice_shows().preview),
             ),
             (KEY_SHOW_PICTURES, preferences.show_pictures().as_str()),
+            (
+                KEY_ASK_BEFORE_LINKS,
+                preferences.ask_before_links().as_str(),
+            ),
             (
                 KEY_LOOK_FOR_UPDATES,
                 preferences.look_for_updates().as_str(),
@@ -418,6 +428,7 @@ mod tests {
             .with_language(Language::parse("pt-BR").expect("well formed"))
             .with_new_mail_notice(NewMailNotice::Never)
             .with_show_pictures(ShowPictures::Always)
+            .with_ask_before_links(AskBeforeLinks::No)
             .with_look_for_updates(LookForUpdates::Never)
             .with_share_anonymous_data(ShareAnonymousData::Yes)
             .with_welcomed(true)
@@ -581,6 +592,25 @@ mod tests {
             .expect("load");
 
         assert_eq!(read.show_pictures(), ShowPictures::WhenAsked);
+    }
+
+    #[test]
+    fn an_answer_about_links_this_build_cannot_read_goes_on_asking() {
+        let db = TempDatabase::new("links-unknown");
+        db.pool
+            .get()
+            .expect("connection")
+            .execute(
+                "INSERT INTO preferences (key, value) VALUES ('reading.askBeforeLinks', 'sometimes')",
+                [],
+            )
+            .expect("a row written by another version");
+
+        let read = SqlitePreferencesRepository::new(db.pool.clone())
+            .load()
+            .expect("load");
+
+        assert_eq!(read.ask_before_links(), AskBeforeLinks::Yes);
     }
 
     #[test]

@@ -18,6 +18,11 @@ pub(crate) const LONGER: usize = 16;
 /// longer fits a cache the shorter one did.
 pub(crate) const AS_THE_LENGTH: f64 = 64.0;
 
+/// How many times the two texts are timed: at least so many, and at most so many while the longer
+/// one still looks as if it cost more than its length.
+const LEAST_ROUNDS: usize = 3;
+const MOST_ROUNDS: usize = 24;
+
 /// How a test makes a text about `units` long, for `growth` to time.
 pub(crate) type Maker = fn(usize) -> String;
 
@@ -28,17 +33,25 @@ pub(crate) type Maker = fn(usize) -> String;
 /// test a turn and then makes it wait: timed once, the shorter text fits inside its turn and the
 /// longer one pays for the waits as well, and work that follows the length looks as if it did not.
 ///
-/// The two are timed in turn, three times each, and each counts at its fastest: a first read pays
-/// for warming up, and a moment the machine spent elsewhere only ever makes a read slower.
+/// The two are timed in turn, a few times each, and each counts at its fastest: a first read pays
+/// for warming up, and a moment the machine spent elsewhere only ever makes a read slower. With the
+/// machine full, such a moment can fall on every one of a few, so a cost that looks too great is
+/// timed again before it is believed: one that is grows as much at its fastest.
 pub(crate) fn growth<T>(make: impl Fn(usize) -> T, read: impl Fn(&T), units: usize) -> f64 {
     let short = make(units);
     let long = make(units * LONGER);
     let (mut short_took, mut long_took) = (Duration::MAX, Duration::MAX);
-    for _ in 0..3 {
+    let mut grew = f64::INFINITY;
+    for round in 1..=MOST_ROUNDS {
         short_took = short_took.min(timed(&read, &short, LONGER));
         long_took = long_took.min(timed(&read, &long, 1));
+        grew = long_took.as_secs_f64() * LONGER as f64
+            / short_took.as_secs_f64().max(f64::MIN_POSITIVE);
+        if round >= LEAST_ROUNDS && grew < AS_THE_LENGTH {
+            break;
+        }
     }
-    long_took.as_secs_f64() * LONGER as f64 / short_took.as_secs_f64().max(f64::MIN_POSITIVE)
+    grew
 }
 
 /// How long reading a text this many times over takes.

@@ -173,6 +173,7 @@ beforeEach(() => {
     url: "lyomsg://localhost/deadbeef",
     kind: "html",
     remoteBlocked: 0,
+    remoteInvisible: 0,
     remoteNotShown: 0,
     remoteNotHad: 0,
     truncated: false,
@@ -1929,6 +1930,9 @@ describe("MessageReader, a mail link followed in the message", () => {
     host: "",
     hostAsWritten: null,
     url: "mailto:kappa@example.net",
+    tagsRemoved: 0,
+    says: null,
+    alwaysAsked: false,
     mailto: true,
   };
 
@@ -2107,6 +2111,7 @@ describe("MessageReader, printing", () => {
         url: "lyomsg://localhost/nothing-here",
         kind: "nothing",
         remoteBlocked: 0,
+        remoteInvisible: 0,
         remoteNotShown: 0,
         remoteNotHad: 0,
         truncated: false,

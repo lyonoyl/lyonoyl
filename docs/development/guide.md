@@ -178,8 +178,8 @@ A field nothing reads, an address that is not one, an answer to nothing, and a f
 
 | Reading | What it is handed | What is asked of it |
 | --- | --- | --- |
-| `message` | A whole message, shown as it was sent, as its text, and as its source, put into words for the search, and forwarded | The page the frame is served, read again as an engine reads it, holds only the elements and attributes the sanitizer keeps, leads only to names this build gave out, and ends with its own stylesheet; a file is offered under a safe name |
-| `markup` | The markup of a message with nothing around it, with its pictures and without | The same of the page, reached many times sooner than through a whole message |
+| `message` | A whole message, shown as it was sent, as its text, and as its source, put into words for the search, and forwarded | The page the frame is served, read again as an engine reads it, holds only the elements and attributes the sanitizer keeps, leads only to names this build gave out, and ends with its own stylesheet; opened with its pictures and without them, a message has as many invisible ones and as many others; a file is offered under a safe name |
+| `markup` | The markup of a message with nothing around it, with its pictures and without | The same of the page and its pictures, reached many times sooner than through a whole message |
 | `listing` | A message's headers and the first of its text | The preview is one line within its length, and no address or identifier an answer would carry ends its header's line |
 | `link` | A link in a message, in a text, or handed over by the system | What opens is what was shown, and a message started from a link holds nothing the link smuggled in |
 
@@ -196,7 +196,7 @@ What is asked is in `src-tauri/src/infrastructure/html/asked_of_any_message.rs`,
 Every run writes what happened—the journal, as the code calls it—into a `logs` folder in the data folder, beside the `databases` folder that holds `profile.sqlite3` and `accounts/`. One file per run, named for the moment it started and the process, rolling at 8 MB and stopping after eight of them; twenty runs or 64 MB are kept, whole runs at a time, and the oldest go first.
 
 ```
-YYYY-MM-DDThh:mm:ss.mmmZ      312 detail  body.rendered kind=html held=0 toFetch=0 blocked=2 notShown=9 links=14 truncated=no bytes=~65536 took=3ms
+YYYY-MM-DDThh:mm:ss.mmmZ      312 detail  body.rendered kind=html held=0 toFetch=0 blocked=2 invisible=1 notShown=9 links=14 truncated=no bytes=~65536 took=3ms
 ```
 
 The moment in UTC, milliseconds since this run began, how much it is, the event, then its fields. `awk '{print $4}'` over a file is a list of everything that happened.

@@ -298,7 +298,7 @@ fn a_message_s_sheets_have_so_much_of_them_gone_through_and_no_more() {
 #[test]
 fn a_picture_is_asked_for_only_where_its_rule_is_kept() {
     let mut asked = Vec::new();
-    let (css, blocked, never) = rebuilt(
+    let (css, never) = rebuilt(
         "td{background:#fff url(https://example.com/a.png)}\
          .x{background:url(https://example.com/b.png)}\
          /* td{background:url(https://example.com/c.png)} */\
@@ -310,8 +310,8 @@ fn a_picture_is_asked_for_only_where_its_rule_is_kept() {
             asked.push(address.to_owned());
             match address {
                 "https://example.com/a.png" => ThePicture::ServedAs("0".repeat(64)),
-                "cid:gone" | "cid:lost" => ThePicture::NeverArriving,
-                _ => ThePicture::NotAskedFor,
+                "https://example.com/d.png" => ThePicture::ServedAs("1".repeat(64)),
+                _ => ThePicture::NeverArriving,
             }
         },
     );
@@ -325,14 +325,15 @@ fn a_picture_is_asked_for_only_where_its_rule_is_kept() {
             "cid:gone"
         ]
     );
-    assert_eq!((blocked, never), (1, 2));
+    assert_eq!(never, 2);
     assert_eq!(
         css,
         format!(
             "td{{background:#fff url(/{})}}\
-             @media screen{{th{{background-image:none}}tr{{background-image:none}}}}\
+             @media screen{{th{{background-image:url(/{})}}tr{{background-image:none}}}}\
              p{{background-image:none}}",
-            "0".repeat(64)
+            "0".repeat(64),
+            "1".repeat(64)
         )
     );
 }

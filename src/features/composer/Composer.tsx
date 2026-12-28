@@ -68,6 +68,7 @@ export function Composer({
   onKept,
   onSignatureKept,
   leaveRef,
+  askBeforeLinks,
   onWrite,
 }: {
   accounts: MailAccountSummaryDto[];
@@ -92,6 +93,8 @@ export function Composer({
   onKept?: () => void;
   /** Told a mailbox's signature as the core kept it, written or changed here. */
   onSignatureKept?: (accountId: string, signature: string) => void;
+  /** Whether every link in the message being passed on is asked about before it opens. */
+  askBeforeLinks?: boolean;
   /** Told when a mail link in the message being passed on was followed, with what it asks for. */
   onWrite?: (answer: Answer) => void;
   /**
@@ -1033,6 +1036,7 @@ export function Composer({
           <ForwardedOriginal
             token={original}
             fromAccount={answer.fromAccount}
+            askBeforeLinks={askBeforeLinks}
             onWrite={onWrite}
           />
         )}

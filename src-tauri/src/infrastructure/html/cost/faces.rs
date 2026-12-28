@@ -13,7 +13,7 @@ use html5ever::LocalName;
 use super::letters;
 use super::look::Placed;
 use crate::infrastructure::html::styles::stylesheets::written_rules;
-use crate::infrastructure::html::styles::styling::declarations;
+use crate::infrastructure::html::styles::styling::properties_in;
 
 /// What making one more face ready comes to, in the steps `look` counts.
 const A_FACE: u64 = 100_000;
@@ -205,11 +205,7 @@ impl<'a> Rules<'a> {
         let mut rules = Vec::new();
 
         written_rules(sheet, &mut |selector, block| {
-            let style: Vec<(&str, &str)> = declarations(block)
-                .into_iter()
-                .filter_map(|declaration| declaration.split_once(':'))
-                .collect();
-            let said = said_in(&style);
+            let said = said_in(&properties_in(block));
             if said.iter().any(Option::is_some) {
                 rules.push((selector, said));
             }

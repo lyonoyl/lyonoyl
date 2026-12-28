@@ -30,6 +30,7 @@ fn rendered(html: &str, parts: Vec<InlinePart>, links: Vec<Link>) -> RenderedBod
         remote: Vec::new(),
         kind: BodyKind::Html,
         remote_blocked: 0,
+        remote_invisible: 0,
         remote_not_shown: 0,
         remote_not_had: 0,
         truncated: false,
@@ -268,6 +269,8 @@ fn a_printed_page_offers_none_of_the_links_of_its_body() {
                 vec![Link {
                     name: name.clone(),
                     url: "https://example.com/".to_owned(),
+                    tags: 0,
+                    says: None,
                 }],
             ),
             None,

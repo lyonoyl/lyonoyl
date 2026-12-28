@@ -2,8 +2,8 @@
 //!
 //! A background fetched from a host tells its owner the message was opened, the hour, and roughly
 //! where from — the same thing a picture in an `<img>` tells them, so it takes the same road: the
-//! address leaves here, this application fetches it if the reader asked, and what stays in the
-//! stylesheet is a name that means nothing anywhere else.
+//! address leaves here, `pictures` settles whether this application fetches it, and what stays in
+//! the stylesheet is a name that means nothing anywhere else.
 //!
 //! Its own file because two doors lead here — the `style=` attribute, which the sanitizer hands
 //! over one declaration at a time, and the `<style>` block, which is written anew — and one answer
@@ -18,7 +18,7 @@ use crate::infrastructure::html::parts::written_in::picture_written_in;
 use crate::infrastructure::html::serving;
 use crate::infrastructure::html::tags::tag_ends;
 use crate::infrastructure::journal::journal;
-use crate::ports::body::{InlinePart, Link, Pictures};
+use crate::ports::body::{InlinePart, RemotePicture};
 use crate::ports::journal::{Journal, Note, Value, Word};
 
 /// Every `<style>` block of a cleaned document written anew, with its pictures served from here.
@@ -40,8 +40,7 @@ pub(in crate::infrastructure::html) fn stylesheets_pointing_at_pictures(
     html: &str,
     room: &mut stylesheets::Room,
     counting: &Counting,
-    pointed_at: &Mutex<Vec<Link>>,
-    remote: Pictures,
+    pointed_at: &Mutex<Vec<RemotePicture>>,
     inside: &std::collections::HashMap<String, String>,
 ) -> String {
     let mut written = String::with_capacity(html.len());
@@ -57,11 +56,10 @@ pub(in crate::infrastructure::html) fn stylesheets_pointing_at_pictures(
         };
 
         let css = &after[opened + 1..opened + closed];
-        let (served, blocked, never) = stylesheets::rebuilt(css, room, &mut |address| {
-            a_picture_a_stylesheet_points_at(address, counting, pointed_at, remote, inside)
+        let (served, never) = stylesheets::rebuilt(css, room, &mut |address| {
+            a_picture_a_stylesheet_points_at(address, counting, pointed_at, inside)
         });
 
-        counting.blocked.fetch_add(blocked, Ordering::SeqCst);
         counting.not_shown.fetch_add(never, Ordering::SeqCst);
 
         written.push_str(&rest[..at]);
@@ -82,9 +80,10 @@ pub(in crate::infrastructure::html) fn stylesheets_pointing_at_pictures(
 ///
 /// Where it was meant to come from, and if it is not coming, why. Never the address: that is
 /// written by whoever sent the message and says who they are and who is reading. What is here is
-/// enough to tell "the message carries this and it was not found" from "nobody has asked yet" from
-/// "not an address this build fetches" — which is exactly the question the three counters on screen
-/// cannot answer, because they are the same number under different questions.
+/// enough to tell "the message carries this and it was not found" from "not an address this build
+/// fetches" — which is exactly the question the counters on screen cannot answer, because they are
+/// the same number under different questions. Whether a picture taken from somewhere else is fetched
+/// is settled for a whole page at once, and `body.rendered` says how many are.
 fn said(from: Word, why: Option<Word>) {
     let journal = journal();
     if !journal.keeps(Note::Detail) {
@@ -137,14 +136,14 @@ fn a_tag_at(html: &str, tag: &str) -> Option<usize> {
 /// What to do with one address a stylesheet points at.
 ///
 /// The same three answers a picture in an `<img>` gets, and by the same rules: one the message
-/// carries is already in hand and is shown; one from a host is fetched only when the reader asked;
-/// anything else never arrives. Written once because a background and a picture are the same
-/// question, and two copies of it would answer differently the day one of them was edited.
+/// carries is already in hand and is shown; one from a host gets a name, and `pictures` settles
+/// whether it is fetched; anything else never arrives. Written once because a background and a
+/// picture are the same question, and two copies of it would answer differently the day one of them
+/// was edited.
 pub(in crate::infrastructure::html) fn a_picture_a_stylesheet_points_at(
     address: &str,
     counting: &Counting,
-    pointed_at: &Mutex<Vec<Link>>,
-    remote: Pictures,
+    pointed_at: &Mutex<Vec<RemotePicture>>,
     inside: &std::collections::HashMap<String, String>,
 ) -> styling::ThePicture {
     // A picture the message carried, named the way a message names one. The `<img>` road has always
@@ -193,11 +192,6 @@ pub(in crate::infrastructure::html) fn a_picture_a_stylesheet_points_at(
         return styling::ThePicture::NeverArriving;
     }
 
-    if remote != Pictures::Shown {
-        said(Word::Elsewhere, Some(Word::NobodyAsked));
-        return styling::ThePicture::NotAskedFor;
-    }
-
     let Some(name) = serving::random_name() else {
         said(Word::Elsewhere, Some(Word::NoNameToBeHad));
         return styling::ThePicture::NeverArriving;
@@ -208,7 +202,7 @@ pub(in crate::infrastructure::html) fn a_picture_a_stylesheet_points_at(
     pointed_at
         .lock()
         .expect("the lock is never poisoned")
-        .push(Link {
+        .push(RemotePicture {
             name: name.clone(),
             url: address,
         });

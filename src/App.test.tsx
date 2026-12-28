@@ -108,7 +108,9 @@ vi.mock("@/shared/ipc/client", async () => {
     takeArrivedMailLink: vi.fn(),
     mailLinksOffered: vi.fn(),
     writeFromLink: vi.fn(),
+    openMessageBody: vi.fn(),
     onMessageLink: vi.fn(),
+    openLink: vi.fn(),
     lookForAnUpdate: vi.fn(),
     signInOffered: vi.fn(),
     listAccountGroups: vi.fn(),
@@ -170,6 +172,8 @@ const takingTheLink = vi.mocked(client.takeArrivedMailLink);
 const offeringLinks = vi.mocked(client.mailLinksOffered);
 const writingFrom = vi.mocked(client.writeFromLink);
 const messageLinks = vi.mocked(client.onMessageLink);
+const openingLink = vi.mocked(client.openLink);
+const drawing = vi.mocked(client.openMessageBody);
 const updates = vi.mocked(client.lookForAnUpdate);
 const undoing = vi.mocked(client.undoAction);
 const archivingMany = vi.mocked(client.archiveMessages);
@@ -315,6 +319,7 @@ beforeEach(() => {
     newMailNotice: "inbox",
     noticeShows: { sender: true, subject: true, preview: true },
     showPictures: "whenAsked",
+    askBeforeLinks: true,
     lookForUpdates: "notAsked",
     shareAnonymousData: false,
     welcomed: true,
@@ -398,6 +403,9 @@ beforeEach(() => {
   keptHere.mockResolvedValue([]);
   sentFromHere.mockReset();
   sentFromHere.mockResolvedValue([]);
+  // No message has a body to draw, unless a test gives it one.
+  drawing.mockReset();
+  drawing.mockRejectedValue(new Error("no"));
   throwingAway.mockReset();
   throwingAway.mockResolvedValue(undefined);
   keeping.mockReset();
@@ -782,6 +790,7 @@ describe("application shell", () => {
       newMailNotice: "inbox",
   noticeShows: { sender: true, subject: true, preview: true },
     showPictures: "whenAsked",
+    askBeforeLinks: true,
     lookForUpdates: "notAsked",
     shareAnonymousData: false,
     welcomed: true,
@@ -811,6 +820,7 @@ describe("application shell", () => {
       newMailNotice: "inbox",
   noticeShows: { sender: true, subject: true, preview: true },
     showPictures: "whenAsked",
+    askBeforeLinks: true,
     lookForUpdates: "notAsked",
     shareAnonymousData: false,
     welcomed: true,
@@ -842,6 +852,7 @@ describe("application shell", () => {
       newMailNotice: "inbox",
       noticeShows: { sender: true, subject: true, preview: true },
       showPictures: "whenAsked",
+      askBeforeLinks: true,
       lookForUpdates: "notAsked",
       shareAnonymousData: false,
       welcomed: true,
@@ -3871,6 +3882,9 @@ describe("reading, as the window does it", () => {
         host: "",
         hostAsWritten: null,
         url: "mailto:kappa@example.net",
+        tagsRemoved: 0,
+        says: null,
+        alwaysAsked: false,
         mailto: true,
       });
     });
@@ -3882,6 +3896,103 @@ describe("reading, as the window does it", () => {
       (screen.getByLabelText(/^subject$/i) as HTMLInputElement).value,
     ).toBe("About Tuesday");
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  describe("a link followed in a message", () => {
+    const LINK: LinkAsked = {
+      name: "held-1",
+      host: "example.com",
+      hostAsWritten: null,
+      url: "https://example.com/agenda",
+      tagsRemoved: 0,
+      says: null,
+      alwaysAsked: false,
+      mailto: false,
+    };
+    /** Whoever listens now, which is the message on the screen. */
+    let followed: ((link: LinkAsked) => void) | null = null;
+
+    beforeEach(() => {
+      reading.mockImplementation(async (messageId: string) =>
+        details(messageId),
+      );
+      drawing.mockResolvedValue({
+        name: "b-1",
+        url: "lyomsg://localhost/b-1",
+        kind: "html",
+        remoteBlocked: 0,
+        remoteInvisible: 0,
+        remoteNotShown: 0,
+        remoteNotHad: 0,
+        truncated: false,
+        attachments: [],
+      });
+      openingLink.mockReset();
+      openingLink.mockResolvedValue(undefined);
+      followed = null;
+      messageLinks.mockImplementation(async (handler) => {
+        followed = handler;
+        return () => {
+          if (followed === handler) followed = null;
+        };
+      });
+    });
+
+    async function openAMessage() {
+      renderApp();
+      fireEvent.click(await screen.findByText("About m-1"));
+      await screen.findByTitle("Message body");
+      await waitFor(() => expect(followed).not.toBeNull());
+    }
+
+    /** The settings as they were read, with the question about links turned off in them. */
+    async function withTheQuestionOff() {
+      const stored = await client.getPreferences();
+      preferences.mockResolvedValue({ ...stored, askBeforeLinks: false });
+    }
+
+    it("opens at once where the settings turn the question off", async () => {
+      await withTheQuestionOff();
+      await openAMessage();
+
+      act(() => followed?.(LINK));
+
+      await waitFor(() => expect(openingLink).toHaveBeenCalledWith("held-1"));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("is asked about where the settings could not be read", async () => {
+      preferences.mockRejectedValue(new Error("no"));
+      await openAMessage();
+
+      act(() => followed?.(LINK));
+
+      expect(
+        await screen.findByRole("dialog", { name: "Open this link?" }),
+      ).toBeTruthy();
+      expect(openingLink).not.toHaveBeenCalled();
+    });
+
+    it("opens at once in a message being passed on too", async () => {
+      await withTheQuestionOff();
+      forwarding.mockResolvedValue({
+        to: [],
+        cc: [],
+        text: "",
+        files: [],
+        leftBehind: [],
+        original: "t-original",
+      });
+      await openAMessage();
+      fireEvent.keyDown(window, { key: "f" });
+      await screen.findByLabelText(/^subject$/i);
+      await waitFor(() => expect(followed).not.toBeNull());
+
+      act(() => followed?.(LINK));
+
+      await waitFor(() => expect(openingLink).toHaveBeenCalledWith("held-1"));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
   });
 
   it("opens a new message to an address pressed in the header of the message being read", async () => {

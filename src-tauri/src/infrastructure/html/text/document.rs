@@ -5,6 +5,7 @@ use super::links_in_text::{links_in, TextLink};
 use super::long_words::with_places_to_break;
 use crate::infrastructure::html::cost::letters::as_much_as_is_set;
 use crate::infrastructure::html::cost::nesting::{cut_at_character, MOST_ELEMENTS};
+use crate::infrastructure::html::links;
 use crate::infrastructure::html::serving::{self, LINKS};
 use crate::infrastructure::html::LARGEST_BODY;
 use crate::ports::body::{BodyKind, Link, RenderedBody};
@@ -74,6 +75,7 @@ pub(in crate::infrastructure::html) fn from_text(text: &str, addresses: Addresse
         remote: Vec::new(),
         kind: BodyKind::PlainText,
         remote_blocked: 0,
+        remote_invisible: 0,
         remote_not_shown: 0,
         remote_not_had: 0,
         truncated,
@@ -127,10 +129,7 @@ fn stretch_into(
                 ));
                 escape_into(document, &text[link.at.clone()]);
                 document.push_str("</a>");
-                offered.push(Link {
-                    name,
-                    url: link.url.into(),
-                });
+                offered.push(links::offered(name, link.url, &text[link.at.clone()]));
             }
             // Nothing to name it by is an address left as the text it is.
             None => escape_into(document, &text[link.at.clone()]),

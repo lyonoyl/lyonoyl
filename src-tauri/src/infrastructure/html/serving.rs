@@ -16,8 +16,9 @@ use std::sync::{Arc, Mutex};
 
 use ring::rand::{SecureRandom, SystemRandom};
 
+use super::links;
 use crate::infrastructure::journal::journal;
-use crate::ports::body::RenderedBody;
+use crate::ports::body::{Link, RenderedBody};
 use crate::ports::journal::{Journal, Note, Value, Word};
 
 /// What the store was asked for and whether it had it.
@@ -150,8 +151,8 @@ struct Waiting {
     policy: &'static str,
     /// By the name the body refers to each of them by.
     parts: std::collections::HashMap<String, Part>,
-    /// The addresses behind the links the body offers, by name.
-    links: std::collections::HashMap<String, String>,
+    /// The links the body offers, by name.
+    links: std::collections::HashMap<String, Link>,
 }
 
 /// What is being held.
@@ -165,10 +166,10 @@ struct Held {
     /// nothing here may throw away a body because a slower answer for something else arrived after
     /// it. What bounds this instead is the count below and the reader closing what it opened.
     bodies: Vec<Waiting>,
-    /// The one address a person asked about in a message they sent from here, by the name it was
-    /// given, until they ask about another. Such a message is shown before it is read back and is
-    /// not served as a body, so its addresses are in none of the bodies above.
-    written: Option<(String, String)>,
+    /// The one address a person asked about in a message they sent from here, until they ask about
+    /// another. Such a message is shown before it is read back and is not served as a body, so its
+    /// addresses are in none of the bodies above.
+    written: Option<Link>,
 }
 
 /// How many bodies are kept at once.
@@ -293,7 +294,7 @@ impl BodyBeingRead {
         let links = rendered
             .links
             .iter()
-            .map(|link| (link.name.clone(), link.url.clone()))
+            .map(|link| (link.name.clone(), link.clone()))
             .collect();
 
         let mut held = self.held.lock().expect("the lock is never poisoned");
@@ -492,42 +493,37 @@ impl BodyBeingRead {
         part
     }
 
-    /// The address behind one of the links the open message offers.
+    /// One of the links the open message offers.
     ///
     /// Looked up rather than trusted: what the frame asked with is a name, and only a name that
     /// belongs to the message being read now finds anything.
-    pub fn link(&self, name: &str) -> Option<String> {
+    pub fn link(&self, name: &str) -> Option<Link> {
         let held = self.held.lock().expect("the lock is never poisoned");
 
         self.asked.links.fetch_add(1, Ordering::Relaxed);
 
-        let address = held
+        let link = held
             .bodies
             .iter()
             .find_map(|waiting| waiting.links.get(name))
-            .or_else(|| {
-                held.written
-                    .as_ref()
-                    .filter(|(held_as, _)| held_as == name)
-                    .map(|(_, address)| address)
-            })
+            .or_else(|| held.written.as_ref().filter(|link| link.name == name))
             .cloned();
         let bodies = held.bodies.len();
         drop(held);
-        asked_for(Word::ALink, address.is_some(), bodies);
-        address
+        asked_for(Word::ALink, link.is_some(), bodies);
+        link
     }
 
     /// Holds an address a person wrote, under a name of its own, for them to be asked about and for
     /// [`Self::link`] to find when they say yes. The one held before is let go.
-    pub fn hold_written_link(&self, address: String) -> Option<String> {
-        let name = random_name()?;
+    pub fn hold_written_link(&self, address: url::Url, written: &str) -> Option<Link> {
+        let link = links::offered(random_name()?, address, written);
         self.held
             .lock()
             .expect("the lock is never poisoned")
-            .written = Some((name.clone(), address));
+            .written = Some(link.clone());
 
-        Some(name)
+        Some(link)
     }
 
     /// Forgets one body, by the name it was given.
@@ -918,6 +914,7 @@ mod tests {
             remote: Vec::new(),
             kind: BodyKind::Html,
             remote_blocked: 0,
+            remote_invisible: 0,
             remote_not_shown: 0,
             remote_not_had: 0,
             truncated: false,

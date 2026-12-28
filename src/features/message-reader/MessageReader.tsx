@@ -121,6 +121,7 @@ export function MessageReader({
   onFiled,
   nothingToChoose = false,
   showPictures = "whenAsked",
+  askBeforeLinks,
 }: {
   messageId: string | null;
   /**
@@ -161,6 +162,8 @@ export function MessageReader({
    * second reader of the same setting is a second answer to the same question.
    */
   showPictures?: ShowPicturesDto;
+  /** Whether every link in the message is asked about before it opens, or only one that pretends. */
+  askBeforeLinks?: boolean;
   /**
    * Told when somebody wants to answer this message, with everything an answer needs.
    *
@@ -1017,6 +1020,7 @@ export function MessageReader({
       <MessageBody
         messageId={message.messageId}
         showPictures={showPictures}
+        askBeforeLinks={askBeforeLinks}
         onMailLink={onWrite && writeFrom}
         onPrintable={setPrintable}
       />

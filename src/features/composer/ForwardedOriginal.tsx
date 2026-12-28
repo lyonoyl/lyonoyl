@@ -10,8 +10,9 @@ import {
   writeFromLink,
 } from "@/shared/ipc/client";
 import type { MessageBodyDto } from "@/shared/ipc/generated/MessageBodyDto";
-import { LinkConfirmation, type Asked } from "@/shared/ui/LinkConfirmation";
+import { LinkConfirmation } from "@/shared/ui/LinkConfirmation";
 import { MessageFrame } from "@/shared/ui/MessageFrame";
+import { useLinkQuestion } from "@/shared/ui/useLinkQuestion";
 
 /**
  * The message being passed on in its own form, drawn beneath what is being written.
@@ -25,11 +26,14 @@ import { MessageFrame } from "@/shared/ui/MessageFrame";
 export function ForwardedOriginal({
   token,
   fromAccount,
+  askBeforeLinks = true,
   onWrite,
 }: {
   token: string;
   /** The account the message being passed on came to, which a mail link in it writes from. */
   fromAccount: string | null;
+  /** Whether every link in it is asked about before it opens, or only one that pretends. */
+  askBeforeLinks?: boolean;
   /** Told when somebody followed a mail link in it, with the new message the link asks for. */
   onWrite?: (answer: Answer) => void;
 }) {
@@ -37,8 +41,7 @@ export function ForwardedOriginal({
   const [shown, setShown] = useState<"asking" | "refused" | MessageBodyDto>(
     "asking",
   );
-  /** A link followed in this frame, waiting for the person's answer. */
-  const [asked, setAsked] = useState<Asked | null>(null);
+  const { asked, follow, onCancel, onFailed } = useLinkQuestion(askBeforeLinks);
   /** The name the frame fetches from, and what is let go of. */
   const showing = useRef<string | null>(null);
 
@@ -89,7 +92,7 @@ export function ForwardedOriginal({
     onMessageLink((link) => {
       if (!active) return;
       const { fromAccount, onWrite } = writing.current;
-      if (!link.mailto || !onWrite) return setAsked({ link, failed: false });
+      if (!link.mailto || !onWrite) return follow(link);
       writeFromLink(link.name)
         .then((mail) => onWrite(answerFromLink(mail, fromAccount)))
         .catch(() => {
@@ -108,15 +111,15 @@ export function ForwardedOriginal({
       active = false;
       stop?.();
     };
-  }, []);
+  }, [follow]);
 
   return (
     <>
       {asked && (
         <LinkConfirmation
           asked={asked}
-          onCancel={() => setAsked(null)}
-          onFailed={() => setAsked({ ...asked, failed: true })}
+          onCancel={onCancel}
+          onFailed={onFailed}
         />
       )}
       {shown === "refused" ? null : (

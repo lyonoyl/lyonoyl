@@ -26,6 +26,11 @@ kind: string,
  */
 remoteBlocked: number, 
 /**
+ * How many pictures nobody can see the message wanted from elsewhere. They are fetched for
+ * nobody, asked for or not, and are in none of the other counts.
+ */
+remoteInvisible: number, 
+/**
  * How many are not shown here: a kind this build does not draw, or one too large to hold.
  *
  * Apart from the count above on purpose: asking again cannot help with one of these, and a

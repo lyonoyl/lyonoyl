@@ -114,21 +114,21 @@ pub fn write_from_link(
     state: State<'_, AppState>,
     name: String,
 ) -> Result<MailLinkDto, CommandError> {
-    let Some(url) = state.bodies.link(&name) else {
+    let Some(link) = state.bodies.link(&name) else {
         return Err(CommandError::new(
             ErrorCode::InvalidRequest,
             "That link does not belong to the message being read.",
         ));
     };
 
-    let link = MailLink::parse(&url).map_err(|_| {
+    let asked = MailLink::parse(&link.url).map_err(|_| {
         CommandError::new(
             ErrorCode::InvalidRequest,
             "That link does not ask for a message.",
         )
     })?;
 
-    Ok((&link).into())
+    Ok((&asked).into())
 }
 
 /// Which application opens mail links, as the settings show it.

@@ -12,7 +12,7 @@ use crate::bootstrap::adapters;
 use crate::commands::error::{CommandError, ErrorCode};
 use crate::infrastructure::html::Sanitizer;
 use crate::infrastructure::html::{self, serving};
-use crate::ports::body::{BodyForm, Pictures, Viewing};
+use crate::ports::body::{BodyForm, Link, Pictures, Viewing};
 use crate::read_model::mailboxes::MailboxReadModel;
 use crate::read_model::message::MessageReadModel;
 use crate::AppState;
@@ -55,6 +55,9 @@ pub struct MessageBodyDto {
     /// A host that was unreachable or answered with something else. One of these may be there the
     /// next time somebody asks.
     pub remote_blocked: u32,
+    /// How many pictures nobody can see the message wanted from elsewhere. They are fetched for
+    /// nobody, asked for or not, and are in none of the other counts.
+    pub remote_invisible: u32,
     /// How many are not shown here: a kind this build does not draw, or one too large to hold.
     ///
     /// Apart from the count above on purpose: asking again cannot help with one of these, and a
@@ -246,6 +249,7 @@ fn held_for_the_frame(
         }
         .to_owned(),
         remote_blocked: rendered.remote_blocked,
+        remote_invisible: rendered.remote_invisible,
         remote_not_shown: rendered.remote_not_shown,
         remote_not_had: rendered.remote_not_had,
         truncated: rendered.truncated,
@@ -306,7 +310,7 @@ pub fn open_link(
 ) -> Result<(), CommandError> {
     use tauri_plugin_opener::OpenerExt;
 
-    let Some(url) = state.bodies.link(&name) else {
+    let Some(link) = state.bodies.link(&name) else {
         return Err(CommandError::new(
             ErrorCode::InvalidRequest,
             "That link does not belong to the message being read.",
@@ -315,7 +319,7 @@ pub fn open_link(
 
     // Read once more by the parser that named the host in the panel, and what is handed over is
     // what that parser writes out — never the text as it was held.
-    let Some(url) = crate::infrastructure::html::openable(&url) else {
+    let Some(url) = crate::infrastructure::html::openable(&link.url) else {
         return Err(CommandError::new(
             ErrorCode::InvalidRequest,
             "That address is not one this application opens.",
@@ -370,21 +374,21 @@ pub async fn ask_about_a_written_link(
             )
         })?;
 
-    let name = state
+    let link = state
         .bodies
-        .hold_written_link(address.clone())
+        .hold_written_link(address, &written)
         .ok_or_else(|| CommandError::new(ErrorCode::Internal, "The link could not be held."))?;
 
-    Ok(asked_about(&name, &address))
+    Ok(asked_about(&link))
 }
 
 /// What the address that takes up the text `written` in `text` opens: only one written there whole,
 /// and only as the reading every text gets finds it.
-fn address_written_in(text: &str, written: &str) -> Option<String> {
+fn address_written_in(text: &str, written: &str) -> Option<url::Url> {
     html::links_in(text)
         .into_iter()
         .find(|link| text[link.at.clone()] == *written)
-        .map(|link| String::from(link.url))
+        .map(|link| link.url)
 }
 
 /// Closes one body, by the name it was served under.
@@ -414,16 +418,22 @@ mod tests {
     #[test]
     fn an_address_written_in_a_message_sent_from_here_opens_what_it_says() {
         assert_eq!(
-            address_written_in(WRITTEN, "https://example.com/a").as_deref(),
+            address_written_in(WRITTEN, "https://example.com/a")
+                .as_ref()
+                .map(url::Url::as_str),
             Some("https://example.com/a")
         );
         // As the parser writes it out, which is what the person is asked about and what is opened.
         assert_eq!(
-            address_written_in(WRITTEN, "www.example.org").as_deref(),
+            address_written_in(WRITTEN, "www.example.org")
+                .as_ref()
+                .map(url::Url::as_str),
             Some("https://www.example.org/")
         );
         assert_eq!(
-            address_written_in("Write to zeta@example.com.", "zeta@example.com").as_deref(),
+            address_written_in("Write to zeta@example.com.", "zeta@example.com")
+                .as_ref()
+                .map(url::Url::as_str),
             Some("mailto:zeta@example.com")
         );
     }
@@ -448,27 +458,105 @@ mod tests {
     fn a_held_address_is_found_by_its_name_and_the_next_lets_it_go() {
         let bodies = serving::BodyBeingRead::default();
 
-        let first = bodies
-            .hold_written_link("https://example.com/a".to_owned())
-            .expect("named");
-        assert_eq!(
-            bodies.link(&first).as_deref(),
-            Some("https://example.com/a")
-        );
+        let hold = |address: &str| {
+            bodies
+                .hold_written_link(address.parse().expect("an address"), address)
+                .expect("named")
+        };
 
-        let second = bodies
-            .hold_written_link("https://example.org/b".to_owned())
-            .expect("named");
+        let first = hold("https://example.com/a");
+        assert_eq!(first.url, "https://example.com/a");
+        assert_eq!(bodies.link(&first.name), Some(first.clone()));
+
+        let second = hold("https://example.org/b");
         assert_eq!(
-            bodies.link(&first),
+            bodies.link(&first.name),
             None,
             "the one asked about before is let go"
         );
-        assert_eq!(
-            bodies.link(&second).as_deref(),
-            Some("https://example.org/b")
-        );
+        assert_eq!(bodies.link(&second.name), Some(second));
         assert_eq!(bodies.link("a name nobody gave"), None);
+    }
+
+    #[test]
+    fn an_address_in_a_message_sent_from_here_opens_without_its_tags_too() {
+        // The message is the person's own and stays as they wrote it; what opens is still a link.
+        let bodies = serving::BodyBeingRead::default();
+        let written = "https://example.com/a?id=7&utm_source=letter";
+        let address = address_written_in(&format!("Look: {written}"), written).expect("found");
+
+        let link = bodies.hold_written_link(address, written).expect("named");
+
+        assert_eq!(link.url, "https://example.com/a?id=7");
+        assert_eq!(asked_about(&link).tags_removed, 1);
+    }
+
+    #[test]
+    fn a_link_that_pretends_is_asked_about_whatever_the_settings_say() {
+        let opening = |url: &str, says: Option<&str>| {
+            asked_about(&Link {
+                name: "held".to_owned(),
+                url: url.to_owned(),
+                tags: 0,
+                says: says.map(str::to_owned),
+            })
+        };
+
+        let plain = opening("https://example.com/", None);
+        assert_eq!((plain.says, plain.always_asked), (None, false));
+
+        let names_another = opening("https://example.com/", Some("example.net"));
+        assert_eq!(names_another.says.as_deref(), Some("example.net"));
+        assert!(names_another.always_asked);
+
+        // The Greek letters of "zeta", which only the panel shows for what they are.
+        let in_other_letters = opening("https://xn--jxagn1d.example/", None);
+        assert_eq!(in_other_letters.host, "ζήτα.example");
+        assert_eq!(
+            in_other_letters.host_as_written.as_deref(),
+            Some("xn--jxagn1d.example")
+        );
+        assert_eq!(in_other_letters.says, None);
+        assert!(in_other_letters.always_asked);
+    }
+
+    #[test]
+    fn an_address_in_a_message_sent_from_here_can_pretend_too() {
+        // Quoted from somebody else's, as an answer quotes what it answers.
+        let written = "https://example.net@example.com/";
+        let address = address_written_in(&format!("> {written}"), written).expect("found");
+
+        let link = serving::BodyBeingRead::default()
+            .hold_written_link(address, written)
+            .expect("named");
+
+        assert_eq!(link.says.as_deref(), Some("example.net"));
+    }
+
+    #[test]
+    fn the_window_is_told_what_became_of_the_pictures_each_number_under_its_own_name() {
+        let told = held_for_the_frame(
+            &serving::BodyBeingRead::default(),
+            &crate::ports::body::RenderedBody {
+                remote_blocked: 1,
+                remote_invisible: 2,
+                remote_not_shown: 3,
+                remote_not_had: 4,
+                ..crate::ports::body::RenderedBody::nothing()
+            },
+            None,
+        )
+        .expect("a body held for the frame");
+
+        assert_eq!(
+            (
+                told.remote_blocked,
+                told.remote_invisible,
+                told.remote_not_shown,
+                told.remote_not_had,
+            ),
+            (1, 2, 3, 4)
+        );
     }
 
     #[test]
@@ -517,15 +605,23 @@ pub struct LinkAsked {
     pub host_as_written: Option<String>,
     /// The whole address, to show under the host.
     pub url: String,
+    /// How many tags that only track were taken out of the address, which is shown, copied, and
+    /// opened without them.
+    pub tags_removed: u32,
+    /// The site the words of the link name, when it leads to another.
+    pub says: Option<String>,
+    /// Whether the person is asked about it even with the question turned off: its words name
+    /// another site, or its host is written in other letters than it shows.
+    pub always_asked: bool,
     /// Whether the link asks for a message to be written rather than for a page: such a link
     /// opens a new message here, written from the account the message came to, and is not asked
     /// about.
     pub mailto: bool,
 }
 
-/// What the window is told, from a name and the address behind it.
-pub fn asked_about(name: &str, url: &str) -> LinkAsked {
-    let parsed = url::Url::parse(url).ok();
+/// What the window is told of a link.
+pub fn asked_about(link: &Link) -> LinkAsked {
+    let parsed = url::Url::parse(&link.url).ok();
     let written = parsed
         .as_ref()
         .and_then(|parsed| parsed.host_str().map(str::to_owned));
@@ -542,16 +638,20 @@ pub fn asked_about(name: &str, url: &str) -> LinkAsked {
     };
 
     LinkAsked {
-        name: name.to_owned(),
+        name: link.name.clone(),
         host: decoded,
+        always_asked: link.says.is_some() || host_as_written.is_some(),
         host_as_written,
+        says: link.says.clone(),
         mailto: parsed.is_some_and(|parsed| parsed.scheme() == "mailto"),
+        tags_removed: link.tags,
         // Shown whole, so what a message wrote into it is shown whole. A right-to-left override in
         // the middle of an address reverses everything after it on the screen while the bytes stay
         // as they are, which turns this panel — the one that exists so a person can read where
         // they are going — into the message's own way of saying somewhere else. Replaced rather
         // than dropped, so a reader sees that something was taken out.
-        url: url
+        url: link
+            .url
             .chars()
             .map(|character| {
                 if lyonoyl_domain::attachment::reorders_text(character) {

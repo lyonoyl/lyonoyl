@@ -181,6 +181,7 @@ beforeEach(() => {
     url: `lyomsg://localhost/b-${token}`,
     kind: "html",
     remoteBlocked: 0,
+    remoteInvisible: 0,
     remoteNotShown: 0,
     remoteNotHad: 0,
     truncated: false,

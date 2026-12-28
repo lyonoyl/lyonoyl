@@ -1,6 +1,6 @@
 use super::*;
 use crate::infrastructure::html::tests::corpus;
-use crate::ports::body::Link;
+use crate::ports::body::{Link, RemotePicture};
 
 /// Whether asking this panics, which is how a broken promise is said.
 fn refused(asked: impl FnOnce() + std::panic::UnwindSafe) -> bool {
@@ -46,6 +46,9 @@ fn markup_with_nothing_around_it_is_read_as_promised() {
         "<svg><style><a title=\"</style><img src onerror=1>\"></svg>",
         "<math><mtext><table><mglyph><style><!--</style><img src onerror=1>-->",
         "<p style=\"background:url(https://example.com/a.png);width:expression(1)\">x</p>",
+        "<img src=\"https://example.com/a.gif\" width=\"1\" height=\"1\"><div style=\"display:none\">\
+         <img src=\"//example.com/b.png\"><p style=\"background:url(//example.com/c.png)\">x</div>\
+         <img src=\"https://example.com/b.png\"><img src=\"ftp://example.com/d.png\">",
         "<style>@import url(https://example.com/a.css);p{background:url(https://example.com/a.png)}\
          @media(min-width:9px){p{background:url(data:image/gif;base64,R0lGODlhAQABAAAAACw=)}}</style>\
          <p>x</p>",
@@ -115,8 +118,10 @@ fn a_page_that_keeps_every_promise_is_not_refused() {
         links: vec![Link {
             name: name.clone(),
             url: "https://example.com/".to_owned(),
+            tags: 0,
+            says: None,
         }],
-        remote: vec![Link {
+        remote: vec![RemotePicture {
             name: picture.clone(),
             url: "https://example.com/a.png".to_owned(),
         }],
@@ -131,17 +136,45 @@ fn a_page_that_keeps_every_promise_is_not_refused() {
 }
 
 #[test]
-fn a_link_that_opens_something_else_is_refused() {
-    for url in ["file:///etc/hosts", "https://EXAMPLE.com", "no address"] {
+fn a_link_that_opens_something_else_or_carries_a_tag_is_refused() {
+    for url in [
+        "file:///etc/hosts",
+        "https://EXAMPLE.com",
+        "no address",
+        "https://example.com/?utm_source=letter",
+    ] {
         let body = RenderedBody {
             links: vec![Link {
                 name: "a".repeat(64),
                 url: url.to_owned(),
+                tags: 0,
+                says: None,
             }],
             ..RenderedBody::nothing()
         };
         assert!(refused(|| a_body(&body)), "{url} was let through");
     }
+}
+
+#[test]
+fn a_link_that_names_a_site_nobody_can_read_is_refused() {
+    let naming = |says: &str| RenderedBody {
+        links: vec![Link {
+            name: "a".repeat(64),
+            url: "https://example.com/".to_owned(),
+            tags: 0,
+            says: Some(says.to_owned()),
+        }],
+        ..RenderedBody::nothing()
+    };
+
+    for says in ["", "example.net now", "example\u{202E}ten.net"] {
+        assert!(
+            refused(|| a_body(&naming(says))),
+            "{says:?} was let through"
+        );
+    }
+    a_body(&naming("example.net"));
 }
 
 #[test]
@@ -177,5 +210,46 @@ fn a_page_larger_than_is_drawn_is_refused() {
         nested(DEEPEST_NESTING + 1),
     ] {
         assert!(refused(|| a_body(&page(more))));
+    }
+}
+
+#[test]
+fn a_picture_fetched_for_no_place_on_the_page_is_refused() {
+    let fetched = |html: &str| RenderedBody {
+        remote: vec![RemotePicture {
+            name: "a".repeat(64),
+            url: "https://example.com/a.png".to_owned(),
+        }],
+        ..drawn(html)
+    };
+
+    a_body(&fetched(&format!("<img src=\"/{}\">", "a".repeat(64))));
+    assert!(refused(|| a_body(&fetched("<p>x</p>"))));
+}
+
+#[test]
+fn a_message_that_says_something_else_of_its_pictures_once_they_are_asked_for_is_refused() {
+    let told = |to_load: usize, blocked, invisible| RenderedBody {
+        kind: BodyKind::Html,
+        remote: vec![
+            RemotePicture {
+                name: "a".repeat(64),
+                url: "https://example.com/a.png".to_owned(),
+            };
+            to_load
+        ],
+        remote_blocked: blocked,
+        remote_invisible: invisible,
+        ..RenderedBody::nothing()
+    };
+
+    the_same_pictures(&told(0, 3, 1), &told(2, 1, 1));
+    for (waiting, asked_for) in [
+        // One fetched unasked, one that was not said to wait, and one that was invisible until then.
+        (told(1, 2, 1), told(2, 1, 1)),
+        (told(0, 3, 1), told(3, 1, 1)),
+        (told(0, 3, 1), told(3, 0, 0)),
+    ] {
+        assert!(refused(|| the_same_pictures(&waiting, &asked_for)));
     }
 }

@@ -103,7 +103,6 @@ pub enum Word {
     Carried,
     Elsewhere,
     // Why one is not on screen.
-    NobodyAsked,
     NotFetchable,
     NotCarried,
     NotAKindShownHere,
@@ -158,7 +157,6 @@ impl Word {
             Self::WrittenIn => "writtenIn",
             Self::Carried => "carried",
             Self::Elsewhere => "elsewhere",
-            Self::NobodyAsked => "nobodyAsked",
             Self::NotFetchable => "notFetchable",
             Self::NotCarried => "notCarried",
             Self::NotAKindShownHere => "notAKindShownHere",
@@ -234,7 +232,6 @@ mod tests {
             Word::WrittenIn,
             Word::Carried,
             Word::Elsewhere,
-            Word::NobodyAsked,
             Word::NotFetchable,
             Word::NotCarried,
             Word::NotAKindShownHere,
