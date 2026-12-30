@@ -24,9 +24,7 @@ SECTIONS = [
     "Install and build",
     "Documentation",
     "Contributing",
-    "Security",
     "Support the Project",
-    "License",
 ]
 
 # The one section that is split, and how. Nothing else has a heading under it.

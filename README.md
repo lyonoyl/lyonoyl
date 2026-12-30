@@ -97,16 +97,8 @@ npm run app:build
 
 Pull requests are welcome: [the contributing guide](.github/CONTRIBUTING.md) says what one needs, and taking part means keeping to [the code of conduct](.github/CODE_OF_CONDUCT.md). The [working contract](AGENTS.md) describes where code goes, what must never break, and the recipe for adding a feature end to end. The [development guide](docs/development/guide.md) explains how to run and test Lyonoyl Mail, and the checks to pass before opening a pull request.
 
-## Security
-
-Found a vulnerability? Report it privately, the way the [security policy](.github/SECURITY.md) describes, rather than in a public issue. An idea that would make Lyonoyl Mail safer is an issue, opened as [getting help](.github/SUPPORT.md) describes.
-
 ## Support the Project
 
 Every donation keeps the cat fed. The [donation page](docs/donations/README.md) lists the ways to give.
 
 <a href="docs/donations/README.md"><img src="docs/donations/images/feed-the-cat.svg" alt="Feed the cat: donate to Lyonoyl Mail, the open-source email client that respects your privacy" height="44"></a>
-
-## License
-
-[Apache-2.0](LICENSE)

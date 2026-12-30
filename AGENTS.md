@@ -270,7 +270,7 @@ The README is held to these rules. They are checked by `scripts/checks/layering.
 
 **The head is fixed.** Centered: the icon, the name, the slogan in bold with no period, and the badges—Rust, macOS, Windows, Linux, the license, OpenSSF Best Practices, and CI. Under it, in this order: one sentence saying what Lyonoyl Mail is, the screenshots, dark above light, each at the full width, a line counting the themes, and a line of the languages—a flag for each catalog, in the order of the languages' English names. A test reads the number of themes off the code, and the checker reads the flags off the catalogs.
 
-**The sections are these, in this order, and there are no others**: What it protects you from · Corporate Sponsors · Install and build · Documentation · Contributing · Security · Support the Project · License. Install and build has two subsections, Install and Build, and no other section has any. No section lists features. No hand-written table of contents—GitHub draws its own.
+**The sections are these, in this order, and there are no others**: What it protects you from · Corporate Sponsors · Install and build · Documentation · Contributing · Support the Project. Install and build has two subsections, Install and Build, and no other section has any. No section lists features. No hand-written table of contents—GitHub draws its own.
 
 **Documentation is one table**, a row for each main document, in the alphabetical order of their names, each saying in one sentence what is in it.
 

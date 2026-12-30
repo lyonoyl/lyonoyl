@@ -148,13 +148,10 @@ within() {
 advisories() {
   # `--deny yanked` as well as the advisories: a crate pulled from the registry is one nobody can
   # build against again, and it fails the run rather than being mentioned in passing.
-  #
-  # One advisory is accepted until its fix can be taken.
-  local accepted=(--ignore RUSTSEC-2026-0724)
-  cargo audit --deny yanked "${accepted[@]}" || bad "cargo audit"
+  cargo audit --deny yanked || bad "cargo audit"
   # The fuzzer's lock is its own, and holds libFuzzer, which the product's does not. What the two
   # share was said by the line above.
-  cargo audit --deny yanked "${accepted[@]}" --quiet --file tests/fuzz/Cargo.lock || bad "cargo audit of the fuzzer"
+  cargo audit --deny yanked --quiet --file tests/fuzz/Cargo.lock || bad "cargo audit of the fuzzer"
   npm audit --audit-level=high || bad "npm audit"
 }
 
