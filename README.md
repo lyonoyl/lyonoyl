@@ -93,10 +93,6 @@ npm run app:build
 | [Threat model](docs/security/threat-model.md) | What Lyonoyl Mail trusts, what it does not, and how each defense works |
 | [User guide](docs/user-guide/overview.md) | How to install Lyonoyl Mail, connect a mailbox, read and write mail, and keep it safe |
 
-## Contributing
-
-Pull requests are welcome: [the contributing guide](.github/CONTRIBUTING.md) says what one needs, and taking part means keeping to [the code of conduct](.github/CODE_OF_CONDUCT.md). The [working contract](AGENTS.md) describes where code goes, what must never break, and the recipe for adding a feature end to end. The [development guide](docs/development/guide.md) explains how to run and test Lyonoyl Mail, and the checks to pass before opening a pull request.
-
 ## Support the Project
 
 Every donation keeps the cat fed. The [donation page](docs/donations/README.md) lists the ways to give.

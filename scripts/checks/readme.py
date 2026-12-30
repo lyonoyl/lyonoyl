@@ -23,7 +23,6 @@ SECTIONS = [
     "Corporate Sponsors",
     "Install and build",
     "Documentation",
-    "Contributing",
     "Support the Project",
 ]
 
