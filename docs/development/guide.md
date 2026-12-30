@@ -425,12 +425,12 @@ The version is the tree's own: `[workspace.package] version` in `Cargo.toml`, re
    A kind of copy is offered a file only where the record of the build that made it says the update key is compiled in, and Windows's program only beside the installer from the same build. Anything else stops the run, with the command that makes the file again.
 
    Once it is laid out, the code every copy runs reads all of it back: the seals; each manifest; the sums and every file they name; the application inside each Mac's archive, its signature, its version, and the processors it holds code for; Windows's program, its version, its processor, and the update key it carries; and each AppImage's processor. A file that is neither one a manifest offers nor the installer beside one is refused, since it would be published with the release.
-3. **The GitHub release**, by hand: tagged `v<version>` at the commit it was built from and titled `Lyonoyl Mail <version>`, with `release.md` as its text and every file in `files/`. GitHub archives the tag's source itself.
+3. **The GitHub release**, by hand, first as a draft: tagged `v<version>` at the commit it was built from and titled `Lyonoyl Mail <version>`, with `release.md` as its text and every file in `files/`. It is published only once every one of those files is in it, since a published release takes no more. GitHub archives the tag's source itself.
 4. **`scripts/release/check-published.sh <version>`**, which brings every file back through the site, the way a copy asks, and holds each to the sums sealed here.
 5. **The manifests, last**: the site answering for `updates/v1/<copy>/` with what is in `manifest/<copy>/`, for each kind of copy the release has a manifest for, and `scripts/release/check-published.sh <version>` once more, which says each is out. A manifest out before its files sends every copy after a file that is not there.
 
 **What the site must do** is answer for each of those paths over HTTPS, with the file itself or by redirecting the copy, in a chain of at most ten addresses, the first included, and with no bot check or challenge in front of it: a copy is not a browser.
 
-**A version is published once.** No file of a release is replaced or deleted afterwards; a mistake is fixed by the next patch version.
+**A version is published once.** No file of a release is added, replaced, or deleted afterwards; a mistake is fixed by the next patch version. The repository's release immutability setting holds it to that: once a release is published, GitHub lets nobody change its files or move its tag, and the tag of a deleted release cannot be used again.
 
 **What the read-back cannot ask is the copies already out there.** It holds the application to the requirement of the one it was packed from, so a release signed under another identifier or team passes it, and is refused by every Mac's copy installed before it—the paragraph about the team above is the whole of the defense.
