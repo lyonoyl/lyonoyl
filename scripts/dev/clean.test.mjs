@@ -161,8 +161,9 @@ describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)("what 
     mkdirSync(join(system.cache, IDENTIFIER), { recursive: true });
     const theRealOnes = anOpenedFile(join(home, "Library", "Caches", real.folder));
 
-    // What stopped a run at its start: a plain removal is refused the copy.
-    expect(() => rmSync(place, { recursive: true, force: true })).toThrow(/EACCES/);
+    // What stopped a run at its start: a plain removal is refused the copy. Node 26 names the
+    // folder left behind instead of the file it was refused.
+    expect(() => rmSync(place, { recursive: true, force: true })).toThrow(/EACCES|ENOTEMPTY/);
 
     takeAwayTheLeftovers(home, system);
 

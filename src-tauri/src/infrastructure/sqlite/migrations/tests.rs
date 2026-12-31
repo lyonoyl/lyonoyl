@@ -1244,7 +1244,8 @@ fn an_upgrade_that_rebuilds_a_table_keeps_the_mail_it_did_not_name() {
     );
 
     drop(connection);
-    std::fs::remove_file(&path).ok();
+    drop(pool);
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 /// An account that loses every message does not start numbering again.
