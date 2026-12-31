@@ -195,6 +195,9 @@
     "other": "{count} file tidak dilampirkan karena tidak dapat dibaca"
   },
   "compose.editSignature": "Ubah tanda tangan…",
+  "compose.forgotAttachment": "Kirim tanpa lampiran?",
+  "compose.forgotAttachmentBody": "Pesan Anda menyebutkan lampiran, tetapi belum ada file yang dilampirkan",
+  "compose.forgotAttachmentSend": "Tetap kirim",
   "compose.forwarded": "---------- Pesan terusan ----------",
   "compose.forwardedCc": "Tembusan: {who}",
   "compose.forwardedDate": "Tanggal: {when}",

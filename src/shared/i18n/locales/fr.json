@@ -215,6 +215,9 @@
     "other": "{count} fichiers n’ont pas été joints, car ils n’ont pas pu être lus"
   },
   "compose.editSignature": "Modifier la signature…",
+  "compose.forgotAttachment": "Envoyer sans pièce jointe ?",
+  "compose.forgotAttachmentBody": "Votre message mentionne une pièce jointe, mais aucun fichier n’y est joint",
+  "compose.forgotAttachmentSend": "Envoyer quand même",
   "compose.forwarded": "---------- Message transféré ----------",
   "compose.forwardedCc": "Copie à : {who}",
   "compose.forwardedDate": "Date : {when}",

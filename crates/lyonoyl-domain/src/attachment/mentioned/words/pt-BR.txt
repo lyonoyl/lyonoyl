@@ -1,0 +1,288 @@
+{send} = envio/mando/encaminho/repasso/enviamos/encaminhamos/enviar/encaminhar/mandar/aqui/segue/tá/ta/está
+{files} = arquivo/arquivos/documento/documentos/documentação/foto/fotos/imagem/imagens/print/prints/captura/scan/contrato/nota/notas/fatura/boleto/orçamento/orcamento/relatório/relatorio/currículo/curriculo/cv/certificado/atestado/apresentação/slides/planilha/tabela/pdf/formulário/recibo/comprovante/cópia/copia/laudo/ata/cronograma/artigo/termo/resultados/proposta/minuta/convite
+te/lhe/lhes envio/mando/encaminho/repasso … {files}
+envio/encaminho/mando/enviamos/encaminhamos o/a/os/as … {files}
+liberdade de enviar/encaminhar/mandar … {files}
+aqui está/estão/tá/vai/vão … {files}
+tá/ta/está/segue aí/ai … {files}
+vai/vão junto o/a/os/as … {files}
+agora com anexo
+agora com anexos
+agora sim com anexo
+ai vai a foto
+ai vai o arquivo
+ai vão as fotos
+anexad*
+anexamos
+anexando
+anexei
+anexo a
+anexo ao e-mail
+anexo ao email
+anexo ao presente
+anexo aqui
+anexo as
+anexo encontra*
+anexo envio
+anexo estou
+anexo está
+anexo estão
+anexo meu
+anexo minha
+anexo nesse
+anexo neste
+anexo o
+anexo os
+anexo segue
+anexo também
+anexo um
+anexo uma
+anexo vai
+anexo você encontra*
+anexo vão
+anexo:
+anexos:
+anéxo
+aqui está a planilha
+aqui está o arquivo
+aqui está o comprovante
+aqui está o documento
+aqui estão as fotos
+aqui estão os arquivos
+aqui vai o arquivo
+aqui vão as fotos
+arquivo anexo
+arquivos anexos
+atach*
+attachad*
+attachando
+attachei
+attacho
+aí vai a foto
+aí vai a planilha
+aí vai o arquivo
+aí vai o comprovante
+aí vão as fotos
+aí vão os arquivos
+com o anexo
+com os anexos
+confira o anexo
+confira os anexos
+conforme anexo
+conforme anexos
+conforme o anexo
+contrato anexo
+cópia anexa
+documentação anexa
+documento anexo
+documentos anexos
+em anexo
+em anexos
+em attach
+encaminhando o arquivo
+encaminhando os documentos
+encaminho meu currículo
+enviando a foto
+enviando a nota fiscal
+enviando a planilha
+enviando as fotos
+enviando meu curriculo
+enviando meu currículo
+enviando o arquivo
+enviando o boleto
+enviando o comprovante
+enviando o contrato
+enviando o documento
+enviando o relatório
+enviando os arquivos
+enviando os documentos
+envio meu curriculo
+envio meu currículo
+esqueci de anexar
+esqueci do anexo
+esqueci dos anexos
+esqueci o anexo
+esqueci os anexos
+está anexa
+está anexo
+estão anexas
+estão anexos
+faltou anexo
+faltou o anexo
+fatura anexa
+foto anexa
+fotos anexas
+imagem anexa
+imagens anexas
+lista anexa
+mandando a foto
+mandando a planilha
+mandando as fotos
+mandando o arquivo
+mandando o comprovante
+mandando o documento
+mandando os arquivos
+mandando os documentos
+mandando umas fotos
+no anexo
+nos anexos
+nota anexa
+notas anexas
+olha o anexo
+planilha anexa
+planilhas anexas
+proposta anexa
+segue a apresentacao
+segue a apresentação
+segue a cópia
+segue a documentação
+segue a fatura
+segue a foto
+segue a guia
+segue a imagem
+segue a nf
+segue a nfe
+segue a nota
+segue a planilha
+segue a proposta comercial
+segue a versão
+segue algumas fotos
+segue anexa
+segue anexo
+segue anexos
+segue apresentacao
+segue apresentação
+segue arquivo
+segue as fotos
+segue as imagens
+segue as notas fiscais
+segue as planilhas
+segue assinada
+segue assinado
+segue atestado
+segue boleto
+segue comprovante
+segue contrato
+segue copia
+segue curriculo
+segue currículo
+segue cópia
+segue documentacao
+segue documentação
+segue documento
+segue documentos
+segue em pdf
+segue extrato
+segue fatura
+segue foto
+segue fotos
+segue guia
+segue imagem
+segue meu curriculo
+segue meu currículo
+segue meu cv
+segue nf
+segue nfe
+segue nossa proposta
+segue nota
+segue o anexo
+segue o arquivo
+segue o atestado
+segue o boleto
+segue o comprovante
+segue o contrato
+segue o currículo
+segue o doc
+segue o documento
+segue o extrato
+segue o meu currículo
+segue o pdf
+segue o print
+segue o recibo
+segue o relatorio
+segue o relatório
+segue os anexos
+segue os arquivos
+segue os boletos
+segue os comprovantes
+segue os documentos
+segue os prints
+segue pdf
+segue planilha
+segue print
+segue proposta comercial
+segue recibo
+segue relatorio
+segue relatório
+segue uma foto
+segue versao
+segue versão
+seguem algumas fotos
+seguem anexas
+seguem anexos
+seguem arquivos
+seguem as fotos
+seguem as imagens
+seguem as notas fiscais
+seguem as planilhas
+seguem documentos
+seguem fotos
+seguem os anexos
+seguem os arquivos
+seguem os boletos
+seguem os comprovantes
+seguem os documentos
+seguem os prints
+tabela anexa
+vai anexa
+vai anexo
+veja anexo
+veja o anexo
+veja os anexos
+ver anexo
+ver anexos
+vide anexo
+vide anexos
+vou anexar
+vão anexas
+vão anexos
+!link/links
+!{send} … http*/www*
+!{send} … : http*/www*
+!abrir o anexo
+!anexa que você
+!anexada ao processo
+!anexadas ao processo
+!anexado ao processo
+!anexados ao processo
+!anexamos … ao processo
+!anexei … no portal
+!anexei … no sistema
+!anexei … no site
+!anexo que a
+!anexo que me
+!anexo que o
+!anexo que você
+!anexos que me
+!anexos que você
+!ela segue
+!ele segue
+!enviando … pelo site
+!enviando … pelo WhatsApp
+!está enviando
+!está mandando
+!mandando … pelo WhatsApp
+!mandando … pelo zap
+!nada anexad*
+!nenhuma … anexad*
+!nenhum … anexad*
+!no anexo da
+!no anexo do
+!no anexo ii
+!prédio anexo
+!sala anexa
+!salas anexas
+!segue o contrato à risca
+!sem … anexad*
+!sem … anexo
+!sem … anexos

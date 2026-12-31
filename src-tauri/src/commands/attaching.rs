@@ -294,6 +294,12 @@ pub async fn forget_attachment(
     Ok(())
 }
 
+/// Whether the message says that a file goes with it, asked of one about to be sent with none.
+#[tauri::command]
+pub async fn mentions_attachment(subject: String, text: String) -> bool {
+    lyonoyl_domain::attachment::mentions_attachment(&subject, &text)
+}
+
 /// What a file is known by to the window: random, and nothing else.
 pub(super) fn a_fresh_token() -> String {
     uuid::Uuid::new_v4().simple().to_string()
@@ -387,6 +393,55 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["text/plain".to_owned(), "image/jpeg".to_owned()]
         );
+    }
+
+    #[tokio::test]
+    async fn the_lines_the_composer_writes_itself_mention_no_file_in_any_language() {
+        // The line over a quotation, and what stands over a message passed on: both open a message
+        // before a word of it is written, and a question over them would come at every answer.
+        let catalogues =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/shared/i18n/locales");
+        let mut read = 0;
+        for entry in std::fs::read_dir(catalogues).expect("the catalogues") {
+            let path = entry.expect("a catalogue").path();
+            let catalogue: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).expect("a catalogue is read"))
+                    .expect("a catalogue is JSON");
+            let line = |key: &str| {
+                catalogue[key]
+                    .as_str()
+                    .expect(key)
+                    .replace("{who}", "Zeta Quorin")
+                    .replace("{when}", "10:30")
+            };
+            let theirs = "Please find attached the report";
+            let over_a_quotation = |key: &str| format!("\n\n{}\n> {theirs}", line(key));
+            let passed_on = format!(
+                "\n\n{}\n{}\n{}\n\n{theirs}",
+                line("compose.forwarded"),
+                line("compose.forwardedFrom"),
+                line("compose.forwardedDate"),
+            );
+
+            for text in [
+                over_a_quotation("compose.answering"),
+                over_a_quotation("compose.answeringUnknown"),
+                passed_on,
+            ] {
+                assert!(
+                    !mentions_attachment(String::new(), text.clone()).await,
+                    "{}: {text}",
+                    path.display()
+                );
+                assert!(
+                    mentions_attachment(String::new(), format!("{theirs}{text}")).await,
+                    "{}: what is written over it is not read: {text}",
+                    path.display()
+                );
+            }
+            read += 1;
+        }
+        assert!(read > 1, "no catalogue was read");
     }
 
     /// A header as the window writes one for a dropped file.

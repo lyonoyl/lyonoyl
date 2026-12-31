@@ -1,0 +1,286 @@
+{send} = envoie/transmets/adresse/remets/envoyons/transmettons/parvenir/voici/voilà/voila
+{files} = fichier/fichiers/document/documents/doc/docs/photo/photos/image/images/capture/captures/scan/scans/contrat/facture/factures/devis/rapport/compte-rendu/cv/pdf/attestation/attestations/certificat/présentation/diapos/tableau/formulaire/dossier/manuscrit/convention/relevé/justificatif/justificatifs/ordonnance/bulletin/bulletins/reçu/reçus/quittance/copie/copies/invitation
+je vous envoie/transmets/adresse/remets … {files}
+je t'envoie/t'envois/t'adresse … {files}
+je te transmets/remets … {files}
+je vous/te fais parvenir … {files}
+permets/plaisir de vous adresser/envoyer/transmettre … {files}
+nous vous envoyons/transmettons/adressons/remettons … {files}
+voici/voilà/voila … {files}
+en piece/pieces jointe/jointes
+avec la piece jointe
+ai attaché*
+ai joint la facture
+ai joint le devis
+ai joint le document
+ai joint le fichier
+ai joint les
+ai joint mon cv
+ai joint un
+ai joint une
+ai oublié de joindre
+ai oublié de mettre la pièce joint*
+ai oublié de mettre la pj
+ai oublié de te joindre
+ai oublié de vous joindre
+ai oublié la pièce joint*
+ai oublié la pj
+attache le document
+attache le fichier
+attaché le document
+attaché le fichier
+avais oublié de joindre
+avais oublié la pièce joint*
+avais oublié la pj
+avec la pièce jointe c’est mieux
+avec la pj c’est mieux
+avons joint le devis
+avons joint les
+avons joint un
+avons joint une
+capture joint*
+cette fois avec la pièce joint*
+cette fois avec la pj
+cf document joint*
+cf documents joint*
+cf fichier joint*
+cf la pièce joint*
+cf la pj
+cf piece joint*
+cf pièce joint*
+cf pièces joint*
+cf pj
+cf. document joint*
+cf. documents joint*
+cf. fichier joint*
+cf. la pièce joint*
+cf. la pj
+cf. pièce joint*
+cf. pièces joint*
+cf. pj
+ci joins
+ci joint*
+ci-annex*
+ci-attach*
+ci-inclus*
+ci-joins
+ci-joint*
+cijoint*
+contrat joint*
+courrier joint*
+dans la pièce joint*
+dans la pj
+dans les documents joint*
+dans les fichiers joint*
+devis joint*
+doc joint*
+docs joint*
+en annexe
+en annexes
+en attache
+en attachement
+en attachment
+en attaché
+en document joint*
+en fichier attach*
+en fichier joint*
+en fichiers joint*
+en joint
+en p.j*
+en piece joint*
+en pieces joint*
+en pièce attach*
+en pièce joint*
+en pièce-joint*
+en pièces attach*
+en pièces joint*
+en piéce joint*
+en pj
+excel joint*
+facture joint*
+formulaire joint*
+je joins
+je joint
+je te joins
+je te joint
+je vous attache
+je vous joint
+joint à ce courriel
+joint à ce mail
+joint à ce message
+joint à cet e-mail
+joint à cet email
+joint à cet envoi
+jointe à ce courriel
+jointe à ce mail
+jointe à ce message
+jointe à cet e-mail
+jointe à cet email
+jointe à cet envoi
+jointes à ce courriel
+jointes à ce mail
+jointes à ce message
+jointes à cet e-mail
+jointes à cet email
+jointes à cet envoi
+joints à ce courriel
+joints à ce mail
+joints à ce message
+joints à cet e-mail
+joints à cet email
+joints à cet envoi
+le document attach*
+le document joint*
+le fichier attach*
+le fichier joint*
+mieux avec la pièce joint*
+mieux avec la pj
+p.j :
+p.j. :
+pdf joint*
+permets de joindre
+photo joint*
+photos joint*
+piece jointe :
+pieces jointes :
+pièce jointe :
+pièce jointe:
+pièces jointes :
+pièces jointes:
+pj :
+pj:
+si joint*
+si-joint*
+sous ce pli
+t’ai joint*
+tableau joint*
+te la joins
+te le joins
+te les joins
+trouver attaché*
+trouver joint*
+trouverez attaché*
+trouverez joint*
+voici la facture
+voici la pièce joint*
+voici la pj
+voici la version
+voici le contrat
+voici le devis
+voici le doc*
+voici le fichier
+voici les fichiers
+voici les photos
+voici les pièces joint*
+voici mon cv
+voici quelques photos
+voici une photo
+voila la pj
+voila le fichier
+voila les photos
+voilà la pièce joint*
+voilà la pj
+voilà le doc*
+voilà le fichier
+voilà les photos
+voir annexe*
+voir document attach*
+voir document joint*
+voir documents joint*
+voir fichier attach*
+voir fichier joint*
+voir fichiers joint*
+voir la pièce joint*
+voir la pj
+voir les pièces joint*
+voir piece joint*
+voir pièce joint*
+voir pièces joint*
+voir pj
+vous en joins
+vous joignons
+vous joindre ma
+vous joindre mes
+vous joindre mon
+vous joins
+vous la joins
+vous le joins
+vous les joins
+çi joint*
+çi-joint*
+écran joint*
+!envoie/adresse/transmets/envoyons … par courrier/recommandé
+!envoie/envoyons … par la poste
+!lien/liens
+!{send} … http*/www*
+!{send} … : http*/www*
+!attaché à ton
+!attaché à votre
+!attachés à ton
+!attachés à votre
+!bien reçu … joint*
+!documents joints … confidentiels
+!en annexe du contrat
+!en annexe du règlement
+!impossible d'ouvrir … joint*
+!impossible de voir la p*
+!joins le lien
+!joins … au téléphone
+!joins … par téléphone
+!joint à ton
+!joint à votre
+!joint … au téléphone
+!jointe à ton
+!jointe à votre
+!jointes à ton
+!jointes à votre
+!joint … par téléphone
+!joints à ton
+!joints à votre
+!m'as envoyé* … en pièce joint*
+!m'as envoyé* … en pièces joint*
+!m'as envoyé* … en pj
+!m'avez envoyé* … en pièce joint*
+!m'avez envoyé* … en pièces joint*
+!m'avez envoyé* … en pj
+!m'envoyer … en pièce joint*
+!m'envoyer … en pièces joint*
+!m'envoyer … en pj
+!me l'envoyer … en pièce joint*
+!me l'envoyer … en pièces joint*
+!me l'envoyer … en pj
+!me les envoyer … en pièce joint*
+!me les envoyer … en pièces joint*
+!me renvoyer … en pièce joint*
+!me renvoyer … en pièces joint*
+!me renvoyer … en pj
+!me suis joint*
+!merci pour … attaché*
+!merci pour … joint*
+!nous envoyer … en pièce joint*
+!nous envoyer … en pièces joint*
+!nous renvoyer … en pièce joint*
+!nous renvoyer … en pièces joint*
+!pas ouvrir … joint*
+!pas reçu … joint*
+!pas trouvé … joint*
+!pas voir … joint*
+!pas vu … joint*
+!pas à lire … joint*
+!pas à ouvrir … joint*
+!pas à voir … joint*
+!pièce jointe de ton
+!pièce jointe de votre
+!pièce jointe que tu
+!pièce jointe que vous
+!pièces jointes de ton
+!pièces jointes de votre
+!pièces jointes que tu
+!pièces jointes que vous
+!pièces jointes … confidentiel*
+!pj que tu
+!pj que vous
+!ta pj
+!voici le fichier partagé
+!voilà le fichier partagé
+!votre pj

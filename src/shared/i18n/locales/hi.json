@@ -205,6 +205,9 @@
     "other": "{count} फ़ाइलें अटैच नहीं की गईं, क्योंकि इन्हें पढ़ा नहीं जा सका"
   },
   "compose.editSignature": "हस्ताक्षर में बदलाव करें…",
+  "compose.forgotAttachment": "अटैचमेंट के बिना भेजें?",
+  "compose.forgotAttachmentBody": "आपके संदेश में अटैचमेंट का ज़िक्र है, लेकिन कोई फ़ाइल अटैच नहीं है",
+  "compose.forgotAttachmentSend": "फिर भी भेजें",
   "compose.forwarded": "---------- फ़ॉरवर्ड किया गया संदेश ----------",
   "compose.forwardedCc": "प्रतिलिपि: {who}",
   "compose.forwardedDate": "दिनांक: {when}",

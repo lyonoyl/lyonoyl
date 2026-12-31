@@ -28,6 +28,7 @@ vi.mock("@/shared/ipc/client", async () => {
     attachDroppedByToken: vi.fn(),
     droppedFiles: vi.fn(),
     forgetAttachment: vi.fn(),
+    mentionsAttachment: vi.fn(),
     keepDraft: vi.fn(),
     latestDraft: vi.fn(),
     discardDraft: vi.fn(),
@@ -52,6 +53,7 @@ const {
   attachDroppedByToken,
   droppedFiles,
   forgetAttachment,
+  mentionsAttachment,
   reopenDraft,
   noteDraft,
   forgetNotedDraft,
@@ -70,6 +72,7 @@ const attachDropped = vi.mocked(attachDroppedFile);
 const attachByToken = vi.mocked(attachDroppedByToken);
 const askingTheCore = vi.mocked(droppedFiles);
 const forget = vi.mocked(forgetAttachment);
+const mentions = vi.mocked(mentionsAttachment);
 const reopening = vi.mocked(reopenDraft);
 const noting = vi.mocked(noteDraft);
 const forgetting = vi.mocked(forgetNotedDraft);
@@ -173,6 +176,8 @@ beforeEach(() => {
   askingTheCore.mockReset();
   forget.mockReset();
   forget.mockResolvedValue(undefined);
+  mentions.mockReset();
+  mentions.mockResolvedValue(false);
   vi.useRealTimers();
   keeping.mockReset();
   keeping.mockResolvedValue(1);
@@ -1372,6 +1377,234 @@ describe("Composer, files dropped on the message", () => {
 
     await waitFor(() => expect(forget).toHaveBeenCalledWith("t1"));
     expect(attachDropped).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Composer, sending without a file what mentions one", () => {
+  const CHOSEN = { token: "t1", name: "invoice.pdf", bytes: "2500000" };
+  const QUESTION = { name: "Send without an attachment?" };
+
+  /** A message ready to go, with nothing attached. */
+  function written(answer?: Answer) {
+    const shown = renderComposer(
+      [account("acc-1", "zeta@example.com", true)],
+      answer,
+    );
+    type(/^To$/, "kappa@example.net");
+    type(/^Subject$/, "The report");
+    type(/^Message$/, "The report is attached");
+    return shown;
+  }
+
+  const message = () =>
+    screen.getByLabelText(/^Message$/) as HTMLTextAreaElement;
+  const pressSend = () =>
+    fireEvent.click(screen.getByRole("button", { name: /^Send$/ }));
+
+  /** The same message, sent and asked about. */
+  async function askedAbout(answer?: Answer) {
+    mentions.mockResolvedValue(true);
+    sending.mockResolvedValue("<m@example.com>");
+    const shown = written(answer);
+    pressSend();
+    await screen.findByRole("alertdialog", QUESTION);
+    return shown;
+  }
+
+  it("asks before it goes, starting on the way back to the message", async () => {
+    await askedAbout();
+
+    expect(mentions).toHaveBeenCalledWith(
+      "The report",
+      "The report is attached",
+    );
+    expect(
+      screen.getByRole("alertdialog", QUESTION).textContent,
+      "nothing says why it is asked",
+    ).toContain("Your message mentions an attachment, but no file is attached");
+    expect(document.activeElement?.textContent).toBe("Cancel");
+    expect(sending, "it went before the answer").not.toHaveBeenCalled();
+  });
+
+  it("asks nothing about a message that mentions no file", async () => {
+    sending.mockResolvedValue("<m@example.com>");
+    const { onWritten } = written();
+
+    pressSend();
+
+    await waitFor(() => expect(onWritten).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("asks nothing, the core included, once a file goes with it", async () => {
+    mentions.mockResolvedValue(true);
+    attach.mockResolvedValue(CHOSEN);
+    sending.mockResolvedValue("<m@example.com>");
+    const { onWritten } = written();
+    fireEvent.click(screen.getByRole("button", { name: "Attach a file" }));
+    await screen.findByText("invoice.pdf");
+
+    pressSend();
+
+    await waitFor(() => expect(onWritten).toHaveBeenCalledTimes(1));
+    expect(mentions).not.toHaveBeenCalled();
+  });
+
+  it("asks about a message passed on beneath the text, which is no file", async () => {
+    await askedAbout({ ...NOTHING_TO_ANSWER, original: "o1" });
+
+    expect(sending).not.toHaveBeenCalled();
+  });
+
+  it("holds nothing back when the core cannot tell", async () => {
+    mentions.mockRejectedValue(new Error("the bridge is gone"));
+    sending.mockResolvedValue("<m@example.com>");
+    const { onWritten } = written();
+
+    pressSend();
+
+    await waitFor(() => expect(onWritten).toHaveBeenCalledTimes(1));
+  });
+
+  it("takes nothing more, and no second press, while the core reads it", async () => {
+    // What is asked about, and what goes, is what was on the screen when Send was pressed.
+    let answer: (mentioned: boolean) => void = () => {};
+    mentions.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    sending.mockResolvedValue("<m@example.com>");
+    written();
+
+    pressSend();
+    expect(message().disabled).toBe(true);
+    fireEvent.submit(message().form as HTMLFormElement);
+    await act(async () => answer(false));
+
+    expect(mentions).toHaveBeenCalledTimes(1);
+    expect(sending).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes back to the text when it is cancelled, and asks again the next time", async () => {
+    await askedAbout();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(document.activeElement).toBe(message());
+    expect(message().disabled).toBe(false);
+    expect(message().value).toBe("The report is attached");
+    expect(sending).not.toHaveBeenCalled();
+    pressSend();
+    expect(await screen.findByRole("alertdialog", QUESTION)).toBeTruthy();
+  });
+
+  it.each([
+    ["in the question", () => document.activeElement as Element],
+    ["with the focus nowhere", () => document.body],
+  ])("goes back to the text on Escape %s, which the window never hears of", async (_, from) => {
+    await askedAbout();
+    const heard = vi.fn();
+    window.addEventListener("keydown", heard);
+
+    fireEvent.keyDown(from(), { key: "Escape" });
+    window.removeEventListener("keydown", heard);
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(heard, "the message would be left as well").not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(message());
+    expect(sending).not.toHaveBeenCalled();
+  });
+
+  it("keeps the keys pressed in the question from the window", async () => {
+    // The window takes `c` for a new message, which would open over the question.
+    await askedAbout();
+    const heard = vi.fn();
+    window.addEventListener("keydown", heard);
+
+    fireEvent.keyDown(document.activeElement as Element, { key: "c" });
+    window.removeEventListener("keydown", heard);
+
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it("is answered by the way out, which leaves the message where it is", async () => {
+    const { leaveFor, onCancel } = await askedAbout();
+
+    leaveFor(vi.fn());
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(message().value).toBe("The report is attached");
+  });
+
+  it("sends it as it is when that is the answer, once and without asking again", async () => {
+    const { onWritten } = await askedAbout();
+
+    fireEvent.click(screen.getByRole("button", { name: "Send anyway" }));
+
+    await waitFor(() => expect(onWritten).toHaveBeenCalledTimes(1));
+    expect(sending).toHaveBeenCalledTimes(1);
+    expect(sending).toHaveBeenCalledWith(
+      "acc-1",
+      expect.objectContaining({ body: "The report is attached", files: [] }),
+    );
+    expect(mentions).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for the file when that is the answer, and sends the message with it", async () => {
+    const { onWritten } = await askedAbout();
+    attach.mockResolvedValue(CHOSEN);
+
+    fireEvent.click(screen.getByRole("button", { name: "Attach a file" }));
+
+    expect(await screen.findByText("invoice.pdf")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(sending, "it went before anybody pressed Send").not.toHaveBeenCalled();
+    pressSend();
+    await waitFor(() => expect(onWritten).toHaveBeenCalledTimes(1));
+    expect(sending).toHaveBeenCalledWith(
+      "acc-1",
+      expect.objectContaining({ files: ["t1"] }),
+    );
+    expect(mentions).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the message when the panel it opened was closed on nothing", async () => {
+    await askedAbout();
+    attach.mockResolvedValue(null);
+
+    fireEvent.click(screen.getByRole("button", { name: "Attach a file" }));
+
+    await waitFor(() => expect(attach).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(sending).not.toHaveBeenCalled();
+    expect(message().value).toBe("The report is attached");
+  });
+
+  it("takes no file dropped while the question is up", async () => {
+    await askedAbout();
+    const dropped = createEvent.drop(screen.getByRole("alertdialog", QUESTION));
+    const file = new File(["x"], "invoice.pdf");
+    Object.defineProperty(dropped, "dataTransfer", {
+      value: {
+        types: ["Files"],
+        items: [
+          {
+            getAsFile: () => file,
+            webkitGetAsEntry: () => ({ isDirectory: false }),
+          },
+        ],
+      },
+    });
+
+    fireEvent(screen.getByRole("alertdialog", QUESTION), dropped);
+    await act(async () => {});
+
+    expect(dropped.defaultPrevented, "the engine would open the file").toBe(true);
+    expect(attachDropped).not.toHaveBeenCalled();
+    expect(askingTheCore).not.toHaveBeenCalled();
   });
 });
 
@@ -2623,6 +2856,8 @@ describe("leaving a message half written", () => {
     type(/^Message$/, "still thinking");
 
     fireEvent.click(screen.getByRole("button", { name: "Close this screen" }));
+    // The form it replaced is gone from under the focus, which would fall to the document.
+    expect(document.activeElement).toBe(screen.getByRole("alertdialog"));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(onCancel).not.toHaveBeenCalled();

@@ -1,0 +1,306 @@
+{send} = envío/envio/mando/paso/comparto/remito/reenvío/reenvio/dejo/enviamos/mandamos/remitimos/llegar/aquí/aqui
+{files} = archivo/archivos/fichero/ficheros/documento/documentos/documentación/foto/fotos/imagen/imágenes/captura/capturas/pantallazo/pantallazos/escaneo/contrato/factura/facturas/presupuesto/informe/informes/currículum/curriculum/cv/certificado/presentación/diapositivas/tabla/excel/word/pdf/formulario/recibo/recibos/comprobante/copia/acta/convocatoria/cuadrante/plano/planos/cartel/cotización
+te/os/le/les envío/envio/mando/paso/comparto/remito/reenvío/reenvio/dejo/enviamos/mandamos/remitimos … {files}
+te/os/le/les hago/hacemos llegar … {files}
+te/os/le/les envío/envio/mando/comparto/enviamos/remito lista/listado/la … lista/listado/relación
+envío/envio/mando/remito/enviamos/remitimos adjunto/adjunta/adjuntos/adjuntas
+aquí/aqui está/esta/están/estan/tienes/tiene/tenéis/tienen/va/van … {files}
+aca esta el archivo
+acompaño copia
+acá está el archivo
+adjunta a esta
+adjunta a este
+adjunta al presente
+adjunta en este
+adjunta encontrar*
+adjunta va
+adjuntamos
+adjuntando*
+adjuntarle
+adjuntarles
+adjuntarte
+adjuntas
+adjunto
+adjuntos
+adjuntándo*
+adjunté
+ajunto
+anexamos
+anexando*
+anexarle
+anexarles
+anexo a este
+anexo al presente
+anexo archivo
+anexo archivos
+anexo comprobante
+anexo copia
+anexo cotizacion
+anexo cotización
+anexo documentos
+anexo el
+anexo encontraran
+anexo encontrará
+anexo encontrarán
+anexo encontrarás
+anexo evidencia
+anexo factura
+anexo fotos
+anexo la
+anexo las
+anexo los
+anexo mi
+anexo un
+anexo una
+anexándo*
+anexé
+aqui esta el archivo
+aqui estan las fotos
+aquí está el archivo
+aquí están las fotos
+archivo anexo
+archivos anexos
+atacheo
+atacho
+attacheo
+captura adjunta
+carta adjunta
+comparto mi cv
+copia adjunta
+cotizacion adjunta
+cotización adjunta
+dejo mi cv
+documentacion adjunta
+documentación adjunta
+documento anexo
+documentos anexos
+en attach
+enviando el archivo
+enviando los documentos
+envio archivo
+envio captura
+envio comprobante
+envio cotizacion
+envio cv
+envio documentos
+envio el archivo
+envio el comprobante
+envio el documento
+envio el informe
+envio el pdf
+envio el reporte
+envio factura
+envio la cotizacion
+envio la documentacion
+envio la factura
+envio la tarea
+envio las fotos
+envio los archivos
+envio los documentos
+envio mi curriculum
+envio mi cv
+envio mi hoja de vida
+envio mi tarea
+envío archivo
+envío captura
+envío comprobante
+envío cotización
+envío cv
+envío documentos
+envío el archivo
+envío el comprobante
+envío el documento
+envío el informe
+envío el pdf
+envío el reporte
+envío factura
+envío la cotización
+envío la documentación
+envío la factura
+envío la tarea
+envío las fotos
+envío los archivos
+envío los documentos
+envío mi curriculum
+envío mi currículum
+envío mi cv
+envío mi hoja de vida
+envío mi tarea
+esta adjunta
+está adjunta
+factura adjunta
+foto adjunta
+hago entrega
+hago llegar el documento
+hago llegar los documentos
+he adjuntado
+hemos adjuntado
+hoja adjunta
+imagen adjunta
+informacion adjunta
+información adjunta
+le adjunte
+le anexo
+le atach*
+le attach*
+le remito
+les adjunte
+les anexo
+les attacho
+les remito
+lista adjunta
+mandando el archivo
+mando captura
+mando el archivo
+mando el comprobante
+mando el documento
+mando el excel
+mando el informe
+mando el pdf
+mando el reporte
+mando foto
+mando fotos
+mando la cotización
+mando la factura
+mando la foto
+mando las fotos
+mando los archivos
+mando los documentos
+mando mi curriculum
+mando mi currículum
+mando mi cv
+mando una captura
+mando una foto
+mando unas fotos
+me falto adjuntar
+me falto anexar
+me faltó adjuntar
+me faltó anexar
+me olvide adjuntar
+me olvide de adjuntar
+me olvidé de adjuntar
+me permito adjuntar
+me permito anexar
+olvidé adjuntar
+olvidé anexar
+paso el archivo
+paso el documento
+paso el excel
+paso el pdf
+paso las fotos
+paso los archivos
+paso los documentos
+planilla adjunta
+presentación adjunta
+propuesta adjunta
+reenvio el archivo
+reenvío el archivo
+se acompaña copia
+se adjunta
+se adjuntan
+se anexa
+se anexan
+se lo anexo
+se los anexo
+se me olvido adjuntar
+se me olvido anexar
+se me olvidó adjuntar
+se me olvidó anexar
+se me paso adjuntar
+se me pasó adjuntar
+tabla adjunta
+te adjunte
+te anexo
+te atach*
+te attach*
+te lo anexo
+va adjunta
+va anexa
+va anexo
+va el archivo
+van anexas
+van anexos
+van las fotos
+van los archivos
+ver anexo
+voy a adjuntar
+!que te/le/les/os adjunté/adjunte/adjunten/adjuntó/adjuntaron
+!nada adjunto
+!adjunto/adjuntos de/en su/tu/vuestro correo/mail/mensaje/email
+!responda/responde/conteste/contesta/responder/contestar … adjuntando
+!envía/envíe/envíenos/envíanos/mande/manda … adjuntando
+!enlace/enlaces/link/links
+!{send} … http*/www*
+!{send} … : http*/www*
+!adjunto que envi*
+!adjunto que me
+!adjunto que nos
+!adjuntos que envi*
+!adjuntos que me
+!adjuntos que nos
+!carpeta va
+!como paso
+!como van
+!cómo paso
+!cómo van
+!después … envío
+!después … mando
+!director adjunto
+!donde va
+!dónde va
+!en el anexo el
+!en el anexo la
+!en el anexo las
+!en el anexo los
+!envío … mañana
+!envío … por mensajería
+!envío … por WhatsApp
+!fiscal adjunto
+!gracias por … adjunta
+!gracias por … adjunto*
+!le remito a
+!le remito al
+!les remito a
+!les remito al
+!luego … envio
+!luego … envío
+!luego … mando
+!mando … mañana
+!mando … por correo postal
+!mando … por Whats
+!mando … por WhatsApp
+!mañana … envio
+!mañana … envío
+!mañana … mando
+!me adjuntas
+!no abre … adjunto*
+!no encuentro … adjunto*
+!no llegaron … adjunto*
+!no llegó … adjunto*
+!no me llegaron … adjunto*
+!no me llegó … adjunto*
+!no pude … adjunta
+!no pude … adjunto*
+!no pude … anexo
+!no pude … anexos
+!no puedo … adjunta
+!no puedo … adjunto*
+!no puedo … anexo
+!no puedo … anexos
+!no se abre … adjunto*
+!no veo … adjunta
+!no veo … adjunto*
+!nos adjuntas
+!profesor adjunto
+!profesora adjunta
+!que me adjunt*
+!recibí … adjunto*
+!secretaria adjunta
+!secretario adjunto
+!sin … adjunta
+!sin … adjunto
+!sin … adjuntos
+!te anexo a
+!te anexo al
+!tu adjunto
+!tus adjuntos

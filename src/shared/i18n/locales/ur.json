@@ -205,6 +205,9 @@
     "other": "{count} فائلیں منسلک نہیں کی گئیں کیونکہ یہ پڑھی نہیں جا سکیں"
   },
   "compose.editSignature": "دستخط میں ترمیم کریں…",
+  "compose.forgotAttachment": "کیا فائل منسلک کیے بغیر پیغام بھیجا جائے؟",
+  "compose.forgotAttachmentBody": "آپ نے اپنے پیغام میں منسلکہ فائل کا ذکر کیا ہے، لیکن کوئی فائل منسلک نہیں ہے",
+  "compose.forgotAttachmentSend": "پھر بھی بھیجیں",
   "compose.forwarded": "---------- آگے بھیجا گیا پیغام ----------",
   "compose.forwardedCc": "کاپی بنام: {who}",
   "compose.forwardedDate": "تاریخ: {when}",

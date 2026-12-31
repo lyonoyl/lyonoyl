@@ -1,0 +1,176 @@
+{send} = gönderiyoru*/iletiyoru*/yolluyoru*/paylaşıyoru*/atıyoru*
+{files} = dosyayı/dosyaları/dosyasını/dosyalarını/belgeyi/belgeleri/belgesini/belgelerini/evrakı/evrakları/evraklarını/fotoğrafı/fotoğrafları/fotoğrafını/fotoğraflarını/fotoyu/fotoları/resimleri/resimlerini/görüntüsünü/görüntülerini/raporu/raporları/raporunu/sözleşmeyi/sözleşmesini/faturayı/faturaları/faturasını/teklifi/teklifini/teklifimizi/özgeçmişimi/cv'mi/cvmi/sunumu/sunumunu/tabloyu/tablosunu/formu/formları/formunu/dekontu/dekontunu/makbuzu/listeyi/listesini/davetiyeyi/davetiyesini/tasarımı/tasarımını/ödevi/ödevimi/tutanağı/tutanağını/pdf'i/pdf'ini
+{files} … gönderiyoru*/iletiyoru*/yolluyoru*/paylaşıyoru*/atıyoru*
+tarayıp ekledim/ekliyoru*/gönderiyoru*/yolluyoru*/atıyoru*
+maile/mail'e/e-postaya koydum/ekledim/ekliyoru*/iliştir*
+koydum maile/mail'e
+ataçladı*
+ataçta*
+ataşladı*
+ataşta*
+attach edilmiş*
+attach ediyoru*
+attach ettim
+attach'ledim
+attach'ta*
+attach'te*
+attachda
+attachledim
+attachment'ta*
+attachment'te*
+attachmentta*
+attachmentte*
+attachta
+attachte
+belgeleri ekledim
+belgeleri ekliyoru*
+belgeleri gönderiyoru*
+belgeleri iletiyoru*
+belgesini ekledim
+belgesini gönderiyoru*
+belgeyi ekledim
+belgeyi ekliyoru*
+belgeyi gönderiyoru*
+cv’mi ekl*
+cv’mi gönderiyoru*
+cv’mi iletiyoru*
+cv’mi paylaşıyoru*
+cvmi ekl*
+cvmi gönderiyoru*
+cvmi iletiyoru*
+dekontu ekledim
+dekontu ekliyoru*
+dekontu gönderiyoru*
+dekontu iletiyoru*
+dekontunu gönderiyoru*
+dekontunu iletiyoru*
+dosya ekledim
+dosya gönderiyoru*
+dosyaları atıyoru*
+dosyaları ekledik
+dosyalari ekledim
+dosyaları eklemeyi unutmuşum
+dosyalari ekliyoru*
+dosyalari gonderiyoru*
+dosyaları gönderiyoru*
+dosyaları iletiyoru*
+dosyaları paylaşıyoru*
+dosyaları yolluyoru*
+dosyalarını gönderiyoru*
+dosyasını ekledim
+dosyasını ekliyoru*
+dosyasını gönderiyoru*
+dosyayı atıyoru*
+dosyayı ekledik
+dosyayi ekledim
+dosyayi eklemeyi unutmusum
+dosyayı eklemeyi unutmuşum
+dosyayı eklemeyi unuttum
+dosyayi ekliyoru*
+dosyayi gonderiyoru*
+dosyayı gönderiyoru*
+dosyayı iletiyoru*
+dosyayı paylaşıyoru*
+dosyayı yolluyoru*
+ek :
+ek dosya olarak
+ek dosyada*
+ek olarak gönderiyoru*
+ek olarak iletiyoru*
+ek te
+ek teki
+ek’de*
+ek’te*
+ek:
+ekde*
+eke bakabilirsin*
+eke bakın
+eke bakınız
+eki eklemeyi unutmuşum
+eki eklemeyi unuttum
+eki incelemeniz*
+eki inceler misin*
+eki inceleyebilir misin*
+eki inceleyebilirsin*
+eki inceleyin
+eki inceleyiniz
+eki unutmuşum
+eki unuttum
+ekinde*
+ekledigim dosya*
+eklediğim dosya*
+ekler :
+ekler:
+eklerde*
+ekleri incelemeniz*
+ekleri inceleyebilirsin*
+ekleri inceleyin
+ekleri inceleyiniz
+ekli
+eklidir
+ekran görüntüsü ekledim
+ekran görüntüsünü ekledim
+ekran görüntüsünü ekliyoru*
+ekran görüntüsünü gönderiyoru*
+ekte
+ektedir
+ekteki*
+faturayı ekledim
+faturayı ekliyoru*
+faturayı gönderiyoru*
+faturayı iletiyoru*
+formunu ekledim
+formunu gönderiyoru*
+fotoları ekledim
+fotoları gönderiyoru*
+fotoğraf ekledim
+fotoğrafları ekledim
+fotoğrafları ekliyoru*
+fotoğrafları gönderiyoru*
+halini ekledim
+halini ekliyoru*
+halini gönderiyoru*
+halini iletiyoru*
+halini paylaşıyoru*
+ilisikte*
+ilistir*
+ilişik dosya*
+ilişik olarak
+ilişikte*
+iliştir*
+pdf olarak ekledim
+pdf olarak ekliyoru*
+pdf olarak gönderiyoru*
+raporu ekledim
+raporu ekliyoru*
+raporu gönderiyoru*
+raporu iletiyoru*
+raporu paylaşıyoru*
+raporunu ekledim
+raporunu gönderiyoru*
+resimleri ekledim
+resimleri ekliyoru*
+sunumu ekledim
+sunumu ekliyoru*
+sunumu gönderiyoru*
+sunumu paylaşıyoru*
+sözleşmeyi ekledim
+sözleşmeyi ekliyoru*
+sözleşmeyi gönderiyoru*
+ödevimi ekl*
+ödevimi gönderiyoru*
+özgeçmişimi ekl*
+özgeçmişimi gönderiyoru*
+özgeçmişimi iletiyoru*
+özgeçmişimi paylaşıyoru*
+!kargo/kargoyla/postayla … gönderiyoru*/yolluyoru*
+!ekteki … ilettim
+!mailinizin/mesajınızın/e-postanızın/iletinizin ek*
+!link*/bağlantı*
+!{send} … http*/www*
+!{send} … : http*/www*
+!ekli değil
+!ekli dosyayı aldım
+!ekteki dosya açılmıyor
+!ekteki dosyayı aldım
+!eski dosyayı

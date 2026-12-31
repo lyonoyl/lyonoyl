@@ -205,6 +205,9 @@
     "other": "{count}টি ফাইল সংযুক্ত করা হয়নি, কারণ এগুলো পড়া যায়নি"
   },
   "compose.editSignature": "স্বাক্ষর সম্পাদনা করুন…",
+  "compose.forgotAttachment": "সংযুক্তি ছাড়াই পাঠাবেন?",
+  "compose.forgotAttachmentBody": "আপনার বার্তায় সংযুক্তির কথা লেখা আছে, কিন্তু কোনো ফাইল সংযুক্ত করা হয়নি",
+  "compose.forgotAttachmentSend": "তবুও পাঠান",
   "compose.forwarded": "---------- ফরোয়ার্ড করা বার্তা ----------",
   "compose.forwardedCc": "অনুলিপি: {who}",
   "compose.forwardedDate": "তারিখ: {when}",

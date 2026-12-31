@@ -205,6 +205,9 @@
     "other": "{count} dosya okunamadığı için eklenmedi"
   },
   "compose.editSignature": "İmzayı düzenle…",
+  "compose.forgotAttachment": "Ek olmadan gönderilsin mi?",
+  "compose.forgotAttachmentBody": "İletinizde bir ekten söz ediyorsunuz ama ekli dosya yok",
+  "compose.forgotAttachmentSend": "Yine de gönder",
   "compose.forwarded": "---------- İletilen ileti ----------",
   "compose.forwardedCc": "Bilgi: {who}",
   "compose.forwardedDate": "Tarih: {when}",

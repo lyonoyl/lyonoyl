@@ -84,7 +84,7 @@ To file mail in another folder of the same mailbox, drag it from the list onto t
 
 ## Write mail
 
-Press **Compose**, `c`, or ⌘N. Choose the mailbox in **From**, fill in **To** and **Subject**, and write in **Message**. **Add copies** opens **Copy to** and **Blind copy to**, whose addresses nobody else sees. **Attach a file** adds a file, and so does dropping files anywhere on the message. **Send** sends the message.
+Press **Compose**, `c`, or ⌘N. Choose the mailbox in **From**, fill in **To** and **Subject**, and write in **Message**. **Add copies** opens **Copy to** and **Blind copy to**, whose addresses nobody else sees. **Attach a file** adds a file, and so does dropping files anywhere on the message. **Send** sends the message. If your message mentions an attachment and no file is attached, Lyonoyl Mail asks first: **Attach a file**, **Send anyway**, or **Cancel** to go back to the message.
 
 When Lyonoyl Mail is your default email app, clicking an email link on a website or in another app opens a new message from the first mailbox you connected that can send, filled in as the link asks, and nothing is sent until you press **Send**. A file the link asks to attach is never attached. A few days after you connect your first mailbox, if Lyonoyl Mail is not your default email app, the sidebar asks **Make Lyonoyl Mail your default email app?** until you press **Make default** or **No thanks**. The same choice is under **Default email app** in the settings.
 

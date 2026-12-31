@@ -1,0 +1,191 @@
+{files} = file/files/document/documents/doc/docs/paperwork/papers/photo/photos/photograph/photographs/pic/pics/picture/pictures/image/images/screenshot/screenshots/scan/scans/copy/copies/contract/contracts/agreement/lease/invoice/invoices/bill/report/reports/cv/resume/résumé/presentation/slides/deck/spreadsheet/spreadsheets/sheet/timesheet/pdf/pdfs/form/forms/receipt/receipts/quote/quotation/estimate/proposal/draft/drafts/certificate/certificates/statement/statements/application/essay/assignment/homework/manuscript/transcript/poster/flyer/leaflet/brochure/tickets/passes/logo/artwork/drawing/drawings/blueprints/mockup/mockups/worksheet/handout/questionnaire/payslip/payslips/version
+{enclosures} = {files}/letter/note/notes/list/plan/plans/agenda/minutes/schedule/itinerary/programme/article/map/recipe/details/info/information
+pfa
+encl
+find … attached/enclosed/herewith
+found attached/enclosed
+find/see/per/open/check/review/read/refer/below attach*/annex*/enclosed/scanned*
+find/see/per/open/check/review/read the attach*/enclosed/scanned*
+refer/according to attach*
+refer/according to the attach*/enclosed
+find in attach*/annex*/enclosed
+find in the attach*/annex*
+find annexed/joined/included
+please find my/our/the/a … {files}/signed
+see … attached/enclosed
+below and attached
+as attached
+see/per screenshot*/photo/photos/pic/pics/picture/pictures
+see/per the screenshot*/photo/photos/pic/pics/picture/pictures
+screenshot/screenshots/photo/photos/picture/pictures below
+you can see in/from the screenshot*/photo*/picture*
+attached|
+attached is/are/please/pls/you/for/fyi/as/here*/below/my/our/the/a/an/some/two/three
+attached … for your/ur/you/reference/review/info/information
+attached … as requested/discussed/promised/agreed
+attached so/in/if you/that/case
+attached to/with/in this
+attached to/with/in the email/e-mail/mail/message
+is/are/it's/they're attached
+{enclosures} attached
+i/we/also attach
+pleased/happy/like to attach
+pleasure in attaching
+attach herewith
+attach is/are the
+i/we/i've/ive/we've/weve/have/also/now/just attached
+am attached my/the
+and attached them/it/the/a/my/some
+am/are/i'm/im/we're/also attaching
+attaching the/a/an/my/our/it/them/here*/some/two/screenshot*
+attaching … for your/reference
+let me attach
+i'll/ill attach a/an/some/the/my
+i will attach a/an/some/the/my
+forgot/forgotten/forgetting the attach*
+forgot/forgotten/forgetting attach*
+forgot/forgotten to attach/include
+now/time with attach*
+now/time with the attach*
+with the attachment this time
+with attachment this time
+sending/resending … with the attach*
+sending/resending … with attach*
+here's/heres … attachment/attachments/attached
+here is/are … attachment/attachments/attached
+please/pls/plz/kindly … the attach*/enclosed
+can/could/would you … the attached
+look at/over/through the attached
+fill in/out the attached
+complete/using/use the attached
+in the attach*/enclosed
+in attachment/attachments/attached/attachement
+think/thoughts/comments/feedback/opinion/input/views/questions of/on/about the attached
+let me know … the attached
+any questions … the attached
+you the attached
+forwarding/sharing/sending/resending the attached
+the attached … contains/explains/outlines/describes/provides/lists/gives/shows/covers
+if you … open/opening the attach*
+you can open the attach*
+attachment for your
+attachment/attachments to this
+attachment:/attachments:
+sending/sent … as an attachment
+sending/sent … as attachment/attachments
+included as an attachment
+i/we enclose
+have/i've/we've/i/we enclosed
+am/i'm/are/we're enclosing
+enclosed is/are/please/you/here*/my/our/the/a
+enclosed … for your
+is/are enclosed
+{enclosures} enclosed
+have/i've/we've … included a/the/some copy/photo/photos/screenshot/screenshots/scan
+herewith/hereby attached/attach/enclosed/enclose
+herewith the/my/our/a/please
+sending/send/sharing/enclose/submit herewith
+here's/heres … {files}/signed
+here is/are … {files}/signed
+here's/heres the/my/our/your revised/corrected/completed
+here is/are the/my/our/your revised/corrected/completed
+here's/heres/sending/forwarding … floor plan/plans
+here is/are … floor plan/plans
+here i send
+i'm/im/we're/just/also/now sending/forwarding … {enclosures}
+i am sending/forwarding … {enclosures}
+we are sending/forwarding … {enclosures}
+sending/forwarding you/over/across/through/along/some/a/the/my/our … {enclosures}
+sending … as a/an pdf/word/excel
+attatched|
+atached|
+attched|
+find/see/have/i've/is/are … attatch*/atach*/attched*/attacthed
+attatched/atached/attched is/are
+!link/links/hyperlink/url
+!herewith … link/links
+!here's/heres/sending/forwarding … http*/www*
+!here's/heres/sending/forwarding … : http*/www*
+!here is/are … http*/www*
+!here is/are … : http*/www*
+!you/you've/youve/u attached/enclosed/attach/enclose
+!you have/also/had/ve/just/already attached/enclosed
+!you must/should/could/may/might/would have
+!you forgot/forget/forgotten
+!you … forgot/forget/forgotten to attach
+!he/she/they forgot the/to/an attach*
+!your attachment/attachments
+!attachment/attachments/attached you/he/she/they sent
+!get/got/see/seen/open/opened … i attached
+!for the attach*/enclosed
+!reviewed/received/checked/approved/got/opened/saw/saved/printed/signed/downloaded the attach*/enclosed
+!i read/saw/see the attach*
+!*ve read/seen/reviewed the attach*
+!*ed at/through/over the attached
+!gone/been/went/going through the attach*
+!i'm/i'll/we'll/we … with the attached
+!i agree with the attached
+!i'll/i/we'll/we will … the attached
+!do/did/was/am i … the attached
+!i'll/we'll/will/let/had/took … look at the attached
+!who/does … the attached
+!the attached … mistake/mistakes/error/errors/wrong/blank/empty/incorrect/never/different/missing
+!mistake/mistakes/error/errors/typo/nothing … in the attached
+!can/could/would you … send/resend/re-send … attach*
+!can/could/would you please/pls find
+!kindly/please/pls send/resend/re-send … in/as/with … attach*
+!send it/this/them again, this time with … attach*
+!reply … with … attached
+!i/we see … attached
+!i/we can see … attached
+!i/we can see the attach*
+!able to open/see/find … attach*
+!i/we can't/cannot/couldn't/can/could open
+!*n't/*not/never see/find … attached/enclosed/attach*
+!*n't/*not/never open attach*
+!did/can/could you see/find
+!can/could i find
+!to/never/you/me/us/i/we/they see
+!not/*n't/never/yet attached
+!nothing/no/without … attached
+!no attachment/attachments
+!there … no … attached
+!was/were/be/been/being/getting/get/gets attached
+!was/were the/my/it … attached
+!strings/emotionally/sentimentally/very/so/too/quite attached
+!make sure … attached
+!send/sent/came/comes/goes/went … with … attached
+!with a/an/your … attached
+!in your … attached
+!return/returned … with … attached
+!every/each … attached
+!for/mind/before/about/by/of/try/tried/trouble/problem/problems/avoid/without attaching
+!attached to a/an/my/his/her/our/their/your/it/each/every/him/them/us/me/one/another
+!attached to the
+!attached it/them to the
+!attached … to the ticket/invite/calendar/task/case/issue/page/order/event/wiki
+!attach* … to the/a wall/ceiling/gutter/parcel/door/fence/car/bike/roof/frame/tree/post/box
+!garage/barn/label/rope/wire/pipe/strap/ribbon/cable/conditions/key/hose/tape … attached
+!attached with tape/red/screws/glue/string
+!when/if/do/can/should/shall/before/must/could/may/time/whenever i attach
+!attach … weight/importance/value/significance
+!enclosed by/within/part/space/area/yard/garden/porch
+!enclosed the/a/our/their porch/yard/garden/balcony/space
+!yard/garden/gardens/porch/balcony/courtyard/space/area is/are enclosed
+!sending you this/love/lots
+!sending you an email/e-mail/update
+!sending you my best/love/regards
+!for/be/is/are/stop/stopped/start/avoid/keep/before/about/from/mind/still/not sending
+!sending … by post/courier/mail/fax
+!sending … to your phone/office/address/home/house/flat
+!{enclosures} tomorrow/later/tonight/separately
+!sending … another way
+!{files} number/numbers/name/names/id
+!copy of what
+!copy of the/a/your/his/her book
+!agreement we came/reached
+!form of
+!short/long version
+!here is/are where/what/why/how/when/who
+!here's where/what/why/how/when/who
+!here is/are … you need/should

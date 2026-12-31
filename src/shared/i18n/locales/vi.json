@@ -195,6 +195,9 @@
     "other": "{count} tệp không được đính kèm vì không đọc được các tệp này"
   },
   "compose.editSignature": "Chỉnh sửa chữ ký…",
+  "compose.forgotAttachment": "Gửi thư mà không có tệp đính kèm?",
+  "compose.forgotAttachmentBody": "Thư của bạn có nhắc đến tệp đính kèm, nhưng chưa có tệp nào được đính kèm",
+  "compose.forgotAttachmentSend": "Vẫn gửi",
   "compose.forwarded": "---------- Thư chuyển tiếp ----------",
   "compose.forwardedCc": "Cc: {who}",
   "compose.forwardedDate": "Ngày: {when}",

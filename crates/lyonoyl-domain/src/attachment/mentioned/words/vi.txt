@@ -1,0 +1,98 @@
+{send} = gửi/gởi/nộp
+{i} = em/e/con/cháu/mình/tôi/tớ/mk
+{i} gửi/gởi/nộp … file/tệp/ảnh/hình/bảng/slide/cv/pdf/excel/word/phiếu/scan
+{i} gửi/gởi/nộp … hợp đồng
+{i} gửi/gởi/nộp … báo cáo/giá
+{i} gửi/gởi/nộp … hóa/hoá đơn
+{i} gửi/gởi/nộp … biên bản
+{i} gửi/gởi/nộp … tài liệu
+{i} gửi/gởi/nộp … bài tập
+{i} gửi/gởi/nộp … bản vẽ/sao/dịch
+{i} gửi/gởi/nộp … hồ sơ
+file/tệp/ảnh/hình/bảng/slide/phiếu … em/e/con/cháu/mình/tôi gửi
+báo cáo … em/e/con/cháu/mình/tôi gửi
+hợp đồng … em/e/con/cháu/mình/tôi gửi
+file/ảnh/hình/slide … đây nè/ạ/nha/nhé/anh/chị/em/bạn/mẹ/thầy/cô
+anh attach
+attach kèm
+attach theo
+attach trong mail
+báo cáo kèm theo
+báo giá kèm theo
+chị attach
+danh sách kèm theo
+dinh kem
+dính kèm
+em attach
+em xin gửi CV
+file att
+file kèm
+gui kem
+gắn file
+gắn kèm
+gởi kèm
+gửi anh chị file
+gửi anh file
+gửi bạn file
+gửi chị file
+gửi kèm
+gửi mọi người file
+gữi kèm
+hình kèm theo
+hợp đồng kèm theo
+kèm file
+kèm theo email này
+kèm theo file
+kèm theo mail này
+kèm theo thư này
+kèm theo đây
+kèm tệp
+kèm đây
+mình attach
+theo mẫu kèm theo
+tài liệu kèm theo
+tôi attach
+tập tin kèm theo
+tệp kèm theo
+tệp tin kèm theo
+xem attach
+xem file attach*
+xin attach
+xin gửi file
+đinh kèm
+đã attach
+đính file
+đính kem
+đính kèm
+ảnh kèm theo
+!hình như/thức
+!ảnh hưởng
+!đính kèm của anh/chị/bạn/thầy/cô/a/c
+!gửi qua zalo
+!gửi hôm qua/trước/kia
+!link/links
+!{send} … http*/www*
+!{send} … : http*/www*
+!anh quên đính kèm
+!bạn quên đính kèm
+!chưa thấy … đính kèm
+!chị quên đính kèm
+!cần đính kèm
+!da nhan … dinh kem
+!file kèm mật khẩu
+!file kèm trong mail hôm qua
+!gửi kèm link
+!không có … đính kèm
+!không kèm file
+!không kèm tệp
+!không mở được … đính kèm
+!không thấy … đính kèm
+!nhận được … đính kèm
+!nhớ gắn file
+!nhớ gửi kèm
+!nhớ đính kèm
+!phải đính kèm
+!vui lòng gửi kèm
+!vui lòng đính kèm
+!đã nhận … đính kèm
+!đính kèm link

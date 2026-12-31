@@ -195,6 +195,9 @@
     "other": "파일 {count}개는 읽을 수 없어서 첨부되지 않았습니다"
   },
   "compose.editSignature": "서명 편집…",
+  "compose.forgotAttachment": "첨부 파일 없이 보내시겠습니까?",
+  "compose.forgotAttachmentBody": "작성한 메일에서 첨부 파일을 언급했지만 첨부된 파일이 없습니다",
+  "compose.forgotAttachmentSend": "그래도 보내기",
   "compose.forwarded": "---------- 전달된 메일 ----------",
   "compose.forwardedCc": "참조: {who}",
   "compose.forwardedDate": "날짜: {when}",

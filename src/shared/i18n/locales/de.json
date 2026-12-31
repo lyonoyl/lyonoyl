@@ -205,6 +205,9 @@
     "other": "{count} Dateien wurden nicht angehängt, weil sie nicht gelesen werden konnten"
   },
   "compose.editSignature": "Signatur bearbeiten…",
+  "compose.forgotAttachment": "Ohne Anhang senden?",
+  "compose.forgotAttachmentBody": "Sie erwähnen in Ihrer Nachricht einen Anhang, aber es ist keine Datei angehängt",
+  "compose.forgotAttachmentSend": "Trotzdem senden",
   "compose.forwarded": "---------- Weitergeleitete Nachricht ----------",
   "compose.forwardedCc": "Kopie an: {who}",
   "compose.forwardedDate": "Datum: {when}",

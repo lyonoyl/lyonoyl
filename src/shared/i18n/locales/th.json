@@ -195,6 +195,9 @@
     "other": "ไม่ได้แนบ {count} ไฟล์ เพราะอ่านไฟล์เหล่านี้ไม่ได้"
   },
   "compose.editSignature": "แก้ไขลายเซ็น…",
+  "compose.forgotAttachment": "ส่งโดยไม่แนบไฟล์หรือไม่",
+  "compose.forgotAttachmentBody": "คุณกล่าวถึงไฟล์แนบไว้ในอีเมลนี้ แต่ยังไม่ได้แนบไฟล์",
+  "compose.forgotAttachmentSend": "ส่งโดยไม่แนบไฟล์",
   "compose.forwarded": "---------- อีเมลที่ส่งต่อ ----------",
   "compose.forwardedCc": "สำเนาถึง: {who}",
   "compose.forwardedDate": "วันที่: {when}",

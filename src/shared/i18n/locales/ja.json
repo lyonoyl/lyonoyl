@@ -195,6 +195,9 @@
     "other": "{count} 個のファイルは、読み込めなかったため添付されていません"
   },
   "compose.editSignature": "署名を編集…",
+  "compose.forgotAttachment": "添付ファイルなしで送信しますか？",
+  "compose.forgotAttachmentBody": "作成したメッセージには添付ファイルのことが書かれていますが、ファイルは添付されていません",
+  "compose.forgotAttachmentSend": "このまま送信",
   "compose.forwarded": "---------- 転送メッセージ ----------",
   "compose.forwardedCc": "Cc：{who}",
   "compose.forwardedDate": "日付：{when}",

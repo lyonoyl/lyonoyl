@@ -85,3 +85,20 @@ function notAttached(code: "fileTooLarge" | "fileNotRead"): CommandError {
 export function forgetAttachment(token: string): Promise<void> {
   return invoke("forget_attachment", { token });
 }
+
+/**
+ * Whether the message says that a file goes with it, asked of one about to be sent with none.
+ *
+ * The core reads what the person wrote themselves, past the quotation and the signature, for the
+ * words of every language the application speaks. They are written with a letter and its accent as
+ * one character, and text copied from a Mac's own file names has them as two.
+ */
+export function mentionsAttachment(
+  subject: string,
+  text: string,
+): Promise<boolean> {
+  return invoke<boolean>("mentions_attachment", {
+    subject: subject.normalize("NFC"),
+    text: text.normalize("NFC"),
+  });
+}

@@ -225,6 +225,9 @@
     "other": "{count} файла не приложены: их не удалось прочитать"
   },
   "compose.editSignature": "Изменить подпись…",
+  "compose.forgotAttachment": "Отправить без вложения?",
+  "compose.forgotAttachmentBody": "В вашем письме упоминается вложение, но ни один файл не приложен",
+  "compose.forgotAttachmentSend": "Всё равно отправить",
   "compose.forwarded": "---------- Пересылаемое письмо ----------",
   "compose.forwardedCc": "Копия: {who}",
   "compose.forwardedDate": "Дата: {when}",

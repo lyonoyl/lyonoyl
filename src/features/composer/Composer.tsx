@@ -11,10 +11,13 @@ import {
 import { NOTHING_TO_ANSWER, writerLine, type Answer } from "@/entities/message";
 import type { MailAccountSummaryDto } from "@/shared/ipc/generated/MailAccountSummaryDto";
 import {
+  attachFile,
   discardDraft,
+  forgetAttachment,
   forgetNotedDraft,
   isCommandError,
   keepDraft,
+  mentionsAttachment,
   noteDraft,
   reopenDraft,
   sendMessage,
@@ -22,7 +25,6 @@ import {
 import type { CommandError } from "@/shared/ipc/generated/CommandError";
 import type { DraftDto } from "@/shared/ipc/generated/DraftDto";
 import type { ErrorCode } from "@/shared/ipc/generated/ErrorCode";
-import { attachFile, forgetAttachment } from "@/shared/ipc/client";
 import type { AttachingDto } from "@/shared/ipc/generated/AttachingDto";
 import { inRoundNumbers } from "@/shared/ui/bytes";
 import { PointerHint } from "@/shared/ui/PointerHint";
@@ -35,12 +37,17 @@ import { typedDirection } from "@/shared/ui/direction";
 import { addressesIn, everyOneAnAddress } from "./addresses";
 import { DropFiles } from "./DropFiles";
 import type { Dropped } from "./dropped";
+import { ForgottenAttachment } from "./ForgottenAttachment";
 import { ForwardedOriginal } from "./ForwardedOriginal";
+import { KeepDraft } from "./KeepDraft";
 import { MarkedText } from "./MarkedText";
 import { NotAttached, type Refusal, type Refused } from "./NotAttached";
 import { RecipientsField } from "./RecipientsField";
 import { signed, standing, withSignatureOf } from "./signature";
 import { SignatureMenu } from "./SignatureMenu";
+
+/** The field the message is written in, which the focus goes back to after a question. */
+const TEXT = "compose-body";
 
 /** Where the message is in its life, from the writer's side. */
 type Writing =
@@ -326,8 +333,8 @@ export function Composer({
    * later does not open a message somebody stopped asking for.
    */
   const goingOnTo = useRef<(() => void) | null>(null);
-  /** The question, so the focus goes into it: the form it replaced is gone from under the cursor. */
-  const question = useRef<HTMLDivElement>(null);
+  /** Whether the question about a file the message speaks of and does not carry is on screen. */
+  const [forgotten, setForgotten] = useState(false);
 
   const busy = state.status === "handing over";
   /**
@@ -578,8 +585,9 @@ export function Composer({
     // The question is already up: this answers it rather than asking it again. Whatever holds the
     // focus, the one route out of this screen behaves the same — which is the point of there
     // being one route.
-    if (asking) {
+    if (asking || forgotten) {
       setAsking(false);
+      setForgotten(false);
       return;
     }
     goingOnTo.current = then ?? null;
@@ -590,13 +598,6 @@ export function Composer({
 
     setAsking(true);
   }
-
-  // The form is gone from under the pointer, so the focus has to be put somewhere. Left alone it
-  // fell to the document: the question was announced by nothing and Tab started again at the top
-  // of the window.
-  useEffect(() => {
-    if (asking) question.current?.focus();
-  }, [asking]);
 
   /** Goes, keeping what was written or throwing it away. */
   function leave(keep: boolean) {
@@ -739,8 +740,61 @@ export function Composer({
     setChoosing(false);
   }
 
+  /** Asks for a file in the system's own panel, and attaches what was chosen there. */
+  function chooseFile() {
+    if (choosing) return;
+    setAttachFailed(null);
+    setTurnedAway([]);
+    setChoosing(true);
+    // Every file on screen goes with the question, and the message passed on beneath them, so a
+    // file too heavy to go beside them is refused as it is chosen, while somebody can choose
+    // another, rather than at every keep that follows.
+    void attachFile([
+      ...attached.map((file) => file.token),
+      ...(original === null ? [] : [original]),
+    ])
+      .then((chosen) => {
+        // `null` is the person closing the dialog, which is an answer and not a failure.
+        if (!chosen) return;
+        if (gone.current) {
+          void forgetAttachment(chosen.token).catch(() => {});
+          return;
+        }
+        add(chosen);
+      })
+      .catch(sayWhyNot)
+      .finally(() => setChoosing(false));
+  }
+
+  /**
+   * Sends the message, asking first when it says a file goes with it and none does.
+   *
+   * The form takes no changes while the core reads what was written: what is asked about, and what
+   * goes, is what was on screen when Send was pressed. A reading that fails asks nothing, since it
+   * is no reason to hold a message back.
+   */
   function send() {
-    if (!addressed || from === "" || !settled || choosing) return;
+    if (frozen || !addressed || from === "" || choosing) return;
+    setState({ status: "handing over" });
+    if (attached.length > 0) {
+      handOver();
+      return;
+    }
+
+    mentionsAttachment(subject, body)
+      .catch(() => false)
+      .then((mentions) => {
+        if (!mentions) {
+          handOver();
+          return;
+        }
+        setState({ status: "writing" });
+        setForgotten(true);
+      });
+  }
+
+  /** Hands the message to the outbox, which it goes out from. */
+  function handOver() {
     setState({ status: "handing over" });
 
     const chosen = sending.find((account) => account.id === from);
@@ -802,45 +856,11 @@ export function Composer({
 
   if (asking) {
     return (
-      // Instead of the form rather than over it: what is being decided is what happens to
-      // everything in the form, and a question a person has to read past the thing it is about is
-      // a question answered by whichever button is nearer.
-      <div
-        ref={question}
-        tabIndex={-1}
-        role="alertdialog"
-        aria-labelledby="keep-draft-asks"
-        className="m-auto flex max-w-md flex-col items-start gap-3 p-8 outline-none"
-      >
-        <h1
-          id="keep-draft-asks"
-          className="text-lg font-semibold tracking-tight"
-        >
-          {t("compose.keepDraft")}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          {t("compose.keepDraftBody")}
-        </p>
-        <div className="mt-2 flex items-center gap-2">
-          <Button type="button" onClick={() => leave(true)}>
-            {t("compose.keepIt")}
-          </Button>
-          <Button
-            type="button"
-            variant="danger"
-            onClick={() => leave(false)}
-          >
-            {t("compose.discardIt")}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => setAsking(false)}
-          >
-            {t("compose.cancel")}
-          </Button>
-        </div>
-      </div>
+      <KeepDraft
+        onKeep={() => leave(true)}
+        onDiscard={() => leave(false)}
+        onCancel={() => setAsking(false)}
+      />
     );
   }
 
@@ -1011,30 +1031,7 @@ export function Composer({
           // see `choosing`.
           aria-disabled={choosing || undefined}
           className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
-          onClick={() => {
-            if (choosing) return;
-            setAttachFailed(null);
-            setTurnedAway([]);
-            setChoosing(true);
-            // Every file on screen goes with the question, and the message passed on beneath them,
-            // so a file too heavy to go beside them is refused as it is chosen, while somebody can
-            // choose another, rather than at every keep that follows.
-            void attachFile([
-              ...attached.map((file) => file.token),
-              ...(original === null ? [] : [original]),
-            ])
-              .then((chosen) => {
-                // `null` is the person closing the dialog, which is an answer and not a failure.
-                if (!chosen) return;
-                if (gone.current) {
-                  void forgetAttachment(chosen.token).catch(() => {});
-                  return;
-                }
-                add(chosen);
-              })
-              .catch(sayWhyNot)
-              .finally(() => setChoosing(false));
-          }}
+          onClick={chooseFile}
         >
           {t("compose.attach")}
         </Button>
@@ -1100,9 +1097,9 @@ export function Composer({
       />
 
       <div className="flex min-h-0 flex-1 flex-col gap-1.5">
-        <Label htmlFor="compose-body">{t("compose.body")}</Label>
+        <Label htmlFor={TEXT}>{t("compose.body")}</Label>
         <MarkedText
-          id="compose-body"
+          id={TEXT}
           // Every line in its own direction: an answer opens with a line in the window's language
           // and quotes lines in the language they were written in.
           dir={typedDirection(body)}
@@ -1144,11 +1141,18 @@ export function Composer({
 
   return (
     <DropFiles
-      takes={!frozen && !choosing}
+      takes={!frozen && !choosing && !forgotten}
       hint={t("compose.dropToAttach")}
       onFiles={(dropped) => void attachDropped(dropped)}
     >
       {form}
+      <ForgottenAttachment
+        asking={forgotten}
+        onAttach={chooseFile}
+        onSend={handOver}
+        onAnswered={() => setForgotten(false)}
+        onClosed={() => document.getElementById(TEXT)?.focus()}
+      />
     </DropFiles>
   );
 }

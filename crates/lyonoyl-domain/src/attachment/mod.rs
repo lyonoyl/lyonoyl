@@ -245,8 +245,10 @@ pub fn reserved_on_windows(stem: &str) -> bool {
             Some(number) if port(number))
 }
 
+mod mentioned;
 pub mod opens;
 mod stands_for_another;
+pub use mentioned::mentions_attachment;
 pub use stands_for_another::stands_for_another;
 
 #[cfg(test)]

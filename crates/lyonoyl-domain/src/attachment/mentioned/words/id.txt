@@ -1,0 +1,163 @@
+{send} = kirim/kirimkan/kirimin/sertakan/ini/nih/berikut
+{files} = file/berkas/dokumen/foto/foto2/foto-foto/gambar/screenshot/scan/kontrak/invoice/faktur/tagihan/penawaran/laporan/cv/sertifikat/presentasi/slide/ppt/tabel/excel/pdf/formulir/kuitansi/kwitansi/salinan/proposal/tugas/draf/draft/denah/makalah/revisi/resep
+saya/aku/gue/gw/kami kirim/kirimkan/kirimin/sertakan … {files}
+{files} … saya/aku/gue/gw/kami kirim/kirimkan/kirimin/sertakan
+ini/nih {files}
+sertakan di/dalam/bersama email/e-mail ini
+email/e-mail ini saya/kami kirim/kirimkan/kumpulkan/lampirkan/sertakan
+aku attach
+aku lampirin
+aku lampirkan
+attached ya
+berikut adalah file
+berikut adalah lampiran
+berikut attachment
+berikut bukti transfer*
+berikut CV saya
+berikut dilampirkan
+berikut dokumennya
+berikut file
+berikut filenya
+berikut foto
+berikut foto2*
+berikut fotonya
+berikut ini dilampirkan
+berikut ini file*
+berikut ini kami kirimkan
+berikut ini lampiran
+berikut ini saya kirimkan
+berikut invoice*
+berikut kami kirimkan
+berikut lampiran
+berikut lampirannya
+berikut saya kirim
+berikut saya kirimkan
+berikut scan
+bersama email ini dilampirkan
+bersama email ini kami kirimkan
+bersama email ini kami sertakan
+bersama email ini saya kirimkan
+bersama email ini saya sertakan
+bersama email ini, kami kirimkan
+bersama email ini, kami sertakan
+bersama email ini, saya kirimkan
+bersama email ini, saya sertakan
+bersama ini dilampirkan
+bersama ini kami kirimkan
+bersama ini kami sertakan
+bersama ini saya kirimkan
+bersama ini saya sertakan
+bersama ini, kami kirimkan
+bersama ini, saya kirimkan
+bersama surat ini dilampirkan
+bersama surat ini saya sertakan
+cek attachment
+cek lampiran
+dalam lampiran
+dengan ini dilampirkan
+di attachment
+di lampiran
+dicek lampirannya
+gue attach
+gue lampirin
+gw attach
+gw lampirin
+ini aku kirim file*
+ini aku kirim foto*
+ini file-nya
+ini filenya
+ini foto-foto*
+ini foto2*
+ini fotonya
+ini lampirannya
+ini saya kirim file*
+ini saya kirim foto*
+kami attach
+kami attachkan
+kami juga lampirkan
+kami juga melampirkan
+kami lampirkan
+kami melampirkan
+kami sudah lampirkan
+kami sudah melampirkan
+kami telah melampirkan
+kulampirkan
+lihat attachment
+lihat lampiran
+pada lampiran
+saya attach
+saya attached
+saya attachkan
+saya juga lampirkan
+saya juga melampirkan
+saya lampirin
+saya lampirkan
+saya melampirkan
+saya sertakan CV
+saya sertakan file*
+saya sertakan foto*
+saya sudah lampirkan
+saya sudah melampirkan
+saya telah melampirkan
+sesuai lampiran
+silahkan cek lampirannya
+silahkan lihat lampirannya
+silakan cek lampirannya
+silakan lihat lampirannya
+sudah attach
+sudah attached
+sudah di attach
+sudah di lampirkan
+sudah di-attach
+sudah diattach
+sudah dilampirkan
+sy attach
+sy attached
+sy lampirkan
+telah di lampirkan
+telah dilampirkan
+terlampir*
+udah attach
+udah attached
+udah di attach
+udah di-attach
+udah diattach
+udah dilampirin
+udah dilampirkan
+udah lampirin
+!yang saya/aku/gue/gw/kami kirim*/sertakan
+!yang sudah/udah saya/aku/gue/gw/kami kirim*
+!supaya/agar … saya/aku/kami kirim*
+!pernah saya/aku/gue/gw/kami kirim*
+!link*/tautan*
+!{send} … http*/www*
+!{send} … : http*/www*
+!apakah … sudah dilampirkan
+!attachment dari Bapak
+!attachment dari Ibu
+!attachment dari Mas
+!attachment dari Mbak
+!belum terlampir*
+!belum … attachment
+!belum … lampiran
+!berikut file yang harus
+!harus kami lampirkan
+!harus saya lampirkan
+!kalau saya melampirkan
+!lampiran dari Anda
+!lampiran dari Bapak
+!lampiran dari Ibu
+!lampiran dari kamu
+!lampiran dari Mas
+!lampiran dari Mbak
+!lampiran yang Anda
+!lampiran yang Bapak
+!lampiran yang Ibu
+!lampiran yang kamu
+!lampiran yang Mas
+!lampiran yang Mbak
+!lampirkan link
+!lampirkan tautan
+!perlu kami lampirkan
+!perlu saya lampirkan
+!tidak terlampir*

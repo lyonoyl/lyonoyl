@@ -245,6 +245,9 @@
     "other": "لم يُرفق {count} ملف لأن قراءتها تعذرت"
   },
   "compose.editSignature": "تعديل التوقيع…",
+  "compose.forgotAttachment": "إرسال الرسالة من دون مرفق؟",
+  "compose.forgotAttachmentBody": "تشير رسالتك إلى وجود مرفق، لكن لم يُرفق بها أي ملف",
+  "compose.forgotAttachmentSend": "إرسال على أي حال",
   "compose.forwarded": "---------- رسالة مُعاد توجيهها ----------",
   "compose.forwardedCc": "نسخة إلى: {who}",
   "compose.forwardedDate": "التاريخ: {when}",

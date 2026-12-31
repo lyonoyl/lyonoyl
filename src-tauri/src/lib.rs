@@ -208,6 +208,7 @@ fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::attaching::dropped_files,
         commands::attaching::attach_dropped_by_token,
         commands::attaching::forget_attachment,
+        commands::attaching::mentions_attachment,
         commands::compose::answer_audience,
         commands::compose::forward_message,
         commands::compose::keep_draft,

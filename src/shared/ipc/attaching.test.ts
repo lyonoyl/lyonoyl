@@ -5,6 +5,7 @@ import {
   attachDroppedByToken,
   attachDroppedFile,
   droppedFiles,
+  mentionsAttachment,
 } from "./client";
 
 vi.mock("@tauri-apps/api/core", async () => ({
@@ -84,6 +85,24 @@ describe("files dropped where the core is handed them", () => {
     expect(invoking.mock.calls).toEqual([
       ["dropped_files"],
       ["attach_dropped_by_token", { token: "d1", beside: ["t1", "t2"] }],
+    ]);
+  });
+});
+
+describe("mentionsAttachment", () => {
+  it("asks with every letter and its accent as one character, as the core keeps its words", async () => {
+    invoking.mockReset();
+    invoking.mockResolvedValue(true);
+
+    await expect(
+      mentionsAttachment("Re\u0301sume\u0301", "en pie\u0300ce jointe"),
+    ).resolves.toBe(true);
+
+    expect(invoking.mock.calls).toEqual([
+      [
+        "mentions_attachment",
+        { subject: "R\u00e9sum\u00e9", text: "en pi\u00e8ce jointe" },
+      ],
     ]);
   });
 });

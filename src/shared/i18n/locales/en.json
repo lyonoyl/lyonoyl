@@ -205,6 +205,9 @@
     "other": "{count} files are not attached because they could not be read"
   },
   "compose.editSignature": "Edit signature…",
+  "compose.forgotAttachment": "Send without an attachment?",
+  "compose.forgotAttachmentBody": "Your message mentions an attachment, but no file is attached",
+  "compose.forgotAttachmentSend": "Send anyway",
   "compose.forwarded": "---------- Forwarded message ----------",
   "compose.forwardedCc": "Cc: {who}",
   "compose.forwardedDate": "Date: {when}",

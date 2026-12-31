@@ -215,6 +215,9 @@
     "other": "{count} arquivos não foram anexados porque não foi possível lê-los"
   },
   "compose.editSignature": "Editar assinatura…",
+  "compose.forgotAttachment": "Enviar sem anexo?",
+  "compose.forgotAttachmentBody": "Sua mensagem menciona um anexo, mas não há nenhum arquivo anexado",
+  "compose.forgotAttachmentSend": "Enviar mesmo assim",
   "compose.forwarded": "---------- Mensagem encaminhada ----------",
   "compose.forwardedCc": "Cc: {who}",
   "compose.forwardedDate": "Data: {when}",

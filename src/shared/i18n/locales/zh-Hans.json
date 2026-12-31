@@ -195,6 +195,9 @@
     "other": "有 {count} 个文件未添加为附件，因为无法读取这些文件"
   },
   "compose.editSignature": "编辑签名…",
+  "compose.forgotAttachment": "不添加附件就发送吗？",
+  "compose.forgotAttachmentBody": "你在邮件中提到了附件，但没有添加任何文件",
+  "compose.forgotAttachmentSend": "仍要发送",
   "compose.forwarded": "---------- 转发的邮件 ----------",
   "compose.forwardedCc": "抄送：{who}",
   "compose.forwardedDate": "日期：{when}",

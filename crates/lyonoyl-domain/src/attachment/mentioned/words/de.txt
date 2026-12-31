@@ -1,0 +1,256 @@
+{send} = schicke/schick/sende/übersende/maile/hier
+{files} = *datei/*dateien/*dokument/*dokumente/*unterlagen/*foto/*fotos/*bild/*bilder/*screenshot/*screenshots/*scan/*scans/*vertrag/*rechnung/*rechnungen/*angebot/*kostenvoranschlag/*bericht/*protokoll/*lebenslauf/*zeugnis/*zeugnisse/*präsentation/*folien/*tabelle/*pdf/*formular/*bescheinigung/*bestätigung/*kopie/*kopien/*quittung/*quittungen/*vollmacht/*entwurf
+schicke/schick/sende/übersende/maile ich ihnen/dir/euch … {files}
+ich schicke/schick/sende/übersende/maile ihnen/dir/euch … {files}
+hier ist/sind/kommt/kommen … {files}
+hier der/die/das/dein/deine/mein/meine/unser/unsere/ihr/ihre … {files}
+mit dieser mail/e-mail/nachricht erhalten/bekommen sie
+mit dieser mail/e-mail/nachricht erhältst/bekommst du
+mit dieser mail/e-mail/nachricht sende/schicke/übersende ich
+hiermit sende/schicke/übersende ich
+ich übersende/sende/schicke ihnen/dir/euch hiermit
+als Anhang
+als Anlage
+als Attachment
+als Beilage erhalten
+als Beilage sende
+als Dateianhang
+an bei finden
+an bei sende
+anbei
+angefuegt*
+angefügt*
+angehaengt*
+angehangen*
+angeheftet*
+angehängt*
+anhaengend*
+Anhang beachten
+anhängend*
+anhängig finden
+Anlage:
+Anlagen:
+anliegend*
+attached das
+attached der
+attached die
+attached finden
+attached findest
+attached ist
+attached sind
+attacht*
+beachte den Anhang
+beachten Sie bitte den Anhang
+beachten Sie bitte die Anlage
+beachten Sie den Anhang
+beachten Sie die Anhänge
+beachten Sie die Anlage
+beachten Sie die Anlagen
+beachtet den Anhang
+beifüge
+beigefuegt*
+beigefügt*
+beigelegt erhalten
+beigelegt finden
+beigelegt sende
+beigeschlossen*
+beiliegend*
+dem Anhang entnehmen
+der Anlage entnehmen
+der E-Mail bei
+der fehlende Anhang
+der Mail bei
+der vergessene Anhang
+dieser E-Mail bei
+dieser Mail bei
+dieses Mal mit Anhang
+diesmal mit Anhang
+entnehmen Sie bitte dem Anhang
+entnehmen Sie bitte der Anlage
+entnehmen Sie dem Anhang
+entnehmen Sie der Anlage
+fuege ich … bei|
+füge das … bei|
+füge den … bei|
+füge die … bei|
+füge dir … an|
+füge dir … bei|
+füge es … bei|
+füge ich … an|
+füge ich … bei|
+füge ihn … bei|
+füge Ihnen … an|
+füge Ihnen … bei|
+füge sie … bei|
+fügen Ihnen … bei|
+fügen wir … an|
+fügen wir … bei|
+haenge dir … an|
+haenge ich … an|
+haenge Ihnen … an|
+hier das PDF
+hier der Anhang
+hier die Datei
+hier die PDF
+hier die Unterlagen
+hier ein Foto
+hier ein paar Bilder
+hier ein paar Fotos
+hier ist der Anhang
+hier ist die Datei
+hier noch der Anhang
+hier noch mal mit Anhang
+hier nochmal mit Anhang
+hier sind die Dateien
+hier sind die Unterlagen
+hiermit schicke ich
+hiermit sende ich
+hiermit senden wir
+hiermit übersende ich
+hiermit übersenden wir
+häng dir … an|
+häng ich … an|
+häng's dir an
+häng's dir … an|
+häng … dran|
+hänge das … an|
+hänge den … an|
+hänge die … an|
+hänge dir … an|
+hänge es … an|
+hänge euch … an|
+hänge hier … an|
+hänge ich … an|
+hänge ich … an und
+hänge ihn … an|
+hänge Ihnen … an|
+hänge mal … an|
+hänge sie … an|
+hänge … an die Mail
+hänge … an diese E-Mail
+hänge … an diese Mail
+hänge … dran|
+hängen an|
+hängen dran|
+hängen Ihnen … an|
+hängen wir … an|
+hängs dir an
+hängs dir … an|
+hängt an|
+hängt dran
+ich fuege … bei|
+ich füge … an|
+ich füge … bei|
+ich füge … bei und
+ich haenge … an|
+ich häng … an|
+ich hänge … an|
+ich hänge … an und
+im Anhang
+im Attach
+im Attachement
+im Attachment
+im Dateianhang
+im E-Mail-Anhang
+im Mailanhang
+in Anhang finden
+in Anhang findest
+in Anlage erhalten
+in Anlage finden
+in Anlage sende
+in Anlage senden
+in Anlage übersende
+in Anlage übersenden
+in den Anhang
+in den Anhängen
+in den Anlagen
+in der Anlage
+in der Beilage
+ist attached
+jetzt aber mit Anhang
+jetzt auch mit Anhang
+jetzt mit Anhang
+lt. Anhang
+lt. Anlage
+Mail gehängt
+nun auch mit Anhang
+nun mit Anhang
+s. Anhang
+s. Anlage
+s. Anlagen
+s. Foto
+s. Screenshot
+s.Anhang
+s.Anlage
+schau dir mal den Anhang
+sh. Anhang
+sh. Anlage
+siehe Anhang
+siehe Anhänge
+siehe Anlage
+siehe Anlagen
+siehe Attachment
+siehe Beilage
+siehe Bild
+siehe Bilder
+siehe Datei
+siehe Dateianhang
+siehe Foto
+siehe Fotos
+siehe PDF
+siehe Screenshot
+siehe Screenshots
+sind attached
+wir fügen … an|
+wir fügen … bei|
+wir hängen … an|
+!hier ist/sind kein/keine/keinen/nicht
+!ihrer/deiner/eurer mail/e-mail/nachricht … *häng*/*anhang/beigefüg*
+!angehäng*/beigefüg* … angekommen/erhalten/bekommen
+!schicke/schick/sende/übersende … per/mit post/der
+!link/links/downloadlink/download-link
+!{send} … http*/www*
+!{send} … : http*/www*
+!als Anlage gekauft
+!anbei den Link
+!anbei der Link
+!anbei die Adresse
+!anbei noch der Link
+!angehängte* … aus deiner
+!angehängte* … aus Ihrer
+!anliegenden Straße*
+!eng anliegend*
+!fehlt hier
+!fehlt … Anhang
+!fehlt … Anlage
+!fehlte … Anhang
+!fehlte … Anlage
+!füge bitte … bei
+!hier fehlt
+!häng bitte … an
+!hänge bitte … an
+!im Anhang deiner*
+!im Anhang des
+!im Anhang eurer*
+!im Anhang Ihrer*
+!im Anhang war
+!in den Anhängen deiner
+!in den Anhängen Ihrer
+!kein … angehängt
+!kein … beigefügt
+!keine … angehängt
+!keine … beigefügt
+!konnte … dem Anhang entnehmen
+!konnte … der Anlage entnehmen
+!mir … als Anhang
+!mir … als Anlage
+!mir … als Attachment
+!mir … als Dateianhang
+!mir … in den Anhang
+!nichts angehangen
+!nichts angehängt
+!nichts beigefügt
+!uns … als Anhang
+!uns … als Anlage
+!uns … als Attachment
+!uns … als Dateianhang
