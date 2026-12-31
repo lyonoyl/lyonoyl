@@ -8,6 +8,7 @@ pub mod app_icon;
 pub mod attention;
 pub mod badge;
 pub mod dialog;
+pub mod dropping;
 pub mod mail_links;
 pub mod menu_bar;
 pub mod notification;

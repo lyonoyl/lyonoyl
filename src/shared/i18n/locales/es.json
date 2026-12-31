@@ -195,6 +195,25 @@
   "compose.discardIt": "Descartar",
   "compose.discardThisDraft": "Descartar el borrador {subject}",
   "compose.dropCopies": "Quitar los campos de copia",
+  "compose.dropToAttach": "Suelta para adjuntar",
+  "compose.droppedAlias": "No se adjuntó el archivo «{name}» porque es un acceso directo y solo lleva al original. En su lugar, adjunta el original",
+  "compose.droppedAliasSeveral": {
+    "one": "No se adjuntó un archivo porque es un acceso directo y solo lleva al original. En su lugar, adjunta el original",
+    "many": "No se adjuntaron {count} archivos porque son accesos directos y solo llevan a los originales. En su lugar, adjunta los originales",
+    "other": "No se adjuntaron {count} archivos porque son accesos directos y solo llevan a los originales. En su lugar, adjunta los originales"
+  },
+  "compose.droppedFolder": "No se adjuntó la carpeta «{name}» porque solo se pueden adjuntar archivos. Para enviarla, primero comprímela en un solo archivo",
+  "compose.droppedFolderSeveral": {
+    "one": "No se adjuntó una carpeta porque solo se pueden adjuntar archivos. Para enviarla, primero comprímela en un solo archivo",
+    "many": "No se adjuntaron {count} carpetas porque solo se pueden adjuntar archivos. Para enviarlas, primero comprímelas en un solo archivo",
+    "other": "No se adjuntaron {count} carpetas porque solo se pueden adjuntar archivos. Para enviarlas, primero comprímelas en un solo archivo"
+  },
+  "compose.droppedNotRead": "No se adjuntó el archivo «{name}» porque no se pudo leer",
+  "compose.droppedNotReadSeveral": {
+    "one": "No se adjuntó un archivo porque no se pudo leer",
+    "many": "No se adjuntaron {count} archivos porque no se pudieron leer",
+    "other": "No se adjuntaron {count} archivos porque no se pudieron leer"
+  },
   "compose.editSignature": "Editar la firma…",
   "compose.forwarded": "---------- Mensaje reenviado ----------",
   "compose.forwardedCc": "Cc: {who}",
@@ -206,9 +225,20 @@
   "compose.keepDraft": "¿Guardar como borrador?",
   "compose.keepDraftBody": "El mensaje no se ha enviado. Si lo guardas, quedará en «Borradores»; si lo descartas, se perderá lo que hayas escrito aquí",
   "compose.keepIt": "Guardar borrador",
-  "compose.leftBehind": "{name} no se adjuntó porque el mensaje sería demasiado grande",
+  "compose.leftBehind": "No se adjuntó el archivo «{name}» porque el mensaje sería demasiado grande",
+  "compose.leftBehindSeveral": {
+    "one": "No se adjuntó un archivo porque el mensaje sería demasiado grande",
+    "many": "No se adjuntaron {count} archivos porque incluso con uno solo de ellos el mensaje sería demasiado grande",
+    "other": "No se adjuntaron {count} archivos porque incluso con uno solo de ellos el mensaje sería demasiado grande"
+  },
   "compose.noRecipientYet": "Aún sin destinatario",
   "compose.noSignature": "Sin firma",
+  "compose.notAttachedMore": {
+    "one": "{count} más",
+    "many": "{count} más",
+    "other": "{count} más"
+  },
+  "compose.notAttachedName": "«{name}»",
   "compose.nowhereToSend": "Ninguna cuenta puede enviar todavía",
   "compose.nowhereToSendBody": "El correo se recibe de un servidor y se envía a través de otro. Abre la configuración de una cuenta e indica su servidor de envío",
   "compose.original": "Mensaje reenviado",

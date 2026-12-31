@@ -46,6 +46,7 @@ export const ERROR_MESSAGE_KEYS: Record<ErrorCode, TranslationKey> = {
   fileNotWritten: "error.fileNotWritten",
   fileTooLarge: "error.fileTooLarge",
   fileNotRead: "error.fileNotRead",
+  fileStandsForAnother: "compose.droppedAlias",
   fileNotOpened: "error.fileNotOpened",
   fileNotThere: "error.fileNotThere",
   messageNotReadNow: "error.messageNotReadNow",

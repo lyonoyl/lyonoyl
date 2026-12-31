@@ -3,6 +3,7 @@ pub mod account_groups;
 pub mod accounts;
 pub mod act;
 pub mod activity;
+pub mod attaching;
 pub mod body;
 pub mod compose;
 pub mod error;

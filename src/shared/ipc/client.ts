@@ -1,6 +1,5 @@
 import type { NoticeDto } from "./generated/NoticeDto";
 import type { BeingReadDto } from "./generated/BeingReadDto";
-import type { AttachingDto } from "./generated/AttachingDto";
 import type { ReopenedDraftDto } from "./generated/ReopenedDraftDto";
 import type { NewMailNoticeDto } from "./generated/NewMailNoticeDto";
 import type { NextUnreadDto } from "./generated/NextUnreadDto";
@@ -73,6 +72,7 @@ import type { WorkspaceOverviewDto } from "./generated/WorkspaceOverviewDto";
  */
 export * from "./about";
 export * from "./act";
+export * from "./attaching";
 export * from "./folders";
 export * from "./mailLinks";
 export * from "./printing";
@@ -831,25 +831,6 @@ export function whatTheWindowWears(): {
   const foreground = style.getPropertyValue("--foreground").trim();
 
   return background && foreground ? { background, foreground } : null;
-}
-
-/**
- * Asks which file to attach and keeps it until the message is sent.
- *
- * This window never names a file and never sees one: the system's own panel asks, and what comes
- * back is a name, a size and the token to send it by. `null` is the person closing the dialog.
- *
- * `beside` is the tokens of the files already on screen and of the message passed on in its own
- * form. A file that would make them heavier than one message may be is refused with
- * `fileTooLarge`, and nothing is kept.
- */
-export function attachFile(beside: string[]): Promise<AttachingDto | null> {
-  return invoke<AttachingDto | null>("attach_file", { beside });
-}
-
-/** Forgets a file attached and thought better of. */
-export function forgetAttachment(token: string): Promise<void> {
-  return invoke("forget_attachment", { token });
 }
 
 /**

@@ -181,6 +181,19 @@
   "compose.discardIt": "舍弃",
   "compose.discardThisDraft": "舍弃草稿“{subject}”",
   "compose.dropCopies": "移除抄送和密送栏",
+  "compose.dropToAttach": "松开即可添加附件",
+  "compose.droppedAlias": "文件“{name}”未添加为附件，因为它只是指向原文件的快捷方式。请直接添加原文件",
+  "compose.droppedAliasSeveral": {
+    "other": "有 {count} 个文件未添加为附件，因为它们只是指向原文件的快捷方式。请直接添加原文件"
+  },
+  "compose.droppedFolder": "文件夹“{name}”未添加为附件，因为附件只能是文件。如需发送，请先将它压缩成一个文件",
+  "compose.droppedFolderSeveral": {
+    "other": "有 {count} 个文件夹未添加为附件，因为附件只能是文件。如需发送，请先将它们压缩成一个文件"
+  },
+  "compose.droppedNotRead": "文件“{name}”未添加为附件，因为无法读取该文件",
+  "compose.droppedNotReadSeveral": {
+    "other": "有 {count} 个文件未添加为附件，因为无法读取这些文件"
+  },
   "compose.editSignature": "编辑签名…",
   "compose.forwarded": "---------- 转发的邮件 ----------",
   "compose.forwardedCc": "抄送：{who}",
@@ -192,9 +205,16 @@
   "compose.keepDraft": "要存为草稿吗？",
   "compose.keepDraftBody": "邮件尚未发送。存为草稿后，它会留在“草稿箱”中；如果舍弃，这里写的内容就会丢失",
   "compose.keepIt": "存为草稿",
-  "compose.leftBehind": "{name} 未添加为附件，否则邮件会过大",
+  "compose.leftBehind": "文件“{name}”未添加为附件，因为添加后邮件会过大",
+  "compose.leftBehindSeveral": {
+    "other": "有 {count} 个文件未添加为附件，因为无论添加其中哪一个，邮件都会过大"
+  },
   "compose.noRecipientYet": "尚无收件人",
   "compose.noSignature": "无签名",
+  "compose.notAttachedMore": {
+    "other": "另外 {count} 个"
+  },
+  "compose.notAttachedName": "“{name}”",
   "compose.nowhereToSend": "还没有可以发信的邮箱",
   "compose.nowhereToSendBody": "邮件从一台服务器收取，经由另一台服务器发出。打开邮箱设置，填写发信服务器",
   "compose.original": "转发的邮件",

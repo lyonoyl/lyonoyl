@@ -1,12 +1,13 @@
 import {
   act,
+  createEvent,
   fireEvent,
   render,
   screen,
   waitFor,
 } from "@testing-library/react";
 import { StrictMode, useState } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NOTHING_TO_ANSWER, type Answer } from "@/entities/message";
 import { ScreenPane } from "@/app/ScreenPane";
@@ -23,6 +24,9 @@ vi.mock("@/shared/ipc/client", async () => {
     ...actual,
     sendMessage: vi.fn(),
     attachFile: vi.fn(),
+    attachDroppedFile: vi.fn(),
+    attachDroppedByToken: vi.fn(),
+    droppedFiles: vi.fn(),
     forgetAttachment: vi.fn(),
     keepDraft: vi.fn(),
     latestDraft: vi.fn(),
@@ -44,6 +48,9 @@ const {
   latestDraft,
   discardDraft,
   attachFile,
+  attachDroppedFile,
+  attachDroppedByToken,
+  droppedFiles,
   forgetAttachment,
   reopenDraft,
   noteDraft,
@@ -59,6 +66,9 @@ const keeping = vi.mocked(keepDraft);
 const lastKept = vi.mocked(latestDraft);
 const throwingAway = vi.mocked(discardDraft);
 const attach = vi.mocked(attachFile);
+const attachDropped = vi.mocked(attachDroppedFile);
+const attachByToken = vi.mocked(attachDroppedByToken);
+const askingTheCore = vi.mocked(droppedFiles);
 const forget = vi.mocked(forgetAttachment);
 const reopening = vi.mocked(reopenDraft);
 const noting = vi.mocked(noteDraft);
@@ -158,6 +168,9 @@ async function opened() {
 beforeEach(() => {
   attach.mockReset();
   attach.mockResolvedValue(null);
+  attachDropped.mockReset();
+  attachByToken.mockReset();
+  askingTheCore.mockReset();
   forget.mockReset();
   forget.mockResolvedValue(undefined);
   vi.useRealTimers();
@@ -1060,6 +1073,308 @@ describe("Composer, the addresses in the text", () => {
   });
 });
 
+describe("Composer, files dropped on the message", () => {
+  const INVOICE = { token: "t1", name: "invoice.pdf", bytes: "2500000" };
+  const PHOTO = { token: "t2", name: "photo.jpg", bytes: "300" };
+  const TOO_LARGE = { code: "fileTooLarge", message: "", path: null };
+  const file = (name: string, weighs = 5) =>
+    new File([new Uint8Array(weighs)], name);
+  /** Every line saying what did not go, in order. */
+  const said = () =>
+    Array.from(
+      screen.getByRole("alert").querySelectorAll("p"),
+      (line) => line.textContent,
+    );
+
+  /** Which system the window is on: Linux alone has its files from the core. */
+  const agent = vi.spyOn(navigator, "userAgent", "get");
+  beforeEach(() => {
+    agent.mockReturnValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
+  });
+  afterAll(() => agent.mockRestore());
+
+  const write = () =>
+    renderComposer([account("acc-1", "zeta@example.com", true)]);
+  const text = () => screen.getByLabelText(/^Message$/);
+  const sendButton = () =>
+    screen.getByRole("button", { name: /^Send$/ }) as HTMLButtonElement;
+
+  /** Fires one event of a drag of files, and answers whether the engine was left to act on it. */
+  function drag(
+    kind: "dragOver" | "drop",
+    files: File[],
+    folders: string[] = [],
+  ): boolean {
+    const event = createEvent[kind](text());
+    Object.defineProperty(event, "dataTransfer", {
+      value: {
+        types: ["Files"],
+        dropEffect: "",
+        items: files.map((one) => ({
+          getAsFile: () => one,
+          webkitGetAsEntry: () => ({ isDirectory: folders.includes(one.name) }),
+        })),
+      },
+    });
+    return fireEvent(text(), event);
+  }
+  const drop = (files: File[], folders?: string[]) =>
+    drag("drop", files, folders);
+
+  it("attaches each of them beside the ones before it, and sends them by their tokens", async () => {
+    // Weighed without the one before it, two files that fit apart and not together would both be
+    // held, and every keep after them refused.
+    attach.mockResolvedValue({ token: "t0", name: "notes.txt", bytes: "10" });
+    attachDropped.mockResolvedValueOnce(INVOICE).mockResolvedValueOnce(PHOTO);
+    write();
+    type(/^To$/, "kappa@example.net");
+    fireEvent.click(screen.getByRole("button", { name: /attach a file/i }));
+    expect(await screen.findByText("notes.txt")).toBeTruthy();
+
+    const files = [file("invoice.pdf"), file("photo.jpg")];
+    drag("dragOver", files);
+    expect(screen.getByText("Drop to attach")).toBeTruthy();
+    expect(drop(files), "the files were left to the text field").toBe(false);
+
+    expect(await screen.findByText("photo.jpg")).toBeTruthy();
+    expect(screen.getByText("invoice.pdf")).toBeTruthy();
+    expect(screen.queryByText("Drop to attach")).toBeNull();
+    expect(attachDropped.mock.calls).toEqual([
+      [files[0], ["t0"]],
+      [files[1], ["t0", "t1"]],
+    ]);
+
+    fireEvent.click(sendButton());
+    await waitFor(() =>
+      expect(sending).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ files: ["t0", "t1", "t2"], body: "" }),
+      ),
+    );
+  });
+
+  it("weighs them beside the message passed on beneath the text", async () => {
+    attachDropped.mockResolvedValueOnce(INVOICE);
+    renderComposer([account("acc-1", "zeta@example.com", true)], {
+      ...NOTHING_TO_ANSWER,
+      original: "o1",
+    });
+
+    const invoice = file("invoice.pdf");
+    drop([invoice]);
+
+    expect(await screen.findByText("invoice.pdf")).toBeTruthy();
+    expect(attachDropped).toHaveBeenCalledWith(invoice, ["o1"]);
+  });
+
+  it("says by its name what cannot go, and attaches what comes after it", async () => {
+    // Several are dropped at once, so "that file" would leave a person guessing which.
+    attachDropped
+      .mockRejectedValueOnce(TOO_LARGE)
+      .mockRejectedValueOnce({ code: "fileNotRead", message: "", path: null })
+      .mockRejectedValueOnce({
+        code: "fileStandsForAnother",
+        message: "",
+        path: null,
+      })
+      .mockResolvedValueOnce(PHOTO);
+    write();
+
+    drop(
+      [
+        file("video.mov", 50),
+        ...["Holiday", "gone.txt", "report alias", "photo.jpg"].map((name) =>
+          file(name),
+        ),
+      ],
+      ["Holiday"],
+    );
+
+    expect(await screen.findByText("photo.jpg")).toBeTruthy();
+    expect(said()).toEqual([
+      "The file “video.mov” is not attached because the message would be too large",
+      "The folder “Holiday” is not attached because only files can be attached. To send it, compress it into one file first",
+      "The file “gone.txt” is not attached because it could not be read",
+      "The file “report alias” is not attached because it only points to the original. Attach the original instead",
+    ]);
+    expect(
+      attachDropped.mock.calls.map(([asked]) => asked.name),
+      "a folder was handed over as a file",
+    ).toEqual(["video.mov", "gone.txt", "report alias", "photo.jpg"]);
+
+    // Said until the next file is attached, whichever way it is.
+    fireEvent.click(screen.getByRole("button", { name: /attach a file/i }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("reads nothing that comes to as much as was refused already", async () => {
+    // Of hundreds of photographs dropped at once a few fit. The rest, each read to be told the
+    // same, would keep Send from being pressed for as long as that takes.
+    attachDropped
+      .mockResolvedValueOnce({ token: "t1", name: "first.jpg", bytes: "40" })
+      .mockRejectedValueOnce(TOO_LARGE)
+      .mockResolvedValueOnce({ token: "t3", name: "small.jpg", bytes: "10" });
+    write();
+
+    drop([
+      file("first.jpg", 40),
+      file("second.jpg", 60),
+      file("third.jpg", 60),
+      file("small.jpg", 10),
+      // Light enough beside the first alone, and too heavy beside the two that went.
+      file("fifth.jpg", 50),
+    ]);
+
+    expect(await screen.findByText("small.jpg")).toBeTruthy();
+    expect(attachDropped.mock.calls.map(([asked]) => asked.name)).toEqual([
+      "first.jpg",
+      "second.jpg",
+      "small.jpg",
+    ]);
+    expect(said()).toEqual([
+      "3 files are not attached because even one of them would make the message too large",
+      "“second.jpg”, “third.jpg”, and “fifth.jpg”",
+    ]);
+  });
+
+  it("says once what stopped them where it was none of the files", async () => {
+    attachDropped.mockRejectedValue({ code: "internal", message: "", path: null });
+    write();
+
+    drop([file("invoice.pdf"), file("photo.jpg")]);
+
+    await waitFor(() => expect(attachDropped).toHaveBeenCalledTimes(2));
+    expect(
+      await screen.findAllByText("Something went wrong inside the app"),
+    ).toHaveLength(1);
+    expect(screen.queryByText(/is not attached|are not attached/)).toBeNull();
+  });
+
+  it("attaches on Linux what the core says was dropped, by the token it says it under", async () => {
+    agent.mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
+    attach.mockResolvedValue({ token: "t0", name: "notes.txt", bytes: "10" });
+    askingTheCore.mockResolvedValue([
+      { token: "d1", name: "video.mov", bytes: "50", folder: false },
+      { token: "d2", name: "Holiday", bytes: "4096", folder: true },
+      { token: "d3", name: "film.mov", bytes: "60", folder: false },
+      { token: "d4", name: "photo.jpg", bytes: "3", folder: false },
+    ]);
+    attachByToken.mockRejectedValueOnce(TOO_LARGE).mockResolvedValueOnce(PHOTO);
+    write();
+    fireEvent.click(screen.getByRole("button", { name: /attach a file/i }));
+    expect(await screen.findByText("notes.txt")).toBeTruthy();
+
+    drop([]);
+
+    expect(await screen.findByText("photo.jpg")).toBeTruthy();
+    expect(attachByToken.mock.calls).toEqual([
+      ["d1", ["t0"]],
+      ["d4", ["t0"]],
+    ]);
+    expect(said()).toEqual([
+      "2 files are not attached because even one of them would make the message too large",
+      "“video.mov” and “film.mov”",
+      "The folder “Holiday” is not attached because only files can be attached. To send it, compress it into one file first",
+    ]);
+  });
+
+  it("says so where the core cannot tell what was dropped, and can send again", async () => {
+    // Left waiting for an answer that will not come, Send would stay disabled for good.
+    agent.mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
+    askingTheCore.mockRejectedValue({ code: "internal", message: "", path: null });
+    write();
+    type(/^To$/, "kappa@example.net");
+
+    drop([]);
+    expect(sendButton().disabled, "Send offered before it is known what was dropped").toBe(true);
+
+    expect(await screen.findByText("Something went wrong inside the app")).toBeTruthy();
+    await waitFor(() => expect(sendButton().disabled).toBe(false));
+  });
+
+  it("says once of a file left behind that is dropped and still too heavy", async () => {
+    attachDropped.mockRejectedValueOnce(TOO_LARGE);
+    renderComposer([account("acc-1", "zeta@example.com", true)], {
+      ...NOTHING_TO_ANSWER,
+      leftBehind: ["video.mov", "talk.mp4"],
+    });
+
+    drop([file("video.mov")]);
+
+    await waitFor(() =>
+      expect(said()).toEqual([
+        "2 files are not attached because even one of them would make the message too large",
+        "“talk.mp4” and “video.mov”",
+      ]),
+    );
+  });
+
+  it("takes no others and sends nothing while one is being read", async () => {
+    let read: (held: typeof INVOICE) => void = () => {};
+    attachDropped.mockReturnValueOnce(
+      new Promise((resolve) => {
+        read = resolve;
+      }),
+    );
+    write();
+    type(/^To$/, "kappa@example.net");
+
+    drop([file("invoice.pdf")]);
+    expect(sendButton().disabled, "Send offered while a file is being read").toBe(true);
+    drag("dragOver", [file("photo.jpg")]);
+    expect(screen.queryByText("Drop to attach")).toBeNull();
+    expect(drop([file("photo.jpg")]), "the second was left to the text field").toBe(false);
+
+    await act(async () => read(INVOICE));
+    expect(await screen.findByText("invoice.pdf")).toBeTruthy();
+    expect(sendButton().disabled).toBe(false);
+    expect(attachDropped.mock.calls.map(([asked]) => asked.name)).toEqual(["invoice.pdf"]);
+  });
+
+  it("takes none until a draft opened here has its files back", async () => {
+    // Attached before them, a file would be named by a keep that names none of the draft's own,
+    // and that keep takes every one of them off the draft.
+    let back: (draft: ReopenedDraftDto) => void = () => {};
+    reopening.mockReturnValueOnce(
+      new Promise((resolve) => {
+        back = resolve;
+      }),
+    );
+    attachDropped.mockResolvedValueOnce(INVOICE);
+    renderComposer([account("acc-1", "zeta@example.com", true)], {
+      ...NOTHING_TO_ANSWER,
+      draftId: 7,
+      to: "kappa@example.net",
+    });
+
+    drop([file("invoice.pdf")]);
+    expect(attachDropped).not.toHaveBeenCalled();
+
+    await act(async () => back({ files: [PHOTO], original: null }));
+    drop([file("invoice.pdf")]);
+    expect(await screen.findByText("invoice.pdf")).toBeTruthy();
+    expect(attachDropped.mock.calls.map(([, beside]) => beside)).toEqual([["t2"]]);
+  });
+
+  it("lets go of a file read in after the window went, and reads no more of them", async () => {
+    // Shown by nothing, it would be held in the core for nobody until the application quits.
+    let read: (held: typeof INVOICE) => void = () => {};
+    attachDropped.mockReturnValueOnce(
+      new Promise((resolve) => {
+        read = resolve;
+      }),
+    );
+    const { unmount } = write();
+
+    drop([file("invoice.pdf"), file("photo.jpg")]);
+    unmount();
+    await act(async () => read(INVOICE));
+
+    await waitFor(() => expect(forget).toHaveBeenCalledWith("t1"));
+    expect(attachDropped).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("Composer, attaching a file", () => {
   const CHOSEN = { token: "t1", name: "invoice.pdf", bytes: "2500000" };
 
@@ -1067,7 +1382,7 @@ describe("Composer, attaching a file", () => {
     renderComposer([account("acc-1", "zeta@example.com", true)]);
 
   it("lists what was chosen, and sends it by its token", async () => {
-    // The bytes never cross: the file was chosen in the core and stayed there. A photograph
+    // The bytes never cross: a file chosen here is read by the core and stays there. A photograph
     // travelling out to be listed and back to be sent is a copy of somebody's file in a webview.
     attach.mockResolvedValue(CHOSEN);
     sending.mockResolvedValue("<m@example.com>");
@@ -1545,7 +1860,7 @@ describe("Composer, a message passed on", () => {
     expect(forget).toHaveBeenCalledWith("f2");
   });
 
-  it("says each file too heavy to go with it on a line of its own", async () => {
+  it("says by their names which files were too heavy to go with it", async () => {
     // They are not among the files on screen, and nothing else says the message carried them.
     open({ ...FORWARD, files: [INVOICE], leftBehind: ["video.mov", "talk.mp4"] });
 
@@ -1553,10 +1868,23 @@ describe("Composer, a message passed on", () => {
     expect(
       Array.from(said.querySelectorAll("p"), (line) => line.textContent),
     ).toEqual([
-      "video.mov is not attached because the message would be too large",
-      "talk.mp4 is not attached because the message would be too large",
+      "2 files are not attached because even one of them would make the message too large",
+      "“video.mov” and “talk.mp4”",
     ]);
     expect(screen.getByText("invoice.pdf")).toBeTruthy();
+  });
+
+  it("stops saying a file was left behind once it is attached after all", async () => {
+    // Room is made by taking another file off: the line would then deny the file beside it.
+    attach.mockResolvedValue({ token: "t9", name: "video.mov", bytes: "9000" });
+    open({ ...FORWARD, files: [INVOICE], leftBehind: ["video.mov", "talk.mp4"] });
+
+    fireEvent.click(screen.getByRole("button", { name: /attach a file/i }));
+
+    expect(await screen.findByText("video.mov")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The file “talk.mp4” is not attached because the message would be too large",
+    );
   });
 
   it("says nothing about files left behind when none were", () => {

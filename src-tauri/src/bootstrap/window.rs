@@ -68,10 +68,11 @@ pub fn build(
         .visible(false)
         // Taken off so the window can move its own rows. The runtime's handler sits between the
         // system and the page and swallows the drop, which is what it is for: it exists to report
-        // a file dragged in from outside, and nothing here asks for one — a file to attach is
-        // chosen through the system's own panel, because a path may never come from the frontend.
-        // Left on, the sidebar could pick a mailbox up and never put it down, on macOS and on
-        // Windows alike; the library's own note says as much for Windows.
+        // a file dragged in from outside by its path. Without it the page is handed the file, and
+        // passes on its name and its bytes, which is all a message it is dropped on needs; on Linux
+        // the core hears of the file itself (`hear_what_is_dropped`). Left on, the sidebar could
+        // pick a mailbox up and never put it down, on macOS and on Windows alike; the library's own
+        // note says as much for Windows.
         .disable_drag_drop_handler()
         .on_navigation(move |url| decide(url, &followed));
 
@@ -297,6 +298,15 @@ pub fn put_away_printing_with(window: &WebviewWindow) {
             crate::infrastructure::desktop::printing::put_away(&app);
         }
     });
+}
+
+/// Has the core hear what is dropped on the window, on Linux alone: the engine there keeps dropped
+/// files from the page, and elsewhere hands them over.
+#[cfg(target_os = "linux")]
+pub fn hear_what_is_dropped(window: &WebviewWindow) {
+    if let Some(state) = window.try_state::<AppState>() {
+        let _ = crate::infrastructure::desktop::dropping::listen(window, state.dropped.clone());
+    }
 }
 
 /// Persists geometry as the user moves and resizes the window.

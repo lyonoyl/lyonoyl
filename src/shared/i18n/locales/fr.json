@@ -195,6 +195,25 @@
   "compose.discardIt": "Ne pas enregistrer",
   "compose.discardThisDraft": "Supprimer le brouillon {subject}",
   "compose.dropCopies": "Retirer les champs de copie",
+  "compose.dropToAttach": "Déposez pour joindre",
+  "compose.droppedAlias": "Le fichier « {name} » n’a pas été joint, car ce n’est qu’un raccourci vers l’original. Joignez plutôt l’original",
+  "compose.droppedAliasSeveral": {
+    "one": "{count} fichier n’a pas été joint, car ce n’est qu’un raccourci vers l’original. Joignez plutôt l’original",
+    "many": "{count} fichiers n’ont pas été joints, car ce ne sont que des raccourcis vers les originaux. Joignez plutôt les originaux",
+    "other": "{count} fichiers n’ont pas été joints, car ce ne sont que des raccourcis vers les originaux. Joignez plutôt les originaux"
+  },
+  "compose.droppedFolder": "Le dossier « {name} » n’a pas été joint, car seuls les fichiers peuvent l’être. Pour l’envoyer, compressez-le d’abord en un seul fichier",
+  "compose.droppedFolderSeveral": {
+    "one": "{count} dossier n’a pas été joint, car seuls les fichiers peuvent l’être. Pour l’envoyer, compressez-le d’abord en un seul fichier",
+    "many": "{count} dossiers n’ont pas été joints, car seuls les fichiers peuvent l’être. Pour les envoyer, compressez-les d’abord en un seul fichier",
+    "other": "{count} dossiers n’ont pas été joints, car seuls les fichiers peuvent l’être. Pour les envoyer, compressez-les d’abord en un seul fichier"
+  },
+  "compose.droppedNotRead": "Le fichier « {name} » n’a pas été joint, car il n’a pas pu être lu",
+  "compose.droppedNotReadSeveral": {
+    "one": "{count} fichier n’a pas été joint, car il n’a pas pu être lu",
+    "many": "{count} fichiers n’ont pas été joints, car ils n’ont pas pu être lus",
+    "other": "{count} fichiers n’ont pas été joints, car ils n’ont pas pu être lus"
+  },
   "compose.editSignature": "Modifier la signature…",
   "compose.forwarded": "---------- Message transféré ----------",
   "compose.forwardedCc": "Copie à : {who}",
@@ -206,9 +225,20 @@
   "compose.keepDraft": "Enregistrer ce message comme brouillon ?",
   "compose.keepDraftBody": "Ce message n’a pas été envoyé. Si vous l’enregistrez, il vous attendra dans le dossier Brouillons ; sinon, ce que vous avez écrit ici sera perdu",
   "compose.keepIt": "Enregistrer comme brouillon",
-  "compose.leftBehind": "{name} n’a pas été joint, car le message serait trop volumineux",
+  "compose.leftBehind": "Le fichier « {name} » n’a pas été joint, car le message serait trop volumineux",
+  "compose.leftBehindSeveral": {
+    "one": "{count} fichier n’a pas été joint, car le message serait trop volumineux",
+    "many": "{count} fichiers n’ont pas été joints, car chacun d’eux suffirait à rendre le message trop volumineux",
+    "other": "{count} fichiers n’ont pas été joints, car chacun d’eux suffirait à rendre le message trop volumineux"
+  },
   "compose.noRecipientYet": "Pas encore de destinataire",
   "compose.noSignature": "Sans signature",
+  "compose.notAttachedMore": {
+    "one": "{count} autre",
+    "many": "{count} autres",
+    "other": "{count} autres"
+  },
+  "compose.notAttachedName": "« {name} »",
   "compose.nowhereToSend": "Aucun compte ne peut encore envoyer de messages",
   "compose.nowhereToSendBody": "Le courrier est reçu par un serveur et envoyé par un autre. Ouvrez les réglages d’un compte et indiquez son serveur d’envoi",
   "compose.original": "Message transféré",

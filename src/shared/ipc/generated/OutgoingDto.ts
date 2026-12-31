@@ -13,9 +13,10 @@ answering: string | null,
  */
 chain: Array<string>, 
 /**
- * The files going with it, by the tokens `attach_file` answered with.
+ * The files going with it, by the tokens `attach_file` and `attach_dropped_file` answered
+ * with.
  *
- * Tokens rather than bytes: the file was chosen in the core and never left it. A photograph
+ * Tokens rather than bytes: the core holds a file from the moment it is attached. A photograph
  * crossing the boundary twice — out to be listed and back to be sent — is a copy of somebody's
  * file in a webview for no reason at all.
  */

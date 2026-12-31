@@ -181,6 +181,19 @@
   "compose.discardIt": "ทิ้ง",
   "compose.discardThisDraft": "ทิ้งฉบับร่าง {subject}",
   "compose.dropCopies": "นำช่องสำเนาออก",
+  "compose.dropToAttach": "ปล่อยเพื่อแนบไฟล์",
+  "compose.droppedAlias": "ไม่ได้แนบไฟล์ “{name}” เพราะเป็นเพียงทางลัดที่ชี้ไปยังต้นฉบับ ให้แนบต้นฉบับแทน",
+  "compose.droppedAliasSeveral": {
+    "other": "ไม่ได้แนบ {count} ไฟล์ เพราะเป็นเพียงทางลัดที่ชี้ไปยังต้นฉบับ ให้แนบต้นฉบับแทน"
+  },
+  "compose.droppedFolder": "ไม่ได้แนบโฟลเดอร์ “{name}” เพราะแนบได้เฉพาะไฟล์เท่านั้น หากต้องการส่งโฟลเดอร์นี้ ให้บีบอัดเป็นไฟล์เดียวก่อน",
+  "compose.droppedFolderSeveral": {
+    "other": "ไม่ได้แนบ {count} โฟลเดอร์ เพราะแนบได้เฉพาะไฟล์เท่านั้น หากต้องการส่งโฟลเดอร์เหล่านี้ ให้บีบอัดรวมเป็นไฟล์เดียวก่อน"
+  },
+  "compose.droppedNotRead": "ไม่ได้แนบไฟล์ “{name}” เพราะอ่านไฟล์นี้ไม่ได้",
+  "compose.droppedNotReadSeveral": {
+    "other": "ไม่ได้แนบ {count} ไฟล์ เพราะอ่านไฟล์เหล่านี้ไม่ได้"
+  },
   "compose.editSignature": "แก้ไขลายเซ็น…",
   "compose.forwarded": "---------- อีเมลที่ส่งต่อ ----------",
   "compose.forwardedCc": "สำเนาถึง: {who}",
@@ -192,9 +205,16 @@
   "compose.keepDraft": "บันทึกเป็นฉบับร่างหรือไม่",
   "compose.keepDraftBody": "ยังไม่ได้ส่งอีเมลนี้ หากบันทึกไว้ อีเมลจะรออยู่ในโฟลเดอร์ฉบับร่าง หากทิ้ง สิ่งที่คุณเขียนไว้ที่นี่จะหายไป",
   "compose.keepIt": "บันทึกเป็นฉบับร่าง",
-  "compose.leftBehind": "ไม่ได้แนบ {name} เพราะอีเมลจะมีขนาดใหญ่เกินไป",
+  "compose.leftBehind": "ไม่ได้แนบไฟล์ “{name}” เพราะอีเมลจะมีขนาดใหญ่เกินไป",
+  "compose.leftBehindSeveral": {
+    "other": "ไม่ได้แนบ {count} ไฟล์ เพราะแม้จะแนบเพียงไฟล์เดียวในจำนวนนี้ อีเมลก็จะมีขนาดใหญ่เกินไป"
+  },
   "compose.noRecipientYet": "ยังไม่มีผู้รับ",
   "compose.noSignature": "ไม่มีลายเซ็น",
+  "compose.notAttachedMore": {
+    "other": "อีก {count} รายการ"
+  },
+  "compose.notAttachedName": "“{name}”",
   "compose.nowhereToSend": "ยังไม่มีบัญชีที่ส่งอีเมลได้",
   "compose.nowhereToSendBody": "การรับและการส่งอีเมลใช้เซิร์ฟเวอร์คนละตัว เปิดการตั้งค่าบัญชีแล้วกรอกเซิร์ฟเวอร์ขาออก",
   "compose.original": "อีเมลที่ส่งต่อ",

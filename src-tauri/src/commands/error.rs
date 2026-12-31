@@ -113,6 +113,9 @@ pub enum ErrorCode {
     FileTooLarge,
     /// The file chosen could not be read: gone, not permitted, or not a file.
     FileNotRead,
+    /// The file dropped is an alias or a shortcut: it holds where the original lies and nothing of
+    /// what is in it.
+    FileStandsForAnother,
     /// A file asked to be opened was not: its bytes are not one of the kinds that open, it is a
     /// message carried inside another, its copy could not be written or marked, there was no
     /// folder for copies, or the system would not open it. Saving it is what is left, and it is

@@ -246,6 +246,8 @@ pub fn reserved_on_windows(stem: &str) -> bool {
 }
 
 pub mod opens;
+mod stands_for_another;
+pub use stands_for_another::stands_for_another;
 
 #[cfg(test)]
 mod tests;

@@ -188,6 +188,22 @@
   "compose.discardIt": "Verwerfen",
   "compose.discardThisDraft": "Entwurf {subject} verwerfen",
   "compose.dropCopies": "Felder für Kopie und Blindkopie entfernen",
+  "compose.dropToAttach": "Zum Anhängen loslassen",
+  "compose.droppedAlias": "Die Datei „{name}“ wurde nicht angehängt, weil sie eine Verknüpfung ist und nur auf das Original verweist. Hängen Sie stattdessen das Original an",
+  "compose.droppedAliasSeveral": {
+    "one": "Eine Datei wurde nicht angehängt, weil sie eine Verknüpfung ist und nur auf das Original verweist. Hängen Sie stattdessen das Original an",
+    "other": "{count} Dateien wurden nicht angehängt, weil sie Verknüpfungen sind und nur auf die Originale verweisen. Hängen Sie stattdessen die Originale an"
+  },
+  "compose.droppedFolder": "Der Ordner „{name}“ wurde nicht angehängt, weil sich nur Dateien anhängen lassen. Komprimieren Sie den Ordner zuerst in eine ZIP-Datei, um ihn zu senden",
+  "compose.droppedFolderSeveral": {
+    "one": "Ein Ordner wurde nicht angehängt, weil sich nur Dateien anhängen lassen. Komprimieren Sie den Ordner zuerst in eine ZIP-Datei, um ihn zu senden",
+    "other": "{count} Ordner wurden nicht angehängt, weil sich nur Dateien anhängen lassen. Komprimieren Sie die Ordner zuerst in eine ZIP-Datei, um sie zu senden"
+  },
+  "compose.droppedNotRead": "Die Datei „{name}“ wurde nicht angehängt, weil sie nicht gelesen werden konnte",
+  "compose.droppedNotReadSeveral": {
+    "one": "Eine Datei wurde nicht angehängt, weil sie nicht gelesen werden konnte",
+    "other": "{count} Dateien wurden nicht angehängt, weil sie nicht gelesen werden konnten"
+  },
   "compose.editSignature": "Signatur bearbeiten…",
   "compose.forwarded": "---------- Weitergeleitete Nachricht ----------",
   "compose.forwardedCc": "Kopie an: {who}",
@@ -199,9 +215,18 @@
   "compose.keepDraft": "Als Entwurf speichern?",
   "compose.keepDraftBody": "Es wurde nichts gesendet. Wenn Sie die Nachricht speichern, wartet sie im Ordner „Entwürfe“; wenn Sie sie verwerfen, ist verloren, was Sie hier geschrieben haben",
   "compose.keepIt": "Als Entwurf speichern",
-  "compose.leftBehind": "{name} wurde nicht angehängt, weil die Nachricht sonst zu groß wäre",
+  "compose.leftBehind": "Die Datei „{name}“ wurde nicht angehängt, weil die Nachricht sonst zu groß wäre",
+  "compose.leftBehindSeveral": {
+    "one": "Eine Datei wurde nicht angehängt, weil die Nachricht sonst zu groß wäre",
+    "other": "{count} Dateien wurden nicht angehängt, weil schon jede einzelne davon die Nachricht zu groß machen würde"
+  },
   "compose.noRecipientYet": "Noch kein Empfänger",
   "compose.noSignature": "Keine Signatur",
+  "compose.notAttachedMore": {
+    "one": "ein weiteres Element",
+    "other": "{count} weitere"
+  },
+  "compose.notAttachedName": "„{name}“",
   "compose.nowhereToSend": "Noch kein Postfach zum Senden eingerichtet",
   "compose.nowhereToSendBody": "E-Mails werden von einem Server empfangen und über einen anderen gesendet. Öffnen Sie die Einstellungen eines Postfachs und tragen Sie dessen Postausgangsserver ein",
   "compose.original": "Weitergeleitete Nachricht",

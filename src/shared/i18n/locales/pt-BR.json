@@ -195,6 +195,25 @@
   "compose.discardIt": "Descartar",
   "compose.discardThisDraft": "Descartar o rascunho {subject}",
   "compose.dropCopies": "Remover os campos de cópia",
+  "compose.dropToAttach": "Solte para anexar",
+  "compose.droppedAlias": "O arquivo “{name}” não foi anexado porque é um atalho e só aponta para o original. Em vez do atalho, anexe o original",
+  "compose.droppedAliasSeveral": {
+    "one": "{count} arquivo não foi anexado porque é um atalho e só aponta para o original. Em vez do atalho, anexe o original",
+    "many": "{count} arquivos não foram anexados porque são atalhos e só apontam para os originais. Em vez dos atalhos, anexe os originais",
+    "other": "{count} arquivos não foram anexados porque são atalhos e só apontam para os originais. Em vez dos atalhos, anexe os originais"
+  },
+  "compose.droppedFolder": "A pasta “{name}” não foi anexada porque só é possível anexar arquivos. Para enviá-la, primeiro compacte a pasta em um único arquivo",
+  "compose.droppedFolderSeveral": {
+    "one": "{count} pasta não foi anexada porque só é possível anexar arquivos. Para enviá-la, primeiro compacte a pasta em um único arquivo",
+    "many": "{count} pastas não foram anexadas porque só é possível anexar arquivos. Para enviá-las, primeiro compacte as pastas em um único arquivo",
+    "other": "{count} pastas não foram anexadas porque só é possível anexar arquivos. Para enviá-las, primeiro compacte as pastas em um único arquivo"
+  },
+  "compose.droppedNotRead": "O arquivo “{name}” não foi anexado porque não foi possível lê-lo",
+  "compose.droppedNotReadSeveral": {
+    "one": "{count} arquivo não foi anexado porque não foi possível lê-lo",
+    "many": "{count} arquivos não foram anexados porque não foi possível lê-los",
+    "other": "{count} arquivos não foram anexados porque não foi possível lê-los"
+  },
   "compose.editSignature": "Editar assinatura…",
   "compose.forwarded": "---------- Mensagem encaminhada ----------",
   "compose.forwardedCc": "Cc: {who}",
@@ -206,9 +225,20 @@
   "compose.keepDraft": "Salvar esta mensagem como rascunho?",
   "compose.keepDraftBody": "Nada foi enviado. Se você salvar, a mensagem fica guardada em “Rascunhos”; se descartar, o que você escreveu aqui será perdido",
   "compose.keepIt": "Salvar como rascunho",
-  "compose.leftBehind": "{name} não foi anexado porque a mensagem ficaria grande demais",
+  "compose.leftBehind": "O arquivo “{name}” não foi anexado porque a mensagem ficaria grande demais",
+  "compose.leftBehindSeveral": {
+    "one": "{count} arquivo não foi anexado porque a mensagem ficaria grande demais",
+    "many": "{count} arquivos não foram anexados porque qualquer um deles sozinho já deixaria a mensagem grande demais",
+    "other": "{count} arquivos não foram anexados porque qualquer um deles sozinho já deixaria a mensagem grande demais"
+  },
   "compose.noRecipientYet": "Ainda sem destinatário",
   "compose.noSignature": "Sem assinatura",
+  "compose.notAttachedMore": {
+    "one": "mais {count}",
+    "many": "mais {count}",
+    "other": "mais {count}"
+  },
+  "compose.notAttachedName": "“{name}”",
   "compose.nowhereToSend": "Nenhuma conta pode enviar e-mails ainda",
   "compose.nowhereToSendBody": "Os e-mails são recebidos de um servidor e enviados por outro. Abra as configurações de uma conta e informe o servidor de envio",
   "compose.original": "Mensagem encaminhada",

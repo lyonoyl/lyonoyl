@@ -181,6 +181,19 @@
   "compose.discardIt": "Không lưu",
   "compose.discardThisDraft": "Xóa thư nháp {subject}",
   "compose.dropCopies": "Bỏ các ô bản sao",
+  "compose.dropToAttach": "Thả để đính kèm",
+  "compose.droppedAlias": "Tệp “{name}” không được đính kèm vì đây chỉ là lối tắt dẫn đến bản gốc. Hãy đính kèm bản gốc",
+  "compose.droppedAliasSeveral": {
+    "other": "{count} tệp không được đính kèm vì đây chỉ là các lối tắt dẫn đến bản gốc. Hãy đính kèm các bản gốc"
+  },
+  "compose.droppedFolder": "Thư mục “{name}” không được đính kèm vì chỉ có thể đính kèm tệp. Để gửi thư mục này, trước tiên hãy nén thành một tệp",
+  "compose.droppedFolderSeveral": {
+    "other": "{count} thư mục không được đính kèm vì chỉ có thể đính kèm tệp. Để gửi các thư mục này, trước tiên hãy nén tất cả thành một tệp"
+  },
+  "compose.droppedNotRead": "Tệp “{name}” không được đính kèm vì không đọc được tệp này",
+  "compose.droppedNotReadSeveral": {
+    "other": "{count} tệp không được đính kèm vì không đọc được các tệp này"
+  },
   "compose.editSignature": "Chỉnh sửa chữ ký…",
   "compose.forwarded": "---------- Thư chuyển tiếp ----------",
   "compose.forwardedCc": "Cc: {who}",
@@ -192,9 +205,16 @@
   "compose.keepDraft": "Lưu thành thư nháp?",
   "compose.keepDraftBody": "Chưa có gì được gửi đi. Nếu lưu, thư sẽ chờ trong mục Thư nháp; nếu không lưu, những gì bạn đã viết ở đây sẽ bị mất",
   "compose.keepIt": "Lưu thư nháp",
-  "compose.leftBehind": "Tệp {name} không được đính kèm vì thư sẽ quá lớn",
+  "compose.leftBehind": "Tệp “{name}” không được đính kèm vì thư sẽ quá lớn",
+  "compose.leftBehindSeveral": {
+    "other": "{count} tệp không được đính kèm vì chỉ cần một tệp bất kỳ trong số này cũng đủ khiến thư quá lớn"
+  },
   "compose.noRecipientYet": "Chưa có người nhận",
   "compose.noSignature": "Không có chữ ký",
+  "compose.notAttachedMore": {
+    "other": "{count} mục khác"
+  },
+  "compose.notAttachedName": "“{name}”",
   "compose.nowhereToSend": "Chưa có tài khoản nào gửi được thư",
   "compose.nowhereToSendBody": "Thư được nhận từ một máy chủ và gửi đi qua một máy chủ khác. Hãy mở phần cài đặt của tài khoản và điền máy chủ gửi thư",
   "compose.original": "Thư chuyển tiếp",

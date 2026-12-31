@@ -225,9 +225,11 @@ flate2 = "1"
 webview2-com = "0.39"
 windows-core = "0.62"
 
-# Printing a message: GTK's dialog, which WebKitGTK opens for the page held for it. At the version
-# and with the features Tauri builds it with, so it adds an edge and not a package.
+# Printing a message: GTK's dialog, which WebKitGTK opens for the page held for it. And hearing from
+# GTK what is dropped on the window, which WebKitGTK keeps from the page. At the versions and with
+# the features Tauri builds them with, so they add edges and not packages.
 [target.'cfg(target_os = "linux")'.dependencies]
+gtk = { version = "0.18", features = ["v3_24"] }
 webkit2gtk = { version = "=2.0", features = ["v2_40"] }
 
 [target.'cfg(unix)'.dependencies]

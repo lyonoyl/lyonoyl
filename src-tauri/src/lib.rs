@@ -55,6 +55,9 @@ pub struct AppState {
     pub pushes: std::sync::OnceLock<crate::infrastructure::rounds::pushes::Pushes>,
     /// Files chosen for a message that has not been sent yet. Never crosses to the window.
     pub attaching: crate::infrastructure::attaching::FilesBeingAttached,
+    /// Where the files last dropped on the window lie, on Linux. Never crosses to the window, which
+    /// names each by a token.
+    pub dropped: crate::infrastructure::desktop::dropping::DroppedOnWindow,
     /// The newest state of the message being written, as the window noted it, for the end of the
     /// application to write down. Shared by the commands that note, keep and throw away a draft and
     /// hand a message to the outbox, and by the run callback below.
@@ -200,8 +203,11 @@ fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::secrets::choose_master_password,
         commands::secrets::unlock_secrets,
         commands::compose::send_message,
-        commands::compose::attach_file,
-        commands::compose::forget_attachment,
+        commands::attaching::attach_file,
+        commands::attaching::attach_dropped_file,
+        commands::attaching::dropped_files,
+        commands::attaching::attach_dropped_by_token,
+        commands::attaching::forget_attachment,
         commands::compose::answer_audience,
         commands::compose::forward_message,
         commands::compose::keep_draft,
@@ -428,6 +434,7 @@ pub fn run() {
                 pushes: pushes.map(std::sync::OnceLock::from).unwrap_or_default(),
                 geometry: PendingGeometry::default(),
                 attaching: crate::infrastructure::attaching::FilesBeingAttached::default(),
+                dropped: crate::infrastructure::desktop::dropping::DroppedOnWindow::default(),
                 being_written: crate::application::keep_at_the_end::BeingWritten::default(),
                 correspondents: std::sync::Arc::default(),
                 words: crate::infrastructure::desktop::words::InterfaceWords::default(),
@@ -494,6 +501,8 @@ pub fn run() {
                 bootstrap::window::restore_and_show(&window, mode);
                 bootstrap::window::persist_on_change(&window);
                 bootstrap::window::put_away_printing_with(&window);
+                #[cfg(target_os = "linux")]
+                bootstrap::window::hear_what_is_dropped(&window);
                 // The picture chosen in the settings, from the start rather than once the window
                 // has asked for anything.
                 bootstrap::window::wear_the_chosen_icon(app.handle());

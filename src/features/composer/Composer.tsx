@@ -6,8 +6,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type FocusEvent,
-  type ReactNode,
 } from "react";
 
 import { NOTHING_TO_ANSWER, writerLine, type Answer } from "@/entities/message";
@@ -23,6 +21,7 @@ import {
 } from "@/shared/ipc/client";
 import type { CommandError } from "@/shared/ipc/generated/CommandError";
 import type { DraftDto } from "@/shared/ipc/generated/DraftDto";
+import type { ErrorCode } from "@/shared/ipc/generated/ErrorCode";
 import { attachFile, forgetAttachment } from "@/shared/ipc/client";
 import type { AttachingDto } from "@/shared/ipc/generated/AttachingDto";
 import { inRoundNumbers } from "@/shared/ui/bytes";
@@ -32,10 +31,13 @@ import { Input } from "@/shared/ui/primitives/input";
 import { Label } from "@/shared/ui/primitives/label";
 import { describeError, useI18n } from "@/shared/i18n";
 import { typedDirection } from "@/shared/ui/direction";
-import { linksIn } from "@/shared/ui/links";
 
 import { addressesIn, everyOneAnAddress } from "./addresses";
+import { DropFiles } from "./DropFiles";
+import type { Dropped } from "./dropped";
 import { ForwardedOriginal } from "./ForwardedOriginal";
+import { MarkedText } from "./MarkedText";
+import { NotAttached, type Refusal, type Refused } from "./NotAttached";
 import { RecipientsField } from "./RecipientsField";
 import { signed, standing, withSignatureOf } from "./signature";
 import { SignatureMenu } from "./SignatureMenu";
@@ -59,6 +61,13 @@ type Writing =
  */
 /** How long the typing stops before what is in the window is written down, in milliseconds. */
 const KEPT_AFTER_MS = 800;
+
+/** Which of the core's refusals are about the file dropped, and what each is said as. */
+const REFUSED: Partial<Record<ErrorCode, Refusal>> = {
+  fileTooLarge: "tooLarge",
+  fileNotRead: "notRead",
+  fileStandsForAnother: "alias",
+};
 
 export function Composer({
   accounts,
@@ -158,6 +167,14 @@ export function Composer({
     },
     [],
   );
+  /** Adds a file the core holds to the ones on screen: one left behind before is not any more. */
+  const add = useCallback(
+    (held: AttachingDto) => {
+      changeAttached((so_far) => [...so_far, held]);
+      setLeftBehind((names) => names.filter((name) => name !== held.name));
+    },
+    [changeAttached],
+  );
   /**
    * Whether the window has gone.
    *
@@ -168,12 +185,14 @@ export function Composer({
    */
   const gone = useRef(false);
   const [attachFailed, setAttachFailed] = useState<string | null>(null);
+  /** What was dropped on the message and did not go into it. */
+  const [turnedAway, setTurnedAway] = useState<Refused[]>([]);
   /**
    * The files the message being passed on carries that are too heavy to go with it, read once
-   * like everything else it opened with. Each is said on a line of its own for as long as the
-   * window is open: they are not among the files on screen, and nothing else says they were there.
+   * like everything else it opened with. Each is said until it is attached after all: they are
+   * not among the files on screen, and nothing else says they were there.
    */
-  const [leftBehind] = useState(() => answer.leftBehind ?? []);
+  const [leftBehind, setLeftBehind] = useState(() => answer.leftBehind ?? []);
   /**
    * The message passed on in its own form, by the token the core holds it under, drawn beneath
    * what is written and sent with it. Nothing for a message that passes none on.
@@ -184,7 +203,7 @@ export function Composer({
   /** The same token, for the way out to let go of, as `holding` is for the files. */
   const holdingOriginal = useRef(original);
   /**
-   * Whether a file is being asked for, or read once it is chosen.
+   * Whether a file is being asked for, or read once it is chosen or dropped.
    *
    * One at a time. Each is weighed beside the files on screen when it is asked for, so a second
    * asked for while the first is still being read would be weighed without it: two files that fit
@@ -650,7 +669,75 @@ export function Composer({
   // failure about a message that could never have been sent.
   const addressed = [to, cc, bcc].some(everyOneAnAddress);
 
-  /** One address per comma, with the spaces people paste taken off. */
+  /** Says why nothing was attached, naming no file. */
+  function sayWhyNot(reason: unknown) {
+    setAttachFailed(
+      isCommandError(reason)
+        ? describeError(reason, t)
+        : t("error.bridgeUnavailable"),
+    );
+  }
+
+  /**
+   * Attaches what was dropped on the message, one file after another, so each is weighed beside
+   * the ones before it: see `choosing`. What cannot go is said by its name, since several may have
+   * been dropped at once, and what comes after it still goes.
+   */
+  async function attachDropped(dropped: Promise<Dropped[]>) {
+    setAttachFailed(null);
+    setTurnedAway([]);
+    setChoosing(true);
+    /** The least the files have come to and been refused at, by what each weighs on the disk. */
+    let tooMuch = Infinity;
+
+    const all = await dropped.catch((reason: unknown) => {
+      sayWhyNot(reason);
+      return [];
+    });
+    for (const { name, size, folder, attach } of all) {
+      const turnAway = (why: Refusal) =>
+        setTurnedAway((so_far) => [...so_far, { name, why }]);
+      if (folder) {
+        turnAway("folder");
+        continue;
+      }
+
+      // What comes to as much as was refused already is refused without being read: of three
+      // hundred photographs dropped at once, a few fit, and the rest would be read for nothing.
+      const together = holding.current.reduce(
+        (so_far, one) => so_far + Number(one.bytes),
+        size,
+      );
+      if (together >= tooMuch) {
+        turnAway("tooLarge");
+        continue;
+      }
+
+      try {
+        const held = await attach([
+          ...holding.current.map((one) => one.token),
+          ...(holdingOriginal.current === null ? [] : [holdingOriginal.current]),
+        ]);
+        if (gone.current) {
+          void forgetAttachment(held.token).catch(() => {});
+          return;
+        }
+        add(held);
+      } catch (reason: unknown) {
+        if (gone.current) return;
+        const why = isCommandError(reason) ? REFUSED[reason.code] : undefined;
+        if (why === undefined) {
+          // Not about this file, and the same for every one after it: said once.
+          sayWhyNot(reason);
+          continue;
+        }
+        if (why === "tooLarge") tooMuch = Math.min(tooMuch, together);
+        turnAway(why);
+      }
+    }
+
+    setChoosing(false);
+  }
 
   function send() {
     if (!addressed || from === "" || !settled || choosing) return;
@@ -773,7 +860,7 @@ export function Composer({
     );
   }
 
-  return (
+  const form = (
     <form
       className="pane-column flex min-h-0 w-full flex-1 flex-col gap-4 py-6 [--column:48rem] [--gutter:1.5rem]"
       onSubmit={(event) => {
@@ -927,6 +1014,7 @@ export function Composer({
           onClick={() => {
             if (choosing) return;
             setAttachFailed(null);
+            setTurnedAway([]);
             setChoosing(true);
             // Every file on screen goes with the question, and the message passed on beneath them,
             // so a file too heavy to go beside them is refused as it is chosen, while somebody can
@@ -942,15 +1030,9 @@ export function Composer({
                   void forgetAttachment(chosen.token).catch(() => {});
                   return;
                 }
-                changeAttached((so_far) => [...so_far, chosen]);
+                add(chosen);
               })
-              .catch((reason: unknown) =>
-                setAttachFailed(
-                  isCommandError(reason)
-                    ? describeError(reason, t)
-                    : t("error.bridgeUnavailable"),
-                ),
-              )
+              .catch(sayWhyNot)
               .finally(() => setChoosing(false));
           }}
         >
@@ -1005,13 +1087,17 @@ export function Composer({
         )}
       </div>
 
-      {leftBehind.length > 0 && (
-        <div role="alert" className="flex flex-col gap-1 text-sm text-destructive">
-          {leftBehind.map((name, at) => (
-            <p key={at}>{t("compose.leftBehind", { name })}</p>
-          ))}
-        </div>
-      )}
+      <NotAttached
+        refused={[
+          // Dropped again and still too heavy, a file left behind is one file, not two.
+          ...leftBehind
+            .map((name): Refused => ({ name, why: "tooLarge" }))
+            .filter(({ name, why }) =>
+              turnedAway.every((one) => one.name !== name || one.why !== why),
+            ),
+          ...turnedAway,
+        ]}
+      />
 
       <div className="flex min-h-0 flex-1 flex-col gap-1.5">
         <Label htmlFor="compose-body">{t("compose.body")}</Label>
@@ -1055,106 +1141,15 @@ export function Composer({
       </div>
     </form>
   );
-}
-
-/**
- * The text of the message, with every address in it underlined as it is typed: it is a link when
- * the message is read here, and in most of the places it goes.
- *
- * A text field draws its text in one colour and nothing else, so the lines are drawn under it: a
- * copy of the text, laid out as the field lays it out and invisible but for the lines under its
- * addresses, behind a field with no background of its own. The copy wraps at the width the
- * field's text wraps at, which is narrower than the field by a scroll bar where a system draws
- * one, and scrolls with it. It is nobody's to read: the field is what a reader is told about.
- */
-function MarkedText({
-  id,
-  dir,
-  disabled,
-  value,
-  onChange,
-  onFocus,
-}: {
-  id: string;
-  dir: "auto" | undefined;
-  disabled: boolean;
-  value: string;
-  onChange: (value: string) => void;
-  onFocus?: (event: FocusEvent<HTMLTextAreaElement>) => void;
-}) {
-  const field = useRef<HTMLTextAreaElement>(null);
-  const copy = useRef<HTMLDivElement>(null);
-  const links = useMemo(() => linksIn(value), [value]);
-
-  const follow = useCallback(() => {
-    const typed = field.current;
-    const under = copy.current;
-    if (typed === null || under === null) return;
-
-    const style = window.getComputedStyle(typed);
-    const borders =
-      parseFloat(style.borderLeftWidth || "0") +
-      parseFloat(style.borderRightWidth || "0");
-    under.style.width = `${typed.clientWidth + borders}px`;
-    under.scrollTop = typed.scrollTop;
-    under.scrollLeft = typed.scrollLeft;
-  }, []);
-
-  // After every change of the text, before it is painted, so a line never stands where a word was.
-  useLayoutEffect(follow, [follow, value]);
-  useEffect(() => {
-    const typed = field.current;
-    if (typed === null || typeof ResizeObserver === "undefined") return;
-
-    const watching = new ResizeObserver(follow);
-    watching.observe(typed);
-    return () => watching.disconnect();
-  }, [follow]);
-
-  let at = 0;
-  const pieces: ReactNode[] = [];
-  for (const { start, end } of links) {
-    pieces.push(value.slice(at, start));
-    pieces.push(
-      <span
-        key={start}
-        data-link=""
-        className="underline decoration-primary decoration-1 underline-offset-2"
-      >
-        {value.slice(start, end)}
-      </span>,
-    );
-    at = end;
-  }
-  pieces.push(value.slice(at));
 
   return (
-    <div className="relative min-h-48 flex-1">
-      <div
-        ref={copy}
-        aria-hidden="true"
-        dir={dir}
-        className="pointer-events-none absolute start-0 top-0 h-full overflow-hidden rounded-md border border-transparent p-3 text-sm break-words whitespace-pre-wrap text-transparent"
-      >
-        {pieces}
-        {/* A field opens a new line after a last line break; a copy without something after
-            the break would not, and its lines would stand one short at the end. */}
-        {"\u200B"}
-      </div>
-      <textarea
-        ref={field}
-        id={id}
-        dir={dir}
-        disabled={disabled}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        onFocus={onFocus}
-        onScroll={follow}
-        // No frame round the whole of the message while it is written: the caret says where the
-        // typing goes.
-        className="absolute inset-0 h-full w-full resize-none rounded-md border border-input bg-transparent p-3 text-sm outline-none"
-      />
-    </div>
+    <DropFiles
+      takes={!frozen && !choosing}
+      hint={t("compose.dropToAttach")}
+      onFiles={(dropped) => void attachDropped(dropped)}
+    >
+      {form}
+    </DropFiles>
   );
 }
 

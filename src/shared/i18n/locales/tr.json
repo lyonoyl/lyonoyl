@@ -188,6 +188,22 @@
   "compose.discardIt": "Kaydetme",
   "compose.discardThisDraft": "Taslağı sil: {subject}",
   "compose.dropCopies": "Bilgi ve Gizli alanlarını kaldır",
+  "compose.dropToAttach": "Eklemek için bırakın",
+  "compose.droppedAlias": "“{name}” dosyası yalnızca aslına yönlendiren bir kısayol olduğu için eklenmedi. Kısayol yerine aslını ekleyin",
+  "compose.droppedAliasSeveral": {
+    "one": "Bir dosya yalnızca aslına yönlendiren bir kısayol olduğu için eklenmedi. Kısayol yerine aslını ekleyin",
+    "other": "{count} dosya, her biri yalnızca aslına yönlendiren bir kısayol olduğu için eklenmedi. Kısayollar yerine asıllarını ekleyin"
+  },
+  "compose.droppedFolder": "Yalnızca dosyalar eklenebildiği için “{name}” klasörü eklenmedi. Klasörü göndermek için önce tek bir dosya olarak sıkıştırın",
+  "compose.droppedFolderSeveral": {
+    "one": "Yalnızca dosyalar eklenebildiği için bir klasör eklenmedi. Klasörü göndermek için önce tek bir dosya olarak sıkıştırın",
+    "other": "Yalnızca dosyalar eklenebildiği için {count} klasör eklenmedi. Klasörleri göndermek için önce hepsini tek bir dosya olarak sıkıştırın"
+  },
+  "compose.droppedNotRead": "“{name}” dosyası okunamadığı için eklenmedi",
+  "compose.droppedNotReadSeveral": {
+    "one": "Bir dosya okunamadığı için eklenmedi",
+    "other": "{count} dosya okunamadığı için eklenmedi"
+  },
   "compose.editSignature": "İmzayı düzenle…",
   "compose.forwarded": "---------- İletilen ileti ----------",
   "compose.forwardedCc": "Bilgi: {who}",
@@ -199,9 +215,18 @@
   "compose.keepDraft": "Taslak olarak kaydedilsin mi?",
   "compose.keepDraftBody": "Hiçbir şey gönderilmedi. Kaydederseniz Taslaklar klasöründe bekler; kaydetmezseniz burada yazdıklarınız kaybolur",
   "compose.keepIt": "Taslak olarak kaydet",
-  "compose.leftBehind": "İleti çok büyük olacağı için {name} eklenmedi",
+  "compose.leftBehind": "İleti çok büyük olacağı için “{name}” dosyası eklenmedi",
+  "compose.leftBehindSeveral": {
+    "one": "İleti çok büyük olacağı için bir dosya eklenmedi",
+    "other": "{count} dosya, herhangi biri tek başına eklense bile ileti çok büyük olacağı için eklenmedi"
+  },
   "compose.noRecipientYet": "Henüz alıcı yok",
   "compose.noSignature": "İmza yok",
+  "compose.notAttachedMore": {
+    "one": "bir tane daha",
+    "other": "{count} tane daha"
+  },
+  "compose.notAttachedName": "“{name}”",
   "compose.nowhereToSend": "Henüz posta gönderebilecek bir hesap yok",
   "compose.nowhereToSendBody": "Posta bir sunucudan alınır, başka bir sunucu üzerinden gönderilir. Bir hesabın ayarlarını açıp giden posta sunucusunu girin",
   "compose.original": "İletilen ileti",

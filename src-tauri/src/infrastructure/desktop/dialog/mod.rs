@@ -220,7 +220,7 @@ fn marked_as_from_outside(_path: &Path, _file: &File) -> bool {
 /// A heavier file could never go with a message, nor be kept in the draft of one, so it is refused
 /// as it is chosen and before a byte of it is read. Bounded at all because a file chosen in a
 /// dialog is a file of any size the disk can hold, and reading it whole is what happens next.
-const LARGEST_TO_ATTACH: u64 = HEAVIEST_MESSAGE as u64;
+pub(super) const LARGEST_TO_ATTACH: u64 = HEAVIEST_MESSAGE as u64;
 
 /// The system's own open panel, and the reading that follows it.
 ///
@@ -285,7 +285,7 @@ impl<R: Runtime> FileImport for SystemOpenDialog<R> {
 /// through a limit whatever either answer said: a file can grow between being measured and being
 /// read. The limit is one byte past the largest allowed, and that byte is how a file that grew is
 /// told apart from one that fits exactly.
-fn read_to_attach(path: &Path, largest: u64) -> Result<Vec<u8>, FileImportError> {
+pub(super) fn read_to_attach(path: &Path, largest: u64) -> Result<Vec<u8>, FileImportError> {
     let about = std::fs::metadata(path).map_err(|_| FileImportError::NotRead)?;
     if !about.is_file() {
         return Err(FileImportError::NotRead);

@@ -181,6 +181,19 @@
   "compose.discardIt": "Buang",
   "compose.discardThisDraft": "Buang draf {subject}",
   "compose.dropCopies": "Hapus kolom tembusan",
+  "compose.dropToAttach": "Lepaskan untuk melampirkan",
+  "compose.droppedAlias": "File “{name}” tidak dilampirkan karena hanya mengarah ke file aslinya. Lampirkan file aslinya saja",
+  "compose.droppedAliasSeveral": {
+    "other": "{count} file tidak dilampirkan karena hanya mengarah ke file aslinya. Lampirkan file aslinya saja"
+  },
+  "compose.droppedFolder": "Folder “{name}” tidak dilampirkan karena hanya file yang dapat dilampirkan. Untuk mengirimnya, kompres folder itu menjadi satu file terlebih dahulu",
+  "compose.droppedFolderSeveral": {
+    "other": "{count} folder tidak dilampirkan karena hanya file yang dapat dilampirkan. Untuk mengirimnya, kompres semua folder itu menjadi satu file terlebih dahulu"
+  },
+  "compose.droppedNotRead": "File “{name}” tidak dilampirkan karena tidak dapat dibaca",
+  "compose.droppedNotReadSeveral": {
+    "other": "{count} file tidak dilampirkan karena tidak dapat dibaca"
+  },
   "compose.editSignature": "Ubah tanda tangan…",
   "compose.forwarded": "---------- Pesan terusan ----------",
   "compose.forwardedCc": "Tembusan: {who}",
@@ -192,9 +205,16 @@
   "compose.keepDraft": "Simpan sebagai draf?",
   "compose.keepDraftBody": "Belum ada yang terkirim. Jika disimpan, pesan ini akan menunggu di folder Draf; jika dibuang, yang Anda tulis di sini akan hilang",
   "compose.keepIt": "Simpan sebagai draf",
-  "compose.leftBehind": "{name} tidak dilampirkan karena pesan akan menjadi terlalu besar",
+  "compose.leftBehind": "File “{name}” tidak dilampirkan karena pesan akan menjadi terlalu besar",
+  "compose.leftBehindSeveral": {
+    "other": "{count} file tidak dilampirkan karena satu saja sudah akan membuat pesan terlalu besar"
+  },
   "compose.noRecipientYet": "Belum ada penerima",
   "compose.noSignature": "Tanpa tanda tangan",
+  "compose.notAttachedMore": {
+    "other": "{count} lainnya"
+  },
+  "compose.notAttachedName": "“{name}”",
   "compose.nowhereToSend": "Belum ada akun yang dapat mengirim email",
   "compose.nowhereToSendBody": "Email diambil dari satu server dan dikirim melalui server lain. Buka pengaturan akun, lalu isi server keluarnya",
   "compose.original": "Pesan terusan",

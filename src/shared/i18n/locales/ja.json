@@ -181,6 +181,19 @@
   "compose.discardIt": "破棄",
   "compose.discardThisDraft": "下書き「{subject}」を破棄",
   "compose.dropCopies": "Cc と Bcc の欄を削除",
+  "compose.dropToAttach": "ドロップして添付",
+  "compose.droppedAlias": "ファイル「{name}」は、元のファイルの場所を示すだけのショートカットのため添付されていません。代わりに、元のファイルを添付してください",
+  "compose.droppedAliasSeveral": {
+    "other": "{count} 個のファイルは、元のファイルの場所を示すだけのショートカットのため添付されていません。代わりに、それぞれの元のファイルを添付してください"
+  },
+  "compose.droppedFolder": "フォルダー「{name}」は添付されていません。添付できるのはファイルだけです。フォルダーを送るには、圧縮して 1 つのファイルにまとめてから添付してください",
+  "compose.droppedFolderSeveral": {
+    "other": "{count} 個のフォルダーは添付されていません。添付できるのはファイルだけです。フォルダーを送るには、圧縮して 1 つのファイルにまとめてから添付してください"
+  },
+  "compose.droppedNotRead": "ファイル「{name}」は、読み込めなかったため添付されていません",
+  "compose.droppedNotReadSeveral": {
+    "other": "{count} 個のファイルは、読み込めなかったため添付されていません"
+  },
   "compose.editSignature": "署名を編集…",
   "compose.forwarded": "---------- 転送メッセージ ----------",
   "compose.forwardedCc": "Cc：{who}",
@@ -192,9 +205,16 @@
   "compose.keepDraft": "下書きとして保存しますか？",
   "compose.keepDraftBody": "まだ何も送信されていません。保存すると「下書き」に残り、破棄するとここに書いた内容は失われます",
   "compose.keepIt": "下書きとして保存",
-  "compose.leftBehind": "{name} は、メッセージが大きくなりすぎるため添付されていません",
+  "compose.leftBehind": "ファイル「{name}」は、メッセージが大きくなりすぎるため添付されていません",
+  "compose.leftBehindSeveral": {
+    "other": "{count} 個のファイルは、1 つ添付するだけでもメッセージが大きくなりすぎるため添付されていません"
+  },
   "compose.noRecipientYet": "宛先未入力",
   "compose.noSignature": "署名なし",
+  "compose.notAttachedMore": {
+    "other": "ほか {count} 個"
+  },
+  "compose.notAttachedName": "「{name}」",
   "compose.nowhereToSend": "送信できるアカウントがまだありません",
   "compose.nowhereToSendBody": "メールの受信と送信には別々のサーバーを使います。アカウント設定を開いて、送信サーバーを入力してください",
   "compose.original": "転送メッセージ",

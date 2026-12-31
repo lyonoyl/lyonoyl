@@ -9,7 +9,8 @@ use lyonoyl_domain::outgoing::{fit_in_one_message, Original, OutgoingFile};
 /// Held here rather than handed to the window, and that is the whole design: a photograph is
 /// megabytes, and megabytes crossing the boundary twice — out to be listed and back to be sent —
 /// is a copy of somebody's file in a webview for no reason at all. What the window gets is a name,
-/// a size and a token; what it sends back is the token.
+/// a size and a token; what it sends back is the token. A file dropped on the message comes in
+/// from the window, once, and is held here like any other.
 ///
 /// A message passed on in its own form is held here the same way, under a token of its own: its
 /// markup never crosses into the window, which draws it through the frame a message is drawn in.

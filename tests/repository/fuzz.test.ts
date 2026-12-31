@@ -20,6 +20,9 @@ import { root } from "./tree";
 /** What only the fuzzer brings in: itself, libFuzzer, and what libFuzzer's crate is built with. */
 const ONLY_THE_FUZZERS = ["arbitrary", "jobserver", "libfuzzer-sys", "lyonoyl-fuzz"];
 
+/** What the product's own crate asks for to be tested and not to be built, which no other lock has. */
+const ONLY_ITS_TESTS = ["tokio-test"];
+
 /** Every package a lock names, as its name, its version, and the checksum it is held to. */
 function locked(file: string): { name: string; whole: string }[] {
   const text = readFileSync(join(root, file), "utf8");
@@ -31,6 +34,13 @@ function locked(file: string): { name: string; whole: string }[] {
       const name = field("name");
       return { name, whole: [name, field("version"), field("checksum")].join(" ").trim() };
     });
+}
+
+/** What a lock says the product's own crate asks for, by name. */
+function askedFor(file: string): string[] {
+  const entries = readFileSync(join(root, file), "utf8").split(/^\[\[package\]\]$/m);
+  const own = entries.find((entry) => /^name = "lyonoyl"$/m.test(entry)) ?? "";
+  return Array.from(own.matchAll(/^ "([^" ]+)/gm), ([, name]) => name).sort();
 }
 
 /** What a workflow installs on Linux for a build to link against. */
@@ -48,6 +58,14 @@ describe("the fuzzer", () => {
     expect(fuzzer.length).toBeGreaterThan(ONLY_THE_FUZZERS.length);
     const others = fuzzer.filter(({ whole }) => !product.has(whole));
     expect(others.map(({ name }) => name).sort()).toEqual(ONLY_THE_FUZZERS);
+  });
+
+  it("knows everything the product's own crate asks for", () => {
+    // A crate that something else brings in already is no new package once the product asks for it
+    // too, so the versions agree over a lock that is behind.
+    const product = askedFor("Cargo.lock");
+    expect(product).toContain("mail-parser");
+    expect([...askedFor("tests/fuzz/Cargo.lock"), ...ONLY_ITS_TESTS].sort()).toEqual(product);
   });
 
   it("is built on GitHub against what the checks install there", () => {

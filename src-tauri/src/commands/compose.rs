@@ -12,6 +12,7 @@ use crate::application::answer_message::{AnswerMessage, Answered};
 use crate::application::keep_at_the_end::Note;
 use crate::application::send_message::SendMessage;
 use crate::bootstrap::adapters;
+use crate::commands::attaching::{a_fresh_token, kind_of, told_about, AttachingDto};
 use crate::commands::error::{CommandError, ErrorCode};
 use crate::commands::now::asked_for;
 use crate::infrastructure::attaching::FilesBeingAttached;
@@ -37,9 +38,10 @@ pub struct OutgoingDto {
     pub answering: Option<String>,
     /// The conversation it belongs to, oldest first.
     pub chain: Vec<String>,
-    /// The files going with it, by the tokens `attach_file` answered with.
+    /// The files going with it, by the tokens `attach_file` and `attach_dropped_file` answered
+    /// with.
     ///
-    /// Tokens rather than bytes: the file was chosen in the core and never left it. A photograph
+    /// Tokens rather than bytes: the core holds a file from the moment it is attached. A photograph
     /// crossing the boundary twice — out to be listed and back to be sent — is a copy of somebody's
     /// file in a webview for no reason at all.
     #[serde(default)]
@@ -60,157 +62,6 @@ pub struct OutgoingDto {
     /// it heard the message had gone, it would outlive an end of the application coming in
     /// between, an older copy of the message in the drafts for somebody to send again.
     pub kept: Option<u32>,
-}
-
-/// A file chosen for a message being written.
-#[derive(Debug, Clone, serde::Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/ipc/generated/")]
-pub struct AttachingDto {
-    /// What the message sends back to attach it, and to change its mind.
-    pub token: String,
-    /// Already made safe: it is about to be written into a message header.
-    pub name: String,
-    /// Bytes, as text, for the same reason every other size here is.
-    pub bytes: String,
-}
-
-/// What the window is told about a file it will never see.
-///
-/// A name and a count. Its own function because that is the line the whole design rests on, and
-/// inside the dialog call it was a line no test could reach: a build that put the file itself in
-/// `bytes` — the field is already text — would hand a webview a copy of somebody's document,
-/// change no type, regenerate no binding, and break nothing that anybody was watching.
-fn told_about(token: String, name: &str, size: usize) -> AttachingDto {
-    AttachingDto {
-        token,
-        name: name.to_owned(),
-        bytes: size.to_string(),
-    }
-}
-
-/// Asks which file to attach, reads it, and keeps it until the message is sent.
-///
-/// The window never names a file and never sees one. It says "let me attach something", the
-/// system's own panel asks, and what comes back is a name and a size. `beside` is the files already
-/// on screen and the message passed on in its own form, by their tokens: one that would make them
-/// heavier than a message may be is refused.
-#[tauri::command]
-pub async fn attach_file(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-    beside: Vec<String>,
-) -> Result<Option<AttachingDto>, CommandError> {
-    use crate::ports::file_import::{FileImport, FileImportError};
-
-    let event_loop = state.event_loop;
-    let attaching = state.attaching.clone();
-
-    // On a blocking thread: the panel holds the event loop until it is answered, and the thread
-    // that waits for that answer must not be the one holding it.
-    tauri::async_runtime::spawn_blocking(move || {
-        let chosen = adapters::open_dialog(app, event_loop)
-            .choose()
-            .map_err(|why| match why {
-                FileImportError::CannotAsk => CommandError::new(
-                    ErrorCode::NoPlaceToSave,
-                    "There is no way to ask which file to attach.",
-                ),
-                FileImportError::TooLarge => {
-                    CommandError::new(ErrorCode::FileTooLarge, "That file is too large to attach.")
-                }
-                FileImportError::NotRead => {
-                    CommandError::new(ErrorCode::FileNotRead, "That file could not be read.")
-                }
-            })?;
-
-        let Some(chosen) = chosen else {
-            return Ok(None);
-        };
-
-        held_beside(chosen, &beside, &attaching, a_fresh_token()).map(Some)
-    })
-    .await
-    .map_err(|_| CommandError::new(ErrorCode::Internal, "A background task failed."))?
-}
-
-/// A file chosen for a message, held beside the files already on screen, and what the window is
-/// told about it.
-///
-/// Refused, and nothing held, when it would make them heavier than one message may be.
-fn held_beside(
-    chosen: crate::ports::file_import::ChosenFile,
-    beside: &[String],
-    attaching: &FilesBeingAttached,
-    token: String,
-) -> Result<AttachingDto, CommandError> {
-    let told = told_about(token.clone(), &chosen.name, chosen.bytes.len());
-    let file = lyonoyl_domain::outgoing::OutgoingFile {
-        // Guessed from the name, never asked of the contents: what a file *is* is not a question
-        // this application answers, and a type read out of the bytes would be this application
-        // telling the recipient what to open it with.
-        content_type: kind_of(&chosen.name),
-        name: chosen.name,
-        bytes: chosen.bytes,
-    };
-
-    attaching
-        .hold_beside(token, file, beside)
-        .then_some(told)
-        .ok_or_else(|| {
-            CommandError::new(
-                ErrorCode::FileTooLarge,
-                "That file would make the message heavier than a message may be.",
-            )
-        })
-}
-
-/// Forgets a file somebody attached and changed their mind about, or one a composer that closed
-/// was holding.
-#[tauri::command]
-pub async fn forget_attachment(
-    state: State<'_, AppState>,
-    token: String,
-) -> Result<(), CommandError> {
-    state.attaching.forget(&token);
-    Ok(())
-}
-
-/// What a file is known by to the window: random, and nothing else.
-fn a_fresh_token() -> String {
-    uuid::Uuid::new_v4().simple().to_string()
-}
-
-/// What to label a file as, from its name alone.
-///
-/// A short list and a catch-all. Guessing from the extension is what every mail client does, and
-/// the alternative — reading the bytes — would be this application deciding what somebody's file
-/// is, which is both harder and none of its business. A recipient's own system decides what to
-/// open it with either way.
-fn kind_of(name: &str) -> String {
-    let extension = name
-        .rsplit_once('.')
-        .map(|(_, tail)| tail.to_ascii_lowercase())
-        .unwrap_or_default();
-
-    match extension.as_str() {
-        "pdf" => "application/pdf",
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "txt" | "log" | "md" => "text/plain",
-        "csv" => "text/csv",
-        "html" | "htm" => "text/html",
-        "json" => "application/json",
-        "zip" => "application/zip",
-        // A message kept as a file, which the other end opens as a message rather than as bytes.
-        "eml" => "message/rfc822",
-        "doc" | "docx" => "application/msword",
-        "xls" | "xlsx" => "application/vnd.ms-excel",
-        _ => "application/octet-stream",
-    }
-    .to_owned()
 }
 
 /// Puts a message in the outbox. Answers with the name it will carry.
@@ -1433,52 +1284,6 @@ mod tests {
     }
 
     #[test]
-    fn a_file_too_heavy_beside_the_ones_on_screen_is_refused_as_too_large_and_held_nowhere() {
-        // Said with the sentence about a file too large to attach, which the window already has,
-        // and as it is chosen: held, every keep of the draft after it would be refused, with
-        // whatever was typed meanwhile.
-        use crate::ports::file_import::ChosenFile;
-        use lyonoyl_domain::outgoing::HEAVIEST_MESSAGE;
-
-        let attaching = FilesBeingAttached::default();
-        attaching.hold(
-            "t1".to_owned(),
-            lyonoyl_domain::outgoing::OutgoingFile {
-                bytes: vec![0; HEAVIEST_MESSAGE - 10],
-                ..a_file("video.mov")
-            },
-        );
-        let beside = ["t1".to_owned()];
-        let chosen = |size: usize| ChosenFile {
-            name: "photo.jpg".to_owned(),
-            bytes: vec![0; size],
-        };
-
-        let refused = held_beside(chosen(11), &beside, &attaching, "t2".to_owned())
-            .expect_err("too heavy beside the video");
-        assert_eq!(refused.code, ErrorCode::FileTooLarge);
-        assert!(
-            to_keep(&["t2".to_owned()], &attaching).is_err(),
-            "the file refused is held all the same"
-        );
-
-        let told = held_beside(chosen(10), &beside, &attaching, "t3".to_owned())
-            .expect("a file that fits is held");
-        assert_eq!(
-            (told.token.as_str(), told.name.as_str(), told.bytes.as_str()),
-            ("t3", "photo.jpg", "10")
-        );
-        assert_eq!(
-            to_keep(&["t1".to_owned(), "t3".to_owned()], &attaching)
-                .expect("both are held")
-                .into_iter()
-                .map(|one| one.file.content_type.clone())
-                .collect::<Vec<_>>(),
-            vec!["text/plain".to_owned(), "image/jpeg".to_owned()]
-        );
-    }
-
-    #[test]
     fn the_files_of_a_message_passed_on_are_held_under_fresh_tokens_in_the_order_it_carries_them() {
         // Listed, taken off, kept and sent like a file attached a moment ago, and labelled from
         // their names as one is: what the message said a file was goes no further.
@@ -1569,41 +1374,6 @@ mod tests {
         assert!(told.is_empty());
         assert_eq!(left_behind, vec!["archive.zip".to_owned()]);
         assert!(to_keep(&["t1".to_owned()], &attaching).is_err());
-    }
-
-    #[test]
-    fn a_message_kept_as_a_file_is_labelled_a_message() {
-        // So the other end shows a message passed on whole as a message, and one attached from the
-        // disk the same way.
-        assert_eq!(kind_of("About Tuesday.eml"), "message/rfc822");
-        assert_eq!(kind_of("LUNCH.EML"), "message/rfc822");
-        assert_eq!(kind_of("notes.emlx"), "application/octet-stream");
-    }
-
-    #[test]
-    fn what_the_window_is_told_about_a_file_is_a_count_and_never_the_file() {
-        // The size is written as a literal rather than computed here, so a build that put the
-        // contents in the field cannot also move the number this compares against.
-        let told = told_about("t1".to_owned(), "invoice.pdf", 27);
-
-        assert_eq!(told.name, "invoice.pdf");
-        assert_eq!(told.bytes, "27");
-    }
-
-    #[test]
-    fn what_crosses_does_not_grow_with_the_file() {
-        // The property, not the number: whatever the window is told about a five-megabyte
-        // photograph is the same handful of characters it is told about an empty file, because
-        // megabytes crossing that boundary would be a copy of somebody's file in a webview.
-        let empty = told_about("t1".to_owned(), "photo.jpg", 0);
-        let large = told_about("t1".to_owned(), "photo.jpg", 5_000_000);
-
-        assert_eq!(large.name.len(), empty.name.len());
-        assert!(
-            large.bytes.len() < 16,
-            "the window was handed something the size of the file: {}",
-            large.bytes.len()
-        );
     }
 
     #[test]

@@ -137,6 +137,7 @@ How Lyonoyl Mail is built to do this, and what it does not cover, is in [the thr
 - A message goes only from an account on this device, and only from an address that account owns.
 - A message goes out under its mailbox's sender name, never under the display name that only you see.
 - A message's size and its number of recipients are checked before anything is saved.
+- An alias or a shortcut dropped on a message is not attached: it would tell whoever receives it where the original is kept on your computer, and your user name there.
 - Lyonoyl Mail suggests only people an account has written to, from that account's own mail, at most six at a time.
 - A suggested name never carries characters that turn text around, and an address that could be misread is never suggested.
 - An email link fills in a new message and sends nothing until you press Send.

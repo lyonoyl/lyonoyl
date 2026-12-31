@@ -188,6 +188,22 @@
   "compose.discardIt": "Discard",
   "compose.discardThisDraft": "Discard the draft {subject}",
   "compose.dropCopies": "Remove the copy fields",
+  "compose.dropToAttach": "Drop to attach",
+  "compose.droppedAlias": "The file “{name}” is not attached because it only points to the original. Attach the original instead",
+  "compose.droppedAliasSeveral": {
+    "one": "One file is not attached because it only points to the original. Attach the original instead",
+    "other": "{count} files are not attached because they only point to the originals. Attach the originals instead"
+  },
+  "compose.droppedFolder": "The folder “{name}” is not attached because only files can be attached. To send it, compress it into one file first",
+  "compose.droppedFolderSeveral": {
+    "one": "One folder is not attached because only files can be attached. To send it, compress it into one file first",
+    "other": "{count} folders are not attached because only files can be attached. To send them, compress them into one file first"
+  },
+  "compose.droppedNotRead": "The file “{name}” is not attached because it could not be read",
+  "compose.droppedNotReadSeveral": {
+    "one": "One file is not attached because it could not be read",
+    "other": "{count} files are not attached because they could not be read"
+  },
   "compose.editSignature": "Edit signature…",
   "compose.forwarded": "---------- Forwarded message ----------",
   "compose.forwardedCc": "Cc: {who}",
@@ -199,9 +215,18 @@
   "compose.keepDraft": "Save this as a draft?",
   "compose.keepDraftBody": "Nothing has been sent. If you save it, it waits in Drafts; if you discard it, what you wrote here is gone",
   "compose.keepIt": "Save as draft",
-  "compose.leftBehind": "{name} is not attached because the message would be too large",
+  "compose.leftBehind": "The file “{name}” is not attached because the message would be too large",
+  "compose.leftBehindSeveral": {
+    "one": "One file is not attached because it would make the message too large",
+    "other": "{count} files are not attached because even one of them would make the message too large"
+  },
   "compose.noRecipientYet": "No recipient yet",
   "compose.noSignature": "No signature",
+  "compose.notAttachedMore": {
+    "one": "{count} more",
+    "other": "{count} more"
+  },
+  "compose.notAttachedName": "“{name}”",
   "compose.nowhereToSend": "No account can send yet",
   "compose.nowhereToSendBody": "Mail is read from one server and sent through another. Open an account's settings and fill in its sending server",
   "compose.original": "Forwarded message",
